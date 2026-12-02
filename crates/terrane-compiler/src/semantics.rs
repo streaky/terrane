@@ -109,8 +109,10 @@ mod prelude {
     pub(super) use super::types::*;
 }
 
-pub(crate) use analysis::analyze_declarations;
 pub use analysis::{analyze, dependency_projection_demands};
+pub(crate) use analysis::{
+    analyze_declarations, analyze_declarations_observing_projection, analyze_observing_projection,
+};
 pub(crate) use bindings::{
     binding_read_value_is_reused, binding_requires_mutable_storage, binding_storage_is_replaced,
     binding_storage_is_written_in, binding_store_value_is_read, binding_stores_are_independent,

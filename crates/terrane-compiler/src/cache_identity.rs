@@ -88,7 +88,11 @@ pub(crate) fn local_rust_sources(workspace: &Path) -> Result<String, String> {
     Ok(hash.finish_hex())
 }
 
-fn tree(hash: &mut HashWriter, root: &Path, visited: &mut BTreeSet<PathBuf>) -> Result<(), String> {
+pub(crate) fn tree(
+    hash: &mut HashWriter,
+    root: &Path,
+    visited: &mut BTreeSet<PathBuf>,
+) -> Result<(), String> {
     if !visited.insert(root.canonicalize().map_err(|error| error.to_string())?) {
         return Ok(());
     }

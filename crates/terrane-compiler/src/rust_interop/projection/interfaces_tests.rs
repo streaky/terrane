@@ -85,7 +85,7 @@ fn action(id: Id) -> (Id, Item) {
     )
 }
 
-fn owner_document(traits: &[&str]) -> RustdocCrate {
+fn owner_document(traits: &[&str], explicit: bool) -> RustdocCrate {
     let owner = Id(1);
     let mut paths = vec![(owner, summary(0, "owner", "Owner", ItemKind::Struct))];
     let mut entries = Vec::new();
@@ -103,7 +103,11 @@ fn owner_document(traits: &[&str]) -> RustdocCrate {
             ItemEnum::Impl(Impl {
                 is_unsafe: false,
                 generics: generics(),
-                provided_trait_methods: Vec::new(),
+                provided_trait_methods: if explicit {
+                    Vec::new()
+                } else {
+                    vec!["act".to_owned()]
+                },
                 trait_: Some(Path {
                     path: format!("traits::{name}"),
                     id: trait_id,
@@ -114,7 +118,7 @@ fn owner_document(traits: &[&str]) -> RustdocCrate {
                     id: owner,
                     args: None,
                 }),
-                items: vec![method],
+                items: if explicit { vec![method] } else { Vec::new() },
                 is_negative: false,
                 is_synthetic: false,
                 blanket_impl: None,
@@ -159,14 +163,19 @@ fn defining_document(traits: &[&str]) -> RustdocCrate {
     document(entries, paths)
 }
 
-fn recover(traits: &[&str], defining: &[(&str, &[&str])]) -> ProjectedDependency {
+fn recover(
+    traits: &[&str],
+    defining: &[(&str, &[&str])],
+    explicit: bool,
+    include_defaults: bool,
+) -> ProjectedDependency {
     let mut dependencies = vec![dependency("owner", "owner", &[])];
     dependencies.extend(
         defining
             .iter()
             .map(|(name, _)| dependency(name, "traits", &[])),
     );
-    let mut documents = vec![owner_document(traits)];
+    let mut documents = vec![owner_document(traits, explicit)];
     documents.extend(defining.iter().map(|(_, traits)| defining_document(traits)));
     let rustdocs = dependencies
         .iter()
@@ -197,13 +206,18 @@ fn recover(traits: &[&str], defining: &[(&str, &[&str])]) -> ProjectedDependency
         reason: "not initially projectable".to_owned(),
     });
     let aliases = vec![BTreeMap::new(); rustdocs.len()];
-    project_external_provided_trait_methods(&mut projected, &rustdocs, &aliases, false);
+    project_external_provided_trait_methods(&mut projected, &rustdocs, &aliases, include_defaults);
     projected.remove(0)
 }
 
 #[test]
 fn keeps_both_explicit_trait_operations() {
-    let projected = recover(&["First", "Second"], &[("traits", &["First", "Second"])]);
+    let projected = recover(
+        &["First", "Second"],
+        &[("traits", &["First", "Second"])],
+        true,
+        false,
+    );
     let mut recovered = projected
         .items
         .iter()
@@ -227,10 +241,32 @@ fn keeps_both_explicit_trait_operations() {
 }
 
 #[test]
+fn includes_default_only_operations_in_first_round() {
+    for include_defaults in [true, false] {
+        let projected = recover(
+            &["First"],
+            &[("traits", &["First"])],
+            false,
+            include_defaults,
+        );
+        assert_eq!(
+            projected.items.iter().any(|item| matches!(&item.kind,
+                ProjectedKind::ForeignType { static_methods, .. } if static_methods.iter().any(
+                    |method| method.native_path.as_deref() == Some("<owner::Owner as traits::First>::act")
+                )
+            )),
+            include_defaults
+        );
+    }
+}
+
+#[test]
 fn skips_ambiguous_defining_trait() {
     let projected = recover(
         &["Shared"],
         &[("first", &["Shared"]), ("second", &["Shared"])],
+        true,
+        false,
     );
     let [owner] = projected.items.as_slice() else {
         panic!("ambiguous trait unexpectedly recovered a qualified operation");

@@ -2,12 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{Id, ItemEnum, Type};
 
+use super::dependency_owners::rewrite_rust_bound_root_in_place;
 use super::{
     DeclinedItem, ProjectedDependency, ProjectedItem, ProjectedKind, ProjectedTraitOperation,
     ProjectedType, ReexportRustdoc, RustDependency, RustdocCrate, SourceConstantCache,
     canonicalize_rust_path, extern_rust_path, merge_projected_trait_operations,
-    owner_trait_namespace, project_methods, project_type, rewrite_rust_bound_root,
-    trait_fallback_namespace, trait_operation_docs,
+    owner_trait_namespace, project_methods, project_type, trait_fallback_namespace,
+    trait_operation_docs,
 };
 
 // A trait's defining crate can implement it for a nominal owner from another crate.
@@ -57,6 +58,14 @@ pub(super) fn project_foreign_owner_impls(
             }
         }
     }
+    let cargo_roots = rustdocs
+        .iter()
+        .filter_map(|(dependency, _, _)| {
+            let name = dependency.name.replace('-', "_");
+            let package = dependency.package.replace('-', "_");
+            (name != package).then_some((name, package))
+        })
+        .collect::<Vec<_>>();
     let canonical_owner = |path: &str| {
         let constructor =
             crate::rust_ir::rust_type_constructor(path).unwrap_or_else(|| path.to_owned());
@@ -64,12 +73,8 @@ pub(super) fn project_foreign_owner_impls(
             .get(&constructor)
             .map_or(constructor.as_str(), String::as_str);
         let mut normalized = canonicalize_rust_path(base);
-        for (dependency, _, _) in rustdocs {
-            normalized = rewrite_rust_bound_root(
-                &normalized,
-                &dependency.name.replace('-', "_"),
-                &dependency.package.replace('-', "_"),
-            );
+        for (name, package) in &cargo_roots {
+            rewrite_rust_bound_root_in_place(&mut normalized, name, package);
         }
         normalized
     };
@@ -88,55 +93,64 @@ pub(super) fn project_foreign_owner_impls(
         }
     }
     for (document_index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
-        let mut paths = document.paths.clone();
-        for summary in paths.values_mut() {
-            if let Some(path) = canonical_public_paths[document_index].get(&summary.path.join("::"))
-            {
-                summary.path = path.split("::").map(str::to_owned).collect();
-            }
-        }
-        let mut implementations = document.index.iter().collect::<Vec<_>>();
+        let aliases = &canonical_public_paths[document_index];
+        let paths = std::cell::OnceCell::new();
+        let mut implementations = document
+            .index
+            .iter()
+            .filter_map(|(id, item)| {
+                let ItemEnum::Impl(implementation) = &item.inner else {
+                    return None;
+                };
+                (item.crate_id == 0
+                    && implementation.trait_.is_some()
+                    && !implementation.is_negative
+                    && !implementation.is_synthetic
+                    && implementation.blanket_impl.is_none())
+                .then_some((id, implementation))
+            })
+            .collect::<Vec<_>>();
         implementations.sort_by_key(|(id, _)| id.0);
         let mut source_constants = SourceConstantCache::default();
-        for (id, item) in implementations {
-            let ItemEnum::Impl(implementation) = &item.inner else {
-                continue;
-            };
-            if item.crate_id != 0
-                || implementation.is_negative
-                || implementation.is_synthetic
-                || implementation.blanket_impl.is_some()
-            {
-                continue;
-            }
+        for (id, implementation) in implementations {
             let (Type::ResolvedPath(owner_path), Some(trait_path)) =
                 (&implementation.for_, &implementation.trait_)
             else {
                 continue;
             };
-            if document
+            let Some(summary) = document
                 .paths
                 .get(&owner_path.id)
-                .is_none_or(|summary| summary.crate_id == 0)
-                || document
-                    .paths
-                    .get(&trait_path.id)
-                    .is_none_or(|summary| summary.crate_id != 0)
+                .filter(|summary| summary.crate_id != 0)
+            else {
+                continue;
+            };
+            if document
+                .paths
+                .get(&trait_path.id)
+                .is_none_or(|summary| summary.crate_id != 0)
             {
                 continue;
             }
-            let Some(summary) = paths.get(&owner_path.id) else {
-                continue;
-            };
-            let identity = canonical_owner(&summary.path.join("::"));
+            let source = summary.path.join("::");
+            let identity = canonical_owner(aliases.get(&source).unwrap_or(&source));
             let Some(matches) = owners.get(&identity) else {
                 // An owner outside the projected nominal inventory is not a candidate.
                 continue;
             };
+            let paths = paths.get_or_init(|| {
+                let mut paths = document.paths.clone();
+                for summary in paths.values_mut() {
+                    if let Some(path) = aliases.get(&summary.path.join("::")) {
+                        summary.path = path.split("::").map(str::to_owned).collect();
+                    }
+                }
+                paths
+            });
             let owner = project_type(
                 &implementation.for_,
                 &document.index,
-                &paths,
+                paths,
                 &BTreeMap::new(),
             )
             .and_then(|owner| {
@@ -180,7 +194,7 @@ pub(super) fn project_foreign_owner_impls(
                     dependency,
                     &[*id],
                     &document.index,
-                    &paths,
+                    paths,
                     public_paths,
                     &owner_item.rust_path,
                     &generics,
@@ -234,12 +248,8 @@ pub(super) fn project_foreign_owner_impls(
     }
     for canonical in owner_aliases.values_mut() {
         *canonical = canonicalize_rust_path(canonical);
-        for (dependency, _, _) in rustdocs {
-            *canonical = rewrite_rust_bound_root(
-                canonical,
-                &dependency.package.replace('-', "_"),
-                &dependency.name.replace('-', "_"),
-            );
+        for (name, package) in &cargo_roots {
+            rewrite_rust_bound_root_in_place(canonical, package, name);
         }
     }
     owner_aliases

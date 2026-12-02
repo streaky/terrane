@@ -33,10 +33,33 @@ impl Fingerprint {
 }
 
 /// External inputs are captured independently of in-memory source and options.
+/// Resolution can refresh its generated files without changing the other inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Inputs(String);
+pub(super) struct Inputs {
+    external: String,
+    projection: Option<String>,
+}
+
+impl Inputs {
+    pub(super) fn is_resolved(&self) -> bool {
+        self.projection.is_some()
+    }
+
+    pub(super) fn same_external_inputs(&self, other: &Self) -> bool {
+        self.external == other.external
+    }
+}
 
 pub(super) fn current(package: &Package) -> Option<Inputs> {
+    capture(package, None)
+}
+
+/// Capture the state while the projection that used `sources` still holds its workspace lock.
+pub(super) fn after_projection(package: &Package, sources: &str) -> Option<Inputs> {
+    capture(package, Some(sources)).filter(Inputs::is_resolved)
+}
+
+fn capture(package: &Package, expected_sources: Option<&str>) -> Option<Inputs> {
     if !crate::cache_scope::enabled() {
         return None;
     }
@@ -96,19 +119,43 @@ pub(super) fn current(package: &Package) -> Option<Inputs> {
         }
     }
     for name in [
+        ".trn/dependencies/.cargo/config",
+        ".trn/dependencies/.cargo/config.toml",
+    ] {
+        hash.file(&root.join(name))?;
+    }
+    let external = hash.0.finish_hex();
+    let projection = projection_inputs(package, &root, expected_sources);
+    Some(Inputs {
+        external,
+        projection,
+    })
+}
+
+fn projection_inputs(
+    package: &Package,
+    root: &Path,
+    expected_sources: Option<&str>,
+) -> Option<String> {
+    let mut hash = Fingerprint::new();
+    for name in [
         "terrane-dependencies.lock",
         ".trn/projection-cache.json",
         ".trn/dependencies/Cargo.toml",
         ".trn/dependencies/Cargo.lock",
-        ".trn/dependencies/.cargo/config",
-        ".trn/dependencies/.cargo/config.toml",
         ".trn/dependencies/projection.json",
     ] {
         hash.file(&root.join(name))?;
     }
     if !package.rust_dependencies.is_empty() {
-        let sources =
-            crate::cache_identity::local_rust_sources(&root.join(".trn/dependencies")).ok()?;
+        let current;
+        let sources = if let Some(sources) = expected_sources {
+            sources
+        } else {
+            current =
+                crate::cache_identity::local_rust_sources(&root.join(".trn/dependencies")).ok()?;
+            &current
+        };
         if fs::read(root.join(".trn/dependencies/local-source-identity"))
             .ok()?
             .as_slice()
@@ -118,13 +165,14 @@ pub(super) fn current(package: &Package) -> Option<Inputs> {
         }
         hash.part(sources.as_bytes());
     }
-    Some(Inputs(hash.0.finish_hex()))
+    Some(hash.0.finish_hex())
 }
 
 /// In-memory source content is authoritative, including generated consumer output.
 pub(super) fn key(package: &Package, options: CompilerOptions, inputs: &Inputs) -> Option<String> {
     let mut hash = crate::cache_io::HashWriter::new();
-    hash.part(inputs.0.as_bytes());
+    hash.part(inputs.external.as_bytes());
+    hash.part(inputs.projection.as_deref()?.as_bytes());
     serde_json::to_writer(&mut hash, package).ok()?;
     hash.part(b"package-end");
     serde_json::to_writer(&mut hash, &options).ok()?;

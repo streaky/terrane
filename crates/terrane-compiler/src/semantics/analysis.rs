@@ -760,25 +760,31 @@ fn contains_into_native_call(source: &SourceFile, node: &SyntaxNode) -> bool {
 fn dependency_projection(
     package: &Package,
     runtime_demand: bool,
+    observe: Option<&mut dyn FnMut(&str)>,
 ) -> Result<crate::rust_interop::projection::Projection, SemanticFailure> {
-    crate::rust_interop::projection::resolve(&package.root, &package.rust_dependencies, None)
-        .and_then(|mut projection| {
-            if runtime_demand {
-                crate::rust_interop::projection::core_native::prepare_runtime(
-                    package,
-                    &mut projection,
-                )?;
-            }
-            Ok(projection)
-        })
-        .map_err(|error| {
-            failure(
-                &package.units[0].source,
-                "S2028",
-                error.message,
-                Span::new(package.units[0].source.id(), 0, 0),
-            )
-        })
+    crate::rust_interop::projection::resolve_observing(
+        &package.root,
+        &package.rust_dependencies,
+        None,
+        observe,
+    )
+    .and_then(|mut projection| {
+        if runtime_demand {
+            crate::rust_interop::projection::core_native::prepare_runtime(
+                package,
+                &mut projection,
+            )?;
+        }
+        Ok(projection)
+    })
+    .map_err(|error| {
+        failure(
+            &package.units[0].source,
+            "S2028",
+            error.message,
+            Span::new(package.units[0].source.id(), 0, 0),
+        )
+    })
 }
 
 /// Builds the complete namespace tree, then resolves declarations and imports.
@@ -790,12 +796,19 @@ fn dependency_projection(
 /// # Errors
 /// Returns the first source-oriented lexer, parser, namespace, scope, or import failure.
 pub fn analyze(package: &Package) -> Result<SemanticPackage, SemanticFailure> {
+    analyze_observing_projection(package, None)
+}
+
+pub(crate) fn analyze_observing_projection(
+    package: &Package,
+    observe: Option<&mut dyn FnMut(&str)>,
+) -> Result<SemanticPackage, SemanticFailure> {
     let units = parse_authored_units(package)?;
     let stage = crate::compilation_progress::start(
         "resolving dependency projection",
         package.root.display(),
     );
-    let projection = dependency_projection(package, native_runtime_demand(&units)?)?;
+    let projection = dependency_projection(package, native_runtime_demand(&units)?, observe)?;
     stage.finish();
     analyze_parsed_with_projection(package, projection, units, true, false)
 }
@@ -803,8 +816,15 @@ pub fn analyze(package: &Package) -> Result<SemanticPackage, SemanticFailure> {
 /// Prepares canonical declared signatures and metadata before generated bodies exist.
 /// The completed program always passes through the full analysis afterward.
 pub(crate) fn analyze_declarations(package: &Package) -> Result<SemanticPackage, SemanticFailure> {
+    analyze_declarations_observing_projection(package, None)
+}
+
+pub(crate) fn analyze_declarations_observing_projection(
+    package: &Package,
+    observe: Option<&mut dyn FnMut(&str)>,
+) -> Result<SemanticPackage, SemanticFailure> {
     let units = parse_authored_units(package)?;
-    let projection = dependency_projection(package, native_runtime_demand(&units)?)?;
+    let projection = dependency_projection(package, native_runtime_demand(&units)?, observe)?;
     analyze_parsed_with_projection(package, projection, units, true, true)
 }
 

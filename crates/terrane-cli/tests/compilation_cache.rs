@@ -339,9 +339,25 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
         &workspace.join("tests/conformance/run/projected-native-alias-identity"),
         &package.0,
     );
+    let manifest = package.0.join("package.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap();
+    text.push_str("\n[consumers.warm]\ncommand = 'python3'\nargs = ['consumer.py']\ndeclarations = ['/app::main']\n");
+    fs::write(&manifest, text).unwrap();
+    fs::write(
+        package.0.join("consumer.py"),
+        r#"import json, pathlib, sys
+json.load(sys.stdin)
+with pathlib.Path("consumer-executions").open("a") as log:
+    log.write("executed\n")
+source = "namespace generated/warm\npublic function value int;\n  return 42\n"
+json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": source}], "diagnostics": []}, sys.stdout)
+"#,
+    )
+    .unwrap();
     let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     assert_eq!(package.output(), expected);
     assert_eq!(package.output(), expected);
+    let declarations_stamp = package.mark_cache("declarations");
     let compilation_stamp = package.mark_cache("compilation");
     let warm = package.build();
     assert!(
@@ -350,6 +366,11 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
         String::from_utf8_lossy(&warm.stderr)
     );
     assert_eq!(package.cache_stamp("compilation"), compilation_stamp);
+    assert_eq!(package.cache_stamp("declarations"), declarations_stamp);
+    assert_eq!(
+        fs::read_to_string(package.0.join("consumer-executions")).unwrap(),
+        "executed\nexecuted\nexecuted\n"
+    );
     let main = package.0.join("src/main.trn");
     let authored = fs::read_to_string(&main).unwrap();
     fs::write(
@@ -369,8 +390,29 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
         .0
         .join("fixture-registry/terrane-native-alias-owner-0.1.0/src/lib.rs");
     let source = fs::read_to_string(&owner).unwrap();
+    let old_declarations = package.mark_cache("declarations");
+    let old_compilation = package.mark_cache("compilation");
     fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
     assert_eq!(package.output(), expected.replace("19\n", "39\n"));
+    assert_ne!(package.cache_stamp("declarations"), old_declarations);
+    assert_ne!(package.cache_stamp("compilation"), old_compilation);
+    // The build that observed the Rust edit must publish both fresh snapshots.
+    // Its very first unchanged successor must reuse them and still run the generator.
+    let declarations_stamp = package.mark_cache("declarations");
+    let compilation_stamp = package.mark_cache("compilation");
+    let executions = fs::read_to_string(package.0.join("consumer-executions")).unwrap();
+    let first_unchanged = package.build();
+    assert!(
+        first_unchanged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first_unchanged.stderr)
+    );
+    assert_eq!(package.cache_stamp("declarations"), declarations_stamp);
+    assert_eq!(package.cache_stamp("compilation"), compilation_stamp);
+    assert_eq!(
+        fs::read_to_string(package.0.join("consumer-executions")).unwrap(),
+        format!("{executions}executed\n")
+    );
     fs::write(
         &owner,
         source.replace(

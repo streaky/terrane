@@ -658,16 +658,15 @@ pub(super) fn project_external_provided_trait_methods(
         .map(|_| std::cell::OnceCell::new())
         .collect::<Vec<_>>();
     for (dependency_index, (dependency, document, _)) in rustdocs.iter().enumerate() {
-        let mut paths = document.paths.clone();
-        for summary in paths.values_mut() {
-            if let Some(public_path) =
-                canonical_public_paths[dependency_index].get(&summary.path.join("::"))
-            {
-                summary.path = public_path.split("::").map(str::to_owned).collect();
-            }
-        }
+        let paths = std::cell::OnceCell::new();
         let mut recovered_declines = BTreeSet::new();
         let mut additions = Vec::new();
+        let ProjectedDependency {
+            items, declined, ..
+        } = &mut projected[dependency_index];
+        let owner_items = std::cell::OnceCell::new();
+        // Match the first projected item for each constructor, as the linear scan did.
+        let item_paths = std::cell::OnceCell::new();
         for item in document.index.values() {
             let ItemEnum::Impl(implementation) = &item.inner else {
                 continue;
@@ -676,6 +675,14 @@ pub(super) fn project_external_provided_trait_methods(
                 continue;
             };
             let Some(trait_summary) = document.paths.get(&trait_reference.id) else {
+                continue;
+            };
+            if trait_summary.crate_id == 0 || !include_defaults && implementation.items.is_empty() {
+                continue;
+            }
+            let trait_path = trait_summary.path.join("::");
+            let Some(Some((trait_dependency_index, trait_id))) = traits.get(&trait_path).copied()
+            else {
                 continue;
             };
             let explicit_method_names = implementation
@@ -688,17 +695,11 @@ pub(super) fn project_external_provided_trait_methods(
                         .flatten()
                 })
                 .collect::<BTreeSet<_>>();
-            if trait_summary.crate_id == 0
-                || implementation.provided_trait_methods.is_empty()
-                    && explicit_method_names.is_empty()
+            if explicit_method_names.is_empty()
+                && (!include_defaults || implementation.provided_trait_methods.is_empty())
             {
                 continue;
             }
-            let trait_path = trait_summary.path.join("::");
-            let Some(Some((trait_dependency_index, trait_id))) = traits.get(&trait_path).copied()
-            else {
-                continue;
-            };
             let (_, trait_document, trait_public_paths) = &rustdocs[trait_dependency_index];
             let ItemEnum::Trait(trait_declaration) = &trait_document.index[&trait_id].inner else {
                 unreachable!("trait index only contains defining traits");
@@ -712,10 +713,20 @@ pub(super) fn project_external_provided_trait_methods(
                     );
                 }
             }
+            let paths = paths.get_or_init(|| {
+                let aliases = &canonical_public_paths[dependency_index];
+                let mut paths = document.paths.clone();
+                for summary in paths.values_mut() {
+                    if let Some(public_path) = aliases.get(&summary.path.join("::")) {
+                        summary.path = public_path.split("::").map(str::to_owned).collect();
+                    }
+                }
+                paths
+            });
             let Ok(mut owner) = project_type(
                 &implementation.for_,
                 &document.index,
-                &paths,
+                paths,
                 &implementation_generics,
             ) else {
                 continue;
@@ -726,11 +737,18 @@ pub(super) fn project_external_provided_trait_methods(
             let owner_constructor = crate::rust_ir::rust_type_constructor(rust_path)
                 .unwrap_or_else(|| rust_path.clone());
             let owner_constructor = super::extern_rust_path(dependency, &owner_constructor);
-            let Some(owner_item) = projected[dependency_index].items.iter().find(|item| {
-                crate::rust_ir::rust_type_constructor(&item.rust_path)
-                    .as_deref()
-                    .is_some_and(|constructor| constructor == owner_constructor)
-            }) else {
+            let owner_items = owner_items.get_or_init(|| {
+                let mut index = HashMap::new();
+                for item in &*items {
+                    if let Some(constructor) =
+                        crate::rust_ir::rust_type_constructor(&item.rust_path)
+                    {
+                        index.entry(constructor).or_insert(item);
+                    }
+                }
+                index
+            });
+            let Some(owner_item) = owner_items.get(&owner_constructor) else {
                 continue;
             };
             if let ProjectedType::Foreign {
@@ -741,11 +759,9 @@ pub(super) fn project_external_provided_trait_methods(
             } = &mut owner
             {
                 name.clone_from(&owner_item.name);
-                let base = crate::rust_ir::rust_type_constructor(&owner_item.rust_path)
-                    .unwrap_or_else(|| owner_item.rust_path.clone());
                 let arguments = rust_path.find('<').map_or("", |start| &rust_path[start..]);
-                base_rust_path.clone_from(&base);
-                *rust_path = format!("{base}{arguments}");
+                base_rust_path.clone_from(&owner_constructor);
+                *rust_path = format!("{owner_constructor}{arguments}");
             }
             let ProjectedType::Foreign { rust_path, .. } = &owner else {
                 unreachable!("native impl owner remains a foreign type");
@@ -764,7 +780,7 @@ pub(super) fn project_external_provided_trait_methods(
                 ))
             {
                 if let Ok(projected_type) =
-                    project_type(argument, &document.index, &paths, &supplied)
+                    project_type(argument, &document.index, paths, &supplied)
                 {
                     supplied.insert(parameter.name.clone(), projected_type);
                 }
@@ -781,8 +797,7 @@ pub(super) fn project_external_provided_trait_methods(
                 else {
                     continue;
                 };
-                if let Ok(projected_type) = project_type(type_, &document.index, &paths, &supplied)
-                {
+                if let Ok(projected_type) = project_type(type_, &document.index, paths, &supplied) {
                     supplied.insert(format!("Self::{name}"), projected_type);
                 }
             }
@@ -792,7 +807,7 @@ pub(super) fn project_external_provided_trait_methods(
             );
             let namespace = owner_namespace;
             let rendered_trait =
-                render_resolved_path(trait_reference, &document.index, &paths, &supplied).ok();
+                render_resolved_path(trait_reference, &document.index, paths, &supplied).ok();
             let trait_arguments = rendered_trait
                 .as_deref()
                 .and_then(|path| path.find('<').map(|start| &path[start..]))
@@ -835,20 +850,21 @@ pub(super) fn project_external_provided_trait_methods(
                 let method_rust_path =
                     format!("<{owner_rust_path} as {public_trait_path}>::{method_name}");
                 if is_explicit
-                    && projected[dependency_index]
-                        .items
-                        .iter()
-                        .any(|item| item.rust_path == method_rust_path)
+                    && item_paths
+                        .get_or_init(|| {
+                            items
+                                .iter()
+                                .map(|item| item.rust_path.as_str())
+                                .collect::<std::collections::HashSet<_>>()
+                        })
+                        .contains(method_rust_path.as_str())
                 {
                     continue;
                 }
                 let failed_item_path =
                     is_explicit.then(|| format!("{}::{method_name}", owner_item.rust_path));
                 if failed_item_path.as_ref().is_some_and(|path| {
-                    !projected[dependency_index]
-                        .declined
-                        .iter()
-                        .any(|declined| declined.rust_path == *path)
+                    !declined.iter().any(|declined| declined.rust_path == *path)
                 }) {
                     continue;
                 }
@@ -865,7 +881,7 @@ pub(super) fn project_external_provided_trait_methods(
                 })
                 else {
                     if !is_explicit {
-                        projected[dependency_index].declined.push(DeclinedItem {
+                        declined.push(DeclinedItem {
                             rust_path: method_rust_path,
                             reason: "provided trait method declaration is unavailable".to_owned(),
                         });
@@ -899,7 +915,7 @@ pub(super) fn project_external_provided_trait_methods(
                     Ok(method) => method,
                     Err(reason) => {
                         if !is_explicit {
-                            projected[dependency_index].declined.push(DeclinedItem {
+                            declined.push(DeclinedItem {
                                 rust_path: method_rust_path,
                                 reason,
                             });
@@ -939,15 +955,11 @@ pub(super) fn project_external_provided_trait_methods(
                 });
             }
         }
+        drop(owner_items);
+        drop(item_paths);
         // Don't consume a decline before every candidate has had a chance to
         // enter collision resolution.
-        projected[dependency_index]
-            .declined
-            .retain(|decline| !recovered_declines.contains(&decline.rust_path));
-        merge_projected_trait_operations(
-            &mut projected[dependency_index].items,
-            &mut projected[dependency_index].declined,
-            additions,
-        );
+        declined.retain(|decline| !recovered_declines.contains(&decline.rust_path));
+        merge_projected_trait_operations(items, declined, additions);
     }
 }
