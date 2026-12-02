@@ -162,10 +162,10 @@ pub(super) fn load(root: &Path, consumer: &str, tool_identity: &str) -> Offers {
 }
 
 pub(super) fn encode(tool_identity: String, entries: BTreeMap<String, Entry>) -> Option<Vec<u8>> {
+    const PREFIX: &[u8] = b"{\"checksum\":\"";
     if entries.is_empty() {
         return None;
     }
-    const PREFIX: &[u8] = b"{\"checksum\":\"";
     let mut bounded = LimitedBytes::new(MAX_MANIFEST);
     bounded.write_all(PREFIX).ok()?;
     bounded.write_all(&[b'0'; 64]).ok()?;

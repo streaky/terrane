@@ -42,23 +42,29 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) {
     if let Some(parent) = path.parent()
         && fs::create_dir_all(parent).is_ok()
     {
-        let _ = atomic_replace(path, bytes);
+        let _ = atomic_replace(path, parent, bytes);
     }
 }
 
-/// Atomically replace a file whose parent has already been prepared by the caller.
-pub(crate) fn atomic_replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path.parent().expect("atomic replacement has a parent");
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temp = parent.join(format!(
-        ".{name}-{}-{}.tmp",
-        std::process::id(),
-        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-    ));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)?;
+/// Atomically replace a file using a prepared staging directory on the same filesystem.
+pub(crate) fn atomic_replace(path: &Path, staging: &Path, bytes: &[u8]) -> io::Result<()> {
+    let (temp, mut file) = loop {
+        let temp = staging.join(format!(
+            ".trn-{}-{}.tmp",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(file) => break (temp, file),
+            // A crashed process with a recycled PID may have left this name behind.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    };
     let written = file.write_all(bytes);
     drop(file);
     let result = written.and_then(|()| fs::rename(&temp, path));

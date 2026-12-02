@@ -148,7 +148,7 @@ pub(crate) fn prepare_generated_sources(
     declarations: &[crate::semantics::DeclarationMetadata],
     context: PreparationContext,
 ) -> Result<Package, crate::CompilationFailure> {
-    let (sources, manifests) = run(package, declarations, context)?;
+    let (sources, manifests) = run(package, declarations, context, MAX_INPUT)?;
     let mut expanded = package.clone();
     add_generated_sources(&mut expanded, sources, manifests, context)?;
     Ok(expanded)
@@ -158,6 +158,7 @@ fn run(
     package: &Package,
     declarations: &[crate::semantics::DeclarationMetadata],
     context: PreparationContext,
+    input_limit: usize,
 ) -> Result<(SourceBodies, Manifests), crate::CompilationFailure> {
     let fallback = fallback_span(package);
     let mut generated = Vec::new();
@@ -195,6 +196,7 @@ fn run(
             &available,
             fallback,
             Some(&mut preparation),
+            input_limit,
         )?;
         let progress =
             crate::compilation_progress::start("preparing declaration consumer", &config.name);
@@ -264,6 +266,7 @@ fn consumer_input(
     available: &std::collections::BTreeMap<String, crate::semantics::DeclarationMetadata>,
     fallback: Span,
     preparation: Option<&mut ConsumerPreparation>,
+    input_limit: usize,
 ) -> Result<Vec<u8>, crate::CompilationFailure> {
     let mut selected = std::collections::BTreeSet::new();
     let declarations = config
@@ -293,7 +296,7 @@ fn consumer_input(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let serialize = |preparation: Option<&ConsumerPreparation>| {
-        let mut output = reuse::LimitedBytes::new(MAX_INPUT);
+        let mut output = reuse::LimitedBytes::new(input_limit);
         serde_json::to_writer(
             &mut output,
             &ConsumerInput {
@@ -935,22 +938,7 @@ fn generated_directory(
     path: &std::path::Path,
     create: bool,
 ) -> Result<bool, crate::CompilationFailure> {
-    (|| {
-        if reuse::owned_directory(path)? {
-            return Ok(true);
-        }
-        if !create {
-            return Ok(false);
-        }
-        match fs::create_dir(path) {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                reuse::owned_directory(path)
-            }
-            Err(error) => Err(error),
-        }
-    })()
-    .map_err(|error| {
+    prepare_generated_directory(path, create).map_err(|error| {
         failure(
             package,
             fallback_span(package),
@@ -960,6 +948,22 @@ fn generated_directory(
             ),
         )
     })
+}
+
+fn prepare_generated_directory(path: &std::path::Path, create: bool) -> std::io::Result<bool> {
+    if reuse::owned_directory(path)? {
+        return Ok(true);
+    }
+    if !create {
+        return Ok(false);
+    }
+    match fs::create_dir(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            reuse::owned_directory(path)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn reconcile_generated_sources(
@@ -977,8 +981,13 @@ fn add_generated_sources(
     manifests: Manifests,
     context: PreparationContext,
 ) -> Result<(), crate::CompilationFailure> {
-    let canonical_root = if context.persist {
-        generated_root(package, true)?
+    let publication = if context.persist {
+        generated_root(package, true)?.map(|root| {
+            // Keep incomplete writes outside the inventory. Reconciliation
+            // cannot distinguish active temporary files from abandoned ones.
+            let staging = root.with_file_name("generated-staging");
+            (root, staging)
+        })
     } else {
         None
     };
@@ -1003,7 +1012,7 @@ fn add_generated_sources(
             source_identity,
         );
         let absolute_path = package.root.join(&relative_path);
-        if let Some(canonical_root) = &canonical_root {
+        if let Some((canonical_root, staging)) = &publication {
             let directory = canonical_root.join(consumer);
             generated_directory(package, &directory, true)?;
             let target = reuse::source_path(&directory, source_identity);
@@ -1017,7 +1026,16 @@ fn add_generated_sources(
                     ),
                 ));
             }
-            persist_generated_file(package, &target, text.as_bytes())?;
+            persist_generated_file(&target, staging, text.as_bytes()).map_err(|error| {
+                failure(
+                    package,
+                    fallback_span(package),
+                    format!(
+                        "cannot persist generated file `{}`: {error}",
+                        target.display()
+                    ),
+                )
+            })?;
             expected.insert(relative_path.clone());
         }
         let id = package.next_source_id();
@@ -1029,7 +1047,7 @@ fn add_generated_sources(
             role: SourceRole::Production,
         });
     }
-    if let Some(canonical_root) = canonical_root {
+    if let Some((canonical_root, staging)) = publication {
         for consumer in manifests.keys() {
             expected.insert(
                 std::path::Path::new(".trn/generated")
@@ -1041,12 +1059,11 @@ fn add_generated_sources(
         // A reader must never see a new manifest referring to unpublished files.
         for (consumer, bytes) in manifests {
             let directory = canonical_root.join(consumer);
-            if generated_directory(package, &directory, false)? {
+            if reuse::owned_directory(&directory).unwrap_or(false) {
+                // The manifest is optional. Rename replaces a symlink, not
+                // its referent, and fails harmlessly for a directory.
                 let target = directory.join(reuse::MANIFEST_NAME);
-                // A stray directory is not a reuse manifest and is never replaced.
-                if !fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_dir()) {
-                    persist_generated_file(package, &target, &bytes)?;
-                }
+                let _ = persist_generated_file(&target, &staging, &bytes);
             }
         }
     }
@@ -1054,21 +1071,13 @@ fn add_generated_sources(
 }
 
 fn persist_generated_file(
-    package: &Package,
     path: &std::path::Path,
+    staging: &std::path::Path,
     bytes: &[u8],
-) -> Result<(), crate::CompilationFailure> {
+) -> std::io::Result<()> {
     if !reuse::regular_matches(path, bytes) {
-        crate::cache_io::atomic_replace(path, bytes).map_err(|error| {
-            failure(
-                package,
-                fallback_span(package),
-                format!(
-                    "cannot persist generated file `{}`: {error}",
-                    path.display()
-                ),
-            )
-        })?;
+        prepare_generated_directory(staging, true)?;
+        crate::cache_io::atomic_replace(path, staging, bytes)?;
     }
     Ok(())
 }
@@ -1117,6 +1126,12 @@ fn visit_generated_directory(
         })?;
         let path = entry.path();
         let child_relative = relative.join(entry.file_name());
+        if relative.components().count() == 3 && entry.file_name() == reuse::MANIFEST_NAME {
+            // Treat the optional manifest as an opaque leaf. A foreign
+            // directory here may contain user files and is never traversed.
+            empty &= !expected.contains(&child_relative) && remove_stale_manifest(&path);
+            continue;
+        }
         let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
             failure(
                 package,
@@ -1128,9 +1143,7 @@ fn visit_generated_directory(
             )
         })?;
         let kind = metadata.file_type();
-        let is_manifest =
-            relative.components().count() == 3 && entry.file_name() == reuse::MANIFEST_NAME;
-        if kind.is_symlink() && !is_manifest {
+        if kind.is_symlink() {
             empty = false;
         } else if kind.is_dir() {
             let canonical = std::fs::canonicalize(&path).map_err(|error| {
@@ -1167,9 +1180,7 @@ fn visit_generated_directory(
             } else {
                 empty = false;
             }
-        } else if is_manifest
-            || (kind.is_file() && path.extension().is_some_and(|extension| extension == "trn"))
-        {
+        } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "trn") {
             if expected.contains(&child_relative) {
                 empty = false;
             } else {
@@ -1189,6 +1200,16 @@ fn visit_generated_directory(
         }
     }
     Ok(empty)
+}
+
+fn remove_stale_manifest(path: &std::path::Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() || metadata.file_type().is_symlink() => {
+            !fs::remove_file(path).is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound)
+        }
+        Ok(_) => false,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 fn failure(package: &Package, span: Span, message: String) -> crate::CompilationFailure {
@@ -1275,7 +1296,15 @@ mod tests {
             prepare_declarations(&package, &declarations, &config, fallback_span(&package))
                 .expect("unselected identity collisions do not enter the request");
         let request: serde_json::Value = serde_json::from_slice(
-            &consumer_input(&package, &config, &available, fallback_span(&package), None).unwrap(),
+            &consumer_input(
+                &package,
+                &config,
+                &available,
+                fallback_span(&package),
+                None,
+                MAX_INPUT,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -1600,9 +1629,7 @@ printf '{"format":1,"generated_sources":[%s],"diagnostics":[]}\n' "$entry"
 
         fs::remove_file(&output).unwrap();
         fs::write(root.join("force-reuse"), "").unwrap();
-        let error = build(&package, true)
-            .err()
-            .expect("unoffered reuse is invalid");
+        let error = build(&package, true).expect_err("unoffered reuse is invalid");
         assert!(
             error.diagnostics[0]
                 .message
@@ -1623,6 +1650,58 @@ printf '{"format":1,"generated_sources":[%s],"diagnostics":[]}\n' "$entry"
         reconcile_generated_sources(&package).unwrap();
         assert!(!manifest.exists());
         assert!(!output.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn oversized_reuse_offers_are_dropped_and_cannot_be_requested() {
+        const INPUT_LIMIT: usize = 4096;
+        let (mut package, root) = temporary_package();
+        let script = r#"
+cat > request.json || exit 1
+if [ -e reuse ]; then
+    printf '%s\n' '{"format":1,"generated_sources":[{"identity":"answer","reuse":true}],"diagnostics":[]}'
+else
+    printf '{"format":1,"generated_sources":[{"identity":"answer","source":"namespace generated\\npublic constant answer = 41\\n","cache_metadata":{"padding":"%08192d"}}],"diagnostics":[]}\n' 0
+fi
+"#;
+        package
+            .consumer_configs
+            .push(crate::package::ConsumerConfig {
+                name: "codec".to_owned(),
+                executable: crate::package::ConsumerExecutable::Command {
+                    executable: "/bin/sh".into(),
+                    arguments: vec!["-c".to_owned(), script.to_owned()],
+                },
+                declarations: Vec::new(),
+                interfaces: Vec::new(),
+            });
+        prepare_generated_sources(&package, &[], PreparationContext { persist: true }).unwrap();
+        fs::write(root.join("reuse"), "").unwrap();
+
+        let context = PreparationContext { persist: false };
+        run(&package, &[], context, MAX_INPUT).expect("the cached output is reusable");
+        let request = fs::read(root.join("request.json")).unwrap();
+        assert!(request.len() > INPUT_LIMIT);
+        let request: serde_json::Value = serde_json::from_slice(&request).unwrap();
+        assert!(request["preparation"]["reusable_sources"]["answer"].is_object());
+
+        let error = run(&package, &[], context, INPUT_LIMIT)
+            .expect_err("reuse was requested after its offer was dropped");
+        assert_eq!(error.diagnostics[0].code.as_ref(), "S2060");
+        assert!(
+            error.diagnostics[0]
+                .message
+                .contains("unoffered generated source `answer`")
+        );
+        let request = fs::read(root.join("request.json")).unwrap();
+        assert!(request.len() <= INPUT_LIMIT);
+        let request: serde_json::Value = serde_json::from_slice(&request).unwrap();
+        assert_eq!(
+            request["preparation"]["reusable_sources"],
+            serde_json::json!({})
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1648,6 +1727,119 @@ printf '{"format":1,"generated_sources":[%s],"diagnostics":[]}\n' "$entry"
             fs::read_to_string(directory.join("answer.trn")).unwrap(),
             "new answer",
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn publication_staging_failure_is_fatal_only_for_changed_sources() {
+        let (mut package, root) = temporary_package();
+        let output = root.join(".trn/generated/codec/answer.trn");
+        let staging = root.join(".trn/generated-staging");
+        fs::create_dir_all(output.parent().unwrap()).unwrap();
+        fs::write(&output, "published").unwrap();
+        fs::write(&staging, "user data").unwrap();
+
+        let mut publish = |source: &str| {
+            add_generated_sources(
+                &mut package,
+                vec![("codec::answer".to_owned(), source.to_owned())],
+                Manifests::from([("codec".to_owned(), b"new manifest".to_vec())]),
+                PreparationContext { persist: true },
+            )
+        };
+        publish("published").unwrap();
+        assert!(!output.with_file_name(reuse::MANIFEST_NAME).exists());
+        let error = publish("changed").unwrap_err();
+        assert!(
+            error.diagnostics[0]
+                .message
+                .contains("cannot persist generated file")
+        );
+        assert_eq!(fs::read_to_string(&output).unwrap(), "published");
+        assert_eq!(fs::read_to_string(&staging).unwrap(), "user data");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reuse_manifest_symlink_is_replaced_or_removed_without_following() {
+        let (mut package, root) = temporary_package();
+        let directory = root.join(".trn/generated/codec");
+        let manifest = directory.join(reuse::MANIFEST_NAME);
+        let outside = root.join("user.json");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(&outside, "user data").unwrap();
+        std::os::unix::fs::symlink(&outside, &manifest).unwrap();
+
+        add_generated_sources(
+            &mut package,
+            vec![("codec::answer".to_owned(), "answer".to_owned())],
+            Manifests::from([("codec".to_owned(), b"new manifest".to_vec())]),
+            PreparationContext { persist: true },
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(&manifest).unwrap().is_file());
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), "new manifest");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "user data");
+
+        fs::remove_file(&manifest).unwrap();
+        let missing = root.join("absent.json");
+        std::os::unix::fs::symlink(&missing, &manifest).unwrap();
+        reconcile_generated_sources(&package).unwrap();
+        assert!(!directory.exists());
+        assert!(!missing.exists());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "user data");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reuse_manifest_directory_is_preserved_during_publication_and_cleanup() {
+        let (mut package, root) = temporary_package();
+        let directory = root.join(".trn/generated/codec");
+        let manifest = directory.join(reuse::MANIFEST_NAME);
+        let user_file = manifest.join("keep.trn");
+        let output = directory.join("answer.trn");
+        fs::create_dir_all(&manifest).unwrap();
+        fs::write(&user_file, "user data").unwrap();
+
+        add_generated_sources(
+            &mut package,
+            vec![("codec::answer".to_owned(), "answer".to_owned())],
+            Manifests::from([("codec".to_owned(), b"new manifest".to_vec())]),
+            PreparationContext { persist: true },
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&output).unwrap(), "answer");
+        assert_eq!(fs::read_to_string(&user_file).unwrap(), "user data");
+
+        reconcile_generated_sources(&package).unwrap();
+        assert!(!output.exists());
+        assert_eq!(fs::read_to_string(&user_file).unwrap(), "user data");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn generated_inventory_prunes_retired_consumers_without_touching_staging() {
+        let (mut package, root) = temporary_package();
+        let generated = root.join(".trn/generated");
+        let staging = root.join(".trn/generated-staging");
+        add_generated_sources(
+            &mut package,
+            vec![("codec::answer".to_owned(), "answer".to_owned())],
+            Manifests::new(),
+            PreparationContext { persist: true },
+        )
+        .unwrap();
+        let staged = staging.join(".trn-1-0.tmp");
+        let user_file = generated.join("notes/.answer.trn-1-0.tmp");
+        fs::write(&staged, "unpublished data").unwrap();
+        fs::create_dir_all(user_file.parent().unwrap()).unwrap();
+        fs::write(&user_file, "user data").unwrap();
+
+        reconcile_generated_sources(&package).unwrap();
+        assert!(!generated.join("codec").exists());
+        assert_eq!(fs::read_to_string(&staged).unwrap(), "unpublished data");
+        assert_eq!(fs::read_to_string(&user_file).unwrap(), "user data");
         fs::remove_dir_all(root).unwrap();
     }
 
