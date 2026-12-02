@@ -1706,7 +1706,7 @@ fi
     }
 
     #[test]
-    fn verified_reuse_manifest_is_published_only_after_generated_sources() {
+    fn manifest_publication_follows_source_publication() {
         let (mut package, root) = temporary_package();
         let directory = root.join(".trn/generated/codec");
         let manifest = directory.join(reuse::MANIFEST_NAME);
@@ -1762,7 +1762,7 @@ fi
 
     #[cfg(unix)]
     #[test]
-    fn reuse_manifest_symlink_is_replaced_or_removed_without_following() {
+    fn manifest_symlink_is_replaced_or_unlinked() {
         let (mut package, root) = temporary_package();
         let directory = root.join(".trn/generated/codec");
         let manifest = directory.join(reuse::MANIFEST_NAME);
@@ -1793,7 +1793,7 @@ fi
     }
 
     #[test]
-    fn reuse_manifest_directory_is_preserved_during_publication_and_cleanup() {
+    fn publication_and_cleanup_preserve_manifest_directories() {
         let (mut package, root) = temporary_package();
         let directory = root.join(".trn/generated/codec");
         let manifest = directory.join(reuse::MANIFEST_NAME);
@@ -1819,7 +1819,7 @@ fi
     }
 
     #[test]
-    fn generated_inventory_prunes_retired_consumers_without_touching_staging() {
+    fn pruning_retired_consumers_preserves_staging() {
         let (mut package, root) = temporary_package();
         let generated = root.join(".trn/generated");
         let staging = root.join(".trn/generated-staging");
