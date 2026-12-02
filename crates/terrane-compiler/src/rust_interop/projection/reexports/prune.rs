@@ -1,10 +1,15 @@
 use super::*;
 
 fn scratch(case: &str) -> impl std::ops::Deref<Target = PathBuf> {
-    let path = std::env::temp_dir().join(format!(
-        "terrane-rustdoc-prune-{case}-{}",
-        std::process::id()
-    ));
+    // The contained Cargo process cannot see sibling packages under /tmp.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .canonicalize()
+        .unwrap()
+        .join(format!(
+            "terrane-rustdoc-prune-{case}-{}",
+            std::process::id()
+        ));
     fs::create_dir(&path).unwrap();
     std::mem::DropGuard::new(path, |path| {
         let _ = fs::remove_dir_all(path);
@@ -117,7 +122,7 @@ fn prunes_only_on_local_success() {
     assert!(obsolete.is_file());
     assert!(retained.is_file());
 
-    fs::write(&source, "pub fn value() -> u32 { invalid_name() }\n").unwrap();
+    fs::write(&source, "pub fn value() -> MissingReturnType { loop {} }\n").unwrap();
     resolve(&root, &dependencies, None).unwrap_err();
     assert!(obsolete.is_file());
     assert!(retained.is_file());
