@@ -598,10 +598,7 @@ pub fn prepare_package_for_tooling(
         })?;
     let declarations = semantic.declarations().cloned().collect::<Vec<_>>();
     let context = crate::consumers::PreparationContext { persist: false };
-    let generated = crate::consumers::run(package, &declarations, context)?;
-    let mut expanded = package.clone();
-    crate::consumers::add_generated_sources(&mut expanded, generated, context)?;
-    Ok(Some(expanded))
+    crate::consumers::prepare_generated_sources(package, &declarations, context).map(Some)
 }
 
 /// Rebase only on native inputs observed by the successful resolver, before
@@ -668,12 +665,7 @@ fn prepare_package_for_analysis(
     // Publish successful declaration analysis after every consumer outcome, but only
     // when the resolved inputs remain unchanged through analysis and execution.
     let context = crate::consumers::PreparationContext { persist: true };
-    let result = (|| {
-        let generated = crate::consumers::run(package, &declarations, context)?;
-        let mut expanded = package.clone();
-        crate::consumers::add_generated_sources(&mut expanded, generated, context)?;
-        Ok(expanded)
-    })();
+    let result = crate::consumers::prepare_generated_sources(package, &declarations, context);
     let inputs = inputs.filter(|before| cache::current(package).as_ref() == Some(before));
     if !reused_declarations
         && let Some(key) = inputs

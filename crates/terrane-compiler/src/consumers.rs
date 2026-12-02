@@ -1,10 +1,18 @@
+use std::collections::BTreeMap;
+use std::fs;
 use std::io::{Read as _, Write as _};
 use std::process::{Command, Stdio};
 
 use crate::{Package, SourceFile, SourceRole, source::Span};
 
+mod reuse;
+
 const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const MAX_INPUT: usize = 16 * 1024 * 1024;
+const PROTOCOL_FORMAT: u32 = 1;
+
+type Manifests = BTreeMap<String, Vec<u8>>;
+type SourceBodies = Vec<(String, String)>;
 
 type DeclarationMap = std::collections::BTreeMap<String, crate::semantics::DeclarationMetadata>;
 type ExternalSources = std::collections::BTreeMap<u32, (std::path::PathBuf, usize)>;
@@ -19,15 +27,16 @@ pub(crate) struct PreparationContext {
 struct ConsumerInput<'a> {
     format: u32,
     package: &'a str,
-    declarations: Vec<&'a crate::semantics::DeclarationMetadata>,
+    declarations: &'a [&'a crate::semantics::DeclarationMetadata],
     #[serde(skip_serializing_if = "Option::is_none")]
-    preparation: Option<ConsumerPreparation>,
+    preparation: Option<&'a ConsumerPreparation>,
 }
 
 #[derive(serde::Serialize)]
 struct ConsumerPreparation {
     state_directory: std::path::PathBuf,
     tool_identity: String,
+    reusable_sources: BTreeMap<String, reuse::Metadata>,
 }
 
 #[derive(serde::Deserialize)]
@@ -38,11 +47,93 @@ struct ConsumerOutput {
     diagnostics: Vec<ConsumerDiagnostic>,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GeneratedSource {
-    identity: String,
-    source: String,
+enum GeneratedSource {
+    Body {
+        identity: String,
+        source: String,
+        cache_metadata: Option<reuse::Metadata>,
+    },
+    Reuse {
+        identity: String,
+    },
+}
+
+impl<'de> serde::Deserialize<'de> for GeneratedSource {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            identity: String,
+            #[serde(default, deserialize_with = "present")]
+            source: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            cache_metadata: Option<reuse::Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            reuse: Option<bool>,
+        }
+
+        // `null` is not a valid payload and must not be treated as an omitted field.
+        fn present<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
+            deserializer: D,
+        ) -> Result<Option<T>, D::Error> {
+            T::deserialize(deserializer).map(Some)
+        }
+
+        let fields = <Fields as serde::Deserialize>::deserialize(deserializer)?;
+        let identity = fields.identity;
+        match (fields.source, fields.cache_metadata, fields.reuse) {
+            (Some(source), cache_metadata, None) => Ok(Self::Body {
+                identity,
+                source,
+                cache_metadata,
+            }),
+            (None, None, Some(true)) => Ok(Self::Reuse { identity }),
+            _ => Err(serde::de::Error::custom(
+                "generated source must supply source with optional cache_metadata, or reuse: true",
+            )),
+        }
+    }
+}
+
+impl GeneratedSource {
+    fn identity(&self) -> &str {
+        match self {
+            Self::Body { identity, .. } | Self::Reuse { identity, .. } => identity,
+        }
+    }
+
+    fn resolve(
+        self,
+        preparation: &mut ConsumerPreparation,
+        bodies: &mut BTreeMap<String, reuse::OfferedBody>,
+        persist: bool,
+    ) -> Result<(String, String, Option<reuse::Entry>), String> {
+        match self {
+            Self::Body {
+                identity,
+                source,
+                cache_metadata,
+            } => {
+                let entry = if persist {
+                    cache_metadata.map(|metadata| reuse::Entry::new(&source, metadata))
+                } else {
+                    None
+                };
+                Ok((identity, source, entry))
+            }
+            Self::Reuse { identity } => {
+                let selected = preparation
+                    .reusable_sources
+                    .remove(&identity)
+                    .zip(bodies.remove(&identity));
+                let Some((metadata, body)) = selected else {
+                    return Err(identity);
+                };
+                let (text, entry) = body.into_source(metadata);
+                Ok((identity, text, Some(entry)))
+            }
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -52,13 +143,25 @@ struct ConsumerDiagnostic {
     message: String,
 }
 
-pub(crate) fn run(
+pub(crate) fn prepare_generated_sources(
     package: &Package,
     declarations: &[crate::semantics::DeclarationMetadata],
     context: PreparationContext,
-) -> Result<Vec<(String, String)>, crate::CompilationFailure> {
+) -> Result<Package, crate::CompilationFailure> {
+    let (sources, manifests) = run(package, declarations, context)?;
+    let mut expanded = package.clone();
+    add_generated_sources(&mut expanded, sources, manifests, context)?;
+    Ok(expanded)
+}
+
+fn run(
+    package: &Package,
+    declarations: &[crate::semantics::DeclarationMetadata],
+    context: PreparationContext,
+) -> Result<(SourceBodies, Manifests), crate::CompilationFailure> {
     let fallback = fallback_span(package);
     let mut generated = Vec::new();
+    let mut manifests = Manifests::new();
     let mut generated_identities = std::collections::BTreeSet::new();
     for config in &package.consumer_configs {
         if !valid_consumer_name(&config.name) {
@@ -74,8 +177,25 @@ pub(crate) fn run(
         let (available, external_sources) =
             prepare_declarations(package, declarations, config, fallback)?;
         let executable = crate::consumer_tools::executable_for(package, config)?;
-        let preparation = preparation_context(package, config, &executable, context)?;
-        let input = consumer_input(package, config, &available, fallback, Some(preparation))?;
+        let mut preparation = preparation_context(package, config, &executable, context)?;
+        let tool_key = reuse::tool_key(
+            &preparation.tool_identity,
+            &package.identity,
+            &config.name,
+            consumer_arguments(config),
+        );
+        let reuse::Offers {
+            metadata,
+            mut bodies,
+        } = reuse::load(&package.root, &config.name, &tool_key);
+        preparation.reusable_sources = metadata;
+        let input = consumer_input(
+            package,
+            config,
+            &available,
+            fallback,
+            Some(&mut preparation),
+        )?;
         let progress =
             crate::compilation_progress::start("preparing declaration consumer", &config.name);
         let response = execute_consumer(package, config, &executable, &input, fallback)?;
@@ -87,42 +207,63 @@ pub(crate) fn run(
                 &external_sources,
             ));
         }
+        let mut entries = BTreeMap::new();
         for source in response.generated_sources {
-            if !valid_generated_identity(&source.identity) {
+            let identity = source.identity();
+            if !valid_generated_identity(identity) {
                 return Err(failure(
                     package,
                     fallback,
                     format!(
                         "consumer `{}` returned invalid generated-source identity `{}`",
-                        config.name, source.identity
+                        config.name, identity
                     ),
                 ));
             }
-            if !generated_identities.insert((config.name.clone(), source.identity.clone())) {
+            if !generated_identities.insert((config.name.clone(), identity.to_owned())) {
                 return Err(failure(
                     package,
                     fallback,
                     format!(
                         "consumer `{}` returned duplicate generated-source identity `{}`",
-                        config.name, source.identity
+                        config.name, identity
                     ),
                 ));
             }
-            generated.push((
-                format!("{}::{}", config.name, source.identity),
-                source.source,
-            ));
+            let (identity, text, entry) = source
+                .resolve(&mut preparation, &mut bodies, context.persist)
+                .map_err(|identity| {
+                    failure(
+                        package,
+                        fallback,
+                        format!(
+                            "consumer `{}` requested reuse of unoffered generated source `{identity}`",
+                            config.name
+                        ),
+                    )
+                })?;
+            generated.push((format!("{}::{identity}", config.name), text));
+            if context.persist
+                && let Some(entry) = entry
+            {
+                entries.insert(identity, entry);
+            }
+        }
+        if context.persist
+            && let Some(manifest) = reuse::encode(tool_key, entries)
+        {
+            manifests.insert(config.name.clone(), manifest);
         }
         progress.finish();
     }
-    Ok(generated)
+    Ok((generated, manifests))
 }
 fn consumer_input(
     package: &Package,
     config: &crate::package::ConsumerConfig,
     available: &std::collections::BTreeMap<String, crate::semantics::DeclarationMetadata>,
     fallback: Span,
-    preparation: Option<ConsumerPreparation>,
+    preparation: Option<&mut ConsumerPreparation>,
 ) -> Result<Vec<u8>, crate::CompilationFailure> {
     let mut selected = std::collections::BTreeSet::new();
     let declarations = config
@@ -151,24 +292,37 @@ fn consumer_input(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let input = serde_json::to_vec(&ConsumerInput {
-        format: 1,
-        package: &package.identity,
-        declarations,
-        preparation,
-    })
-    .expect("consumer input is serializable");
-    if input.len() > MAX_INPUT {
-        return Err(failure(
+    let serialize = |preparation: Option<&ConsumerPreparation>| {
+        let mut output = reuse::LimitedBytes::new(MAX_INPUT);
+        serde_json::to_writer(
+            &mut output,
+            &ConsumerInput {
+                format: PROTOCOL_FORMAT,
+                package: &package.identity,
+                declarations: &declarations,
+                preparation,
+            },
+        )?;
+        Ok::<_, serde_json::Error>(output.into_inner())
+    };
+    let mut result = serialize(preparation.as_deref());
+    if result.is_err()
+        && let Some(preparation) = preparation
+        && !preparation.reusable_sources.is_empty()
+    {
+        preparation.reusable_sources.clear();
+        result = serialize(Some(preparation));
+    }
+    result.map_err(|_| {
+        failure(
             package,
             fallback,
             format!("consumer `{}` input exceeds the 16 MiB limit", config.name),
-        ));
-    }
-    Ok(input)
+        )
+    })
 }
-/// The protocol supplies storage and tool identity, never a generator-specific
-/// freshness decision. Consumers may reuse their own cached source response.
+/// State remains isolated between build and editor executions; verified reuse
+/// offers are loaded separately from the compiler-owned generated inventory.
 fn preparation_context(
     package: &Package,
     config: &crate::package::ConsumerConfig,
@@ -254,7 +408,15 @@ fn preparation_context(
     Ok(ConsumerPreparation {
         state_directory: state,
         tool_identity: format!("{identity:x}"),
+        reusable_sources: BTreeMap::new(),
     })
+}
+
+fn consumer_arguments(config: &crate::package::ConsumerConfig) -> &[String] {
+    match &config.executable {
+        crate::package::ConsumerExecutable::Command { arguments, .. }
+        | crate::package::ConsumerExecutable::Buildable { arguments, .. } => arguments,
+    }
 }
 
 fn execute_consumer(
@@ -264,12 +426,8 @@ fn execute_consumer(
     input: &[u8],
     fallback: Span,
 ) -> Result<ConsumerOutput, crate::CompilationFailure> {
-    let arguments = match &config.executable {
-        crate::package::ConsumerExecutable::Command { arguments, .. }
-        | crate::package::ConsumerExecutable::Buildable { arguments, .. } => arguments,
-    };
     let output = Command::new(executable)
-        .args(arguments)
+        .args(consumer_arguments(config))
         .current_dir(&package.root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -309,7 +467,7 @@ fn execute_consumer(
             ),
         )
     })?;
-    if response.format != 1 {
+    if response.format != PROTOCOL_FORMAT {
         return Err(failure(
             package,
             fallback,
@@ -749,115 +907,78 @@ fn fallback_span(package: &Package) -> Span {
         .map_or(Span::new(0, 0, 0), |unit| Span::new(unit.source.id(), 0, 0))
 }
 
-fn prepare_generated_root(
+fn generated_root(
     package: &Package,
-) -> Result<std::path::PathBuf, crate::CompilationFailure> {
-    let generated_root = package.root.join(".trn/generated");
-    if std::fs::symlink_metadata(&generated_root)
-        .is_ok_and(|metadata| metadata.file_type().is_symlink())
-    {
-        return Err(failure(
-            package,
-            fallback_span(package),
-            "generated source directory is a symbolic link".to_owned(),
-        ));
+    create: bool,
+) -> Result<Option<std::path::PathBuf>, crate::CompilationFailure> {
+    let mut root = package.root.clone();
+    for component in [".trn", "generated"] {
+        root.push(component);
+        if !generated_directory(package, &root, create)? {
+            return Ok(None);
+        }
     }
-    std::fs::create_dir_all(&generated_root).map_err(|error| {
-        failure(
-            package,
-            fallback_span(package),
-            format!(
-                "cannot create generated source directory `{}`: {error}",
-                generated_root.display()
-            ),
-        )
-    })?;
-    let canonical_root = std::fs::canonicalize(&generated_root).map_err(|error| {
+    fs::canonicalize(&root).map(Some).map_err(|error| {
         failure(
             package,
             fallback_span(package),
             format!(
                 "cannot resolve generated source directory `{}`: {error}",
-                generated_root.display()
+                root.display()
             ),
         )
-    })?;
-    let canonical_package = std::fs::canonicalize(&package.root).map_err(|error| {
+    })
+}
+
+fn generated_directory(
+    package: &Package,
+    path: &std::path::Path,
+    create: bool,
+) -> Result<bool, crate::CompilationFailure> {
+    (|| {
+        if reuse::owned_directory(path)? {
+            return Ok(true);
+        }
+        if !create {
+            return Ok(false);
+        }
+        match fs::create_dir(path) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                reuse::owned_directory(path)
+            }
+            Err(error) => Err(error),
+        }
+    })()
+    .map_err(|error| {
         failure(
             package,
             fallback_span(package),
             format!(
-                "cannot resolve package root `{}`: {error}",
-                package.root.display()
+                "cannot prepare generated source directory `{}`: {error}",
+                path.display()
             ),
         )
-    })?;
-    if !canonical_root.starts_with(&canonical_package) {
-        return Err(failure(
-            package,
-            fallback_span(package),
-            format!(
-                "generated source directory `{}` escapes package root",
-                generated_root.display()
-            ),
-        ));
-    }
-    Ok(canonical_root)
+    })
 }
 
 pub(crate) fn reconcile_generated_sources(
     package: &Package,
 ) -> Result<(), crate::CompilationFailure> {
-    let generated_root = package.root.join(".trn/generated");
-    let metadata = match std::fs::symlink_metadata(&generated_root) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => {
-            return Err(failure(
-                package,
-                fallback_span(package),
-                format!("cannot inspect generated source directory: {error}"),
-            ));
-        }
+    let Some(root) = generated_root(package, false)? else {
+        return Ok(());
     };
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(failure(
-            package,
-            fallback_span(package),
-            "generated source directory is not an owned directory".to_owned(),
-        ));
-    }
-    let root = std::fs::canonicalize(&generated_root).map_err(|error| {
-        failure(
-            package,
-            fallback_span(package),
-            format!("cannot resolve generated source directory: {error}"),
-        )
-    })?;
-    let package_root = std::fs::canonicalize(&package.root).map_err(|error| {
-        failure(
-            package,
-            fallback_span(package),
-            format!("cannot resolve package root: {error}"),
-        )
-    })?;
-    if !root.starts_with(package_root) {
-        return Err(failure(
-            package,
-            fallback_span(package),
-            "generated source directory escapes package root".to_owned(),
-        ));
-    }
     remove_stale_generated_sources(package, &root, &std::collections::BTreeSet::new())
 }
 
-pub(crate) fn add_generated_sources(
+fn add_generated_sources(
     package: &mut Package,
-    sources: Vec<(String, String)>,
+    sources: SourceBodies,
+    manifests: Manifests,
     context: PreparationContext,
 ) -> Result<(), crate::CompilationFailure> {
     let canonical_root = if context.persist {
-        Some(prepare_generated_root(package)?)
+        generated_root(package, true)?
     } else {
         None
     };
@@ -877,69 +998,27 @@ pub(crate) fn add_generated_sources(
                 format!("invalid generated source identity `{identity}`"),
             ));
         }
-        let relative_path = std::path::PathBuf::from(".trn/generated")
-            .join(consumer)
-            .join(format!("{source_identity}.trn"));
-        expected.insert(relative_path.clone());
+        let relative_path = reuse::source_path(
+            &std::path::Path::new(".trn/generated").join(consumer),
+            source_identity,
+        );
         let absolute_path = package.root.join(&relative_path);
         if let Some(canonical_root) = &canonical_root {
-            let parent = absolute_path
-                .parent()
-                .expect("generated source has a parent");
-            std::fs::create_dir_all(parent).map_err(|error| {
-                failure(
-                    package,
-                    fallback_span(package),
-                    format!(
-                        "cannot create generated source directory `{}`: {error}",
-                        parent.display()
-                    ),
-                )
-            })?;
-            let canonical_parent = std::fs::canonicalize(parent).map_err(|error| {
-                failure(
-                    package,
-                    fallback_span(package),
-                    format!(
-                        "cannot resolve generated source directory `{}`: {error}",
-                        parent.display()
-                    ),
-                )
-            })?;
-            if !canonical_parent.starts_with(canonical_root) {
+            let directory = canonical_root.join(consumer);
+            generated_directory(package, &directory, true)?;
+            let target = reuse::source_path(&directory, source_identity);
+            if fs::symlink_metadata(&target).is_ok_and(|metadata| !metadata.is_file()) {
                 return Err(failure(
                     package,
                     fallback_span(package),
                     format!(
-                        "generated source path `{}` escapes `.trn/generated`",
-                        absolute_path.display()
+                        "generated source path `{}` is not a regular file",
+                        target.display()
                     ),
                 ));
             }
-            if std::fs::symlink_metadata(&absolute_path)
-                .is_ok_and(|metadata| metadata.file_type().is_symlink())
-            {
-                return Err(failure(
-                    package,
-                    fallback_span(package),
-                    format!(
-                        "generated source path `{}` is a symbolic link",
-                        absolute_path.display()
-                    ),
-                ));
-            }
-            if std::fs::read_to_string(&absolute_path).ok().as_deref() != Some(text.as_str()) {
-                std::fs::write(&absolute_path, &text).map_err(|error| {
-                    failure(
-                        package,
-                        fallback_span(package),
-                        format!(
-                            "cannot persist generated source `{}`: {error}",
-                            absolute_path.display()
-                        ),
-                    )
-                })?;
-            }
+            persist_generated_file(package, &target, text.as_bytes())?;
+            expected.insert(relative_path.clone());
         }
         let id = package.next_source_id();
         package.units.push(crate::SourceUnit {
@@ -951,7 +1030,45 @@ pub(crate) fn add_generated_sources(
         });
     }
     if let Some(canonical_root) = canonical_root {
+        for consumer in manifests.keys() {
+            expected.insert(
+                std::path::Path::new(".trn/generated")
+                    .join(consumer)
+                    .join(reuse::MANIFEST_NAME),
+            );
+        }
         remove_stale_generated_sources(package, &canonical_root, &expected)?;
+        // A reader must never see a new manifest referring to unpublished files.
+        for (consumer, bytes) in manifests {
+            let directory = canonical_root.join(consumer);
+            if generated_directory(package, &directory, false)? {
+                let target = directory.join(reuse::MANIFEST_NAME);
+                // A stray directory is not a reuse manifest and is never replaced.
+                if !fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_dir()) {
+                    persist_generated_file(package, &target, &bytes)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn persist_generated_file(
+    package: &Package,
+    path: &std::path::Path,
+    bytes: &[u8],
+) -> Result<(), crate::CompilationFailure> {
+    if !reuse::regular_matches(path, bytes) {
+        crate::cache_io::atomic_replace(path, bytes).map_err(|error| {
+            failure(
+                package,
+                fallback_span(package),
+                format!(
+                    "cannot persist generated file `{}`: {error}",
+                    path.display()
+                ),
+            )
+        })?;
     }
     Ok(())
 }
@@ -1011,7 +1128,9 @@ fn visit_generated_directory(
             )
         })?;
         let kind = metadata.file_type();
-        if kind.is_symlink() {
+        let is_manifest =
+            relative.components().count() == 3 && entry.file_name() == reuse::MANIFEST_NAME;
+        if kind.is_symlink() && !is_manifest {
             empty = false;
         } else if kind.is_dir() {
             let canonical = std::fs::canonicalize(&path).map_err(|error| {
@@ -1048,7 +1167,9 @@ fn visit_generated_directory(
             } else {
                 empty = false;
             }
-        } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "trn") {
+        } else if is_manifest
+            || (kind.is_file() && path.extension().is_some_and(|extension| extension == "trn"))
+        {
             if expected.contains(&child_relative) {
                 empty = false;
             } else {
@@ -1295,11 +1416,11 @@ mod tests {
                 );
             } else {
                 let response = result.expect("successful tools need not read stdin");
-                assert_eq!(response.generated_sources[0].identity, "answer");
-                assert_eq!(
-                    response.generated_sources[0].source,
-                    "namespace generated\npublic constant answer = 42\n"
-                );
+                assert!(matches!(
+                    &response.generated_sources[0],
+                    GeneratedSource::Body { identity, source, cache_metadata: None }
+                        if identity == "answer" && source == "namespace generated\npublic constant answer = 42\n"
+                ));
             }
         }
         std::fs::remove_dir_all(root).unwrap();
@@ -1313,7 +1434,13 @@ mod tests {
             ("codec::typed-codec-b2".to_owned(), "source b".to_owned()),
         ];
         sources.reverse();
-        add_generated_sources(&mut package, sources, PreparationContext { persist: true }).unwrap();
+        add_generated_sources(
+            &mut package,
+            sources,
+            Manifests::new(),
+            PreparationContext { persist: true },
+        )
+        .unwrap();
         let first = root.join(".trn/generated/codec/typed-codec-a1.trn");
         let second = root.join(".trn/generated/codec/typed-codec-b2.trn");
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "source a");
@@ -1323,6 +1450,7 @@ mod tests {
         let traversal = add_generated_sources(
             &mut package,
             vec![("../outside::source".to_owned(), "unsafe".to_owned())],
+            Manifests::new(),
             PreparationContext { persist: true },
         );
         assert!(traversal.is_err());
@@ -1345,6 +1473,7 @@ mod tests {
         add_generated_sources(
             &mut package,
             vec![("codec::renamed-now".to_owned(), "new".to_owned())],
+            Manifests::new(),
             PreparationContext { persist: true },
         )
         .unwrap();
@@ -1357,6 +1486,7 @@ mod tests {
         add_generated_sources(
             &mut package,
             Vec::new(),
+            Manifests::new(),
             PreparationContext { persist: true },
         )
         .unwrap();
@@ -1376,6 +1506,7 @@ mod tests {
         add_generated_sources(
             &mut package,
             vec![("codec::overlay".to_owned(), "editor output".to_owned())],
+            Manifests::new(),
             PreparationContext { persist: false },
         )
         .unwrap();
@@ -1392,11 +1523,164 @@ mod tests {
         add_generated_sources(
             &mut package,
             Vec::new(),
+            Manifests::new(),
             PreparationContext { persist: false },
         )
         .unwrap();
         assert_eq!(std::fs::read_to_string(existing).unwrap(), "build output");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verified_reuse_recovers_body_manifest_and_tool_changes() {
+        let (mut package, root) = temporary_package();
+        let script = r#"
+request=$(cat)
+case "$request" in
+    *'"answer":{"marker":"valid","opaque":123456789012345678901234567890}'*)
+        entry='{"identity":"answer","reuse":true}' ;;
+    *'"reusable_sources":{}'*)
+        [ ! -e require-offer ] || exit 1
+        if [ -e force-reuse ]; then
+            entry='{"identity":"answer","reuse":true}'
+        else
+            value=$(cat input)
+            entry=$(printf '{"identity":"answer","source":"namespace generated\\npublic constant answer = %s\\n","cache_metadata":{"marker":"valid","opaque":123456789012345678901234567890}}' "$value")
+        fi ;;
+    *) exit 2 ;;
+esac
+printf '{"format":1,"generated_sources":[%s],"diagnostics":[]}\n' "$entry"
+"#;
+        package
+            .consumer_configs
+            .push(crate::package::ConsumerConfig {
+                name: "codec".to_owned(),
+                executable: crate::package::ConsumerExecutable::Command {
+                    executable: "/bin/sh".into(),
+                    arguments: vec!["-c".to_owned(), script.to_owned()],
+                },
+                declarations: Vec::new(),
+                interfaces: Vec::new(),
+            });
+        let output = root.join(".trn/generated/codec/answer.trn");
+        let manifest = output.with_file_name("manifest.json");
+        let build = |package: &Package, persist| {
+            prepare_generated_sources(package, &[], PreparationContext { persist })
+        };
+        let assert_answer = |expanded: Package, value| {
+            let generated = expanded.units.last().unwrap();
+            assert_eq!(
+                generated.source.text(),
+                format!("namespace generated\npublic constant answer = {value}\n"),
+            );
+        };
+
+        fs::write(root.join("input"), "41").unwrap();
+        assert_answer(build(&package, true).unwrap(), 41);
+        let clean_manifest = fs::read_to_string(&manifest).unwrap();
+
+        fs::write(root.join("input"), "42").unwrap();
+        fs::write(root.join("require-offer"), "").unwrap();
+        assert_answer(build(&package, true).unwrap(), 41);
+        assert_answer(build(&package, false).unwrap(), 41);
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), clean_manifest);
+        fs::remove_file(root.join("require-offer")).unwrap();
+
+        fs::write(&output, "corrupt source").unwrap();
+        assert_answer(build(&package, false).unwrap(), 42);
+        assert_eq!(fs::read_to_string(&output).unwrap(), "corrupt source");
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), clean_manifest);
+        assert_answer(build(&package, true).unwrap(), 42);
+
+        let current = fs::read_to_string(&manifest).unwrap();
+        fs::write(&manifest, current.replace("\"valid\"", "\"bad\"")).unwrap();
+        fs::write(root.join("input"), "43").unwrap();
+        assert_answer(build(&package, true).unwrap(), 43);
+
+        fs::remove_file(&output).unwrap();
+        fs::write(root.join("force-reuse"), "").unwrap();
+        let error = build(&package, true)
+            .err()
+            .expect("unoffered reuse is invalid");
+        assert!(
+            error.diagnostics[0]
+                .message
+                .contains("unoffered generated source `answer`")
+        );
+        fs::remove_file(root.join("force-reuse")).unwrap();
+        assert_answer(build(&package, true).unwrap(), 43);
+
+        let crate::package::ConsumerExecutable::Command { arguments, .. } =
+            &mut package.consumer_configs[0].executable
+        else {
+            unreachable!();
+        };
+        arguments.push("changed-tool-arguments".to_owned());
+        fs::write(root.join("input"), "44").unwrap();
+        assert_answer(build(&package, true).unwrap(), 44);
+
+        reconcile_generated_sources(&package).unwrap();
+        assert!(!manifest.exists());
+        assert!(!output.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn verified_reuse_manifest_is_published_only_after_generated_sources() {
+        let (mut package, root) = temporary_package();
+        let directory = root.join(".trn/generated/codec");
+        let manifest = directory.join(reuse::MANIFEST_NAME);
+        fs::create_dir_all(directory.join("blocked.trn")).unwrap();
+        fs::write(&manifest, "previous manifest").unwrap();
+        let result = add_generated_sources(
+            &mut package,
+            vec![
+                ("codec::answer".to_owned(), "new answer".to_owned()),
+                ("codec::blocked".to_owned(), "new blocked".to_owned()),
+            ],
+            Manifests::from([("codec".to_owned(), b"new manifest".to_vec())]),
+            PreparationContext { persist: true },
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), "previous manifest");
+        assert_eq!(
+            fs::read_to_string(directory.join("answer.trn")).unwrap(),
+            "new answer",
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn verified_reuse_enforces_manifest_and_combined_body_limits() {
+        let (_, root) = temporary_package();
+        let directory = root.join(".trn/generated/codec");
+        fs::create_dir_all(&directory).unwrap();
+        let manifest = directory.join(reuse::MANIFEST_NAME);
+        let body = "a".repeat(MAX_OUTPUT / 2 + 1);
+        let entry = || reuse::Entry::new(&body, serde_json::from_str("{}").unwrap());
+        fs::write(directory.join("a.trn"), &body).unwrap();
+        fs::write(directory.join("b.trn"), &body).unwrap();
+        let bytes = reuse::encode(
+            "tool".to_owned(),
+            BTreeMap::from([("a".to_owned(), entry()), ("b".to_owned(), entry())]),
+        )
+        .unwrap();
+        fs::write(&manifest, &bytes).unwrap();
+        let offers = reuse::load(&root, "codec", "tool");
+        assert!(offers.bodies.contains_key("a"));
+        assert!(!offers.bodies.contains_key("b"));
+        drop(offers);
+
+        // Valid JSON with a valid payload and digest is still a miss if oversized.
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&manifest)
+            .unwrap()
+            .write_all(&vec![b' '; reuse::MAX_MANIFEST])
+            .unwrap();
+        assert!(reuse::load(&root, "codec", "tool").bodies.is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1412,6 +1696,19 @@ mod tests {
             r#"{"format":1,"generated_sources":[],"diagnostics":[{"message":"missing origin"}]}"#
         )
         .is_ok());
+        for malformed in [
+            r#"{"identity":"answer","source":"text","reuse":true}"#,
+            r#"{"identity":"answer","source":"text","cache_metadata":null}"#,
+            r#"{"identity":"answer","source":"text","cache_metadata":[]}"#,
+            r#"{"identity":"answer","reuse":false}"#,
+            r#"{"identity":"answer","reuse":true,"cache_metadata":{}}"#,
+            r#"{"identity":"answer","reuse":true,"source":null}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<GeneratedSource>(malformed).is_err(),
+                "{malformed}"
+            );
+        }
     }
 
     #[test]
