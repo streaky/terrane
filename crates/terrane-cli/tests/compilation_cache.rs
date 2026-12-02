@@ -325,8 +325,7 @@ fn native_borrowed_literals_survive_projection_cache_reloads() {
     }
 }
 
-#[test]
-fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() {
+fn native_alias_package() -> Package {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     // Rustdoc sandbox fixtures must live below the workspace bind, not its private /tmp.
     let root = workspace.join("target").join(format!(
@@ -339,9 +338,37 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
         &workspace.join("tests/conformance/run/projected-native-alias-identity"),
         &package.0,
     );
+    package
+}
+
+fn native_alias_owner(package: &Package) -> PathBuf {
+    package
+        .0
+        .join("fixture-registry/terrane-native-alias-owner-0.1.0/src/lib.rs")
+}
+
+#[test]
+fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() {
+    let package = native_alias_package();
+    let manifest = package.0.join("package.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap();
+    text.push_str("\n[consumers.warm]\ncommand = 'python3'\nargs = ['consumer.py']\ndeclarations = ['/app::main']\n");
+    fs::write(&manifest, text).unwrap();
+    fs::write(
+        package.0.join("consumer.py"),
+        r#"import json, pathlib, sys
+json.load(sys.stdin)
+with pathlib.Path("consumer-executions").open("a") as log:
+    log.write("executed\n")
+source = "namespace generated/warm\npublic function value int;\n  return 42\n"
+json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": source}], "diagnostics": []}, sys.stdout)
+"#,
+    )
+    .unwrap();
     let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     assert_eq!(package.output(), expected);
     assert_eq!(package.output(), expected);
+    let declarations_stamp = package.mark_cache("declarations");
     let compilation_stamp = package.mark_cache("compilation");
     let warm = package.build();
     assert!(
@@ -350,6 +377,11 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
         String::from_utf8_lossy(&warm.stderr)
     );
     assert_eq!(package.cache_stamp("compilation"), compilation_stamp);
+    assert_eq!(package.cache_stamp("declarations"), declarations_stamp);
+    assert_eq!(
+        fs::read_to_string(package.0.join("consumer-executions")).unwrap(),
+        "executed\nexecuted\nexecuted\n"
+    );
     let main = package.0.join("src/main.trn");
     let authored = fs::read_to_string(&main).unwrap();
     fs::write(
@@ -365,12 +397,31 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
     );
     assert!(String::from_utf8_lossy(&edited.stderr).contains("reused native semantic queries"));
     assert_eq!(package.output(), expected);
-    let owner = package
-        .0
-        .join("fixture-registry/terrane-native-alias-owner-0.1.0/src/lib.rs");
+    let owner = native_alias_owner(&package);
     let source = fs::read_to_string(&owner).unwrap();
+    let old_declarations = package.mark_cache("declarations");
+    let old_compilation = package.mark_cache("compilation");
     fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
     assert_eq!(package.output(), expected.replace("19\n", "39\n"));
+    assert_ne!(package.cache_stamp("declarations"), old_declarations);
+    assert_ne!(package.cache_stamp("compilation"), old_compilation);
+    // The build that observed the Rust edit must publish both fresh snapshots.
+    // Its very first unchanged successor must reuse them and still run the generator.
+    let declarations_stamp = package.mark_cache("declarations");
+    let compilation_stamp = package.mark_cache("compilation");
+    let executions = fs::read_to_string(package.0.join("consumer-executions")).unwrap();
+    let first_unchanged = package.build();
+    assert!(
+        first_unchanged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first_unchanged.stderr)
+    );
+    assert_eq!(package.cache_stamp("declarations"), declarations_stamp);
+    assert_eq!(package.cache_stamp("compilation"), compilation_stamp);
+    assert_eq!(
+        fs::read_to_string(package.0.join("consumer-executions")).unwrap(),
+        format!("{executions}executed\n")
+    );
     fs::write(
         &owner,
         source.replace(
@@ -388,6 +439,73 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
         .unwrap();
     assert!(!emitted.status.success());
     assert_eq!(emitted.stdout, b"");
+}
+
+#[test]
+fn native_edit_rebases_compilation_without_consumers() {
+    let package = native_alias_package();
+    let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
+    assert_eq!(package.output(), expected);
+    let old = package.mark_cache("compilation");
+    let owner = native_alias_owner(&package);
+    let source = fs::read_to_string(&owner).unwrap();
+    fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
+    let expected = expected.replace("19\n", "39\n");
+    assert_eq!(package.output(), expected);
+    assert_ne!(package.cache_stamp("compilation"), old);
+    let rebased = package.mark_cache("compilation");
+    assert_eq!(package.output(), expected);
+    assert_eq!(package.cache_stamp("compilation"), rebased);
+}
+
+#[test]
+fn native_edit_rebases_test_snapshots_without_consumers() {
+    let package = native_alias_package();
+    let unit = package.0.join("tests/unit");
+    fs::create_dir_all(&unit).unwrap();
+    fs::write(
+        unit.join("native.trn"),
+        concat!(
+            "namespace app\n",
+            "from /deps/owner import make_owner\n",
+            "function test-native;\n",
+            "    value = make_owner;\n",
+            "    print; (value.into_value;)\n",
+        ),
+    )
+    .unwrap();
+    let run_test = |expected: &[u8]| {
+        let report = package.0.join("report.json");
+        let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .args(["test", "--tier", "unit", "--report"])
+            .arg(&report)
+            .arg(&package.0)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+        assert_eq!(report["cases"][0]["stdout"], serde_json::json!(expected));
+    };
+    let snapshots = ["test-unit-discovery", "test-unit-runner"];
+    run_test(b"19\n");
+    let old = snapshots.map(|name| package.mark_cache(name));
+    let owner = native_alias_owner(&package);
+    let source = fs::read_to_string(&owner).unwrap();
+    fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
+    run_test(b"39\n");
+    for (name, stamp) in snapshots.into_iter().zip(old) {
+        assert_ne!(package.cache_stamp(name), stamp, "{name}");
+    }
+    let rebased = snapshots.map(|name| package.mark_cache(name));
+    run_test(b"39\n");
+    for (name, stamp) in snapshots.into_iter().zip(rebased) {
+        assert_eq!(package.cache_stamp(name), stamp, "{name}");
+    }
 }
 
 #[test]

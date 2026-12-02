@@ -30,14 +30,20 @@ use super::{
 /// # Panics
 /// Panics only when internally derived reexport-provider indices no longer address the declared
 /// and projected dependency vectors built from the same resolved graph.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one transactional resolution path owns fetch, exact cache, artifact, and local fallback"
-)]
 pub fn resolve(
     root: &Path,
     dependencies: &[RustDependency],
     demands: Option<&BTreeSet<(String, String)>>,
+) -> Result<Projection, ProjectionError> {
+    resolve_observing(root, dependencies, demands, None)
+}
+
+// The observer sees the finalized native inputs while the workspace remains locked.
+pub(crate) fn resolve_observing(
+    root: &Path,
+    dependencies: &[RustDependency],
+    demands: Option<&BTreeSet<(String, String)>>,
+    observe: Option<&mut dyn FnMut(&str)>,
 ) -> Result<Projection, ProjectionError> {
     let sandbox = containment();
     if dependencies.is_empty() {
@@ -60,12 +66,6 @@ pub fn resolve(
         projection.content_hash = projection_content_hash(&projection)?;
         return Ok(projection);
     }
-    // The declared manifest and resolved lock are hashed into the projection identity before any
-    // review-visible bound-owner edges are injected. Once such edges exist, Cargo cannot accept
-    // that deliberate manifest rewrite under `--locked`; offline resolution plus exact pins and
-    // the projection content hash preserve the already-resolved graph without network drift.
-    // Local path/patch source content participates in the identity as well as manifest/lock
-    // inputs: a same-version dependency edit must not reuse old projected contracts.
     let workspace = root.join(".trn/dependencies");
     fs::create_dir_all(&workspace).map_err(super::io_error("create dependency workspace"))?;
     let workspace_lock = fs::OpenOptions::new()
@@ -77,20 +77,45 @@ pub fn resolve(
     workspace_lock
         .lock()
         .map_err(super::io_error("lock dependency workspace"))?;
+    let (projection, local_sources) =
+        resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
+    if let Some(observe) = observe {
+        observe(&local_sources);
+    }
+    Ok(projection)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one transactional resolution path owns fetch, exact cache, artifact, and local fallback"
+)]
+fn resolve_dependencies(
+    root: &Path,
+    workspace: &Path,
+    dependencies: &[RustDependency],
+    demands: Option<&BTreeSet<(String, String)>>,
+    sandbox: super::Containment,
+) -> Result<(Projection, String), ProjectionError> {
+    // The declared manifest and resolved lock are hashed into the projection identity before any
+    // review-visible bound-owner edges are injected. Once such edges exist, Cargo cannot accept
+    // that deliberate manifest rewrite under `--locked`; offline resolution plus exact pins and
+    // the projection content hash preserve the already-resolved graph without network drift.
+    // Local path/patch source content participates in the identity as well as manifest/lock
+    // inputs: a same-version dependency edit must not reuse old projected contracts.
     let dependency_workspace =
         crate::compilation_progress::start("preparing dependency workspace", root.display());
-    seed_dependency_lock(root, &workspace)?;
-    write_workspace(&workspace, dependencies)?;
+    seed_dependency_lock(root, workspace)?;
+    write_workspace(workspace, dependencies)?;
     dependency_workspace.finish();
     let dependency_fetch = crate::compilation_progress::start(
         "resolving and fetching Rust dependencies",
         root.display(),
     );
     if workspace.join("Cargo.lock").exists() {
-        fetch_offline(root, &workspace)?;
+        fetch_offline(root, workspace)?;
     } else {
         run_cargo(
-            &workspace,
+            workspace,
             &["fetch"],
             CargoToolchain::Default,
             CargoExecution::Host,
@@ -101,9 +126,10 @@ pub fn resolve(
     // Publish only the completed graph on the cache, artifact, or local-resolution path.
     let cache_check =
         crate::compilation_progress::start("validating projection cache", root.display());
-    let (identity, target) = cache_identity(root, &workspace, dependencies, demands, sandbox)?;
-    let local_sources = crate::cache_identity::local_rust_sources(&workspace)
+    let (identity, target) = cache_identity(root, workspace, dependencies, demands, sandbox)?;
+    let local_inputs = crate::cache_identity::local_rust_inputs(workspace)
         .map_err(|message| ProjectionError { message })?;
+    let local_sources = &local_inputs.identity;
     let mut source_identity = Sha256::new();
     source_identity.update((identity.len() as u64).to_le_bytes());
     source_identity.update(identity.as_bytes());
@@ -143,16 +169,16 @@ pub fn resolve(
             };
             write_workspace_with_bound_dependencies(
                 root,
-                &workspace,
+                workspace,
                 dependencies,
                 &cached.bound_dependencies,
             )?;
-            persist_dependency_lock(root, &workspace)?;
+            persist_dependency_lock(root, workspace)?;
             history::apply_projection_history(root, &mut cached)?;
-            remove_legacy_projection_cache(&workspace)?;
+            remove_legacy_projection_cache(workspace)?;
             cache_check.finish();
             crate::compilation_progress::note("using exact projection cache", root.display());
-            return Ok(cached);
+            return Ok((cached, local_inputs.identity));
         }
     }
     cache_check.finish();
@@ -183,30 +209,31 @@ pub fn resolve(
             };
             write_workspace_with_bound_dependencies(
                 root,
-                &workspace,
+                workspace,
                 dependencies,
                 &projection.bound_dependencies,
             )?;
-            persist_dependency_lock(root, &workspace)?;
+            persist_dependency_lock(root, workspace)?;
             let bytes =
                 serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
                     message: format!("cannot serialize published dependency projection: {error}"),
                 })?;
             write_cache_atomically(&cache_path, &[&bytes])?;
             history::apply_projection_history(root, &mut projection)?;
-            remove_legacy_projection_cache(&workspace)?;
+            remove_legacy_projection_cache(workspace)?;
             projection
                 .probes
                 .sort_by(|left, right| left.question.cmp(&right.question));
             artifact.finish();
-            return Ok(projection);
+            return Ok((projection, local_inputs.identity));
         }
         PublishedProjection::Event(event) => resolution_events.push(event),
     }
     artifact.finish();
     let metadata_progress =
         crate::compilation_progress::start("reading Rust dependency metadata", root.display());
-    let metadata = resolved_dependency_metadata(&workspace)?;
+    let metadata = resolved_dependency_metadata(workspace)?;
+    let rustdoc_inputs = super::reexports::RustdocInputs::new(workspace, &metadata, &local_inputs);
     let overlays = namespace_overlays_from_metadata(&metadata, dependencies)?;
     metadata_progress.finish();
 
@@ -230,17 +257,11 @@ pub fn resolve(
                 ),
             })?;
         let document = super::reexports::cached_rustdoc(
-            &workspace,
+            &rustdoc_inputs,
             package_spec,
             crate_name,
             &dependency.package,
-            super::reexports::rustdoc_target(
-                &metadata,
-                package_spec,
-                crate_name,
-                &dependency.package,
-                &target,
-            ),
+            &target,
             sandbox,
             false,
         )?;
@@ -314,10 +335,9 @@ pub fn resolve(
         crate::compilation_progress::start("resolving external reexport owners", root.display());
     let mut alias_documents = BTreeMap::new();
     let mut reexport_rustdocs = external_reexport_rustdocs(
-        &workspace,
+        &rustdoc_inputs,
         &rustdocs,
         &projected,
-        &metadata,
         &target,
         sandbox,
         demands,
@@ -329,8 +349,7 @@ pub fn resolve(
         &mut rustdocs,
         &mut reexport_rustdocs,
         &mut alias_documents,
-        &workspace,
-        &metadata,
+        &rustdoc_inputs,
         &target,
         sandbox,
     )? {
@@ -345,7 +364,7 @@ pub fn resolve(
         }
         let packages = super::package_identities::Packages::new(
             &metadata,
-            super::package_identities::read_artifacts(&workspace)?,
+            super::package_identities::read_artifacts(workspace)?,
         );
         for owner in reexport_rustdocs {
             if let Some(identity) = packages.document(&owner.document) {
@@ -356,10 +375,9 @@ pub fn resolve(
         // and keep defining paths until discovery finishes: early public aliases
         // would hide signature-only owners from their defining-document lookup.
         reexport_rustdocs = external_reexport_rustdocs(
-            &workspace,
+            &rustdoc_inputs,
             &rustdocs,
             &projected,
-            &metadata,
             &target,
             sandbox,
             demands,
@@ -461,7 +479,7 @@ pub fn resolve(
         dependencies,
         &public_errors,
         &mut bound_dependencies,
-        &workspace,
+        workspace,
         &metadata,
         true,
     )?;
@@ -477,7 +495,7 @@ pub fn resolve(
     super::deref::project_deref_receivers(
         &mut projected,
         &rustdocs,
-        &workspace,
+        workspace,
         &identity,
         sandbox,
     )?;
@@ -486,7 +504,7 @@ pub fn resolve(
         dependencies,
         &public_errors,
         &mut bound_dependencies,
-        &workspace,
+        workspace,
         &metadata,
         false,
     )?;
@@ -513,25 +531,34 @@ pub fn resolve(
     if !auto_trait_questions.is_empty() {
         let progress =
             crate::compilation_progress::start("proving Rust Send and Sync bounds", root.display());
-        let report = crate::rust_interop::ProjectionOracle::new(&workspace, &identity, sandbox)
+        let report = crate::rust_interop::ProjectionOracle::new(workspace, &identity, sandbox)
             .prove_bounds(&auto_trait_questions)?;
-        for evidence in report.evidence {
-            let satisfied = evidence.answer == crate::rust_interop::ProbeAnswer::Yes;
-            for item in projected
-                .iter_mut()
-                .flat_map(|dependency| &mut dependency.items)
-                .filter(|item| item.rust_path == evidence.question.rust_type)
+        let answers: std::collections::HashMap<_, _> = report
+            .evidence
+            .iter()
+            .map(|evidence| {
+                (
+                    (
+                        evidence.question.rust_type.as_str(),
+                        evidence.question.rust_bound.as_str(),
+                    ),
+                    evidence.answer == crate::rust_interop::ProbeAnswer::Yes,
+                )
+            })
+            .collect();
+        for item in projected
+            .iter_mut()
+            .flat_map(|dependency| &mut dependency.items)
+        {
+            if let ProjectedKind::ForeignType { send, sync, .. }
+            | ProjectedKind::Enum { send, sync, .. } = &mut item.kind
             {
-                match &mut item.kind {
-                    ProjectedKind::ForeignType { send, sync, .. }
-                    | ProjectedKind::Enum { send, sync, .. } => {
-                        match evidence.question.rust_bound.as_str() {
-                            "core::marker::Send" => *send = satisfied,
-                            "core::marker::Sync" => *sync = satisfied,
-                            _ => {}
-                        }
-                    }
-                    _ => {}
+                let path = item.rust_path.as_str();
+                if let Some(answer) = answers.get(&(path, "core::marker::Send")) {
+                    *send = *answer;
+                }
+                if let Some(answer) = answers.get(&(path, "core::marker::Sync")) {
+                    *sync = *answer;
                 }
             }
         }
@@ -552,7 +579,7 @@ pub fn resolve(
             "proving Rust interface implementations",
             root.display(),
         );
-        let report = crate::rust_interop::ProjectionOracle::new(&workspace, &identity, sandbox)
+        let report = crate::rust_interop::ProjectionOracle::new(workspace, &identity, sandbox)
             .prove_impls(&impl_questions)?;
         decline_unproven_projected_interfaces(&mut projected, &report.evidence);
         progress.finish();
@@ -566,12 +593,7 @@ pub fn resolve(
         "finalizing and caching Rust projection",
         root.display(),
     );
-    decline_unnameable_bound_owners(
-        &mut projected,
-        dependencies,
-        &bound_dependencies,
-        &workspace,
-    )?;
+    decline_unnameable_bound_owners(&mut projected, dependencies, &bound_dependencies, workspace)?;
     decline_functions_with_missing_generic_interfaces(&mut projected);
     borrowed_graph::resolve_optional_selectors(&mut projected, &rustdocs);
     for dependency in
@@ -614,20 +636,23 @@ pub fn resolve(
     debug_assert!(projection.inventories_are_sorted());
     write_workspace_with_bound_dependencies(
         root,
-        &workspace,
+        workspace,
         dependencies,
         &projection.bound_dependencies,
     )?;
-    persist_dependency_lock(root, &workspace)?;
+    persist_dependency_lock(root, workspace)?;
     projection.content_hash = projection_content_hash(&projection)?;
     let bytes = serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
         message: format!("cannot serialize dependency projection: {error}"),
     })?;
     write_cache_atomically(&cache_path, &[&bytes])?;
     history::apply_projection_history(root, &mut projection)?;
-    remove_legacy_projection_cache(&workspace)?;
+    remove_legacy_projection_cache(workspace)?;
+    // Only local resolution has a complete Rustdoc live set. Exact and
+    // published projections do not consume these documents.
+    rustdoc_inputs.prune_cache()?;
     finalization.finish();
-    Ok(projection)
+    Ok((projection, local_inputs.identity))
 }
 fn normalize_projected_round(
     projected: &mut [ProjectedDependency],

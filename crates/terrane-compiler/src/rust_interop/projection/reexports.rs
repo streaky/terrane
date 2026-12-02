@@ -1,10 +1,12 @@
 //! Owns supplemental rustdoc discovery and dependency reexport projection.
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use rustdoc_types::{Crate as RustdocCrate, Id, ItemKind};
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::{
     CargoExecution, CargoToolchain, Containment, DeclinedItem, ProjectedDependency, ProjectedItem,
@@ -58,23 +60,11 @@ struct ReexportRequest {
 }
 
 // Proc macros are always host-built, and Cargo puts their docs outside the target subdirectory.
-pub(super) fn rustdoc_target<'a>(
-    metadata: &serde_json::Value,
-    package_spec: &str,
-    crate_name: &str,
-    package_name: &str,
-    target: &'a str,
-) -> Option<&'a str> {
-    let version = package_spec.rsplit_once('@').map(|(_, version)| version);
-    let proc_macro = metadata["packages"]
+fn rustdoc_target<'a>(package: &Value, crate_name: &str, target: &'a str) -> Option<&'a str> {
+    let proc_macro = package["targets"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|package| {
-            package["name"].as_str() == Some(package_name)
-                && version.is_none_or(|version| package["version"].as_str() == Some(version))
-        })
-        .flat_map(|package| package["targets"].as_array().into_iter().flatten())
         .any(|item| {
             item["name"].as_str() == Some(crate_name)
                 && item["kind"].as_array().is_some_and(|kinds| {
@@ -157,33 +147,157 @@ fn generate_rustdoc(
     Ok((document, bytes))
 }
 
-pub(super) fn cached_owner_rustdoc(
-    workspace: &Path,
+pub(super) struct RustdocInputs<'a> {
+    pub(super) workspace: &'a Path,
+    pub(super) metadata: &'a Value,
+    packages: BTreeMap<&'a str, &'a Value>,
+    nodes: BTreeMap<&'a str, &'a Value>,
+    shared: OnceCell<String>,
+    package_digests: RefCell<BTreeMap<&'a str, PackageDigest>>,
+    local: &'a crate::cache_identity::LocalRustInputs,
+    slots: RefCell<BTreeSet<PathBuf>>,
+}
+
+struct PackageDigest {
+    identity: String,
+    mutable: bool,
+}
+
+impl<'a> RustdocInputs<'a> {
+    pub(super) fn new(
+        workspace: &'a Path,
+        metadata: &'a Value,
+        local: &'a crate::cache_identity::LocalRustInputs,
+    ) -> Self {
+        fn index(values: &Value) -> BTreeMap<&str, &Value> {
+            values
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|value| Some((value["id"].as_str()?, value)))
+                .collect()
+        }
+        Self {
+            workspace,
+            metadata,
+            packages: index(&metadata["packages"]),
+            nodes: index(&metadata["resolve"]["nodes"]),
+            shared: OnceCell::new(),
+            package_digests: RefCell::new(BTreeMap::new()),
+            local,
+            slots: RefCell::new(BTreeSet::new()),
+        }
+    }
+
+    pub(super) fn prune_cache(self) -> Result<(), ProjectionError> {
+        prune_rustdoc_cache(self.workspace, &self.slots.into_inner())
+    }
+
+    fn record_slot(&self, mut cache_path: PathBuf) {
+        cache_path.pop();
+        self.slots.borrow_mut().insert(cache_path);
+    }
+
+    fn hash_package(
+        &self,
+        hash: &mut HashWriter,
+        identity: &'a str,
+        node: &Value,
+    ) -> Result<bool, ProjectionError> {
+        let mut digests = self.package_digests.borrow_mut();
+        let digest = match digests.entry(identity) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let package = self
+                    .packages
+                    .get(identity)
+                    .ok_or_else(|| missing_rustdoc_package(identity))?;
+                let manifest = package["manifest_path"].as_str().map(Path::new);
+                let root = manifest
+                    .and_then(Path::parent)
+                    .ok_or_else(|| ProjectionError {
+                        message: format!("Cargo package `{identity}` has no source directory"),
+                    })?;
+                let mut digest = HashWriter::new();
+                digest.part(identity.as_bytes());
+                digest.part(node.to_string().as_bytes());
+                // Cargo's unpacked registry archives are identified by the frozen
+                // lockfile checksum. Path, git and vendored sources can change.
+                let archive = package["source"].as_str().is_some_and(|value| {
+                    value.starts_with("registry+") || value.starts_with("sparse+")
+                }) && root.join(".cargo-ok").is_file();
+                // Do not walk path packages already included in the aggregate hash.
+                let covered_by_local_sources = package["source"].is_null()
+                    && manifest.is_some_and(|path| self.local.covers_manifest(path));
+                if !archive && !covered_by_local_sources {
+                    // Build scripts and include! can read templates or other data.
+                    crate::cache_identity::tree(&mut digest, root, &mut BTreeSet::new())
+                        .map_err(|message| ProjectionError { message })?;
+                }
+                entry.insert(PackageDigest {
+                    identity: digest.finish_hex(),
+                    mutable: !archive,
+                })
+            }
+        };
+        hash.part(digest.identity.as_bytes());
+        Ok(digest.mutable)
+    }
+
+    fn shared_identity(&self) -> Result<&str, ProjectionError> {
+        if let Some(identity) = self.shared.get() {
+            return Ok(identity);
+        }
+        let mut hash = HashWriter::new();
+        // These include workspace profiles, resolver settings, requested features, and
+        // the frozen checksums. Cargo metadata alone does not expose resolver-v2 units.
+        for name in ["Cargo.toml", "Cargo.lock"] {
+            hash.part(
+                &fs::read(self.workspace.join(name))
+                    .map_err(super::io_error("fingerprint Rustdoc input"))?,
+            );
+        }
+        hash.part(&self.local.configuration);
+        // The configured channel name doesn't identify the installed executable.
+        // Keep the actual version in the fingerprint even for the pinned nightly.
+        let version = std::process::Command::new("rustup")
+            .args(["run", RUSTDOC_TOOLCHAIN, "rustdoc", "--version"])
+            .env("RUSTUP_AUTO_INSTALL", "0")
+            .current_dir(self.workspace)
+            .output()
+            .map_err(super::io_error("query Rustdoc toolchain version"))?;
+        if !version.status.success() {
+            return Err(ProjectionError {
+                message: format!(
+                    "cannot query Rustdoc toolchain version: {}",
+                    String::from_utf8_lossy(&version.stderr).trim()
+                ),
+            });
+        }
+        hash.part(&version.stdout);
+        // Build scripts may read any inherited environmental input.
+        let mut environment = std::env::vars_os().collect::<Vec<_>>();
+        environment.sort_unstable();
+        for (name, value) in environment {
+            hash.part(name.as_encoded_bytes());
+            hash.part(value.as_encoded_bytes());
+        }
+        Ok(self.shared.get_or_init(|| hash.finish_hex()))
+    }
+}
+
+fn missing_rustdoc_package(identity: &str) -> ProjectionError {
+    ProjectionError {
+        message: format!("Rustdoc package `{identity}` is missing from the resolved Cargo graph"),
+    }
+}
+
+pub(super) fn cached_rustdoc(
+    inputs: &RustdocInputs<'_>,
     package_spec: &str,
     crate_name: &str,
     package_name: &str,
     target: &str,
-    containment: Containment,
-    metadata: &serde_json::Value,
-) -> Result<RustdocCrate, ProjectionError> {
-    let output_target = rustdoc_target(metadata, package_spec, crate_name, package_name, target);
-    cached_rustdoc(
-        workspace,
-        package_spec,
-        crate_name,
-        package_name,
-        output_target,
-        containment,
-        true,
-    )
-}
-
-pub(super) fn cached_rustdoc(
-    workspace: &Path,
-    package_spec: &str,
-    crate_name: &str,
-    package_name: &str,
-    target: Option<&str>,
     containment: Containment,
     retain_hidden_definitions: bool,
 ) -> Result<RustdocCrate, ProjectionError> {
@@ -192,17 +306,18 @@ pub(super) fn cached_rustdoc(
         #[serde(borrow)]
         terrane_cache_identity: &'a str,
     }
+    let workspace = inputs.workspace;
+    let package = inputs
+        .packages
+        .get(package_spec)
+        .ok_or_else(|| missing_rustdoc_package(package_spec))?;
+    let target = rustdoc_target(package, crate_name, target);
+    let cache_root = workspace.join("target/terrane-rustdoc-cache");
+    fs::create_dir_all(&cache_root).map_err(super::io_error("create Rustdoc cache directory"))?;
     // Lock the generated output as well as its validated copy.
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(workspace.join("rustdoc.lock"))
-        .map_err(super::io_error("open Rustdoc workspace lock"))?;
-    lock.lock()
-        .map_err(super::io_error("lock Rustdoc workspace"))?;
+    let _lock = lock_rustdoc_cache(&cache_root)?;
     let fingerprint = rustdoc_fingerprint(
-        workspace,
+        inputs,
         package_spec,
         crate_name,
         package_name,
@@ -210,12 +325,18 @@ pub(super) fn cached_rustdoc(
         containment,
         retain_hidden_definitions,
     )?;
-    let (directory, stage) = if retain_hidden_definitions {
-        ("owner-rustdoc", "checking owner Rustdoc cache")
+    let stage = if retain_hidden_definitions {
+        "checking owner Rustdoc cache"
     } else {
-        ("dependency-rustdoc", "checking dependency Rustdoc cache")
+        "checking dependency Rustdoc cache"
     };
-    let cache_path = workspace.join(directory).join(format!("{crate_name}.json"));
+    let cache_path = rustdoc_cache_path(
+        &cache_root,
+        package_spec,
+        crate_name,
+        target,
+        retain_hidden_definitions,
+    );
     let cache = crate::compilation_progress::start(stage, package_spec);
     if let Ok(bytes) = fs::read(&cache_path)
         && let Ok(header) = serde_json::from_slice::<CacheHeader<'_>>(&bytes)
@@ -225,6 +346,7 @@ pub(super) fn cached_rustdoc(
     {
         cache.finish();
         crate::compilation_progress::note("using cached Rustdoc metadata", package_spec);
+        inputs.record_slot(cache_path);
         return Ok(document);
     }
     cache.finish();
@@ -246,11 +368,11 @@ pub(super) fn cached_rustdoc(
         ("terrane_cache_crate", crate_name),
     ] {
         serde_json::to_writer(&mut prefix, key).map_err(|error| ProjectionError {
-            message: format!("cannot serialize owner rustdoc cache metadata: {error}"),
+            message: format!("cannot serialize Rustdoc cache metadata: {error}"),
         })?;
         prefix.push(b':');
         serde_json::to_writer(&mut prefix, value).map_err(|error| ProjectionError {
-            message: format!("cannot serialize owner rustdoc cache metadata: {error}"),
+            message: format!("cannot serialize Rustdoc cache metadata: {error}"),
         })?;
         prefix.push(b',');
     }
@@ -260,12 +382,90 @@ pub(super) fn cached_rustdoc(
         });
     };
     write_cache_atomically(&cache_path, &[&prefix, body])?;
+    inputs.record_slot(cache_path);
     Ok(document)
 }
 
+fn lock_rustdoc_cache(cache_root: &Path) -> Result<fs::File, ProjectionError> {
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cache_root.join("rustdoc.lock"))
+        .map_err(super::io_error("open Rustdoc workspace lock"))?;
+    lock.lock()
+        .map_err(super::io_error("lock Rustdoc workspace"))?;
+    Ok(lock)
+}
+
+fn prune_rustdoc_cache(workspace: &Path, live: &BTreeSet<PathBuf>) -> Result<(), ProjectionError> {
+    let is_directory = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(metadata.is_dir()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(super::io_error("inspect Rustdoc cache directory")(error)),
+    };
+    let target = workspace.join("target");
+    let cache_root = target.join("terrane-rustdoc-cache");
+    // A symlinked target (or cache root) can be shared by several workspaces.
+    // A single workspace's live set is not authoritative for it.
+    if !is_directory(&target)? || !is_directory(&cache_root)? {
+        return Ok(());
+    }
+    let _lock = lock_rustdoc_cache(&cache_root)?;
+    for role in ["owner", "dependency"] {
+        let directory = cache_root.join(role);
+        if !is_directory(&directory)? {
+            continue;
+        }
+        for entry in fs::read_dir(directory).map_err(super::io_error("read Rustdoc cache slots"))? {
+            let entry = entry.map_err(super::io_error("read Rustdoc cache slot"))?;
+            let name = entry.file_name();
+            let Some(hash) = name.to_str() else { continue };
+            if hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                || !entry
+                    .file_type()
+                    .map_err(super::io_error("inspect Rustdoc cache slot"))?
+                    .is_dir()
+            {
+                continue;
+            }
+            let path = entry.path();
+            if !live.contains(&path) {
+                fs::remove_dir_all(path)
+                    .map_err(super::io_error("remove stale Rustdoc cache slot"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn rustdoc_cache_path(
+    cache_root: &Path,
+    package: &str,
+    crate_name: &str,
+    target: Option<&str>,
+    retain_hidden_definitions: bool,
+) -> PathBuf {
+    let mut slot = HashWriter::new();
+    for part in [package, crate_name, target.unwrap_or_default()] {
+        slot.part(part.as_bytes());
+    }
+    cache_root
+        .join(if retain_hidden_definitions {
+            "owner"
+        } else {
+            "dependency"
+        })
+        .join(slot.finish_hex())
+        .join(format!("{crate_name}.json"))
+}
+
 fn rustdoc_fingerprint(
-    workspace: &Path,
-    package_spec: &str,
+    inputs: &RustdocInputs<'_>,
+    identity: &str,
     crate_name: &str,
     package_name: &str,
     target: Option<&str>,
@@ -273,22 +473,48 @@ fn rustdoc_fingerprint(
     retain_hidden_definitions: bool,
 ) -> Result<String, ProjectionError> {
     let mut hash = HashWriter::new();
-    for name in ["Cargo.toml", "Cargo.lock", "local-source-identity"] {
+    hash.part(b"terrane-package-rustdoc-v1");
+    hash.part(inputs.shared_identity()?.as_bytes());
+    if let Some(target) = target.filter(|target| {
+        Path::new(target)
+            .extension()
+            .is_some_and(|ext| ext == "json")
+    }) {
         hash.part(
-            &fs::read(workspace.join(name))
-                .map_err(super::io_error("fingerprint Rustdoc input"))?,
+            &fs::read(inputs.workspace.join(target))
+                .map_err(super::io_error("fingerprint custom Rustdoc target"))?,
         );
     }
-    // Build scripts (including dependency build scripts) may read any inherited variable,
-    // so the complete process environment is part of Cargo's effective build inputs.
-    let mut environment = std::env::vars_os().collect::<Vec<_>>();
-    environment.sort_unstable();
-    for (name, value) in environment {
-        hash.part(name.as_encoded_bytes());
-        hash.part(value.as_encoded_bytes());
+    let mut visited = BTreeSet::new();
+    let mut pending = vec![identity];
+    let mut has_mutable_source = false;
+    while let Some(package) = pending.pop() {
+        if !visited.insert(package) {
+            continue;
+        }
+        let (&package, node) = inputs
+            .nodes
+            .get_key_value(package)
+            .ok_or_else(|| missing_rustdoc_package(package))?;
+        // Include all platform/kind variants conservatively; cross-target builds
+        // can still compile host build dependencies and proc macros.
+        has_mutable_source |= inputs.hash_package(&mut hash, package, node)?;
+        pending.extend(
+            node["deps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|edge| edge["pkg"].as_str()),
+        );
+    }
+    if has_mutable_source {
+        // A path/build input may refer to another local package without a
+        // Cargo edge (for example, include! or a build script). Preserve the
+        // existing aggregate local-source boundary for mutable closures.
+        hash.part(inputs.local.identity.as_bytes());
     }
     for input in [
-        package_spec,
+        identity,
         crate_name,
         package_name,
         target.unwrap_or_default(),
@@ -447,16 +673,17 @@ fn signature_foreign_aliases(
     reason = "owner discovery uses the exact resolved graph, target, containment, demand, and decline sink"
 )]
 pub(super) fn external_reexport_rustdocs(
-    workspace: &Path,
+    inputs: &RustdocInputs<'_>,
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     projected: &[ProjectedDependency],
-    metadata: &serde_json::Value,
     target: &str,
     containment: Containment,
     demands: Option<&BTreeSet<(String, String)>>,
     declines: &mut [Vec<DeclinedItem>],
     documents: &mut BTreeMap<String, RustdocCrate>,
 ) -> Result<Vec<ReexportRustdoc>, ProjectionError> {
+    let workspace = inputs.workspace;
+    let metadata = inputs.metadata;
     // Aggregate every demanded facade binding by concrete owner so one projection run emits
     // and parses at most one supplemental rustdoc document per resolved owner package.
     let packages = super::package_identities::Packages::new(
@@ -720,14 +947,14 @@ pub(super) fn external_reexport_rustdocs(
                         message: error.message,
                     })?
             } else {
-                cached_owner_rustdoc(
-                    workspace,
+                cached_rustdoc(
+                    inputs,
                     &request.package_spec,
                     &crate_name,
                     &request.package_name,
                     target,
                     containment,
-                    metadata,
+                    true,
                 )?
             };
             let owner_public_paths = rustdoc_public_paths(&document);
@@ -924,5 +1151,7 @@ fn resolved_document_owner(
         .ok_or_else(|| format!("external reexport package `{identity}` has no name"))?;
     Ok((identity.to_owned(), name.to_owned()))
 }
+#[cfg(test)]
+mod prune;
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,5 @@
 //! Imports output alias definitions with document-local identities before admission.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
 
 use rustdoc_types::{
     AssocItemConstraintKind, ExternalCrate, GenericArg, GenericArgs, GenericBound, GenericParamDef,
@@ -116,11 +115,12 @@ pub(super) fn hydrate(
     rustdocs: &mut [(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     reexports: &mut [ReexportRustdoc],
     owners: &mut BTreeMap<String, RustdocCrate>,
-    workspace: &Path,
-    metadata: &serde_json::Value,
+    inputs: &super::reexports::RustdocInputs<'_>,
     target: &str,
     containment: Containment,
 ) -> Result<bool, ProjectionError> {
+    let workspace = inputs.workspace;
+    let metadata = inputs.metadata;
     let packages = super::package_identities::Packages::new(
         metadata,
         super::package_identities::read_artifacts(workspace)?,
@@ -166,14 +166,14 @@ pub(super) fn hydrate(
             let Some(crate_name) = packages.library_name(identity) else {
                 continue;
             };
-            let document = super::reexports::cached_owner_rustdoc(
-                workspace,
+            let document = super::reexports::cached_rustdoc(
+                inputs,
                 identity,
                 crate_name,
                 name,
                 target,
                 containment,
-                metadata,
+                true,
             )?;
             owners.insert(identity.to_owned(), document);
         }

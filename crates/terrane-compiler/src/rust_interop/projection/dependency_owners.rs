@@ -79,6 +79,9 @@ pub(super) fn enforce_transitive_reachability(
         let Some(owner_versions) = versions.get(&owner) else {
             continue;
         };
+        if owner_versions.len() <= 1 {
+            continue;
+        }
         let referenced = projected.iter().any(|dependency| {
             dependency.package.replace('-', "_") != owner
                 && dependency.items.iter().any(|item| {
@@ -87,7 +90,7 @@ pub(super) fn enforce_transitive_reachability(
                         .any(|candidate| candidate == owner)
                 })
         });
-        if referenced && owner_versions.len() > 1 {
+        if referenced {
             return Err(ProjectionError {
                 message: format!(
                     "declared Rust crate `{}` resolves to multiple versions ({}) while a dependency signature uses its types",
@@ -888,7 +891,30 @@ pub(super) fn rewrite_rust_bound_root(
     package_root: &str,
     dependency_root: &str,
 ) -> String {
-    let mut rendered = String::with_capacity(bound.len());
+    rewritten_rust_bound_root(bound, package_root, dependency_root)
+        .unwrap_or_else(|| bound.to_owned())
+}
+
+pub(super) fn rewrite_rust_bound_root_in_place(
+    bound: &mut String,
+    package_root: &str,
+    dependency_root: &str,
+) {
+    if let Some(rewritten) = rewritten_rust_bound_root(bound, package_root, dependency_root) {
+        *bound = rewritten;
+    }
+}
+
+fn rewritten_rust_bound_root(
+    bound: &str,
+    package_root: &str,
+    dependency_root: &str,
+) -> Option<String> {
+    if package_root.is_empty() || package_root == dependency_root {
+        return None;
+    }
+    let mut rendered = None;
+    let mut copied = 0;
     let mut cursor = 0;
     while let Some(relative_start) = bound[cursor..].find(package_root) {
         let start = cursor + relative_start;
@@ -899,19 +925,24 @@ pub(super) fn rewrite_rust_bound_root(
         }) && !before.trim_end().ends_with("::");
         let path_root =
             bound[end..].trim_start().starts_with("::") || (start == 0 && end == bound.len());
-        rendered.push_str(&bound[cursor..start]);
         if boundary_before && path_root {
+            let rendered = rendered.get_or_insert_with(|| String::with_capacity(bound.len()));
+            rendered.push_str(&bound[copied..start]);
             rendered.push_str(dependency_root);
-        } else {
-            rendered.push_str(package_root);
+            copied = end;
         }
         cursor = end;
     }
-    rendered.push_str(&bound[cursor..]);
-    rendered
+    rendered.map(|mut rendered| {
+        rendered.push_str(&bound[copied..]);
+        rendered
+    })
 }
 
 fn canonicalize_qualified_call_owner(path: &mut String, aliases: &BTreeMap<String, String>) {
+    if aliases.is_empty() || !path.contains('<') {
+        return;
+    }
     let Ok(mut expression) = syn::parse_str::<syn::ExprPath>(path) else {
         return;
     };
@@ -1159,14 +1190,23 @@ pub(super) fn rewrite_projected_rust_root(
             path.to_owned()
         }
     };
+    let rewrite_in_place = |path: &mut String| {
+        if package_root != dependency_root
+            && path
+                .strip_prefix(package_root)
+                .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with("::"))
+        {
+            path.replace_range(..package_root.len(), dependency_root);
+        }
+    };
     match ty {
         ProjectedType::Associated(reference) => {
-            reference.owner = rewrite(&reference.owner);
+            rewrite_in_place(&mut reference.owner);
             if let Some(owner) = &mut reference.owner_type {
                 rewrite_projected_rust_root(owner, package_root, dependency_root);
             }
             if let Some(trait_path) = &mut reference.trait_rust_path {
-                *trait_path = rewrite(trait_path);
+                rewrite_in_place(trait_path);
             }
             for argument in reference
                 .owner_arguments
@@ -1229,25 +1269,27 @@ pub(super) fn rewrite_projected_rust_root(
             for argument in arguments.iter_mut() {
                 rewrite_projected_rust_root(argument, package_root, dependency_root);
             }
-            *base_rust_path = rewrite(base_rust_path);
-            *rust_path = if arguments.is_empty() {
-                base_rust_path.clone()
+            rewrite_in_place(base_rust_path);
+            if arguments.is_empty() {
+                if rust_path != base_rust_path {
+                    rust_path.clone_from(base_rust_path);
+                }
             } else {
-                format!(
+                *rust_path = format!(
                     "{base_rust_path}<{}>",
                     arguments
                         .iter()
                         .map(ProjectedType::rust_type)
                         .collect::<Vec<_>>()
                         .join(", ")
-                )
-            };
+                );
+            }
         }
         ProjectedType::InvocationScoped {
             rust_type, owned, ..
         } => {
             rewrite_projected_rust_root(owned, package_root, dependency_root);
-            *rust_type = rewrite_rust_bound_root(rust_type, package_root, dependency_root);
+            rewrite_rust_bound_root_in_place(rust_type, package_root, dependency_root);
         }
         ProjectedType::OwnedInterface {
             carrier,
@@ -1257,9 +1299,9 @@ pub(super) fn rewrite_projected_rust_root(
             associated_type,
             ..
         } => {
-            *trait_path = rewrite(trait_path);
+            rewrite_in_place(trait_path);
             for auto_trait in auto_traits.iter_mut() {
-                *auto_trait = rewrite(auto_trait);
+                rewrite_in_place(auto_trait);
             }
             if let Some(associated) = associated_type.as_mut() {
                 rewrite_projected_rust_root(&mut associated.ty, package_root, dependency_root);
@@ -1305,17 +1347,15 @@ pub(super) fn rewrite_projected_rust_root(
                 rewrite_projected_rust_root(substitution, package_root, dependency_root);
             }
             if let Some(native_bound) = native_bound {
-                *native_bound =
-                    rewrite_rust_bound_root(native_bound, package_root, dependency_root);
+                rewrite_rust_bound_root_in_place(native_bound, package_root, dependency_root);
             }
             if let Some(native_result) = native_result {
-                *native_result =
-                    rewrite_rust_bound_root(native_result, package_root, dependency_root);
+                rewrite_rust_bound_root_in_place(native_result, package_root, dependency_root);
             }
         }
         ProjectedType::Opaque { bounds, .. } => {
             for bound in bounds {
-                *bound = rewrite_rust_bound_root(bound, package_root, dependency_root);
+                rewrite_rust_bound_root_in_place(bound, package_root, dependency_root);
             }
         }
         ProjectedType::None
@@ -1341,7 +1381,7 @@ fn rewrite_projected_generic_root(
     dependency_root: &str,
 ) {
     for bound in &mut generic.rust_bounds {
-        *bound = rewrite_rust_bound_root(bound, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(bound, package_root, dependency_root);
     }
     if let Some(default) = &mut generic.default {
         rewrite_projected_rust_root(default, package_root, dependency_root);
@@ -1354,10 +1394,10 @@ pub(super) fn rewrite_projected_function_root(
     dependency_root: &str,
 ) {
     if let Some(owner) = &mut function.native_owner {
-        *owner = rewrite_rust_bound_root(owner, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(owner, package_root, dependency_root);
     }
     if let Some(path) = &mut function.native_path {
-        *path = rewrite_rust_bound_root(path, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(path, package_root, dependency_root);
     }
     for parameter in &mut function.parameters {
         rewrite_projected_rust_root(&mut parameter.ty, package_root, dependency_root);
@@ -1365,10 +1405,10 @@ pub(super) fn rewrite_projected_function_root(
             rewrite_projected_rust_root(&mut associated.ty, package_root, dependency_root);
         }
         if let Some(interface) = &mut parameter.generic_interface {
-            *interface = rewrite_rust_bound_root(interface, package_root, dependency_root);
+            rewrite_rust_bound_root_in_place(interface, package_root, dependency_root);
         }
         for bound in &mut parameter.generic_bounds {
-            *bound = rewrite_rust_bound_root(bound, package_root, dependency_root);
+            rewrite_rust_bound_root_in_place(bound, package_root, dependency_root);
         }
     }
     for generic in function
@@ -1379,24 +1419,24 @@ pub(super) fn rewrite_projected_function_root(
         rewrite_projected_generic_root(generic, package_root, dependency_root);
     }
     for bound in &mut function.receiver_bounds {
-        *bound = rewrite_rust_bound_root(bound, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(bound, package_root, dependency_root);
     }
     for argument in &mut function.rust_generic_arguments {
         rewrite_projected_rust_root(argument, package_root, dependency_root);
     }
     rewrite_projected_rust_root(&mut function.result, package_root, dependency_root);
     if let Some(error) = &mut function.error {
-        *error = rewrite_rust_bound_root(error, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(error, package_root, dependency_root);
     }
     if let Some(destination) = &mut function.destination_result {
         for parameter in &mut destination.parameters {
             for bound in &mut parameter.rust_bounds {
-                *bound = rewrite_rust_bound_root(bound, package_root, dependency_root);
+                rewrite_rust_bound_root_in_place(bound, package_root, dependency_root);
             }
         }
         for root in &mut destination.bound_roots {
             if root == package_root {
-                root.clone_from(&dependency_root.to_owned());
+                dependency_root.clone_into(root);
             }
         }
     }
@@ -1409,8 +1449,7 @@ pub(super) fn rewrite_projected_function_root(
         },
     ) = &mut function.enum_operation
     {
-        *payload_rust_type =
-            rewrite_rust_bound_root(payload_rust_type, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(payload_rust_type, package_root, dependency_root);
     }
 }
 
@@ -1423,7 +1462,7 @@ pub(super) fn rewrite_projected_owner_root(
         .iter_mut()
         .flat_map(|dependency| &mut dependency.items)
     {
-        item.rust_path = rewrite_rust_bound_root(&item.rust_path, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(&mut item.rust_path, package_root, dependency_root);
         match &mut item.kind {
             ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
                 rewrite_projected_function_root(function, package_root, dependency_root);
@@ -1449,8 +1488,11 @@ pub(super) fn rewrite_projected_owner_root(
                     rewrite_projected_function_root(function, package_root, dependency_root);
                 }
                 for constant in constants {
-                    constant.rust_path =
-                        rewrite_rust_bound_root(&constant.rust_path, package_root, dependency_root);
+                    rewrite_rust_bound_root_in_place(
+                        &mut constant.rust_path,
+                        package_root,
+                        dependency_root,
+                    );
                     rewrite_projected_rust_root(&mut constant.ty, package_root, dependency_root);
                 }
             }
@@ -1462,22 +1504,22 @@ pub(super) fn rewrite_projected_owner_root(
                         dependency_root,
                     );
                     if let Some(owner) = &mut method.owner_rust_path {
-                        *owner = rewrite_rust_bound_root(owner, package_root, dependency_root);
+                        rewrite_rust_bound_root_in_place(owner, package_root, dependency_root);
                     }
                 }
                 if let Some(associated) = &mut interface.associated_type {
-                    associated.rust_path = rewrite_rust_bound_root(
-                        &associated.rust_path,
+                    rewrite_rust_bound_root_in_place(
+                        &mut associated.rust_path,
                         package_root,
                         dependency_root,
                     );
                     for bound in &mut associated.bounds {
-                        *bound = rewrite_rust_bound_root(bound, package_root, dependency_root);
+                        rewrite_rust_bound_root_in_place(bound, package_root, dependency_root);
                     }
                 }
                 for supertrait in &mut interface.supertraits {
-                    supertrait.rust_path = rewrite_rust_bound_root(
-                        &supertrait.rust_path,
+                    rewrite_rust_bound_root_in_place(
+                        &mut supertrait.rust_path,
                         package_root,
                         dependency_root,
                     );
@@ -1489,10 +1531,16 @@ pub(super) fn rewrite_projected_owner_root(
         .iter_mut()
         .flat_map(|dependency| &mut dependency.associated_implementations)
     {
-        recipe.owner_rust_path =
-            rewrite_rust_bound_root(&recipe.owner_rust_path, package_root, dependency_root);
-        recipe.trait_rust_path =
-            rewrite_rust_bound_root(&recipe.trait_rust_path, package_root, dependency_root);
+        rewrite_rust_bound_root_in_place(
+            &mut recipe.owner_rust_path,
+            package_root,
+            dependency_root,
+        );
+        rewrite_rust_bound_root_in_place(
+            &mut recipe.trait_rust_path,
+            package_root,
+            dependency_root,
+        );
         rewrite_projected_rust_root(&mut recipe.owner_pattern, package_root, dependency_root);
         for argument in &mut recipe.trait_arguments {
             rewrite_projected_rust_root(argument, package_root, dependency_root);

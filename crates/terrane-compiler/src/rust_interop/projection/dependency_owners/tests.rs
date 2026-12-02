@@ -4,6 +4,21 @@ use crate::rust_interop::projection::{
 
 use super::*;
 
+#[test]
+fn root_rewrite_keeps_non_root() {
+    let original = "<owner::Type<other::owner::Label> as owner :: Trait>::method";
+    let expected = "<alias::Type<other::owner::Label> as alias :: Trait>::method";
+    assert_eq!(
+        rewrite_rust_bound_root(original, "owner", "alias"),
+        expected
+    );
+    let mut path = original.to_owned();
+    rewrite_rust_bound_root_in_place(&mut path, "owner", "alias");
+    assert_eq!(path, expected);
+    rewrite_rust_bound_root_in_place(&mut path, "owner", "alias");
+    assert_eq!(path, expected);
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one regression covers decline, private alias admission, facade visibility, and ambiguous-version rejection"

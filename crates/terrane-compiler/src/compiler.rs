@@ -604,19 +604,35 @@ pub fn prepare_package_for_tooling(
     Ok(Some(expanded))
 }
 
+/// Rebase only on native inputs observed by the successful resolver, before
+/// analysis or consumer execution. Never rebase changed caller-owned inputs.
+fn observe_resolved_inputs<'a>(
+    package: &'a Package,
+    before: Option<&'a cache::Inputs>,
+    resolved: &'a mut Option<cache::Inputs>,
+) -> impl FnMut(&str) + 'a {
+    move |sources| {
+        *resolved = before.and_then(|before| {
+            cache::after_projection(package, sources)
+                .filter(|after| before.same_external_inputs(after))
+        });
+    }
+}
+
 /// Prepares consumers and analyzes declarations shared by compilation and test discovery.
 fn prepare_package_for_analysis(
     package: &Package,
-    inputs: Option<&cache::Inputs>,
-) -> Result<(Option<Package>, bool), CompilationFailure> {
+    mut inputs: Option<cache::Inputs>,
+) -> Result<(Option<Package>, Option<cache::Inputs>), CompilationFailure> {
     if package.consumer_configs.is_empty() {
         if !package.dependency_manifests.is_empty() {
             crate::consumers::reconcile_generated_sources(package)?;
         }
-        return Ok((None, true));
+        return Ok((None, inputs));
     }
-    let declaration_key =
-        inputs.and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs));
+    let declaration_key = inputs
+        .as_ref()
+        .and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs));
     let cached: Option<Vec<semantics::DeclarationMetadata>> = declaration_key
         .as_deref()
         .and_then(|key| cache::load(&package.root, "declarations", key));
@@ -629,17 +645,28 @@ fn prepare_package_for_analysis(
             "analyzing declarations for consumers",
             &package.identity,
         );
-        let semantic =
-            semantics::analyze_declarations(package).map_err(|failure| CompilationFailure {
-                source: failure.source,
-                diagnostics: failure.diagnostics,
-            })?;
+        let mut resolved = None;
+        let semantic = semantics::analyze_declarations_observing_projection(
+            package,
+            Some(&mut observe_resolved_inputs(
+                package,
+                inputs.as_ref(),
+                &mut resolved,
+            )),
+        )
+        .map_err(|failure| CompilationFailure {
+            source: failure.source,
+            diagnostics: failure.diagnostics,
+        })?;
+        if !package.rust_dependencies.is_empty() {
+            inputs = resolved;
+        }
         let declarations = semantic.declarations().cloned().collect::<Vec<_>>();
         progress.finish();
         declarations
     };
     // Publish successful declaration analysis after every consumer outcome, but only
-    // when the external inputs remain bracketed by the original snapshot.
+    // when the resolved inputs remain unchanged through analysis and execution.
     let context = crate::consumers::PreparationContext { persist: true };
     let result = (|| {
         let generated = crate::consumers::run(package, &declarations, context)?;
@@ -647,29 +674,48 @@ fn prepare_package_for_analysis(
         crate::consumers::add_generated_sources(&mut expanded, generated, context)?;
         Ok(expanded)
     })();
-    let inputs_unchanged = inputs
-        .zip(cache::current(package).as_ref())
-        .is_some_and(|(before, after)| before == after);
+    let inputs = inputs.filter(|before| cache::current(package).as_ref() == Some(before));
     if !reused_declarations
-        && inputs_unchanged
-        && let Some(key) = declaration_key.as_deref()
+        && let Some(key) = inputs
+            .as_ref()
+            .and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs))
     {
-        cache::store(&package.root, "declarations", key, &declarations);
+        cache::store(&package.root, "declarations", &key, &declarations);
     }
     let expanded = result?;
     if expanded.units.len() == package.units.len() {
-        return Ok((None, inputs_unchanged));
+        return Ok((None, inputs));
     }
-    Ok((Some(expanded), inputs_unchanged))
+    Ok((Some(expanded), inputs))
 }
 
 fn analyze_prepared_package(
     package: &Package,
-) -> Result<semantics::SemanticPackage, CompilationFailure> {
-    semantics::analyze(package).map_err(|failure| CompilationFailure {
+    inputs: Option<cache::Inputs>,
+) -> Result<(semantics::SemanticPackage, Option<cache::Inputs>), CompilationFailure> {
+    let (semantic, resolved) = analyze_with_observed_projection(package, inputs.as_ref())?;
+    let inputs = if package.rust_dependencies.is_empty() {
+        inputs
+    } else {
+        resolved
+    };
+    Ok((semantic, inputs))
+}
+
+fn analyze_with_observed_projection(
+    package: &Package,
+    before: Option<&cache::Inputs>,
+) -> Result<(semantics::SemanticPackage, Option<cache::Inputs>), CompilationFailure> {
+    let mut resolved = None;
+    let semantic = semantics::analyze_observing_projection(
+        package,
+        Some(&mut observe_resolved_inputs(package, before, &mut resolved)),
+    )
+    .map_err(|failure| CompilationFailure {
         source: failure.source,
         diagnostics: failure.diagnostics,
-    })
+    })?;
+    Ok((semantic, resolved))
 }
 
 /// Creates a source-independent declaration interface for a package.
@@ -699,42 +745,28 @@ pub fn compile_package_with_options(
 ) -> Result<Compilation, CompilationFailure> {
     let preparation =
         crate::compilation_progress::start("preparing declaration consumers", &package.identity);
-    let before_inputs = cache::current(package);
-    let (prepared, consumer_inputs_unchanged) =
-        prepare_package_for_analysis(package, before_inputs.as_ref())?;
+    let (prepared, inputs) = prepare_package_for_analysis(package, cache::current(package))?;
     preparation.finish();
     let package = prepared.as_ref().unwrap_or(package);
-    let before = before_inputs
+    if let Some(key) = inputs
         .as_ref()
-        .and_then(|inputs| cache::key(package, options, inputs));
-    if consumer_inputs_unchanged
-        && let Some(key) = before.as_deref()
-        && let Some(compilation) = cache::load(&package.root, "compilation", key)
+        .and_then(|inputs| cache::key(package, options, inputs))
+        && let Some(compilation) = cache::load(&package.root, "compilation", &key)
     {
         crate::compilation_progress::note("reusing unchanged compilation", &package.identity);
         return Ok(compilation);
     }
-    let compilation = compile_package_without_consumers(package, options)?;
-    if consumer_inputs_unchanged
-        && let Some(before_key) = before.as_deref()
-        && before_inputs
-            .as_ref()
-            .zip(cache::current(package).as_ref())
-            .is_some_and(|(before, after)| before == after)
+    let analysis = crate::compilation_progress::start("semantic analysis", &package.identity);
+    let (semantic, inputs) = analyze_prepared_package(package, inputs)?;
+    analysis.finish();
+    let compilation = compile_analyzed_package(package, &semantic, options)?;
+    if let Some(inputs) = inputs
+        && cache::current(package).as_ref() == Some(&inputs)
+        && let Some(key) = cache::key(package, options, &inputs)
     {
-        cache::store(&package.root, "compilation", before_key, &compilation);
+        cache::store(&package.root, "compilation", &key, &compilation);
     }
     Ok(compilation)
-}
-
-fn compile_package_without_consumers(
-    package: &Package,
-    options: CompilerOptions,
-) -> Result<Compilation, CompilationFailure> {
-    let analysis = crate::compilation_progress::start("semantic analysis", &package.identity);
-    let semantic = analyze_prepared_package(package)?;
-    analysis.finish();
-    compile_analyzed_package(package, &semantic, options)
 }
 
 pub(crate) fn compile_analyzed_package(
@@ -945,21 +977,16 @@ fn discover_test_tier(
     options: CompilerOptions,
 ) -> Result<TestTierDiscovery, CompilationFailure> {
     let inputs = cache::current(package);
-    let (prepared, consumer_inputs_unchanged) =
-        prepare_package_for_analysis(package, inputs.as_ref())?;
+    let (prepared, inputs) = prepare_package_for_analysis(package, inputs)?;
     let prepared_package = prepared.as_ref().unwrap_or(package);
-    let snapshot = inputs
-        .filter(|_| consumer_inputs_unchanged)
-        .and_then(|inputs| {
-            let key = cache::key(prepared_package, options, &inputs)?;
-            Some((inputs, key))
-        });
-    if let Some((_, key)) = &snapshot
+    if let Some(key) = inputs
+        .as_ref()
+        .and_then(|inputs| cache::key(prepared_package, options, inputs))
         && let Some(TestDiscoverySnapshot {
             cases,
             warnings,
             sources,
-        }) = cache::load(&package.root, &test_cache_kind(tier, "discovery"), key)
+        }) = cache::load(&package.root, &test_cache_kind(tier, "discovery"), &key)
     {
         let referenced = cases.iter().map(|case| case.source_span).collect();
         return Ok(TestTierDiscovery {
@@ -973,13 +1000,19 @@ fn discover_test_tier(
                     prepared,
                     referenced,
                 },
-                snapshot,
+                snapshot: inputs.map(|inputs| (inputs, key)),
             },
         });
     }
-    let mut semantic = analyze_prepared_package(prepared_package)?;
+    let (mut semantic, inputs) = analyze_prepared_package(prepared_package, inputs)?;
     let discovered = discover_cases(&mut semantic, tier, options)?;
-    let snapshot = snapshot.filter(|(before, _)| test_snapshot_is_current(package, before));
+    let snapshot = inputs.and_then(|inputs| {
+        if !test_snapshot_is_current(package, &inputs) {
+            return None;
+        }
+        let key = cache::key(prepared_package, options, &inputs)?;
+        Some((inputs, key))
+    });
     if let Some((_, key)) = &snapshot {
         cache::store(
             &package.root,
@@ -1115,7 +1148,7 @@ pub fn compile_discovered_test_tier(
         package,
         analysis,
     } = discovery;
-    let snapshot = analysis.snapshot.and_then(|(before, key)| {
+    let mut snapshot = analysis.snapshot.and_then(|(before, key)| {
         // Public discovery data can be edited by library callers. Use the
         // actual runner selectors and source associations, not the defaults.
         let key = cache::derived_key(&key, &(options, &cases, &sources))?;
@@ -1137,7 +1170,14 @@ pub fn compile_discovered_test_tier(
             prepared,
             referenced,
         } => {
-            let mut semantic = analyze_prepared_package(prepared.as_ref().unwrap_or(&package))?;
+            let prepared = prepared.as_ref().unwrap_or(&package);
+            let before = snapshot.as_ref().map(|(inputs, _)| inputs);
+            let (mut semantic, resolved) = analyze_with_observed_projection(prepared, before)?;
+            // Discovery came from the old key. Only cache a runner if this
+            // separate analysis actually used the same inputs.
+            if !prepared.rust_dependencies.is_empty() && resolved.as_ref() != before {
+                snapshot = None;
+            }
             semantic.mark_functions_referenced(referenced);
             semantic
         }

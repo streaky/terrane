@@ -86,6 +86,7 @@ mod types;
 pub use super::generated_projection::{GeneratedProjectionUnit, generated_projection_units};
 pub use crate::RUSTDOC_TOOLCHAIN;
 pub use resolution::resolve;
+pub(crate) use resolution::resolve_observing;
 
 use artifacts::{
     ProjectionCacheIdentity, PublishedProjection, fetch_remote_projection, projection_content_hash,
