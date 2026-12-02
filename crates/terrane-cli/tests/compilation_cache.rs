@@ -70,6 +70,60 @@ impl Drop for Package {
 }
 
 #[test]
+fn package_build_compiles_with_bodyless_consumer_reuse() {
+    let package = Package::new();
+    let manifest = package.0.join("package.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap();
+    text.push_str("\n[consumers.reuse]\ncommand = 'python3'\nargs = ['consumer.py']\ndeclarations = ['/app::main']\n");
+    fs::write(manifest, text).unwrap();
+    fs::write(
+        package.0.join("consumer.py"),
+        r#"import json, pathlib, sys
+
+offers = json.load(sys.stdin)["preparation"]["reusable_sources"]
+responses = pathlib.Path("consumer-responses.jsonl")
+metadata = {"revision": 1}
+if responses.exists():
+    assert offers == {"answer": metadata}, offers
+    entry = {"identity": "answer", "reuse": True}
+else:
+    assert offers == {}, offers
+    entry = {
+        "identity": "answer",
+        "source": "namespace generated/reuse\npublic function answer int; input int\n  return input * 2\n",
+        "cache_metadata": metadata,
+    }
+with responses.open("a") as log:
+    log.write(json.dumps(entry) + "\n")
+json.dump({"format": 1, "generated_sources": [entry], "diagnostics": []}, sys.stdout)
+"#,
+    )
+    .unwrap();
+
+    let source = |input| {
+        format!(
+            "namespace app\nfrom /core/output import print\nfrom /generated/reuse import answer\nfunction main;\n  print; (answer; {input})\n"
+        )
+    };
+    package.source(&source(21));
+    assert_eq!(package.output(), "42\n");
+    // Force new codegen while keeping the selected declaration and cached body valid.
+    package.source(&source(22));
+    assert_eq!(package.output(), "44\n");
+
+    let log = fs::read_to_string(package.0.join("consumer-responses.jsonl")).unwrap();
+    let mut entries = log.lines();
+    let first: serde_json::Value = serde_json::from_str(entries.next().unwrap()).unwrap();
+    assert!(first["source"].is_string());
+    let second: serde_json::Value = serde_json::from_str(entries.next().unwrap()).unwrap();
+    assert_eq!(
+        second,
+        serde_json::json!({"identity": "answer", "reuse": true})
+    );
+    assert_eq!(entries.next(), None);
+}
+
+#[test]
 fn warm_compilation_tracks_content_and_source_membership_and_recovers_corruption() {
     let package = Package::new();
     package

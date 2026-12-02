@@ -39,28 +39,37 @@ impl io::Write for HashWriter {
 
 /// Atomically publish a complete file through a unique sibling temporary file.
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) {
-    let Some(parent) = path.parent() else {
-        return;
-    };
-    if fs::create_dir_all(parent).is_err() {
-        return;
-    }
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temp = parent.join(format!(
-        ".{name}-{}-{}.tmp",
-        std::process::id(),
-        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-    ));
-    if let Ok(mut file) = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
+    if let Some(parent) = path.parent()
+        && fs::create_dir_all(parent).is_ok()
     {
-        let written = file.write_all(bytes).is_ok();
-        drop(file);
-        if written {
-            let _ = fs::rename(&temp, path);
+        let _ = atomic_replace(path, parent, bytes);
+    }
+}
+
+/// Atomically replace a file using a prepared staging directory on the same filesystem.
+pub(crate) fn atomic_replace(path: &Path, staging: &Path, bytes: &[u8]) -> io::Result<()> {
+    let (temp, mut file) = loop {
+        let temp = staging.join(format!(
+            ".trn-{}-{}.tmp",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(file) => break (temp, file),
+            // A crashed process with a recycled PID may have left this name behind.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
+    };
+    let written = file.write_all(bytes);
+    drop(file);
+    let result = written.and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
+    result
 }
