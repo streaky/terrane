@@ -241,7 +241,7 @@ fn keeps_both_explicit_trait_operations() {
 }
 
 #[test]
-fn includes_default_only_operations_in_first_round() {
+fn default_only_operations_gated() {
     for include_defaults in [true, false] {
         let projected = recover(
             &["First"],

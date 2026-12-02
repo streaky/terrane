@@ -691,11 +691,31 @@ fn prepare_package_for_analysis(
 
 fn analyze_prepared_package(
     package: &Package,
-) -> Result<semantics::SemanticPackage, CompilationFailure> {
-    semantics::analyze(package).map_err(|failure| CompilationFailure {
+    inputs: Option<cache::Inputs>,
+) -> Result<(semantics::SemanticPackage, Option<cache::Inputs>), CompilationFailure> {
+    let (semantic, resolved) = analyze_with_observed_projection(package, inputs.as_ref())?;
+    let inputs = if package.rust_dependencies.is_empty() {
+        inputs
+    } else {
+        resolved
+    };
+    Ok((semantic, inputs))
+}
+
+fn analyze_with_observed_projection(
+    package: &Package,
+    before: Option<&cache::Inputs>,
+) -> Result<(semantics::SemanticPackage, Option<cache::Inputs>), CompilationFailure> {
+    let mut resolved = None;
+    let semantic = semantics::analyze_observing_projection(
+        package,
+        Some(&mut observe_resolved_inputs(package, before, &mut resolved)),
+    )
+    .map_err(|failure| CompilationFailure {
         source: failure.source,
         diagnostics: failure.diagnostics,
-    })
+    })?;
+    Ok((semantic, resolved))
 }
 
 /// Creates a source-independent declaration interface for a package.
@@ -737,26 +757,9 @@ pub fn compile_package_with_options(
         return Ok(compilation);
     }
     let analysis = crate::compilation_progress::start("semantic analysis", &package.identity);
-    let mut resolved = None;
-    let semantic = semantics::analyze_observing_projection(
-        package,
-        Some(&mut observe_resolved_inputs(
-            package,
-            inputs.as_ref(),
-            &mut resolved,
-        )),
-    )
-    .map_err(|failure| CompilationFailure {
-        source: failure.source,
-        diagnostics: failure.diagnostics,
-    })?;
+    let (semantic, inputs) = analyze_prepared_package(package, inputs)?;
     analysis.finish();
     let compilation = compile_analyzed_package(package, &semantic, options)?;
-    let inputs = if package.rust_dependencies.is_empty() {
-        inputs
-    } else {
-        resolved
-    };
     if let Some(inputs) = inputs
         && cache::current(package).as_ref() == Some(&inputs)
         && let Some(key) = cache::key(package, options, &inputs)
@@ -976,16 +979,14 @@ fn discover_test_tier(
     let inputs = cache::current(package);
     let (prepared, inputs) = prepare_package_for_analysis(package, inputs)?;
     let prepared_package = prepared.as_ref().unwrap_or(package);
-    let snapshot = inputs.and_then(|inputs| {
-        let key = cache::key(prepared_package, options, &inputs)?;
-        Some((inputs, key))
-    });
-    if let Some((_, key)) = &snapshot
+    if let Some(key) = inputs
+        .as_ref()
+        .and_then(|inputs| cache::key(prepared_package, options, inputs))
         && let Some(TestDiscoverySnapshot {
             cases,
             warnings,
             sources,
-        }) = cache::load(&package.root, &test_cache_kind(tier, "discovery"), key)
+        }) = cache::load(&package.root, &test_cache_kind(tier, "discovery"), &key)
     {
         let referenced = cases.iter().map(|case| case.source_span).collect();
         return Ok(TestTierDiscovery {
@@ -999,13 +1000,19 @@ fn discover_test_tier(
                     prepared,
                     referenced,
                 },
-                snapshot,
+                snapshot: inputs.map(|inputs| (inputs, key)),
             },
         });
     }
-    let mut semantic = analyze_prepared_package(prepared_package)?;
+    let (mut semantic, inputs) = analyze_prepared_package(prepared_package, inputs)?;
     let discovered = discover_cases(&mut semantic, tier, options)?;
-    let snapshot = snapshot.filter(|(before, _)| test_snapshot_is_current(package, before));
+    let snapshot = inputs.and_then(|inputs| {
+        if !test_snapshot_is_current(package, &inputs) {
+            return None;
+        }
+        let key = cache::key(prepared_package, options, &inputs)?;
+        Some((inputs, key))
+    });
     if let Some((_, key)) = &snapshot {
         cache::store(
             &package.root,
@@ -1141,7 +1148,7 @@ pub fn compile_discovered_test_tier(
         package,
         analysis,
     } = discovery;
-    let snapshot = analysis.snapshot.and_then(|(before, key)| {
+    let mut snapshot = analysis.snapshot.and_then(|(before, key)| {
         // Public discovery data can be edited by library callers. Use the
         // actual runner selectors and source associations, not the defaults.
         let key = cache::derived_key(&key, &(options, &cases, &sources))?;
@@ -1163,7 +1170,14 @@ pub fn compile_discovered_test_tier(
             prepared,
             referenced,
         } => {
-            let mut semantic = analyze_prepared_package(prepared.as_ref().unwrap_or(&package))?;
+            let prepared = prepared.as_ref().unwrap_or(&package);
+            let before = snapshot.as_ref().map(|(inputs, _)| inputs);
+            let (mut semantic, resolved) = analyze_with_observed_projection(prepared, before)?;
+            // Discovery came from the old key. Only cache a runner if this
+            // separate analysis actually used the same inputs.
+            if !prepared.rust_dependencies.is_empty() && resolved.as_ref() != before {
+                snapshot = None;
+            }
             semantic.mark_functions_referenced(referenced);
             semantic
         }

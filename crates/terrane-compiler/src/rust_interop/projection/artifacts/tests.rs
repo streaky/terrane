@@ -47,6 +47,18 @@ fn cache_removes_only_legacy_records() {
     fs::write(&oracle, b"oracle").unwrap();
     fs::write(&owner, b"owner envelope").unwrap();
     fs::write(&unrelated, b"lock").unwrap();
+    let lock_path = directory.join("rustdoc.lock");
+    fs::write(&lock_path, b"legacy lock inode").unwrap();
+    for role in ["owner-rustdoc", "dependency-rustdoc"] {
+        let cache = directory.join(role);
+        fs::create_dir(&cache).unwrap();
+        fs::write(cache.join("fixture.json"), b"legacy Rustdoc").unwrap();
+    }
+    #[cfg(unix)]
+    let inode = {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata(&lock_path).unwrap().ino()
+    };
     fs::write(
         directory.join(format!("owner-rustdoc-{:064x}.json", 1)),
         b"legacy owner",
@@ -71,6 +83,19 @@ fn cache_removes_only_legacy_records() {
     assert!(oracle.exists());
     assert!(owner.exists());
     assert!(unrelated.exists());
+    assert!(!directory.join("owner-rustdoc").exists());
+    assert!(!directory.join("dependency-rustdoc").exists());
+    assert_eq!(fs::read(&lock_path).unwrap(), b"legacy lock inode");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(fs::metadata(&lock_path).unwrap().ino(), inode);
+        let link = directory.join("owner-rustdoc");
+        std::os::unix::fs::symlink(&stable, &link).unwrap();
+        remove_legacy_projection_cache(&directory).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read(&stable).unwrap(), b"current");
+    }
     assert!(
         !directory
             .join(format!("owner-rustdoc-{:064x}.json", 1))

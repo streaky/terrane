@@ -20,10 +20,30 @@ pub(crate) fn cargo_config_command(workspace: &Path) -> Command {
     command
 }
 
+/// Inputs sampled together for projection and Rustdoc caching.
+#[cfg_attr(test, derive(Default))]
+pub(crate) struct LocalRustInputs {
+    pub(crate) identity: String,
+    pub(crate) configuration: Vec<u8>,
+    manifests: Vec<PathBuf>,
+}
+
+impl LocalRustInputs {
+    pub(crate) fn covers_manifest(&self, manifest: &Path) -> bool {
+        self.manifests
+            .binary_search_by(|path| path.as_path().cmp(manifest))
+            .is_ok()
+    }
+}
+
+pub(crate) fn local_rust_sources(workspace: &Path) -> Result<String, String> {
+    Ok(local_rust_inputs(workspace)?.identity)
+}
+
 /// Hash local package contents, excluding Cargo outputs and compiler/VCS bookkeeping.
 /// Cargo's package include/exclude rules do not cover all build-script input files, so
 /// other directories remain conservatively included; large path dependencies cost more.
-pub(crate) fn local_rust_sources(workspace: &Path) -> Result<String, String> {
+pub(crate) fn local_rust_inputs(workspace: &Path) -> Result<LocalRustInputs, String> {
     let manifest = workspace
         .join("Cargo.toml")
         .canonicalize()
@@ -54,7 +74,7 @@ pub(crate) fn local_rust_sources(workspace: &Path) -> Result<String, String> {
         .get("packages")
         .and_then(serde_json::Value::as_array)
         .ok_or("Cargo metadata has no packages")?;
-    let mut paths = packages
+    let mut manifests = packages
         .iter()
         .filter(|package| {
             package
@@ -62,8 +82,9 @@ pub(crate) fn local_rust_sources(workspace: &Path) -> Result<String, String> {
                 .is_some_and(serde_json::Value::is_null)
         })
         .filter_map(|package| package.get("manifest_path")?.as_str().map(PathBuf::from))
+        .filter(|path| path.parent() != manifest.parent())
         .collect::<Vec<_>>();
-    paths.sort();
+    manifests.sort();
     let mut hash = HashWriter::new();
     // Hash effective configuration, including included config files and environment overrides.
     let configuration = cargo_config_command(workspace)
@@ -78,14 +99,16 @@ pub(crate) fn local_rust_sources(workspace: &Path) -> Result<String, String> {
     }
     hash.part(&configuration.stdout);
     let mut visited = BTreeSet::new();
-    for path in paths {
+    // The workspace's own manifest is not a dependency source tree.
+    for path in &manifests {
         let parent = path.parent().ok_or("local Rust manifest has no parent")?;
-        if parent == manifest.parent().unwrap() {
-            continue;
-        }
         tree(&mut hash, parent, &mut visited)?;
     }
-    Ok(hash.finish_hex())
+    Ok(LocalRustInputs {
+        identity: hash.finish_hex(),
+        configuration: configuration.stdout,
+        manifests,
+    })
 }
 
 pub(crate) fn tree(

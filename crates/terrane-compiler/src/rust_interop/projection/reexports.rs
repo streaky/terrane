@@ -154,7 +154,8 @@ pub(super) struct RustdocInputs<'a> {
     nodes: BTreeMap<&'a str, &'a Value>,
     shared: OnceCell<String>,
     package_digests: RefCell<BTreeMap<&'a str, PackageDigest>>,
-    local_sources: OnceCell<Vec<u8>>,
+    local: &'a crate::cache_identity::LocalRustInputs,
+    slots: RefCell<BTreeSet<PathBuf>>,
 }
 
 struct PackageDigest {
@@ -163,7 +164,11 @@ struct PackageDigest {
 }
 
 impl<'a> RustdocInputs<'a> {
-    pub(super) fn new(workspace: &'a Path, metadata: &'a Value) -> Self {
+    pub(super) fn new(
+        workspace: &'a Path,
+        metadata: &'a Value,
+        local: &'a crate::cache_identity::LocalRustInputs,
+    ) -> Self {
         fn index(values: &Value) -> BTreeMap<&str, &Value> {
             values
                 .as_array()
@@ -179,8 +184,18 @@ impl<'a> RustdocInputs<'a> {
             nodes: index(&metadata["resolve"]["nodes"]),
             shared: OnceCell::new(),
             package_digests: RefCell::new(BTreeMap::new()),
-            local_sources: OnceCell::new(),
+            local,
+            slots: RefCell::new(BTreeSet::new()),
         }
+    }
+
+    pub(super) fn prune_cache(self) -> Result<(), ProjectionError> {
+        prune_rustdoc_cache(self.workspace, &self.slots.into_inner())
+    }
+
+    fn record_slot(&self, mut cache_path: PathBuf) {
+        cache_path.pop();
+        self.slots.borrow_mut().insert(cache_path);
     }
 
     fn hash_package(
@@ -197,9 +212,9 @@ impl<'a> RustdocInputs<'a> {
                     .packages
                     .get(identity)
                     .ok_or_else(|| missing_rustdoc_package(identity))?;
-                let root = package["manifest_path"]
-                    .as_str()
-                    .and_then(|path| Path::new(path).parent())
+                let manifest = package["manifest_path"].as_str().map(Path::new);
+                let root = manifest
+                    .and_then(Path::parent)
                     .ok_or_else(|| ProjectionError {
                         message: format!("Cargo package `{identity}` has no source directory"),
                     })?;
@@ -211,7 +226,10 @@ impl<'a> RustdocInputs<'a> {
                 let archive = package["source"].as_str().is_some_and(|value| {
                     value.starts_with("registry+") || value.starts_with("sparse+")
                 }) && root.join(".cargo-ok").is_file();
-                if !archive {
+                // Do not walk path packages already included in the aggregate hash.
+                let covered_by_local_sources = package["source"].is_null()
+                    && manifest.is_some_and(|path| self.local.covers_manifest(path));
+                if !archive && !covered_by_local_sources {
                     // Build scripts and include! can read templates or other data.
                     crate::cache_identity::tree(&mut digest, root, &mut BTreeSet::new())
                         .map_err(|message| ProjectionError { message })?;
@@ -224,15 +242,6 @@ impl<'a> RustdocInputs<'a> {
         };
         hash.part(digest.identity.as_bytes());
         Ok(digest.mutable)
-    }
-
-    fn local_source_identity(&self) -> Result<&[u8], ProjectionError> {
-        if let Some(identity) = self.local_sources.get() {
-            return Ok(identity);
-        }
-        let identity = fs::read(self.workspace.join("local-source-identity"))
-            .map_err(super::io_error("fingerprint local Rustdoc sources"))?;
-        Ok(self.local_sources.get_or_init(|| identity))
     }
 
     fn shared_identity(&self) -> Result<&str, ProjectionError> {
@@ -248,19 +257,9 @@ impl<'a> RustdocInputs<'a> {
                     .map_err(super::io_error("fingerprint Rustdoc input"))?,
             );
         }
-        let config = crate::cache_identity::cargo_config_command(self.workspace)
-            .args(["--format", "json"])
-            .output()
-            .map_err(super::io_error("query Rustdoc Cargo configuration"))?;
-        if !config.status.success() {
-            return Err(ProjectionError {
-                message: format!(
-                    "cannot query Rustdoc Cargo configuration: {}",
-                    String::from_utf8_lossy(&config.stderr).trim()
-                ),
-            });
-        }
-        hash.part(&config.stdout);
+        hash.part(&self.local.configuration);
+        // The configured channel name doesn't identify the installed executable.
+        // Keep the actual version in the fingerprint even for the pinned nightly.
         let version = std::process::Command::new("rustup")
             .args(["run", RUSTDOC_TOOLCHAIN, "rustdoc", "--version"])
             .env("RUSTUP_AUTO_INSTALL", "0")
@@ -316,14 +315,7 @@ pub(super) fn cached_rustdoc(
     let cache_root = workspace.join("target/terrane-rustdoc-cache");
     fs::create_dir_all(&cache_root).map_err(super::io_error("create Rustdoc cache directory"))?;
     // Lock the generated output as well as its validated copy.
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(cache_root.join("rustdoc.lock"))
-        .map_err(super::io_error("open Rustdoc workspace lock"))?;
-    lock.lock()
-        .map_err(super::io_error("lock Rustdoc workspace"))?;
+    let _lock = lock_rustdoc_cache(&cache_root)?;
     let fingerprint = rustdoc_fingerprint(
         inputs,
         package_spec,
@@ -354,6 +346,7 @@ pub(super) fn cached_rustdoc(
     {
         cache.finish();
         crate::compilation_progress::note("using cached Rustdoc metadata", package_spec);
+        inputs.record_slot(cache_path);
         return Ok(document);
     }
     cache.finish();
@@ -389,7 +382,64 @@ pub(super) fn cached_rustdoc(
         });
     };
     write_cache_atomically(&cache_path, &[&prefix, body])?;
+    inputs.record_slot(cache_path);
     Ok(document)
+}
+
+fn lock_rustdoc_cache(cache_root: &Path) -> Result<fs::File, ProjectionError> {
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cache_root.join("rustdoc.lock"))
+        .map_err(super::io_error("open Rustdoc workspace lock"))?;
+    lock.lock()
+        .map_err(super::io_error("lock Rustdoc workspace"))?;
+    Ok(lock)
+}
+
+fn prune_rustdoc_cache(workspace: &Path, live: &BTreeSet<PathBuf>) -> Result<(), ProjectionError> {
+    let is_directory = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(metadata.is_dir()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(super::io_error("inspect Rustdoc cache directory")(error)),
+    };
+    let target = workspace.join("target");
+    let cache_root = target.join("terrane-rustdoc-cache");
+    // A symlinked target (or cache root) can be shared by several workspaces.
+    // A single workspace's live set is not authoritative for it.
+    if !is_directory(&target)? || !is_directory(&cache_root)? {
+        return Ok(());
+    }
+    let _lock = lock_rustdoc_cache(&cache_root)?;
+    for role in ["owner", "dependency"] {
+        let directory = cache_root.join(role);
+        if !is_directory(&directory)? {
+            continue;
+        }
+        for entry in fs::read_dir(directory).map_err(super::io_error("read Rustdoc cache slots"))? {
+            let entry = entry.map_err(super::io_error("read Rustdoc cache slot"))?;
+            let name = entry.file_name();
+            let Some(hash) = name.to_str() else { continue };
+            if hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                || !entry
+                    .file_type()
+                    .map_err(super::io_error("inspect Rustdoc cache slot"))?
+                    .is_dir()
+            {
+                continue;
+            }
+            let path = entry.path();
+            if !live.contains(&path) {
+                fs::remove_dir_all(path)
+                    .map_err(super::io_error("remove stale Rustdoc cache slot"))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn rustdoc_cache_path(
@@ -461,7 +511,7 @@ fn rustdoc_fingerprint(
         // A path/build input may refer to another local package without a
         // Cargo edge (for example, include! or a build script). Preserve the
         // existing aggregate local-source boundary for mutable closures.
-        hash.part(inputs.local_source_identity()?);
+        hash.part(inputs.local.identity.as_bytes());
     }
     for input in [
         identity,
@@ -1101,5 +1151,7 @@ fn resolved_document_owner(
         .ok_or_else(|| format!("external reexport package `{identity}` has no name"))?;
     Ok((identity.to_owned(), name.to_owned()))
 }
+#[cfg(test)]
+mod prune;
 #[cfg(test)]
 mod tests;

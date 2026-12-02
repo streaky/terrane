@@ -32,30 +32,99 @@ fn package_id<'a>(metadata: &'a Value, name: &str) -> &'a str {
         .unwrap()
 }
 
-fn stamp_local_sources(workspace: &Path) {
-    fs::write(
-        workspace.join("local-source-identity"),
-        crate::cache_identity::local_rust_sources(workspace).unwrap(),
-    )
-    .unwrap();
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "terrane-rustdoc-cache-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, path: &str, contents: &str) {
+        let path = self.0.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    fn library(&self, directory: &str, name: &str, manifest: &str, source: &str) {
+        self.write(
+            &format!("{directory}/Cargo.toml"),
+            &format!(
+                "[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\n{manifest}"
+            ),
+        );
+        self.write(&format!("{directory}/src/lib.rs"), source);
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct RustdocFixture {
+    scratch: Scratch,
+    metadata: Value,
+    host: String,
+}
+
+impl RustdocFixture {
+    fn new(scratch: Scratch) -> Self {
+        run_cargo(
+            &scratch.0,
+            &["generate-lockfile", "--offline"],
+            CargoToolchain::Default,
+            CargoExecution::Host,
+        )
+        .unwrap();
+        let metadata =
+            super::super::cargo_workspace::resolved_dependency_metadata(&scratch.0).unwrap();
+        Self {
+            scratch,
+            metadata,
+            host: host_target(),
+        }
+    }
+
+    fn load(&self, package: &str, library: &str, hidden: bool) -> RustdocCrate {
+        let workspace = &self.scratch.0;
+        let local_inputs = crate::cache_identity::local_rust_inputs(workspace).unwrap();
+        cached_rustdoc(
+            &RustdocInputs::new(workspace, &self.metadata, &local_inputs),
+            package_id(&self.metadata, package),
+            library,
+            package,
+            &self.host,
+            Containment::Unavailable,
+            hidden,
+        )
+        .unwrap()
+    }
+
+    fn output(&self, library: &str) -> PathBuf {
+        rustdoc_output_path(&self.scratch.0, Some(&self.host), library)
+    }
+}
+
+fn has_item(document: &RustdocCrate, name: &str) -> bool {
+    document
+        .index
+        .values()
+        .any(|item| item.name.as_deref() == Some(name))
 }
 
 #[test]
 fn host_target_rustdoc() {
-    struct Scratch(std::path::PathBuf);
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let scratch = Scratch(std::env::temp_dir().join(format!(
-        "terrane-rustdoc-target-{}-{nonce}",
-        std::process::id()
-    )));
+    let scratch = Scratch::new();
     let host = host_target();
     for (directory, kind, source, exported) in [
         ("library", "", "pub struct Camera;\n", "Camera"),
@@ -84,9 +153,9 @@ fn host_target_rustdoc() {
             CargoExecution::Host,
         )
         .unwrap();
-        stamp_local_sources(&root);
+        let local_inputs = crate::cache_identity::local_rust_inputs(&root).unwrap();
         let metadata = super::super::cargo_workspace::resolved_dependency_metadata(&root).unwrap();
-        let inputs = RustdocInputs::new(&root, &metadata);
+        let inputs = RustdocInputs::new(&root, &metadata, &local_inputs);
         let identity = metadata["resolve"]["root"].as_str().unwrap();
         let document = terrane_rust_analysis::with_cargo_target(&host, || {
             cached_rustdoc(
@@ -230,7 +299,11 @@ fn io_error_reexport_ignores_owner() {
 
         let metadata = json!({"packages": []});
         let supplemental = external_reexport_rustdocs(
-            &RustdocInputs::new(&workspace, &metadata),
+            &RustdocInputs::new(
+                &workspace,
+                &metadata,
+                &crate::cache_identity::LocalRustInputs::default(),
+            ),
             &rustdocs,
             &[],
             "x86_64-unknown-linux-gnu",
@@ -261,55 +334,45 @@ fn io_error_reexport_ignores_owner() {
         assert_eq!(declines[0], Vec::new());
     }
 }
+
+const OWNER_SOURCE: &str =
+    "pub struct UsableOwnerType;\npub fn usable_owner_function() -> bool { true }\n";
+
+fn owner_workspace(other_owner: bool) -> Scratch {
+    let scratch = Scratch::new();
+    let members = if other_owner {
+        "\"owner\", \"other\""
+    } else {
+        "\"owner\""
+    };
+    scratch.write(
+        "Cargo.toml",
+        &format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"),
+    );
+    scratch.library("owner", "owner-fixture", "", OWNER_SOURCE);
+    if other_owner {
+        scratch.library(
+            "other",
+            "other-owner",
+            "[lib]\nname = \"owner_fixture\"\n",
+            "pub struct OtherOwnerType;\n",
+        );
+    }
+    scratch
+}
+
+fn load_owner(fixture: &RustdocFixture) -> RustdocCrate {
+    fixture.load("owner-fixture", "owner_fixture", true)
+}
+
 #[test]
-fn owner_mismatch_rebuilds_cache() {
-    let workspace = std::env::temp_dir().join(format!(
-        "terrane-owner-rustdoc-cache-{}",
-        std::process::id()
-    ));
-    let package = workspace.join("owner");
-    fs::create_dir_all(package.join("src")).unwrap();
-    fs::write(
-        workspace.join("Cargo.toml"),
-        "[workspace]\nmembers = [\"owner\", \"other\"]\nresolver = \"2\"\n",
-    )
-    .unwrap();
-    fs::write(
-        package.join("Cargo.toml"),
-        "[package]\nname = \"owner-fixture\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
-    )
-    .unwrap();
-    fs::write(
-        package.join("src/lib.rs"),
-        "pub struct UsableOwnerType;\npub fn usable_owner_function() -> bool { true }\n",
-    )
-    .unwrap();
-    let other = workspace.join("other");
-    fs::create_dir_all(other.join("src")).unwrap();
-    fs::write(
-        other.join("Cargo.toml"),
-        "[package]\nname = \"other-owner\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\
-         [lib]\nname = \"owner_fixture\"\n",
-    )
-    .unwrap();
-    fs::write(other.join("src/lib.rs"), "pub struct OtherOwnerType;\n").unwrap();
-    run_cargo(
-        &workspace,
-        &["generate-lockfile", "--offline"],
-        CargoToolchain::Default,
-        CargoExecution::Host,
-    )
-    .unwrap();
-    stamp_local_sources(&workspace);
-    // This is a host-only cache test, not a cross-target Rustdoc prerequisite.
-    let host = host_target();
-    let metadata = super::super::cargo_workspace::resolved_dependency_metadata(&workspace).unwrap();
-    let identity = package_id(&metadata, "owner-fixture");
+fn stale_owner_cache_rebuilds() {
+    let fixture = RustdocFixture::new(owner_workspace(false));
     let cache = rustdoc_cache_path(
-        &workspace.join("target/terrane-rustdoc-cache"),
-        identity,
+        &fixture.scratch.0.join("target/terrane-rustdoc-cache"),
+        package_id(&fixture.metadata, "owner-fixture"),
         "owner_fixture",
-        Some(&host),
+        Some(&fixture.host),
         true,
     );
     fs::create_dir_all(cache.parent().unwrap()).unwrap();
@@ -319,216 +382,219 @@ fn owner_mismatch_rebuilds_cache() {
     )
     .unwrap();
 
-    let load = || {
-        cached_rustdoc(
-            &RustdocInputs::new(&workspace, &metadata),
-            identity,
-            "owner_fixture",
-            "owner-fixture",
-            &host,
-            Containment::Unavailable,
-            true,
-        )
-        .unwrap()
-    };
-    let document = load();
-    let output = rustdoc_output_path(&workspace, Some(&host), "owner_fixture");
-    let other = cached_rustdoc(
-        &RustdocInputs::new(&workspace, &metadata),
-        package_id(&metadata, "other-owner"),
-        "owner_fixture",
-        "other-owner",
-        &host,
-        Containment::Unavailable,
-        true,
-    )
-    .unwrap();
-    assert!(
-        other
-            .index
-            .values()
-            .any(|item| item.name.as_deref() == Some("OtherOwnerType"))
-    );
+    let document = load_owner(&fixture);
+    assert!(fixture.output("owner_fixture").is_file());
+    assert!(has_item(&document, "UsableOwnerType"));
+    assert!(has_item(&document, "usable_owner_function"));
+}
+
+#[test]
+fn same_crate_owners_coexist() {
+    let fixture = RustdocFixture::new(owner_workspace(true));
+    let _ = load_owner(&fixture);
+    let other = fixture.load("other-owner", "owner_fixture", true);
+    assert!(has_item(&other, "OtherOwnerType"));
+
+    let output = fixture.output("owner_fixture");
     fs::remove_file(&output).unwrap();
-    let cached = load();
+    let cached = load_owner(&fixture);
+    assert!(has_item(&cached, "UsableOwnerType"));
+    assert!(has_item(&cached, "usable_owner_function"));
     assert!(
         !output.exists(),
         "owners with the same crate name must not evict each other"
     );
-    for loaded in [&document, &cached] {
-        assert!(
-            loaded
-                .index
-                .values()
-                .any(|item| item.name.as_deref() == Some("UsableOwnerType"))
-        );
-        assert!(
-            loaded
-                .index
-                .values()
-                .any(|item| item.name.as_deref() == Some("usable_owner_function"))
-        );
-    }
-    let manifest = workspace.join("Cargo.toml");
+}
+
+#[test]
+fn manifest_invalidates_owner() {
+    let fixture = RustdocFixture::new(owner_workspace(false));
+    let _ = load_owner(&fixture);
+    let output = fixture.output("owner_fixture");
+    fs::remove_file(&output).unwrap();
+
+    let manifest = fixture.scratch.0.join("Cargo.toml");
     let mut changed_manifest = fs::read_to_string(&manifest).unwrap();
     changed_manifest.push_str("\n# changed generated manifest\n");
     fs::write(manifest, changed_manifest).unwrap();
-    let _ = load();
-    assert!(output.is_file(), "manifest changes must invalidate Rustdoc");
 
-    let config = workspace.join(".cargo");
-    fs::create_dir(&config).unwrap();
-    fs::write(
-        config.join("config.toml"),
-        "[env]\nTERRANE_RUSTDOC_CACHE_TEST = \"changed\"\n",
-    )
-    .unwrap();
+    let _ = load_owner(&fixture);
+    assert!(output.is_file(), "manifest changes must invalidate Rustdoc");
+}
+
+#[test]
+fn config_invalidates_owner() {
+    let fixture = RustdocFixture::new(owner_workspace(false));
+    let _ = load_owner(&fixture);
+    let output = fixture.output("owner_fixture");
     fs::remove_file(&output).unwrap();
-    let _ = load();
+
+    fixture.scratch.write(
+        ".cargo/config.toml",
+        "[env]\nTERRANE_RUSTDOC_CACHE_TEST = \"changed\"\n",
+    );
+
+    let _ = load_owner(&fixture);
     assert!(
         output.is_file(),
         "effective Cargo config must invalidate Rustdoc"
     );
-    fs::write(
-        package.join("src/lib.rs"),
+}
+
+#[test]
+fn source_invalidates_owner() {
+    let fixture = RustdocFixture::new(owner_workspace(false));
+    let _ = load_owner(&fixture);
+    fixture.scratch.write(
+        "owner/src/lib.rs",
         "pub struct ChangedOwnerType;\npub fn usable_owner_function() -> bool { true }\n",
-    )
-    .unwrap();
-    let edited = load();
-    let has_type = |name| {
-        edited
-            .index
-            .values()
-            .any(|item| item.name.as_deref() == Some(name))
-    };
-    assert!(has_type("ChangedOwnerType"));
-    assert!(!has_type("UsableOwnerType"));
-    fs::remove_dir_all(workspace).unwrap();
+    );
+
+    let edited = load_owner(&fixture);
+    assert!(has_item(&edited, "ChangedOwnerType"));
+    assert!(!has_item(&edited, "UsableOwnerType"));
+}
+
+fn dependency_workspace(members: &str, dependencies: &str, source: &str) -> Scratch {
+    let scratch = Scratch::new();
+    scratch.write(
+        "Cargo.toml",
+        &format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"),
+    );
+    scratch.library("dependency", "dependency-fixture", dependencies, source);
+    scratch
+}
+
+fn load_dependency(fixture: &RustdocFixture) -> RustdocCrate {
+    fixture.load("dependency-fixture", "dependency_fixture", false)
 }
 
 #[test]
 fn public_dependency_cache_reuses() {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "terrane-dependency-rustdoc-cache-{}-{nonce}",
-        std::process::id()
+    let fixture = RustdocFixture::new(dependency_workspace(
+        "\"dependency\"",
+        "",
+        "pub struct PublicDependencyType;\n",
     ));
-    let package = workspace.join("dependency");
-    fs::create_dir_all(package.join("src")).unwrap();
-    fs::write(
-        workspace.join("Cargo.toml"),
-        "[workspace]\nmembers = [\"dependency\", \"leaf\", \"owner\"]\nresolver = \"2\"\n",
-    )
-    .unwrap();
-    fs::write(
-        package.join("Cargo.toml"),
-        "[package]\nname = \"dependency-fixture\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\
-         [dependencies]\nleaf = { path = \"../leaf\" }\nitoa = \"=1.0.18\"\n",
-    )
-    .unwrap();
-    fs::write(
-        package.join("src/lib.rs"),
-        "pub struct PublicDependencyType;\ninclude!(\"../../owner/src/lib.rs\");\n",
-    )
-    .unwrap();
-    for member in ["leaf", "owner"] {
-        let root = workspace.join(member);
-        fs::create_dir_all(root.join("src")).unwrap();
-        fs::write(
-            root.join("Cargo.toml"),
-            format!("[package]\nname = \"{member}\"\nversion = \"1.0.0\"\nedition = \"2024\"\n"),
-        )
-        .unwrap();
-        fs::write(root.join("src/lib.rs"), "pub struct Export;\n").unwrap();
-    }
-    fs::write(
-        workspace.join("leaf/src/lib.rs"),
-        "pub const EXPORT: &str = include_str!(\"schema.txt\");\n",
-    )
-    .unwrap();
-    fs::write(workspace.join("leaf/src/schema.txt"), "original").unwrap();
-    run_cargo(
-        &workspace,
-        &["generate-lockfile", "--offline"],
-        CargoToolchain::Default,
-        CargoExecution::Host,
-    )
-    .unwrap();
-    stamp_local_sources(&workspace);
-    let metadata = super::super::cargo_workspace::resolved_dependency_metadata(&workspace).unwrap();
-    let host = host_target();
-    let load = |package: &str, library: &str, hidden: bool| {
-        cached_rustdoc(
-            &RustdocInputs::new(&workspace, &metadata),
-            package_id(&metadata, package),
-            library,
-            package,
-            &host,
-            Containment::Unavailable,
-            hidden,
-        )
-        .unwrap()
-    };
-    let load_dependency = || load("dependency-fixture", "dependency_fixture", false);
-    // Use a tiny registry crate already fetched to build serde_json for these tests.
-    let load_registry = |hidden| load("itoa", "itoa", hidden);
-    let document = load_dependency();
-    let output = super::rustdoc_output_path(&workspace, Some(&host), "dependency_fixture");
+    let document = load_dependency(&fixture);
+    let output = fixture.output("dependency_fixture");
     fs::remove_file(&output).unwrap();
-    let cached = load_dependency();
+
+    let cached = load_dependency(&fixture);
     assert!(!output.exists(), "expected public dependency cache reuse");
-    let _ = load_registry(false);
-    let _ = load_registry(true);
-    let registry_output = rustdoc_output_path(&workspace, Some(&host), "itoa");
-    fs::remove_file(&registry_output).unwrap();
-    fs::write(workspace.join("leaf/src/schema.txt"), "edited").unwrap();
-    stamp_local_sources(&workspace);
-    for hidden in [false, true] {
-        let _ = load_registry(hidden);
-        assert!(
-            !registry_output.exists(),
-            "local source edits must not rebuild registry-only Rustdoc"
-        );
+    for loaded in [&document, &cached] {
+        assert!(has_item(loaded, "PublicDependencyType"));
     }
-    let _ = load_dependency();
+}
+
+#[test]
+fn transitive_source_invalidates() {
+    let scratch = dependency_workspace(
+        "\"dependency\", \"leaf\"",
+        "[dependencies]\nleaf = { path = \"../leaf\" }\n",
+        "pub use leaf::EXPORT;\n",
+    );
+    scratch.library(
+        "leaf",
+        "leaf",
+        "",
+        "pub const EXPORT: &str = include_str!(\"schema.txt\");\n",
+    );
+    scratch.write("leaf/src/schema.txt", "original");
+    let fixture = RustdocFixture::new(scratch);
+    let _ = load_dependency(&fixture);
+    let output = fixture.output("dependency_fixture");
+    fs::remove_file(&output).unwrap();
+
+    fixture.scratch.write("leaf/src/schema.txt", "edited");
+    let _ = load_dependency(&fixture);
     assert!(
         output.is_file(),
         "an edited transitive source must rebuild the dependency"
     );
-    fs::remove_file(&output).unwrap();
-    fs::write(
-        workspace.join("owner/src/lib.rs"),
-        "pub struct EditedExternalInput;\n",
-    )
-    .unwrap();
-    stamp_local_sources(&workspace);
-    let edited = load_dependency();
+}
+
+#[test]
+fn external_include_invalidates() {
+    let scratch = dependency_workspace(
+        "\"dependency\", \"owner\"",
+        "",
+        "include!(\"../../owner/src/lib.rs\");\n",
+    );
+    scratch.library("owner", "owner", "", "pub struct Export;\n");
+    let fixture = RustdocFixture::new(scratch);
+    assert!(has_item(&load_dependency(&fixture), "Export"));
+
+    fixture
+        .scratch
+        .write("owner/src/lib.rs", "pub struct EditedExternalInput;\n");
     assert!(
-        edited
-            .index
-            .values()
-            .any(|item| item.name.as_deref() == Some("EditedExternalInput")),
+        has_item(&load_dependency(&fixture), "EditedExternalInput"),
         "a tracked local include outside the Cargo dependency closure must invalidate"
     );
-    for loaded in [&document, &cached] {
+}
+
+fn registry_fixture() -> RustdocFixture {
+    // Use the registry version already fetched to build serde_json for these tests.
+    let lock: toml::Value = toml::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../Cargo.lock"
+    )))
+    .unwrap();
+    let version = lock["package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|package| {
+            package["name"].as_str() == Some("itoa")
+                && package.get("source").and_then(toml::Value::as_str)
+                    == Some("registry+https://github.com/rust-lang/crates.io-index")
+        })
+        .expect(
+            "offline Rustdoc fixture needs a crates.io itoa version in the workspace Cargo.lock",
+        )["version"]
+        .as_str()
+        .unwrap();
+    RustdocFixture::new(dependency_workspace(
+        "\"dependency\"",
+        &format!("[dependencies]\nitoa = \"={version}\"\n"),
+        "pub struct LocalType;\n",
+    ))
+}
+
+#[test]
+fn registry_ignores_local_edits() {
+    let fixture = registry_fixture();
+    for hidden in [false, true] {
+        let _ = fixture.load("itoa", "itoa", hidden);
+    }
+    let output = fixture.output("itoa");
+    fs::remove_file(&output).unwrap();
+
+    fixture
+        .scratch
+        .write("dependency/src/lib.rs", "pub struct EditedLocalType;\n");
+    for hidden in [false, true] {
+        let _ = fixture.load("itoa", "itoa", hidden);
         assert!(
-            loaded
-                .index
-                .values()
-                .any(|item| item.name.as_deref() == Some("PublicDependencyType"))
+            !output.exists(),
+            "local source edits must not rebuild registry-only Rustdoc"
         );
     }
-    let lock = workspace.join("Cargo.lock");
+}
+
+#[test]
+fn lock_invalidates_registry() {
+    let fixture = registry_fixture();
+    let _ = fixture.load("itoa", "itoa", false);
+    let output = fixture.output("itoa");
+    fs::remove_file(&output).unwrap();
+
+    let lock = fixture.scratch.0.join("Cargo.lock");
     let mut changed_lock = fs::read_to_string(&lock).unwrap();
     changed_lock.push_str("\n# changed lock snapshot\n");
     fs::write(lock, changed_lock).unwrap();
-    let _ = load_registry(false);
-    assert!(
-        registry_output.is_file(),
-        "lock changes must invalidate Rustdoc"
-    );
-    fs::remove_dir_all(workspace).unwrap();
+
+    let _ = fixture.load("itoa", "itoa", false);
+    assert!(output.is_file(), "lock changes must invalidate Rustdoc");
 }

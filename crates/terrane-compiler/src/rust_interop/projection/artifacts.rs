@@ -201,6 +201,7 @@ pub(super) fn projection_content_hash(projection: &Projection) -> Result<String,
 }
 
 pub(super) fn remove_legacy_projection_cache(directory: &Path) -> Result<(), ProjectionError> {
+    let mut rustdoc_directories = Vec::new();
     for entry in fs::read_dir(directory).map_err(io_error("read dependency projection cache"))? {
         let entry = entry.map_err(io_error("read dependency projection cache entry"))?;
         let path = entry.path();
@@ -208,6 +209,15 @@ pub(super) fn remove_legacy_projection_cache(directory: &Path) -> Result<(), Pro
         let Some(name) = name.to_str() else {
             continue;
         };
+        if matches!(name, "owner-rustdoc" | "dependency-rustdoc")
+            && entry
+                .file_type()
+                .map_err(io_error("read legacy Rustdoc cache type"))?
+                .is_dir()
+        {
+            rustdoc_directories.push(path);
+            continue;
+        }
         let json_stem = name.strip_suffix(".json").unwrap_or_default();
         let identity_stem = name.strip_suffix(".identity").unwrap_or_default();
         let legacy_projection = json_stem
@@ -226,6 +236,38 @@ pub(super) fn remove_legacy_projection_cache(directory: &Path) -> Result<(), Pro
                 .is_file()
         {
             fs::remove_file(path).map_err(io_error("remove legacy projection cache"))?;
+        }
+    }
+    if !rustdoc_directories.is_empty() {
+        // Older resolvers may still use this lock. Never replace or unlink its
+        // inode: existing waiters would no longer coordinate with new openers.
+        let path = directory.join("rustdoc.lock");
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if !metadata.is_file() => return Ok(()),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_error("read legacy Rustdoc lock type")(error)),
+        }
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+            .map_err(io_error("open legacy Rustdoc workspace lock"))?;
+        lock.lock()
+            .map_err(io_error("lock legacy Rustdoc workspace"))?;
+        for path in rustdoc_directories {
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(io_error("read legacy Rustdoc cache type")(error)),
+            }
+            match fs::remove_dir_all(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(io_error("remove legacy Rustdoc cache")(error)),
+            }
         }
     }
     Ok(())

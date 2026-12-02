@@ -325,8 +325,7 @@ fn native_borrowed_literals_survive_projection_cache_reloads() {
     }
 }
 
-#[test]
-fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() {
+fn native_alias_package() -> Package {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     // Rustdoc sandbox fixtures must live below the workspace bind, not its private /tmp.
     let root = workspace.join("target").join(format!(
@@ -339,6 +338,18 @@ fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() 
         &workspace.join("tests/conformance/run/projected-native-alias-identity"),
         &package.0,
     );
+    package
+}
+
+fn native_alias_owner(package: &Package) -> PathBuf {
+    package
+        .0
+        .join("fixture-registry/terrane-native-alias-owner-0.1.0/src/lib.rs")
+}
+
+#[test]
+fn local_native_dependency_edits_invalidate_cached_projection_and_compilation() {
+    let package = native_alias_package();
     let manifest = package.0.join("package.toml");
     let mut text = fs::read_to_string(&manifest).unwrap();
     text.push_str("\n[consumers.warm]\ncommand = 'python3'\nargs = ['consumer.py']\ndeclarations = ['/app::main']\n");
@@ -386,9 +397,7 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
     );
     assert!(String::from_utf8_lossy(&edited.stderr).contains("reused native semantic queries"));
     assert_eq!(package.output(), expected);
-    let owner = package
-        .0
-        .join("fixture-registry/terrane-native-alias-owner-0.1.0/src/lib.rs");
+    let owner = native_alias_owner(&package);
     let source = fs::read_to_string(&owner).unwrap();
     let old_declarations = package.mark_cache("declarations");
     let old_compilation = package.mark_cache("compilation");
@@ -430,6 +439,73 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
         .unwrap();
     assert!(!emitted.status.success());
     assert_eq!(emitted.stdout, b"");
+}
+
+#[test]
+fn native_edit_rebases_compilation_without_consumers() {
+    let package = native_alias_package();
+    let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
+    assert_eq!(package.output(), expected);
+    let old = package.mark_cache("compilation");
+    let owner = native_alias_owner(&package);
+    let source = fs::read_to_string(&owner).unwrap();
+    fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
+    let expected = expected.replace("19\n", "39\n");
+    assert_eq!(package.output(), expected);
+    assert_ne!(package.cache_stamp("compilation"), old);
+    let rebased = package.mark_cache("compilation");
+    assert_eq!(package.output(), expected);
+    assert_eq!(package.cache_stamp("compilation"), rebased);
+}
+
+#[test]
+fn native_edit_rebases_test_snapshots_without_consumers() {
+    let package = native_alias_package();
+    let unit = package.0.join("tests/unit");
+    fs::create_dir_all(&unit).unwrap();
+    fs::write(
+        unit.join("native.trn"),
+        concat!(
+            "namespace app\n",
+            "from /deps/owner import make_owner\n",
+            "function test-native;\n",
+            "    value = make_owner;\n",
+            "    print; (value.into_value;)\n",
+        ),
+    )
+    .unwrap();
+    let run_test = |expected: &[u8]| {
+        let report = package.0.join("report.json");
+        let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .args(["test", "--tier", "unit", "--report"])
+            .arg(&report)
+            .arg(&package.0)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+        assert_eq!(report["cases"][0]["stdout"], serde_json::json!(expected));
+    };
+    let snapshots = ["test-unit-discovery", "test-unit-runner"];
+    run_test(b"19\n");
+    let old = snapshots.map(|name| package.mark_cache(name));
+    let owner = native_alias_owner(&package);
+    let source = fs::read_to_string(&owner).unwrap();
+    fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
+    run_test(b"39\n");
+    for (name, stamp) in snapshots.into_iter().zip(old) {
+        assert_ne!(package.cache_stamp(name), stamp, "{name}");
+    }
+    let rebased = snapshots.map(|name| package.mark_cache(name));
+    run_test(b"39\n");
+    for (name, stamp) in snapshots.into_iter().zip(rebased) {
+        assert_eq!(package.cache_stamp(name), stamp, "{name}");
+    }
 }
 
 #[test]
