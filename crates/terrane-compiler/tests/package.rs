@@ -106,6 +106,35 @@ fn manifest_discovers_sources_in_deterministic_path_order() {
 }
 
 #[test]
+fn threaded_task_transfer_uses_the_declaring_source() {
+    let fixture = TempPackage::new();
+    fixture.write(
+        "package.toml",
+        "package = \"example.transfer\"\nexecutor = \"threaded\"\n[namespaces]\nexample = \"src\"\n",
+    );
+    fixture.write(
+        "src/worker.trn",
+        "namespace example\nasync function produce int;\n  # Padding makes the unrelated borrow overlap this declaration's byte span.\n  return 42\n",
+    );
+    fixture.write(
+        "src/borrow.trn",
+        "namespace example\nasync function borrow int; value ref int\n  await produce;\n  return value\n",
+    );
+    fixture.write(
+        "src/main.trn",
+        "namespace example\nasync function main;\n  scope = task-scope;\n  child = scope.spawn; (produce;)\n  result = await scope.join; child\n  print; result.completed\n",
+    );
+    let package = Package::load(&fixture.0).unwrap();
+    analyze(&package).expect("an unrelated borrow must not prevent spawning produce");
+    fixture.write(
+        "src/main.trn",
+        "namespace example\nasync function main;\n  value = 42\n  scope = task-scope;\n  child = scope.spawn; (borrow; value)\n  result = await scope.join; child\n  print; result.completed\n",
+    );
+    let rejected = analyze(&Package::load(&fixture.0).unwrap()).unwrap_err();
+    assert!(format!("{rejected:?}").contains("T0104"), "{rejected:?}");
+}
+
+#[test]
 fn unchanged_caller_mutability_tracks_an_edited_callee() {
     let fixture = TempPackage::new();
     fixture.write(
