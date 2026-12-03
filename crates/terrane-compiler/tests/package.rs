@@ -277,6 +277,44 @@ fn package_compilation_parses_every_discovered_unit() {
 }
 
 #[test]
+fn canonical_generated_rust_preserves_native_modules() {
+    let package = TempPackage::new();
+    package.write(
+        "package.toml",
+        "package = \"native-layout\"\n[namespaces]\napp = \"src\"\n[rust-modules]\nadapter = \"adapter.rs\"\n",
+    );
+    package.write("src/main.trn", "namespace app\nfunction main;\n");
+    let native = "//! Application adapter.\n\n// Preserve these bytes.\npub const TEXT: &str = r\"first\nsecond\";";
+    package.write("adapter.rs", native);
+    let options = CompilerOptions {
+        require_canonical_rust: true,
+        ..CompilerOptions::default()
+    };
+    let loaded = Package::load(&package.0).unwrap();
+    let compilation = compile_package_with_options(&loaded, options).unwrap();
+    assert!(
+        compilation
+            .rust
+            .contains(&format!("mod adapter {{\n{native}\n}}\n"))
+    );
+    let files = compilation
+        .rust_files_for(Path::new("src/main.rs"))
+        .unwrap();
+    let copied = files
+        .iter()
+        .find(|file| file.path.ends_with("adapter.rs"))
+        .unwrap();
+    assert_eq!(copied.contents, native);
+
+    package.write("adapter.rs", "fn malformed(");
+    let loaded = Package::load(&package.0).unwrap();
+    let failure = compile_package_with_options(&loaded, options).unwrap_err();
+    assert!(failure.source.path().ends_with("adapter.rs"));
+    assert_eq!(failure.diagnostics[0].code.as_ref(), "S9004");
+    assert!(failure.diagnostics[0].message.contains("cannot be parsed"));
+}
+
+#[test]
 fn yaml_only_runtime_omits_json_reader_without_pruning() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/conformance/run/yaml-only-runtime-support");
