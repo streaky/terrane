@@ -189,6 +189,64 @@ fn type_lookup_uses_canonical_namespace() {
 }
 
 #[test]
+fn declared_type_keeps_its_owner_when_signatures_share_its_name() {
+    let namespace = "/deps/client";
+    let mut factory = projected_function_item(namespace, "make", "client::make");
+    let ProjectedKind::Function(function) = &mut factory.kind else {
+        unreachable!();
+    };
+    function.result = ProjectedType::Foreign {
+        rust_path: "transport::Message<Vec<u8>>".to_owned(),
+        name: "Message".to_owned(),
+        base_rust_path: "transport::Message".to_owned(),
+        arguments: vec![ProjectedType::Bytes],
+    };
+    let application = function.result.clone();
+    let mut projection = Projection {
+        native_owner_aliases: BTreeMap::new(),
+        cache_identity: String::new(),
+        content_hash: String::new(),
+        dependencies: vec![ProjectedDependency {
+            name: "client".to_owned(),
+            native_alias_identities: BTreeMap::new(),
+            package: "client".to_owned(),
+            version: "1.0.0".to_owned(),
+            items: vec![
+                projected_foreign_type_item(namespace, "Message", "client::Message", "read"),
+                factory,
+            ],
+            declined: Vec::new(),
+            associated_implementations: Vec::new(),
+            partial_declines: Vec::new(),
+        }],
+        bound_dependencies: Vec::new(),
+        containment: Containment::Enforced,
+        source: ProjectionSource::default(),
+        probes: Vec::new(),
+        probe_wall_time_ms: 0,
+        resolution: ProjectionResolution::default(),
+        removed: Vec::new(),
+    };
+    assert_eq!(
+        projection.projected_type(namespace, "Message"),
+        Some(ProjectedType::Foreign {
+            rust_path: "client::Message".to_owned(),
+            name: "Message".to_owned(),
+            base_rust_path: "client::Message".to_owned(),
+            arguments: Vec::new(),
+        })
+    );
+
+    let declared = &mut projection.dependencies[0].items[0];
+    declared.rust_path = "transport::Message<T>".to_owned();
+    assert_eq!(
+        projection.projected_type(namespace, "Message"),
+        Some(application),
+        "a signature can refine an application of the same Rust owner"
+    );
+}
+
+#[test]
 fn bound_alias_rewrite_only_changes_path_roots() {
     assert_eq!(
         rewrite_rust_bound_root(

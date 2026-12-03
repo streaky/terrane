@@ -2450,6 +2450,7 @@ impl Projection {
     #[must_use]
     pub(crate) fn projected_type(&self, namespace: &str, name: &str) -> Option<ProjectedType> {
         let mut candidates = Vec::new();
+        let mut declaration = None;
         for item in self
             .dependencies
             .iter()
@@ -2471,20 +2472,25 @@ impl Projection {
                     ..
                 } => {
                     if item.name == name {
-                        if let ProjectedKind::ForeignType {
-                            constructor: Some(constructor),
-                            ..
-                        } = &item.kind
-                        {
-                            candidates.push(constructor.result.clone());
-                        } else {
-                            candidates.push(ProjectedType::Foreign {
-                                rust_path: item.rust_path.clone(),
-                                name: item.name.clone(),
-                                base_rust_path: item.rust_path.clone(),
-                                arguments: Vec::new(),
-                            });
+                        if declaration.is_some() {
+                            return None;
                         }
+                        declaration = Some(
+                            if let ProjectedKind::ForeignType {
+                                constructor: Some(constructor),
+                                ..
+                            } = &item.kind
+                            {
+                                constructor.result.clone()
+                            } else {
+                                ProjectedType::Foreign {
+                                    rust_path: item.rust_path.clone(),
+                                    name: item.name.clone(),
+                                    base_rust_path: item.rust_path.clone(),
+                                    arguments: Vec::new(),
+                                }
+                            },
+                        );
                     }
                     for method in methods.iter().chain(static_methods) {
                         collect_function_projected_types(method, name, &mut candidates);
@@ -2497,26 +2503,29 @@ impl Projection {
                 }
             }
         }
-        let instantiated = candidates
-            .iter()
-            .filter(|candidate| {
-                matches!(
-                    candidate,
-                    ProjectedType::Foreign { arguments, .. } if !arguments.is_empty()
-                )
-            })
-            .collect::<Vec<_>>();
-        if let Some(first) = instantiated.first()
-            && instantiated.iter().all(|candidate| *candidate == *first)
-        {
-            return Some((*first).clone());
+        // A signature can use the same source spelling for an unrelated Rust
+        // owner. Refine a declared type only with applications of its own owner.
+        if let Some(declared) = &declaration {
+            let owner = projected_type_owner(declared)?;
+            candidates.retain(|ty| projected_type_owner(ty) == Some(owner));
+        } else {
+            let owner = projected_type_owner(candidates.first()?)?;
+            if !candidates
+                .iter()
+                .all(|candidate| projected_type_owner(candidate) == Some(owner))
+            {
+                return None;
+            }
         }
-        let first = candidates.first()?;
-        let first_owner = projected_type_owner(first)?;
-        candidates
-            .iter()
-            .all(|candidate| projected_type_owner(candidate) == Some(first_owner))
-            .then(|| candidates.remove(0))
+        let mut instantiated = declaration.iter().chain(&candidates).filter(
+            |ty| matches!(ty, ProjectedType::Foreign { arguments, .. } if !arguments.is_empty()),
+        );
+        if let Some(first) = instantiated.next()
+            && instantiated.all(|ty| ty == first)
+        {
+            return Some(first.clone());
+        }
+        declaration.or_else(|| candidates.into_iter().next())
     }
 
     #[must_use]
