@@ -28,6 +28,17 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(resolved[a], dict(package_url=a, relationship='direct', dependencies=[b1, b2]))
         self.assertEqual(resolved[b1]['relationship'], 'indirect')
 
+    def test_missing_dependency_of_unreported_package(self):
+        for source in (None, 'git+https://example.org/repo', 'registry+https://example.org/index'):
+            with self.subTest(source=source):
+                data = (f'version = 4\n[[package]]\nname = "{submit.ROOT}"\nversion = "0.0.0"\n'
+                        'dependencies = ["bridge"]\n[[package]]\nname = "bridge"\nversion = "1.0.0"\n'
+                        'dependencies = ["missing-crate"]\n')
+                if source:
+                    data += f'source = "{source}"\n'
+                with self.assertRaisesRegex(ValueError, 'missing-crate'):
+                    submit.manifest(submit.LOCK, data.encode())
+
     def test_scan_uses_committed_regular_files_only(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GIT_AUTHOR_NAME='Test',
                 GIT_COMMITTER_NAME='Test', GIT_AUTHOR_EMAIL='test@example.org', GIT_COMMITTER_EMAIL='test@example.org'):

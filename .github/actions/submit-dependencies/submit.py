@@ -40,23 +40,25 @@ def manifest(path, data):
             roots.append(index)
     aliases.update(local_ids)
 
-    def children(package):
-        result = []
+    root = roots[0] if len(roots) == 1 else None
+    resolved = {url: {'package_url': url, 'dependencies': []} for url in urls.values()}
+    if root is not None:
+        for entry in resolved.values():
+            entry['relationship'] = 'indirect'
+
+    for index, package in enumerate(packages):
+        parent = urls.get(index)
         for key in package.get('dependencies', []):
             child = aliases.get(key)
             if child is None:
                 raise ValueError(f'ambiguous or missing Cargo dependency {key!r}')
-            if child in urls:
-                result.append(urls[child])
-        return result
-
-    direct = set(children(packages[roots[0]])) if len(roots) == 1 else None
-    resolved = {}
-    for index, url in urls.items():
-        entry = {'package_url': url, 'dependencies': children(packages[index])}
-        if direct is not None:
-            entry['relationship'] = 'direct' if url in direct else 'indirect'
-        resolved[url] = entry
+            url = urls.get(child)
+            if url is None:
+                continue
+            if index == root:
+                resolved[url]['relationship'] = 'direct'
+            elif parent is not None:
+                resolved[parent]['dependencies'].append(url)
     return {'name': path, 'file': {'source_location': path}, 'resolved': resolved}
 
 
