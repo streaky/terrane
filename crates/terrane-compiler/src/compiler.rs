@@ -165,10 +165,10 @@ fn authored_rust_error(source: &SourceFile) -> Option<(Span, String)> {
             L_BRACK => delimiters.push((R_BRACK, pos)),
             L_CURLY => delimiters.push((R_CURLY, pos)),
             L_PAREN => delimiters.push((R_PAREN, pos)),
-            close @ (R_BRACK | R_CURLY | R_PAREN) => {
-                if delimiters.pop().map(|(kind, _)| kind) != Some(close) {
-                    return Some((span(pos, pos), "unexpected closing delimiter".into()));
-                }
+            close @ (R_BRACK | R_CURLY | R_PAREN)
+                if delimiters.pop().map(|(kind, _)| kind) != Some(close) =>
+            {
+                return Some((span(pos, pos), "unexpected closing delimiter".into()));
             }
             _ => {}
         }
@@ -187,10 +187,45 @@ fn authored_rust_error(source: &SourceFile) -> Option<(Span, String)> {
             let range = (0..lexed.len())
                 .find(|&i| lexed.text_start(i) >= pos && !lexed.kind(i).is_trivia())
                 .map_or(body.len()..body.len(), |i| lexed.text_range(i));
-            error = Some((span(range.start, range.end), msg.to_owned()));
+            error = Some((span(range.start, range.end), authored_parser_message(msg)));
         }
     });
     error
+}
+
+fn authored_parser_message(msg: &str) -> String {
+    // The parser's expect() and delimited-list recovery use Debug token names.
+    // Leave free-form explanations alone; the source label shows the found token.
+    let Some(expected) = msg.strip_prefix("expected ") else {
+        return msg.to_owned();
+    };
+    let spelling = match expected
+        .split_once(", got ")
+        .map_or(expected, |(kind, _)| kind)
+    {
+        "IDENT" => "an identifier",
+        "STRING" => "a string literal",
+        "COMMA" => "`,`",
+        "SEMICOLON" => "`;`",
+        "COLON" => "`:`",
+        "DOT" => "`.`",
+        "DOT2" => "`..`",
+        "EQ" => "`=`",
+        "BANG" => "`!`",
+        "FAT_ARROW" => "`=>`",
+        "L_PAREN" => "`(`",
+        "R_PAREN" => "`)`",
+        "L_BRACK" => "`[`",
+        "R_BRACK" => "`]`",
+        "L_CURLY" => "`{`",
+        "R_CURLY" => "`}`",
+        "R_ANGLE" => "`>`",
+        "CONST_KW" => "`const`",
+        "IN_KW" => "`in`",
+        "MACRO_KW" => "`macro`",
+        _ => return msg.to_owned(),
+    };
+    format!("expected {spelling}")
 }
 
 fn compilation_sources(
