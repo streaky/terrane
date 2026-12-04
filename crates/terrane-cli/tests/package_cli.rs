@@ -1649,6 +1649,36 @@ fn stable_build_roles_invalidate_changed_sources_and_isolate_tests() {
 }
 
 #[test]
+fn canonical_rust_reports_authored_module_position() {
+    let package = TempPackage::new();
+    let manifest = package.0.join("package.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap();
+    text.push_str("\n[rust-modules]\nadapter = \"adapter.rs\"\n");
+    fs::write(manifest, text).unwrap();
+    fs::write(
+        package.0.join("adapter.rs"),
+        "// Maintained adapter\npub const TEXT: &str = \"é🦀\"; let",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .args(["rust", "--require-canonical-rust"])
+        .arg(&package.0)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let path = package.0.join("adapter.rs");
+    assert!(
+        stderr.contains(&format!(
+            "{}:2:30: error[S1133]: authored Rust module cannot be parsed",
+            path.display()
+        )),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn changed_native_inputs_invalidate_check_stamps_and_remove_unused_platform_support() {
     let package = TempPackage::new();
     let mut manifest = fs::read_to_string(package.0.join("package.toml")).unwrap();

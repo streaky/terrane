@@ -124,17 +124,84 @@ fn validate_standalone_rust(
     for module in modules {
         // Authored Rust is copied, not formatted. Check its syntax without
         // comparing its layout or comments to the compiler's formatter.
-        syn::parse_file(module.source.text()).map_err(|error| CompilationFailure {
-            source: module.source.clone(),
-            diagnostics: vec![Diagnostic::error(
-                "S9004",
-                format!("authored Rust module cannot be parsed: {error}"),
-                Span::new(module.source.id(), 0, module.source.text().len()),
-            )],
+        let text = module.source.text();
+        syn::parse_file(text).map_err(|error| {
+            let span = authored_rust_error_span(&module.source, error.span());
+            CompilationFailure {
+                source: module.source.clone(),
+                diagnostics: vec![Diagnostic::error(
+                    "S1133",
+                    format!("authored Rust module cannot be parsed: {error}"),
+                    span,
+                )],
+            }
         })?;
     }
     Ok(())
 }
+
+fn authored_rust_error_span(source: &SourceFile, span: proc_macro2::Span) -> Span {
+    let text = source.text();
+    let range = span.byte_range();
+    // A top-level EOF error has Syn's synthetic call-site span. A real
+    // zero-width lexer span, even at byte zero, has source text.
+    if range.is_empty() && span.source_text().is_none() {
+        return Span::new(source.id(), text.len(), text.len());
+    }
+    // syn::parse_file strips a BOM and a shebang before tracking token spans.
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let body = body
+        .strip_prefix("#!")
+        .filter(|tail| !skip_rust_trivia(tail).starts_with('['))
+        .map_or(body, |_| &body[body.find('\n').unwrap_or(body.len())..]);
+    let prefix = text.len() - body.len();
+    Span::new(source.id(), prefix + range.start, prefix + range.end)
+}
+
+// An inner attribute may have trivia (including nested comments) between
+// `#!` and `[`. Match Syn's crate-header classification when rebasing spans.
+fn skip_rust_trivia(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start_matches(|ch: char| {
+            ch.is_whitespace() || matches!(ch, '\u{200e}' | '\u{200f}')
+        });
+        if text.starts_with("//")
+            && (!text.starts_with("///") || text.starts_with("////"))
+            && !text.starts_with("//!")
+        {
+            text = text.find('\n').map_or("", |end| &text[end + 1..]);
+        } else if text.starts_with("/**/")
+            || text.starts_with("/*")
+                && (!text.starts_with("/**") || text.starts_with("/***"))
+                && !text.starts_with("/*!")
+        {
+            let mut depth = 1;
+            let mut rest = &text[2..];
+            loop {
+                let Some(at) = rest.find(['/', '*']) else {
+                    return text;
+                };
+                rest = &rest[at..];
+                if let Some(tail) = rest.strip_prefix("*/") {
+                    depth -= 1;
+                    rest = tail;
+                    if depth == 0 {
+                        break;
+                    }
+                } else if let Some(tail) = rest.strip_prefix("/*") {
+                    depth += 1;
+                    rest = tail;
+                } else {
+                    rest = &rest[1..];
+                }
+            }
+            text = rest;
+        } else {
+            return text;
+        }
+    }
+}
+
 fn compilation_sources(
     semantic: &semantics::SemanticPackage,
     package: &Package,
