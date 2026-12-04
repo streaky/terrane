@@ -12,9 +12,9 @@ use super::{
     Containment, DeclinedItem, InvocationMode, PartialCallbackShape, PartialProjection,
     PartialProjectionRecord, ProjectedAssociatedImplementation, ProjectedAssociatedTypeRef,
     ProjectedBoundaryCapabilities, ProjectedDependency, ProjectedItem, ProjectedKind,
-    ProjectedMemberDemands, ProjectedType, Projection, ProjectionDemandSites, ProjectionResolution,
-    ProjectionSource, Receiver, collect_source_foreign, generated_projection_units, project_type,
-    projectable_interface_bound, rewrite_rust_bound_root,
+    ProjectedMemberDemands, ProjectedNativeAlias, ProjectedType, Projection, ProjectionDemandSites,
+    ProjectionResolution, ProjectionSource, Receiver, collect_source_foreign,
+    generated_projection_units, project_type, projectable_interface_bound, rewrite_rust_bound_root,
 };
 
 use super::test_support::{projected_foreign_type_item, projected_function_item};
@@ -189,7 +189,7 @@ fn type_lookup_uses_canonical_namespace() {
 }
 
 #[test]
-fn declared_type_keeps_its_owner_when_signatures_share_its_name() {
+fn declared_type_refines_only_its_owner() {
     let namespace = "/deps/client";
     let mut factory = projected_function_item(namespace, "make", "client::make");
     let ProjectedKind::Function(function) = &mut factory.kind else {
@@ -227,22 +227,55 @@ fn declared_type_keeps_its_owner_when_signatures_share_its_name() {
         resolution: ProjectionResolution::default(),
         removed: Vec::new(),
     };
+    let declared_type = ProjectedType::Foreign {
+        rust_path: "client::Message".to_owned(),
+        name: "Message".to_owned(),
+        base_rust_path: "client::Message".to_owned(),
+        arguments: Vec::new(),
+    };
     assert_eq!(
         projection.projected_type(namespace, "Message"),
-        Some(ProjectedType::Foreign {
-            rust_path: "client::Message".to_owned(),
-            name: "Message".to_owned(),
-            base_rust_path: "client::Message".to_owned(),
-            arguments: Vec::new(),
-        })
+        Some(declared_type.clone())
     );
+
+    // A Rust type alias fixing one argument does not admit every application
+    // of the nominal constructor it aliases.
+    projection.dependencies[0].native_alias_identities.insert(
+        "client::Message".to_owned(),
+        ProjectedNativeAlias {
+            native_type: ProjectedType::Foreign {
+                rust_path: "transport::Message<bool>".to_owned(),
+                name: "Message".to_owned(),
+                base_rust_path: "transport::Message".to_owned(),
+                arguments: vec![ProjectedType::Bool],
+            },
+            generic_parameters: Vec::new(),
+            generic_defaults: Vec::new(),
+        },
+    );
+    assert_eq!(
+        projection.projected_type(namespace, "Message"),
+        Some(declared_type)
+    );
+    projection.dependencies[0].native_alias_identities.clear();
 
     let declared = &mut projection.dependencies[0].items[0];
     declared.rust_path = "transport::Message<T>".to_owned();
     assert_eq!(
         projection.projected_type(namespace, "Message"),
-        Some(application),
+        Some(application.clone()),
         "a signature can refine an application of the same Rust owner"
+    );
+
+    projection.dependencies[0].items[0].rust_path = "client::Message<T>".to_owned();
+    projection.native_owner_aliases.insert(
+        "client::Message".to_owned(),
+        "transport::Message".to_owned(),
+    );
+    assert_eq!(
+        projection.projected_type(namespace, "Message"),
+        Some(application),
+        "an admitted nominal re-export preserves the same application"
     );
 }
 
@@ -589,9 +622,8 @@ fn exact_decline_beats_suffixes() {
     );
 }
 
-#[test]
-fn ambiguous_types_do_not_resolve() {
-    let dependency = |name: &str, rust_path: &str| ProjectedDependency {
+fn shared_generic_dependency(name: &str, rust_path: &str) -> ProjectedDependency {
+    ProjectedDependency {
         name: name.to_owned(),
         native_alias_identities: BTreeMap::new(),
         package: name.to_owned(),
@@ -622,9 +654,13 @@ fn ambiguous_types_do_not_resolve() {
         declined: Vec::new(),
         associated_implementations: Vec::new(),
         partial_declines: Vec::new(),
-    };
+    }
+}
+
+#[test]
+fn ambiguous_types_do_not_resolve() {
     let nested_dependency = |dependency_name: &str, rust_path: &str| {
-        let mut dependency = dependency(dependency_name, rust_path);
+        let mut dependency = shared_generic_dependency(dependency_name, rust_path);
         let mut item = projected_function_item("/deps/shared", dependency_name, "shared::make");
         let ProjectedKind::Function(function) = &mut item.kind else {
             unreachable!();
@@ -652,12 +688,15 @@ fn ambiguous_types_do_not_resolve() {
         removed: Vec::new(),
     };
 
-    let mut first = dependency("one", "one::Generic<A>");
+    let mut first = shared_generic_dependency("one", "one::Generic<A>");
     let ProjectedKind::ForeignType { send, .. } = &mut first.items[0].kind else {
         unreachable!();
     };
     *send = true;
-    let direct = projection(vec![first, dependency("two", "two::Generic<B>")]);
+    let direct = projection(vec![
+        first,
+        shared_generic_dependency("two", "two::Generic<B>"),
+    ]);
     assert!(direct.item("/deps/shared", "Generic").is_none());
     assert_eq!(
         direct.item_ambiguity("/deps/shared", "Generic").as_deref(),
@@ -682,6 +721,21 @@ fn ambiguous_types_do_not_resolve() {
         ])
         .projected_type("/deps/shared", "Message")
         .is_none()
+    );
+
+    let mut nested_reexport = projection(vec![
+        nested_dependency("facade", "facade::Message"),
+        nested_dependency("provider", "provider::Message"),
+    ]);
+    nested_reexport
+        .native_owner_aliases
+        .insert("facade::Message".to_owned(), "provider::Message".to_owned());
+    let resolved = nested_reexport
+        .projected_type("/deps/shared", "Message")
+        .unwrap();
+    assert_eq!(
+        nested_reexport.canonical_native_type(&resolved.rust_type()),
+        "provider::Message"
     );
 }
 

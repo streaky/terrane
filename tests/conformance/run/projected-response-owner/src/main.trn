@@ -1,0 +1,11 @@
+namespace app
+
+from /deps/client import receive
+from /deps/client/wire import Response as wire-response
+from /deps/transport import make_wire
+
+function main;
+    wire wire-response of int64 = make_wire; 201
+    # The signature returns the client's nongeneric Response, not wire-response.
+    response = receive; move wire
+    print; (response.status;)

@@ -2504,16 +2504,20 @@ impl Projection {
             }
         }
         // A signature can use the same source spelling for an unrelated Rust
-        // owner. Refine a declared type only with applications of its own owner.
+        // owner. Only an exact path or a proven nominal re-export identifies
+        // the same owner; a type alias can change the generic arguments.
+        let matches_owner = |owner: &str, ty: &ProjectedType| {
+            projected_type_owner(ty).is_some_and(|path| {
+                path == owner
+                    || self.canonical_native_type(path) == self.canonical_native_type(owner)
+            })
+        };
         if let Some(declared) = &declaration {
             let owner = projected_type_owner(declared)?;
-            candidates.retain(|ty| projected_type_owner(ty) == Some(owner));
+            candidates.retain(|ty| matches_owner(owner, ty));
         } else {
             let owner = projected_type_owner(candidates.first()?)?;
-            if !candidates
-                .iter()
-                .all(|candidate| projected_type_owner(candidate) == Some(owner))
-            {
+            if !candidates.iter().all(|ty| matches_owner(owner, ty)) {
                 return None;
             }
         }
