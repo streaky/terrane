@@ -140,8 +140,9 @@ nullable primary `span`, and nullable `help`.
 Declaration annotations are `AnnotationApplication` nodes under the `annotation` child field;
 their name and argument-list fields are `annotation-type` and `arguments`. Metadata syntax is
 separate from executable declaration children internally, but appears in the same tooling tree.
-Documentation trivia kinds are `DocumentationLine` and `DocumentationBlock`; their authored
-bytes remain intact, including indentation and Markdown hard-break spaces.
+Raw `@[doc; ...]` directives are opaque `Documentation` tokens, not annotation
+argument lists, comment trivia, or syntax child nodes. Token text retains authored
+bytes, including indentation, line endings, and trailing spaces in the payload.
 
 ### Package declaration consumers
 
@@ -158,6 +159,12 @@ interfaces = ["metadata/library-interface.json"]
 `tool` selects a named `[consumer-tools]` export from a resolved Terrane dependency; the exporting library maps that name to a package-relative executable manifest. Terrane builds the executable for the host and recursively prepares any consumers needed to build it. Real tool-build action cycles diagnose. Alternatively, `command` selects an existing executable path or command name; exactly one of `tool` and `command` is required. Both forms accept string-array `args`, `declarations`, and optional `interfaces`. Every configured consumer selects explicit canonical declaration identities. Interface paths add exported declaration metadata whose dependency bodies or source text need not be loaded. The executable runs synchronously in the caller's package directory; this is an explicit trusted-tool boundary, not a sandbox.
 
 The compiler sends one UTF-8 JSON request on stdin with protocol `format: 1`, the package identity, and selected declarations. A declaration record contains `identity`, `span`, `origin`, `visibility`, `kind`, nullable `documentation`, ordered `annotations`, and signature, fields, and contracts snapshots. Annotation records contain canonical `identity`, their own `span`, and a tagged immutable `payload` (`kind` plus `value` where applicable). Metadata spans use source-file IDs, paths, and half-open byte offsets. Consumer tools should use canonical identities and spans, not infer declaration origins from names.
+
+`documentation` is nullable normalized text, with no compiler-side Markdown parsing.
+When present, `documentation_span` identifies the raw body as a half-open source-byte
+range, distinct from the declaration's `span` and `origin`. A callable's documented
+parameter entries likewise carry text and raw body spans. These spans are omitted
+when unavailable; consumers can use the normalized text without source bodies.
 
 Terrane consumers import `/core/build/consumer` directly for the bundled protocol helpers. Neither this import nor the optional cache import requires a manifest dependency.
 
@@ -202,8 +209,9 @@ descriptor identity, value type, ownership, exact effects, capability requiremen
 invocation mode, member facts, inheritance, and `declaration_metadata`. The latter is an
 availability-tagged canonical declaration record, containing identity, kind, source/origin spans,
 documentation, ordered typed annotations, and signature/field/contract snapshots. It reports the
-actual declaring origin, not metadata copied onto callable value aliases or overrides. Semantic
-hover renders documentation and annotation identities from this record. Ownership is `unsupported`
+actual declaring origin, not metadata copied onto callable value aliases or overrides.
+Semantic hover presents the compiler's normalized documentation and annotation identities
+from this record; Markdown rendering belongs to the editor. Ownership is `unsupported`
 until the semantic model exposes an authoritative ownership state. Locations contain `{uri,span}`.
 At a proven native bridge callee, `locate` additionally returns `native_target`: the
 exact selected Rust callable before formatting. Hover uses this fact; `generated-rust`

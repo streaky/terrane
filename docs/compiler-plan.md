@@ -1966,7 +1966,7 @@ This appendix keeps delivered milestone contracts and evidence out of the active
 
 #### Documentation and declaration reflection
 
-`///` line documentation and `/** ... */` block documentation are distinct from ordinary `#` (including `##`), `//`, and `/* ... */` comments. Consecutive documentation lines form one block; block extraction strips delimiters, surrounding blank lines, common source-layout indentation, and decorative leading `*` with at most one following space. It preserves paragraphs and meaningful indentation without modifying original lossless comment bytes. A contiguous block attaches across annotation applications; blank source lines outside comments or intervening ordinary comments break attachment, and dangling documentation diagnoses.
+Declaration documentation is raw `@[doc; ...]` metadata, independent of runtime code and typed annotation values. The [declaration annotations reference](../manual/reference/records/language/declarations/annotations.yaml#docs-and-metadata) owns the syntax, attachment, payload layout, and normalized text/raw source span contract.
 
 Declaration metadata exposes canonical identity, source and origin spans, annotations and documentation, parameter names/types/defaults, fields and visibility, declared results, and existing callable contracts. `DeclarationInterface` format 1 exposes `to_json`/`from_json`, package identity, metadata fingerprint, file-ID-to-path `sources`, and declarations without source bodies. It omits bundled roots and private declarations/fields and redacts defaults for non-public or secret fields. Relevant metadata edits participate in interface fingerprints.
 

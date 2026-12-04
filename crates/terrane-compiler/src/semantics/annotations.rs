@@ -869,6 +869,12 @@ fn parameter_snapshot(
         "documentation".into(),
         serde_json::json!(parameter_node.and_then(SyntaxNode::documentation)),
     );
+    if let Some(span) = parameter_node.and_then(SyntaxNode::documentation_span) {
+        object.insert(
+            "documentation_span".into(),
+            serde_json::json!(metadata_span(unit, span)),
+        );
+    }
     object.insert(
         "origin".into(),
         serde_json::json!(metadata_span(unit, parameter.span)),
@@ -1011,6 +1017,9 @@ fn declaration_record(
         kind,
         visibility: visibility(unit, node).into(),
         documentation: node.documentation().map(str::to_owned),
+        documentation_span: node
+            .documentation_span()
+            .map(|span| metadata_span(unit, span)),
         annotations: resolve_annotations(semantic, unit, node, kind, stack)?,
         signature,
         fields,

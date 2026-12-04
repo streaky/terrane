@@ -3,6 +3,7 @@
   "name": "Terrane",
   "scopeName": "source.terrane",
   "patterns": [
+    { "include": "#documentation" },
     { "include": "#rust-block" },
     { "include": "#comments" },
     { "include": "#block-text" },
@@ -17,10 +18,47 @@
     { "include": "#lexical-tokens" }
   ],
   "repository": {
+    "documentation": {
+      "patterns": [
+        {
+          "name": "meta.documentation.terrane",
+          "match": "(?:^|\\G)[ \\t]*(@\\[)(doc)(;) ?([^\\r\\n]*)(\\])[ \\t]*$",
+          "captures": {
+            "1": { "name": "punctuation.definition.annotation.terrane" },
+            "2": { "name": "entity.name.type.annotation.terrane" },
+            "3": { "name": "punctuation.separator.annotation.terrane" },
+            "4": {
+              "name": "meta.embedded.inline.terrane-doc text.html.markdown",
+              "patterns": [{ "include": "text.html.markdown#inline" }]
+            },
+            "5": { "name": "punctuation.definition.annotation.terrane" }
+          }
+        },
+        {
+          "name": "meta.documentation.terrane",
+          "begin": "(?:^|\\G)([ \\t]*)(@\\[)(doc)(;)[ \\t]*$",
+          "while": "(?:^|\\G)(?:\\1 {4}|[ \\t]*$|\\1(?=[ \\t])(?![ \\t]*\\])[ \\t]+)",
+          "beginCaptures": {
+            "2": { "name": "punctuation.definition.annotation.terrane" },
+            "3": { "name": "entity.name.type.annotation.terrane" },
+            "4": { "name": "punctuation.separator.annotation.terrane" }
+          },
+          "contentName": "meta.embedded.block.terrane-doc text.html.markdown",
+          "patterns": [
+            { "include": "markdown.terrane.codeblock" },
+            { "include": "text.html.markdown#block" }
+          ]
+        },
+        {
+          "name": "meta.documentation.terrane",
+          "match": "(?:^|\\G)[ \\t]*@\\[doc;[^\\r\\n]*$"
+        }
+      ]
+    },
     "rust-block": {
       "name": "meta.rust-block.terrane",
       "comment": "Repeated inline comments must stop at their first terminator, never backtrack across later comments. Pipe and colon are separate lexer tokens, not compound-operator prefixes.",
-      "begin": "^([ \\t]*)(?![ \\t]|>|return[ \\t]+>)(?:(?:(return)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)+)?(?:(unsafe)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)+)?(rust)|((?:'(?:[^'\\\\\\r\\n]|\\\\.)*'|\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|/\\*(?:[^*]|\\*(?!/))*\\*/|/(?![/*])|(?![=;,(\\[{+*/%<>=!&^~-][ \\t]*>)[^'\"/#\\r\\n])*?(?<![+*/%<>=!&^~-])=(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)*)(?:(unsafe)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)+)?(rust))((?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)*(?:(?://|#).*)?)$",
+      "begin": "(?:^|\\G)([ \\t]*)(?![ \\t]|>|return[ \\t]+>)(?:(?:(return)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)+)?(?:(unsafe)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)+)?(rust)|((?:'(?:[^'\\\\\\r\\n]|\\\\.)*'|\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|/\\*(?:[^*]|\\*(?!/))*\\*/|/(?![/*])|(?![=;,(\\[{+*/%<>=!&^~-][ \\t]*>)[^'\"/#\\r\\n])*?(?<![+*/%<>=!&^~-])=(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)*)(?:(unsafe)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)+)?(rust))((?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)*(?:(?://|#).*)?)$",
       "beginCaptures": {
         "2": { "name": "keyword.control.terrane" },
         "3": { "name": "keyword.control.terrane" },
@@ -30,7 +68,7 @@
         "7": { "name": "keyword.control.terrane" },
         "8": { "patterns": [{ "include": "#comments" }] }
       },
-      "while": "^(?:\\1[ \\t]+|[ \\t]*$)",
+      "while": "(?:^|\\G)(?:\\1[ \\t]+|[ \\t]*$)",
       "contentName": "meta.embedded.block.rust",
       "patterns": [
         { "include": "source.rust" }
@@ -55,12 +93,12 @@
     },
     "block-text": {
       "comment": "Expression starts follow lexer token kinds: Pipe and Colon are not Operator. Inline comment atoms cannot cross a closing delimiter.",
-      "begin": "^([ \\t]*)(?![ \\t]|>(?!>)|return[ \\t]+>(?!>))(?:((?:(?:'(?:[^'\\\\\\r\\n]|\\\\.)*'|\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|/\\*(?:[^*]|\\*(?!/))*\\*/|/(?![/*])|(?![=;,(\\[{+*/%<>=!&^~-][ \\t]*>)[^'\"/#\\r\\n])*?(?:[=;,(\\[{]|[+*/%<>=!&^~-])|return)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)*))?(>>)[ \\t]*$",
+      "begin": "(?:^|\\G)([ \\t]*)(?![ \\t]|>(?!>)|return[ \\t]+>(?!>))(?:((?:(?:'(?:[^'\\\\\\r\\n]|\\\\.)*'|\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|/\\*(?:[^*]|\\*(?!/))*\\*/|/(?![/*])|(?![=;,(\\[{+*/%<>=!&^~-][ \\t]*>)[^'\"/#\\r\\n])*?(?:[=;,(\\[{]|[+*/%<>=!&^~-])|return)(?:[ \\t]|/\\*(?:[^*]|\\*(?!/))*\\*/)*))?(>>)[ \\t]*$",
       "beginCaptures": {
         "2": { "patterns": [{ "include": "$self" }] },
         "3": { "name": "punctuation.definition.string.begin.terrane" }
       },
-      "while": "^(?:\\1[ \\t]+|[ \\t]*$)",
+      "while": "(?:^|\\G)(?:\\1[ \\t]+|[ \\t]*$)",
       "contentName": "string.unquoted.block.terrane",
       "patterns": [
         { "include": "#escapes" }

@@ -287,6 +287,12 @@ pub(crate) fn try_needs_cancellation_aware_finally(node: &SyntaxNode, source: &s
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Documentation {
+    pub(crate) text: String,
+    pub(crate) body_span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SyntaxNode {
     pub kind: SyntaxKind,
     pub span: Span,
@@ -296,7 +302,7 @@ pub struct SyntaxNode {
     pub annotation_applications: Vec<SyntaxNode>,
     /// Declaration realization/region requests; never runtime expressions.
     pub modifier_applications: Vec<SyntaxNode>,
-    pub documentation: Option<String>,
+    pub(crate) documentation: Option<Box<Documentation>>,
     pub(crate) is_unsafe_call: bool,
     /// Semantic normalization selected an explicit interpolation rendering call.
     pub(crate) interpolation_renderer: bool,
@@ -470,7 +476,13 @@ impl SyntaxNode {
 
     #[must_use]
     pub fn documentation(&self) -> Option<&str> {
-        self.documentation.as_deref()
+        self.documentation.as_ref().map(|doc| doc.text.as_str())
+    }
+
+    /// The raw body in the source, excluding the documentation delimiters.
+    #[must_use]
+    pub fn documentation_span(&self) -> Option<Span> {
+        self.documentation.as_ref().map(|doc| doc.body_span)
     }
 }
 

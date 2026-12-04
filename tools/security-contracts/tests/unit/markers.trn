@@ -92,6 +92,26 @@ function test-marker-lookalikes-are-ordinary-comments throws throwable;
     terrane-regions = scan-regions; 'sample.trn', terrane-source
     assert-equal-int; terrane-regions.length, 1
 
+function test-raw-documentation-does-not-define-security-regions throws throwable;
+    source = >>
+        @[doc; Raw /* //# SECURITY-BEGIN [inline]]
+        class first
+        @[doc;
+            // This is prose, not a Terrane comment.
+            //# SECURITY-BEGIN [example]
+            A reader's raw example: /*
+            //# SECURITY-END [example]
+        ]
+        class second
+        //# SECURITY-BEGIN [real]
+        value = 42
+        //# SECURITY-END [real]
+    regions = scan-regions; 'sample.trn', source
+    assert-equal-int; regions.length, 1
+    assert-equal-string; regions[0].identity, 'real'
+    assert-equal-int; regions[0].start, 10
+    assert-equal-int; regions[0].end, 12
+
 function test-indentation-crlf-and-adjacent-regions throws throwable;
     source = "    //# SECURITY-BEGIN [first] \r\n    //# SECURITY-END [first]\r\n//# SECURITY-BEGIN [second]\n//# SECURITY-END [second]"
     regions = scan-regions; 'sample.trn', source

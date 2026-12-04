@@ -142,6 +142,7 @@ function scan-regions list of source-region throws security-error; path string, 
     line-start int = 0
     indent int = 0
     block-indent int = -1
+    doc-indent int = -1
     native-indent int = -1
     native bool = not terrane
     expression-start bool = true
@@ -156,6 +157,14 @@ function scan-regions list of source-region throws security-error; path string, 
             blank = index + indent >= count or (byte-at; input, count, index + indent, 10) or (byte-at; input, count, index + indent, 13)
             if block-indent >= 0 and not blank and indent <= block-indent
                 block-indent = -1
+            if doc-indent >= 0 and not blank
+                doc-body-line = indent >= doc-indent + 4
+                if doc-body-line
+                    for offset in (range; 0, 4)
+                        if input[index + doc-indent + offset] != 32
+                            doc-body-line = false
+                if not doc-body-line
+                    doc-indent = -1
             if native-indent >= 0 and not blank and indent <= native-indent
                 native-indent = -1
             native = not terrane or native-indent >= 0
@@ -164,9 +173,18 @@ function scan-regions list of source-region throws security-error; path string, 
             native-tail = false
         byte = input[index]
         after = index + 1
-        if block-indent >= 0 and byte != 10
+        if (block-indent >= 0 or doc-indent >= 0) and byte != 10
             while after < count and input[after] != 10
                 after = after + 1
+        else if terrane and not native and index == line-start + indent and byte == 64 and (byte-at; input, count, index + 1, 91) and (byte-at; input, count, index + 2, 100) and (byte-at; input, count, index + 3, 111) and (byte-at; input, count, index + 4, 99) and (byte-at; input, count, index + 5, 59)
+            after = index + 6
+            while after < count and (input[after] == 32 or input[after] == 9 or input[after] == 13)
+                after = after + 1
+            if after == count or input[after] == 10
+                doc-indent = indent
+            else
+                while after < count and input[after] != 10
+                    after = after + 1
         else if byte == 47 and (byte-at; input, count, index + 1, 42)
             after = block-end; input, count, index, native
         else if byte == 47 and (byte-at; input, count, index + 1, 47)

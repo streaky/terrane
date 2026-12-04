@@ -2,7 +2,7 @@
   "name": "terrane-language",
   "displayName": "Terrane Language",
   "description": "Compiler-backed language support for Terrane",
-  "version": "0.0.26",
+  "version": "0.0.27",
   "publisher": "terrane",
   "license": "UNLICENSED",
   "main": "./extension.js",
@@ -135,6 +135,8 @@
         "scopeName": "source.terrane",
         "path": "./syntaxes/terrane.tmLanguage.json",
         "embeddedLanguages": {
+          "meta.embedded.block.terrane-doc": "markdown",
+          "meta.embedded.inline.terrane-doc": "markdown",
           "meta.embedded.block.rust": "rust"
         }
       },
@@ -142,10 +144,13 @@
         "scopeName": "markdown.terrane.codeblock",
         "path": "./syntaxes/terrane-markdown.tmLanguage.json",
         "injectTo": [
+          "source.terrane",
           "text.html.markdown"
         ],
         "embeddedLanguages": {
           "meta.embedded.block.terrane": "terrane",
+          "meta.embedded.block.terrane-doc": "markdown",
+          "meta.embedded.inline.terrane-doc": "markdown",
           "meta.embedded.block.rust": "rust"
         }
       }

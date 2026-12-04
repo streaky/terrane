@@ -160,6 +160,8 @@ function scanMarkers(lines, languageId) {
   let indent = 0;
   let textIndent = -1;
   let nativeIndent = -1;
+  let docBodyPrefix;
+  let docLine = false;
   let native = !terrane;
   let expressionStart = true;
   // Empty, return, eligible unsafe, assignment, or other.
@@ -210,6 +212,14 @@ function scanMarkers(lines, languageId) {
       const blank = first >= lineEnd || source[first] === '\r';
       if (!blank && indent <= textIndent) textIndent = -1;
       if (!blank && indent <= nativeIndent) nativeIndent = -1;
+      docLine = docBodyPrefix !== undefined;
+      if (docLine && !blank && !source.startsWith(docBodyPrefix, index)) {
+        const closer = source[first] === ']';
+        if (closer || indent <= docBodyPrefix.length - 4) {
+          docBodyPrefix = undefined;
+          docLine = closer;
+        }
+      }
       native = !terrane || nativeIndent >= 0;
       expressionStart = true;
       header = 'empty';
@@ -217,8 +227,13 @@ function scanMarkers(lines, languageId) {
     }
     const ch = source[index];
     let after = index + 1;
-    if (textIndent >= 0 && ch !== '\n') {
+    if ((textIndent >= 0 || docLine) && ch !== '\n') {
       after = lineEnd;
+    } else if (terrane && !native && index === lineStart + indent && source.startsWith('@[doc;', index)) {
+      after = lineEnd;
+      if (/^[ \t]*$/.test(source.slice(index + '@[doc;'.length, after))) {
+        docBodyPrefix = source.slice(lineStart, index) + '    ';
+      }
     } else if (source.startsWith('/*', index)) {
       after = blockEnd(source, index, native);
     } else if (source.startsWith('//', index) || (terrane && !native && ch === '#')) {

@@ -1862,6 +1862,8 @@ pub struct DeclarationMetadata {
     pub visibility: String,
     pub kind: DeclarationKind,
     pub documentation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documentation_span: Option<MetadataSpan>,
     pub annotations: Vec<ResolvedAnnotation>,
     pub signature: Option<serde_json::Value>,
     pub fields: Vec<serde_json::Value>,
@@ -1950,7 +1952,10 @@ impl DeclarationInterface {
             ));
         }
         for declaration in &self.declarations {
-            for span in [&declaration.span, &declaration.origin] {
+            for span in [&declaration.span, &declaration.origin]
+                .into_iter()
+                .chain(&declaration.documentation_span)
+            {
                 if span.start > span.end || self.sources.get(&span.file) != Some(&span.path) {
                     return Err(format!(
                         "declaration source path mismatch for file {}",

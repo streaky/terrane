@@ -1,6 +1,9 @@
 use crate::tokens::{Attachment, LexedSource, Token, TokenKind, Trivia, TriviaKind};
 use crate::{Diagnostic, SourceFile, Span};
 
+pub(crate) const DOCUMENTATION_OPENER: &str = "@[doc;";
+pub(crate) const DOCUMENTATION_INDENT: &str = "    ";
+
 /// The token stream and diagnostics produced by a recovering lexical scan.
 #[derive(Clone, Debug)]
 pub struct LexOutput {
@@ -96,8 +99,9 @@ pub fn lex_recovering(source: &SourceFile) -> LexOutput {
     // A field-operation block restores statement layout even inside an
     // otherwise layout-free parenthesized argument list.
     let mut brace_parentheses = Vec::new();
-    for raw in text.split_inclusive('\n') {
-        let line = raw.trim_end_matches(['\n', '\r']);
+    let mut lines = text.split_inclusive('\n').peekable();
+    while let Some(mut raw) = lines.next() {
+        let mut line = raw.trim_end_matches(['\n', '\r']);
         logical_lines.push((offset, line.to_owned()));
         let indent = indentation_len(line);
         let in_rust_block = match &mut rust_block {
@@ -179,6 +183,20 @@ pub fn lex_recovering(source: &SourceFile) -> LexOutput {
             None => false,
         };
         if !in_block_string {
+            let documentation = if block_comment_start.is_none()
+                && line[indent..].starts_with(DOCUMENTATION_OPENER)
+            {
+                Some(scan_documentation(
+                    source,
+                    offset,
+                    raw,
+                    &mut lines,
+                    &mut logical_lines,
+                    &mut diagnostics,
+                ))
+            } else {
+                None
+            };
             let mut argument_boundary = false;
             if parenthesis_depth == 0
                 && let Some((start, end)) = block_terminator.take()
@@ -279,20 +297,46 @@ pub fn lex_recovering(source: &SourceFile) -> LexOutput {
                 }
             }
             let token_count = tokens.len();
-            lex_line(
-                source,
-                LineContext {
-                    text: line,
-                    base: offset,
-                    argument: block_layouts.last().is_some_and(|mode| mode.argument()),
-                    argument_boundary,
-                    interpolation_depth: 0,
-                },
-                &mut tokens,
-                &mut trivia,
-                &mut diagnostics,
-                &mut block_comment_start,
-            );
+            if let Some(scan) = documentation {
+                let end = offset
+                    + scan.consumed
+                    + scan
+                        .last_line
+                        .trim_end_matches(['\n', '\r', ' ', '\t'])
+                        .len();
+                push_whitespace(source, &mut trivia, offset, offset + indent);
+                push_token(
+                    source,
+                    &mut tokens,
+                    if scan.valid {
+                        TokenKind::Documentation
+                    } else {
+                        TokenKind::DocumentationRecovery
+                    },
+                    offset + indent,
+                    end,
+                    Attachment::Detached,
+                );
+                offset += scan.consumed;
+                raw = scan.last_line;
+                line = raw.trim_end_matches(['\n', '\r']);
+                push_whitespace(source, &mut trivia, end, offset + line.len());
+            } else {
+                lex_line(
+                    source,
+                    LineContext {
+                        text: line,
+                        base: offset,
+                        argument: block_layouts.last().is_some_and(|mode| mode.argument()),
+                        argument_boundary,
+                        interpolation_depth: 0,
+                    },
+                    &mut tokens,
+                    &mut trivia,
+                    &mut diagnostics,
+                    &mut block_comment_start,
+                );
+            }
             let mut index = token_count;
             while index < tokens.len() {
                 if index == token_count && parenthesis_depth == 0 && tokens[index].text == "with" {
@@ -466,7 +510,7 @@ pub fn lex_recovering(source: &SourceFile) -> LexOutput {
             Attachment::Detached,
         );
     }
-    if let Some((start, _)) = block_comment_start {
+    if let Some(start) = block_comment_start {
         diagnostics.push(Diagnostic::error(
             "L0002",
             "unterminated block comment",
@@ -657,6 +701,125 @@ fn is_rust_block_marker(tokens: &[Token]) -> bool {
     }
 }
 
+struct DocumentationScan<'source> {
+    /// Bytes from the opening line to the last consumed line.
+    consumed: usize,
+    last_line: &'source str,
+    valid: bool,
+}
+
+fn scan_documentation<'source>(
+    source: &SourceFile,
+    offset: usize,
+    opener: &'source str,
+    lines: &mut std::iter::Peekable<impl Iterator<Item = &'source str>>,
+    logical_lines: &mut Vec<(usize, String)>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> DocumentationScan<'source> {
+    let indent = indentation_len(opener);
+    let prefix = &opener[..indent];
+    let start = offset + indent;
+    let opener_end = start + DOCUMENTATION_OPENER.len();
+    let suffix =
+        opener[indent + DOCUMENTATION_OPENER.len()..].trim_end_matches(['\n', '\r', ' ', '\t']);
+    let mut scan = DocumentationScan {
+        consumed: 0,
+        last_line: opener,
+        valid: false,
+    };
+    if !suffix.is_empty() {
+        if suffix.ends_with(']') {
+            scan.valid = true;
+        } else {
+            diagnostics.push(
+                Diagnostic::error(
+                    "L0016",
+                    "inline documentation must end with `]`",
+                    Span::new(source.id(), start, opener_end),
+                )
+                .with_help("Add `]` as the last non-whitespace character on this line."),
+            );
+        }
+        return scan;
+    }
+
+    let mut valid = true;
+    while let Some(&raw) = lines.peek() {
+        let base = offset + scan.consumed + scan.last_line.len();
+        let line = raw.trim_end_matches(['\n', '\r']);
+        let width = indentation_len(line);
+        let content = line[width..].trim_end_matches([' ', '\t']);
+        let blank = content.is_empty();
+        let body = line
+            .strip_prefix(prefix)
+            .is_some_and(|line| line.starts_with(DOCUMENTATION_INDENT));
+        let looks_like_closer = !body && content.starts_with(']');
+        if !blank && !looks_like_closer && width <= indent {
+            break;
+        }
+        lines.next();
+        logical_lines.push((base, line.to_owned()));
+        scan.consumed = base - offset;
+        scan.last_line = raw;
+        if looks_like_closer {
+            if &line[..width] != prefix {
+                diagnostics.push(
+                    Diagnostic::error(
+                        "L0016",
+                        "documentation closing `]` must align with its opener",
+                        Span::new(source.id(), base, base + width + 1),
+                    )
+                    .with_help("Put `]` alone at the same indentation as `@[doc;`."),
+                );
+            } else if content != "]" {
+                diagnostics.push(
+                    Diagnostic::error(
+                        "L0016",
+                        "documentation closing `]` must be alone on its line",
+                        Span::new(source.id(), base + width + 1, base + width + content.len()),
+                    )
+                    .with_help("Move all other text to a body line or outside the documentation."),
+                );
+            } else {
+                scan.valid = valid;
+            }
+            return scan;
+        }
+        if !blank && !body {
+            valid = false;
+            diagnostics.push(
+                Diagnostic::error(
+                    "L0016",
+                    "documentation body is not indented enough",
+                    Span::new(source.id(), base, base + width),
+                )
+                .with_help("Indent body lines by at least four spaces beyond `@[doc;`."),
+            );
+        }
+    }
+    diagnostics.push(
+        Diagnostic::error(
+            "L0016",
+            "multiline documentation is missing its closing `]`",
+            Span::new(source.id(), start, opener_end),
+        )
+        .with_help(
+            "Put `]` alone at the opener's indentation, and indent body lines four spaces deeper.",
+        ),
+    );
+    scan
+}
+
+fn push_whitespace(source: &SourceFile, trivia: &mut Vec<Trivia>, start: usize, end: usize) {
+    if start < end {
+        trivia.push(Trivia {
+            kind: TriviaKind::Whitespace,
+            span: Span::new(source.id(), start, end),
+            text: source.text()[start..end].to_owned(),
+        });
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "single scanner loop makes byte advancement auditable"
@@ -667,7 +830,7 @@ fn lex_line(
     tokens: &mut Vec<Token>,
     trivia: &mut Vec<Trivia>,
     diagnostics: &mut Vec<Diagnostic>,
-    block_comment_start: &mut Option<(usize, bool)>,
+    block_comment_start: &mut Option<usize>,
 ) {
     let LineContext {
         text: line,
@@ -680,15 +843,11 @@ fn lex_line(
     let bytes = line.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
-        if let Some((_, documentation)) = *block_comment_start {
+        if block_comment_start.is_some() {
             if let Some(relative_end) = line[index..].find("*/") {
                 let end = index + relative_end + 2;
                 trivia.push(Trivia {
-                    kind: if documentation {
-                        TriviaKind::DocumentationBlock
-                    } else {
-                        TriviaKind::BlockComment
-                    },
+                    kind: TriviaKind::BlockComment,
                     span: Span::new(source.id(), base + index, base + end),
                     text: line[index..end].to_owned(),
                 });
@@ -697,11 +856,7 @@ fn lex_line(
                 continue;
             }
             trivia.push(Trivia {
-                kind: if documentation {
-                    TriviaKind::DocumentationBlock
-                } else {
-                    TriviaKind::BlockComment
-                },
+                kind: TriviaKind::BlockComment,
                 span: Span::new(source.id(), base + index, base + line.len()),
                 text: line[index..].to_owned(),
             });
@@ -858,11 +1013,7 @@ fn lex_line(
                 while index < bytes.len() && matches!(bytes[index], b' ' | b'\t') {
                     index += 1;
                 }
-                trivia.push(Trivia {
-                    kind: TriviaKind::Whitespace,
-                    span: Span::new(source.id(), base + start, base + index),
-                    text: line[start..index].to_owned(),
-                });
+                push_whitespace(source, trivia, base + start, base + index);
             }
             b'#' => {
                 trivia.push(Trivia {
@@ -886,44 +1037,28 @@ fn lex_line(
                         Span::new(source.id(), base + start, base + start + 2),
                     ));
                 }
-                let documentation =
-                    bytes.get(index + 2) == Some(&b'/') && bytes.get(index + 3) != Some(&b'/');
                 trivia.push(Trivia {
-                    kind: if documentation {
-                        TriviaKind::DocumentationLine
-                    } else {
-                        TriviaKind::LineComment
-                    },
+                    kind: TriviaKind::LineComment,
                     span: Span::new(source.id(), base + start, base + bytes.len()),
                     text: line[start..].to_owned(),
                 });
                 break;
             }
             b'/' if bytes.get(index + 1) == Some(&b'*') => {
-                let documentation = bytes.get(index + 2) == Some(&b'*')
-                    && !matches!(bytes.get(index + 3), Some(b'*' | b'/'));
                 if let Some(relative_end) = line[index + 2..].find("*/") {
                     index += relative_end + 4;
                     trivia.push(Trivia {
-                        kind: if documentation {
-                            TriviaKind::DocumentationBlock
-                        } else {
-                            TriviaKind::BlockComment
-                        },
+                        kind: TriviaKind::BlockComment,
                         span: Span::new(source.id(), base + start, base + index),
                         text: line[start..index].to_owned(),
                     });
                 } else {
                     trivia.push(Trivia {
-                        kind: if documentation {
-                            TriviaKind::DocumentationBlock
-                        } else {
-                            TriviaKind::BlockComment
-                        },
+                        kind: TriviaKind::BlockComment,
                         span: Span::new(source.id(), base + start, base + line.len()),
                         text: line[start..].to_owned(),
                     });
-                    *block_comment_start = Some((base + start, documentation));
+                    *block_comment_start = Some(base + start);
                     break;
                 }
             }

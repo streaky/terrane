@@ -490,8 +490,8 @@ mod __terrane_trace {
         "/core/process::parse-command-line",
     ];
     pub static SITES: [Site; 11] = [
-        /* terrane-site-row: site 0: /annotation-cli-consumer::main (src/app/main.trn:21:9-21:29) */
-        { Site { function: 0, file: 0, line: 21, column: 9, end_line: 21, end_column: 29 } },
+        /* terrane-site-row: site 0: /annotation-cli-consumer::main (src/app/main.trn:19:9-19:29) */
+        { Site { function: 0, file: 0, line: 19, column: 9, end_line: 19, end_column: 29 } },
         /* terrane-site-row: site 1: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:18:20-18:53) */
         { Site { function: 1, file: 1, line: 18, column: 20, end_line: 18, end_column: 53 } },
         /* terrane-site-row: site 2: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:33:23-33:56) */

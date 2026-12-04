@@ -26,11 +26,11 @@ class data-tag
     function construct; target metadata-type
         this.target = target
 
-/**
- * Parent documentation.
- *
- *     An indented example.
- */
+@[doc;
+    Parent documentation.
+
+        An indented example.
+]
 @[tag; shared-text]
 @[tag; value = 'second']
 @[data-tag; (list; 'first', 'second'), keys = (set; 1, 2), pairs = (map; (entry; 'a', 3)), raw = b'AB', pair = (tuple; 5, 6), scale = 0.5, enabled = true, target = int]
@@ -61,9 +61,7 @@ class none-target
 
 @[tag; 'UNIQUE_COMPILE_TIME_ANNOTATION_PAYLOAD']
 function helper int; (
-    /**
-     * Parameter documentation.
-     */
+    @[doc; Parameter documentation.]
     @[tag; 'parameter annotation'] value int,
 )
     return value * 2

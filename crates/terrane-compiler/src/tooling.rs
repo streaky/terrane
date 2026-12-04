@@ -1094,6 +1094,28 @@ impl ToolingEngine {
         })
     }
 
+    /// Whether a byte offset is inside a raw documentation directive.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error for stale snapshots or unknown sources.
+    pub fn is_documentation(
+        &self,
+        snapshot_id: &str,
+        uri: &str,
+        offset: usize,
+    ) -> Result<bool, ProtocolError> {
+        let tokens = &self.snapshot(snapshot_id)?.document(uri)?.tree.lexed.tokens;
+        let i = tokens.partition_point(|token| token.span.end <= offset);
+        Ok(tokens.get(i).is_some_and(|token| {
+            token.span.start <= offset
+                && matches!(
+                    token.kind,
+                    TokenKind::Documentation | TokenKind::DocumentationRecovery
+                )
+        }))
+    }
+
     /// # Errors
     ///
     /// Returns a protocol error for stale snapshots, unknown sources, or invalid UTF-8 offsets.
@@ -3357,7 +3379,14 @@ fn format_source(document: &ParsedDocument) -> String {
         .lexed
         .tokens
         .iter()
-        .filter(|token| token.kind == TokenKind::BlockString)
+        .filter(|token| {
+            matches!(
+                token.kind,
+                TokenKind::BlockString
+                    | TokenKind::Documentation
+                    | TokenKind::DocumentationRecovery
+            )
+        })
         .map(|token| token.span)
         .chain(
             document
@@ -3366,10 +3395,7 @@ fn format_source(document: &ParsedDocument) -> String {
                 .trivia
                 .iter()
                 .filter(|trivia| {
-                    matches!(
-                        trivia.kind,
-                        TriviaKind::DocumentationLine | TriviaKind::DocumentationBlock
-                    ) || trivia.kind == TriviaKind::BlockComment && trivia.text.contains('\n')
+                    trivia.kind == TriviaKind::BlockComment && trivia.text.contains('\n')
                 })
                 .map(|trivia| trivia.span),
         )
@@ -4161,7 +4187,7 @@ mod tests {
     fn callable_docs_report_origin_not_value_aliases() {
         let mut engine = ToolingEngine::default();
         let uri = "file:///workspace/origins.trn";
-        let source = "namespace origins\n/// Original documentation.\nfunction answer int;\n    return 42\n\nfunction main;\n    alias = answer\n    _ = answer;\n    _ = alias;\n";
+        let source = "namespace origins\n@[doc; Original documentation.]\nfunction answer int;\n    return 42\n\nfunction main;\n    alias = answer\n    _ = answer;\n    _ = alias;\n";
         let snapshot = open(
             &mut engine,
             uri,
@@ -4194,12 +4220,12 @@ mod tests {
     fn formatter_preserves_docs_while_formatting_declaration() {
         let mut engine = ToolingEngine::default();
         let uri = "file:///workspace/documented.trn";
-        let source = "/**\n * A paragraph with a hard break.  \n *\n *     indented example  \n */\nfunction main;   \n    value int=1\n";
+        let source = "@[doc;\n    A paragraph with a hard break.  \n\n        indented example  \n]\nfunction main;   \n    value int=1\n";
         let snapshot = open(&mut engine, uri, source, SnapshotOptions::default());
         let formatted = engine.format(&snapshot.snapshot_id, uri).unwrap();
         assert_eq!(
             formatted.text,
-            "/**\n * A paragraph with a hard break.  \n *\n *     indented example  \n */\nfunction main;\n    value int = 1\n"
+            "@[doc;\n    A paragraph with a hard break.  \n\n        indented example  \n]\nfunction main;\n    value int = 1\n"
         );
     }
 

@@ -25,14 +25,15 @@ use tower_lsp_server::ls_types::{
     HoverContents, HoverParams, HoverProviderCapability, ImplementationProviderCapability,
     InitializeParams, InitializeResult, InitializedParams, InlayHint, InlayHintKind,
     InlayHintOptions, InlayHintParams, InlayHintServerCapabilities, Location as LspLocation,
-    MarkedString, MessageType, NumberOrString, OneOf, OptionalVersionedTextDocumentIdentifier,
-    ParameterInformation, ParameterLabel, Position, PositionEncodingKind, Range, ReferenceParams,
-    RenameParams, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens,
-    SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams,
-    SemanticTokensResult, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
-    SignatureHelp, SignatureHelpOptions, SignatureHelpParams, SignatureInformation, SymbolKind,
-    TextDocumentEdit, TextDocumentIdentifier, TextDocumentSyncCapability, TextDocumentSyncKind,
-    TextEdit, Uri, WorkspaceEdit,
+    MarkedString, MarkupContent, MarkupKind, MessageType, NumberOrString, OneOf,
+    OptionalVersionedTextDocumentIdentifier, ParameterInformation, ParameterLabel, Position,
+    PositionEncodingKind, Range, ReferenceParams, RenameParams, SemanticToken,
+    SemanticTokenModifier, SemanticTokenType, SemanticTokens, SemanticTokensFullOptions,
+    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
+    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
+    SignatureHelpOptions, SignatureHelpParams, SignatureInformation, SymbolKind, TextDocumentEdit,
+    TextDocumentIdentifier, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Uri,
+    WorkspaceEdit,
 };
 use tower_lsp_server::{Client, LanguageServer};
 
@@ -87,6 +88,8 @@ pub struct Backend {
     tooling: Arc<Mutex<terrane_compiler::tooling::ToolingEngine>>,
     position_encoding: Arc<Mutex<PositionEncodingKind>>,
     allow_consumer_execution: AtomicBool,
+    hover_markdown: AtomicBool,
+    completion_markdown: AtomicBool,
     preparation: Arc<tokio::sync::Mutex<()>>,
     // Order diagnostic notifications (including the close clear) with document edits.
     publication: tokio::sync::Mutex<()>,
@@ -104,6 +107,8 @@ impl Backend {
             ))),
             position_encoding: Arc::new(Mutex::new(PositionEncodingKind::UTF16)),
             allow_consumer_execution: AtomicBool::new(false),
+            hover_markdown: AtomicBool::new(false),
+            completion_markdown: AtomicBool::new(false),
             preparation: Arc::new(tokio::sync::Mutex::new(())),
             publication: tokio::sync::Mutex::new(()),
         }
@@ -187,6 +192,20 @@ impl Backend {
         let documents = self.documents.read().await;
         let current = documents.get(uri)?;
         Arc::ptr_eq(&current.text, &document.text).then(|| current.clone())
+    }
+
+    fn imported_dependency_item<'doc>(
+        &self,
+        document: &'doc Document,
+        uri: &Uri,
+        name: &str,
+    ) -> Option<(&'doc str, &'doc str)> {
+        let tooling = self.tooling.lock().expect("tooling engine lock");
+        imported_dependency_item(&document.text, name, |offset| {
+            tooling
+                .is_documentation(&document.snapshot_id, uri.as_str(), offset)
+                .unwrap_or(false)
+        })
     }
 
     async fn sibling_diagnostics(
@@ -415,6 +434,27 @@ impl LanguageServer for Backend {
                 .is_some_and(|value| value.as_bool() == Some(true)),
             Ordering::Relaxed,
         );
+        if let Some(capabilities) = &params.capabilities.text_document {
+            self.hover_markdown.store(
+                capabilities
+                    .hover
+                    .as_ref()
+                    .and_then(|hover| hover.content_format.as_ref())
+                    .and_then(|formats| formats.first())
+                    == Some(&MarkupKind::Markdown),
+                Ordering::Relaxed,
+            );
+            self.completion_markdown.store(
+                capabilities
+                    .completion
+                    .as_ref()
+                    .and_then(|completion| completion.completion_item.as_ref())
+                    .and_then(|item| item.documentation_format.as_ref())
+                    .and_then(|formats| formats.first())
+                    == Some(&MarkupKind::Markdown),
+                Ordering::Relaxed,
+            );
+        }
         let encoding = params
             .capabilities
             .general
@@ -550,14 +590,32 @@ impl LanguageServer for Backend {
         let Some(document) = self.semantic_document(&uri).await else {
             return Ok(None);
         };
+        let Some(offset) = byte_offset(
+            &document.text,
+            params.text_document_position.position,
+            &self
+                .position_encoding
+                .lock()
+                .expect("position encoding lock"),
+        ) else {
+            return Ok(None);
+        };
+        let Some(namespace) = dependency_import_namespace(&document.text[..offset]) else {
+            return Ok(None);
+        };
+        if self
+            .tooling
+            .lock()
+            .expect("tooling engine lock")
+            .is_documentation(&document.snapshot_id, uri.as_str(), offset)
+            .unwrap_or(false)
+        {
+            return Ok(None);
+        }
         let Some(projection) = projection_for_uri(&uri, &document.text).await else {
             return Ok(None);
         };
-        let namespace =
-            dependency_import_namespace(&document.text, params.text_document_position.position);
-        let Some(namespace) = namespace else {
-            return Ok(None);
-        };
+        let markdown = self.completion_markdown.load(Ordering::Relaxed);
         let mut items = projection
             .dependencies
             .iter()
@@ -572,7 +630,13 @@ impl LanguageServer for Backend {
                     _ => CompletionItemKind::CLASS,
                 }),
                 detail: Some(projected_item_detail(item)),
-                documentation: item.docs.clone().map(Documentation::String),
+                documentation: item.docs.clone().map(|docs| {
+                    if markdown {
+                        Documentation::MarkupContent(markdown_content(docs))
+                    } else {
+                        Documentation::String(docs)
+                    }
+                }),
                 ..Default::default()
             })
             .collect::<Vec<_>>();
@@ -612,37 +676,41 @@ impl LanguageServer for Backend {
             .lock()
             .expect("position encoding lock")
             .clone();
-        if let Some(offset) = byte_offset(
-            &document.text,
-            params.text_document_position_params.position,
-            &encoding,
-        ) {
-            let object = self
-                .tooling
-                .lock()
-                .expect("tooling engine lock")
-                .locate(&document.snapshot_id, &uri.to_string(), offset)
-                .ok()
-                .flatten();
-            if let Some(object) = object
-                && let Some(hover) = semantic_hover(object, &document.text, &encoding)
+        let position = params.text_document_position_params.position;
+        let Some(offset) = byte_offset(&document.text, position, &encoding) else {
+            return Ok(None);
+        };
+        let object = {
+            let tooling = self.tooling.lock().expect("tooling engine lock");
+            if tooling
+                .is_documentation(&document.snapshot_id, uri.as_str(), offset)
+                .unwrap_or(false)
             {
-                return Ok(Some(hover));
+                return Ok(None);
             }
+            tooling
+                .locate(&document.snapshot_id, uri.as_str(), offset)
+                .ok()
+                .flatten()
+        };
+        let markdown = self.hover_markdown.load(Ordering::Relaxed);
+        if let Some(object) = object
+            && let Some(hover) = semantic_hover(object, &document.text, &encoding, markdown)
+        {
+            return Ok(Some(hover));
         }
-        let Some(name) = word_at(
-            &document.text,
-            params.text_document_position_params.position,
-        ) else {
+        let Some(name) = word_at(&document.text, offset) else {
             return Ok(None);
         };
         let Some(projection) = projection_for_uri(&uri, &document.text).await else {
             return Ok(None);
         };
-        let namespace = imported_dependency_namespace(&document.text, name);
-        let content = projected_hover_content(&projection, name, namespace.as_deref());
+        let namespace = self
+            .imported_dependency_item(&document, &uri, name)
+            .map(|(path, _)| path);
+        let content = projected_hover_content(&projection, name, namespace);
         Ok(content.map(|content| Hover {
-            contents: HoverContents::Scalar(MarkedString::String(content)),
+            contents: hover_contents(content, markdown),
             range: None,
         }))
     }
@@ -663,6 +731,12 @@ impl LanguageServer for Backend {
         };
         let (signature, context) = {
             let tooling = self.tooling.lock().expect("tooling engine lock");
+            if tooling
+                .is_documentation(&document.snapshot_id, uri.as_str(), offset)
+                .unwrap_or(false)
+            {
+                return Ok(None);
+            }
             (
                 tooling
                     .signature_help(&document.snapshot_id, &uri.to_string(), offset)
@@ -701,7 +775,8 @@ impl LanguageServer for Backend {
         let Some(context) = context else {
             return Ok(None);
         };
-        Ok(projected_signature_help(&uri, &document.text, &context).await)
+        let imported = self.imported_dependency_item(&document, &uri, &context.callee_name);
+        Ok(projected_signature_help(&uri, &document.text, &context, imported).await)
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
@@ -1087,10 +1162,26 @@ fn projected_hover_content(
         })
 }
 
+fn markdown_content(value: String) -> MarkupContent {
+    MarkupContent {
+        kind: MarkupKind::Markdown,
+        value,
+    }
+}
+
+fn hover_contents(value: String, markdown: bool) -> HoverContents {
+    if markdown {
+        HoverContents::Markup(markdown_content(value))
+    } else {
+        HoverContents::Scalar(MarkedString::String(value))
+    }
+}
+
 fn semantic_hover(
     object: terrane_compiler::tooling::SemanticObject,
     text: &str,
     encoding: &PositionEncodingKind,
+    markdown: bool,
 ) -> Option<Hover> {
     let name = object.name?;
     let mut content = format!("`{name}`");
@@ -1134,7 +1225,7 @@ fn semantic_hover(
         }
     }
     Some(Hover {
-        contents: HoverContents::Scalar(MarkedString::String(content)),
+        contents: hover_contents(content, markdown),
         range: Some(range_for_public_span(text, &object.span, encoding)),
     })
 }
@@ -1608,29 +1699,34 @@ fn declined_namespace(
     terrane_compiler::rust_interop::projection::namespace_for_rust_path(dependency, rust_path)
 }
 
-fn dependency_import_namespace(text: &str, position: Position) -> Option<String> {
-    let line = line_prefix(text, position)?;
+fn dependency_import_namespace(prefix: &str) -> Option<&str> {
+    let line = prefix.rsplit('\n').next()?.trim_start();
     let path = line.strip_prefix("from ")?.split(" import").next()?;
-    path.starts_with("/deps/").then(|| path.to_owned())
+    path.starts_with("/deps/").then_some(path)
 }
 
-fn imported_dependency_namespace(text: &str, name: &str) -> Option<String> {
-    imported_dependency_item(text, name).map(|(namespace, _)| namespace.to_owned())
-}
-
-fn imported_dependency_item<'a>(text: &'a str, name: &str) -> Option<(&'a str, &'a str)> {
-    text.lines().find_map(|line| {
-        let (path, imported) = line
-            .trim_start()
-            .strip_prefix("from ")?
-            .split_once(" import ")?;
+fn imported_dependency_item<'a>(
+    text: &'a str,
+    name: &str,
+    mut is_documentation: impl FnMut(usize) -> bool,
+) -> Option<(&'a str, &'a str)> {
+    let mut start = 0;
+    text.split_inclusive('\n').find_map(|line| {
+        let trimmed = line.trim_start();
+        let offset = start + line.len() - trimmed.len();
+        start += line.len();
+        let (path, imported) = trimmed.strip_prefix("from ")?.split_once(" import ")?;
         if !path.starts_with("/deps/") {
             return None;
         }
-        imported.split(',').map(str::trim).find_map(|item| {
-            let (original, local) = item.split_once(" as ").unwrap_or((item, item));
-            (local == name).then_some((path, original))
-        })
+        imported
+            .split(',')
+            .map(str::trim)
+            .find_map(|item| {
+                let (original, local) = item.split_once(" as ").unwrap_or((item, item));
+                (local == name).then_some((path, original))
+            })
+            .filter(|_| !is_documentation(offset))
     })
 }
 
@@ -1638,11 +1734,11 @@ async fn projected_signature_help(
     uri: &Uri,
     text: &str,
     context: &terrane_compiler::tooling::CallArgumentContext,
+    imported: Option<(&str, &str)>,
 ) -> Option<SignatureHelp> {
     use terrane_compiler::rust_interop::projection::{ProjectedKind, ProjectedType};
     let name = context.callee_name.as_str();
     let projection = projection_for_uri(uri, text).await?;
-    let imported = imported_dependency_item(text, name);
     let namespace = imported.map(|(namespace, _)| namespace);
     let projected_name = imported.map_or(name, |(_, original)| original);
     let item = projection
@@ -1735,35 +1831,19 @@ fn signature_parameter_type(
     }
 }
 
-fn word_at(text: &str, position: Position) -> Option<&str> {
-    let line = text.lines().nth(usize::try_from(position.line).ok()?)?;
-    let byte = line_prefix(text, position)?.len();
+fn word_at(text: &str, offset: usize) -> Option<&str> {
     let is_name =
         |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-');
-    let start = line[..byte]
+    let start = text[..offset]
         .char_indices()
         .rev()
         .find(|(_, character)| !is_name(*character))
         .map_or(0, |(index, character)| index + character.len_utf8());
-    let end = line[byte..]
+    let end = text[offset..]
         .char_indices()
         .find(|(_, character)| !is_name(*character))
-        .map_or(line.len(), |(index, _)| byte + index);
-    (start < end).then_some(&line[start..end])
-}
-
-fn line_prefix(text: &str, position: Position) -> Option<&str> {
-    let line = text.lines().nth(usize::try_from(position.line).ok()?)?;
-    let mut utf16 = 0_u32;
-    let mut end = 0;
-    for (index, character) in line.char_indices() {
-        if utf16 >= position.character {
-            break;
-        }
-        utf16 += u32::try_from(character.len_utf16()).ok()?;
-        end = index + character.len_utf8();
-    }
-    Some(&line[..end])
+        .map_or(text.len(), |(index, _)| offset + index);
+    (start < end).then_some(&text[start..end])
 }
 
 fn source_file(uri: &Uri, text: &str) -> SourceFile {

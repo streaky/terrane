@@ -2,9 +2,7 @@ namespace annotation-cli-consumer
 
 from /annotation-cli import command, command-option
 
-/**
- * Declaration summary.
- */
+@[doc; Declaration summary.]
 @[command; summary = 'Annotation summary']
 function greet int; (
     @[command-option; long-name = '--name', help = 'Name to greet'] name string,

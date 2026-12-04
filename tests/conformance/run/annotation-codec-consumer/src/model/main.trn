@@ -2,13 +2,9 @@ namespace codec-model
 
 from /annotation-codec import external-name, required, minimum, maximum, description
 
-/**
- * An account document.
- */
+@[doc; An account document.]
 class account
-    /**
-     * The account identifier.
-     */
+    @[doc; The account identifier.]
     @[external-name; 'accountId']
     @[required;]
     @[minimum; 1]

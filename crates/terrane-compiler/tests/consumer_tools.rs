@@ -289,7 +289,7 @@ tool = "example/provider::generate"
 declarations = ["/consumer-app::main"]
 "#,
     );
-    let original = "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; value int\n    print; value\n/// integer\nfunction main;\n    require-number; (answer;)\nmain\n";
+    let original = "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; value int\n    print; value\n@[doc; integer]\nfunction main;\n    require-number; (answer;)\nmain\n";
     fixture.write("app/src/main.trn", original);
     fixture.write("app/mode.txt", "integer");
     fixture.write(
@@ -385,7 +385,7 @@ fn editor_consumers_track_overlays_and_external_inputs_without_build_writes() {
             .any(|location| location.uri == app_uri && location.span.start == call)
     );
 
-    let overlay = original.replace("/// integer", "/// text");
+    let overlay = original.replace("@[doc; integer]", "@[doc; text]");
     let changed = open(&mut engine, &overlay, true, false);
     assert_ne!(changed.snapshot_id, accepted.snapshot_id);
     assert!(
@@ -586,7 +586,7 @@ fn editor_previews_validate_generated_types_without_publishing() {
     let mut engine = ToolingEngine::default();
     let accepted = open_editor_snapshot(&mut engine, &fixture, original, true, false);
     let before_preview = editor_files(&fixture.0.join("app/.trn/editor-generated"));
-    let metadata_start = original.find("/// integer").unwrap();
+    let metadata_start = original.find("@[doc; integer]").unwrap();
     let preview = engine
         .propose_edits(
             &accepted.snapshot_id,
@@ -594,9 +594,9 @@ fn editor_previews_validate_generated_types_without_publishing() {
                 uri: app_uri.clone(),
                 span: terrane_compiler::tooling::PublicSpan {
                     start: metadata_start,
-                    end: metadata_start + "/// integer".len(),
+                    end: metadata_start + "@[doc; integer]".len(),
                 },
-                text: "/// text".to_owned(),
+                text: "@[doc; text]".to_owned(),
             }],
         )
         .unwrap();

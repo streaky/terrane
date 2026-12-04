@@ -9,26 +9,37 @@ const oniguruma = require('vscode-oniguruma');
 
 let registry;
 let grammar;
+const markdownPath = process.env.TERRANE_VSCODE_MARKDOWN_GRAMMAR;
+const rustPath = process.env.TERRANE_VSCODE_RUST_GRAMMAR;
 before(async () => {
   const wasm = await fs.readFile(require.resolve('vscode-oniguruma/release/onig.wasm'));
   await oniguruma.loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
   const raw = JSON.parse(await fs.readFile(path.join(__dirname, '../syntaxes/terrane.tmLanguage.json'), 'utf8'));
-  raw.repository['rust-block'].patterns = [];
+  if (!rustPath) raw.repository['rust-block'].patterns = [];
+  const fence = JSON.parse(await fs.readFile(path.join(__dirname, '../syntaxes/terrane-markdown.tmLanguage.json'), 'utf8'));
+  const grammars = {
+    'source.terrane': raw,
+    'markdown.terrane.codeblock': fence,
+  };
+  if (markdownPath) grammars['text.html.markdown'] = JSON.parse(await fs.readFile(markdownPath, 'utf8'));
+  if (rustPath) grammars['source.rust'] = JSON.parse(await fs.readFile(rustPath, 'utf8'));
   registry = new Registry({
     onigLib: Promise.resolve({
       createOnigScanner: patterns => new oniguruma.OnigScanner(patterns),
       createOnigString: text => new oniguruma.OnigString(text),
     }),
-    loadGrammar: async scope => scope === 'source.terrane' ? raw : null,
+    loadGrammar: async scope => grammars[scope] ?? null,
+    getInjections: scope => ['source.terrane', 'text.html.markdown'].includes(scope)
+      ? ['markdown.terrane.codeblock'] : [],
   });
   grammar = await registry.loadGrammar('source.terrane');
 });
 after(() => registry?.dispose());
 
-function tokenize(text) {
+function tokenize(text, language = grammar) {
   let state = INITIAL;
   return text.split('\n').map(line => {
-    const result = grammar.tokenizeLine(line, state);
+    const result = language.tokenizeLine(line, state);
     state = result.ruleStack;
     return { line, tokens: result.tokens };
   });
@@ -236,5 +247,88 @@ test('comments and tail text cannot introduce block text or native regions', () 
     const rows = tokenize(`${header}\n    body`);
     lacks(rows[1], 'body', 'string.unquoted.block.terrane');
     lacks(rows[1], 'body', 'meta.embedded.block.rust');
+  }
+});
+
+test('documentation owns its full line and multiline body, not following Terrane', () => {
+  const rows = tokenize([
+    '@[doc; a [bracket] and value = rust]  ',
+    'function first;',
+    '    @[doc;',
+    '',
+    '        ]',
+    '        ```trn',
+    '        function example;',
+    '            /* unfinished comment',
+    '        ````',
+    '        value = rust',
+    '    ]',
+    '    return none',
+  ].join('\n'));
+  has(rows[0], '[bracket]', 'meta.embedded.inline.terrane-doc');
+  lacks(rows[0], 'rust', 'meta.rust-block.terrane');
+  lacks(rows[1], 'function', 'meta.documentation.terrane');
+  has(rows[4], ']', 'meta.embedded.block.terrane-doc');
+  has(rows[6], 'function', 'meta.embedded.block.terrane');
+  has(rows[6], 'function', 'keyword.control.terrane');
+  has(rows[8], '````', 'punctuation.definition.markdown');
+  lacks(rows[9], 'rust', 'meta.rust-block.terrane');
+  lacks(rows[10], ']', 'meta.documentation.terrane');
+  has(rows[11], 'return', 'keyword.control.terrane');
+});
+
+test('legacy comment delimiters are ordinary comments, not Markdown', () => {
+  const rows = tokenize('/// **plain**\n/** *plain* */\nfunction next;');
+  has(rows[0], '**plain**', 'comment.line.double-slash.terrane');
+  has(rows[1], '*plain*', 'comment.block.terrane');
+  for (const row of rows) assert(!row.tokens.some(token => token.scopes.includes('text.html.markdown')));
+});
+
+test('pinned VS Code grammars handle Markdown and recursively nested fences', {
+  skip: !markdownPath || !rustPath ? 'set TERRANE_VSCODE_MARKDOWN_GRAMMAR and TERRANE_VSCODE_RUST_GRAMMAR' : false,
+}, async () => {
+  const rows = tokenize([
+    '@[doc; **warning** [link](https://example.com) and `value[0]`]',
+    '@[doc;',
+    '    # Heading',
+    '    - *list*',
+    '',
+    '    ````terrane',
+    '    @[doc;',
+    '        ```rust',
+    '        let value = 42;',
+    '        ```',
+    '    ]',
+    '    function example;',
+    '    `````',
+    '    rust',
+    '    **back in Markdown**',
+    ']',
+    'function subject;',
+  ].join('\n'));
+  has(rows[0], 'warning', 'markup.bold.markdown');
+  has(rows[0], 'https://example.com', 'markup.underline.link.markdown');
+  has(rows[0], 'value[0]', 'markup.inline.raw.string.markdown');
+  has(rows[2], 'Heading', 'markup.heading.markdown');
+  has(rows[3], 'list', 'markup.italic.markdown');
+  has(rows[8], 'let', 'keyword.other.rust');
+  has(rows[8], 'let', 'meta.embedded.block.terrane');
+  has(rows[11], 'function', 'keyword.control.terrane');
+  lacks(rows[11], 'function', 'meta.embedded.block.rust');
+  lacks(rows[13], 'rust', 'meta.rust-block.terrane');
+  lacks(rows[13], 'rust', 'meta.embedded.block.rust');
+  has(rows[14], 'back in Markdown', 'markup.bold.markdown');
+  lacks(rows[16], 'function', 'text.html.markdown');
+
+  const markdown = await registry.loadGrammar('text.html.markdown');
+  for (const language of [undefined, markdown]) {
+    const quote = ['> ~~~trn', '> function nested;', '> ~~~', '> **after**'];
+    const input = language ? quote : ['@[doc;', ...quote.map(line => `    ${line}`), ']'];
+    const rows = tokenize(input.join('\n'), language);
+    const start = language ? 0 : 1;
+    has(rows[start + 1], 'function', 'markup.quote.markdown');
+    has(rows[start + 1], 'function', 'meta.embedded.block.terrane');
+    has(rows[start + 3], 'after', 'markup.bold.markdown');
+    lacks(rows[start + 3], 'after', 'meta.embedded.block.terrane');
   }
 });
