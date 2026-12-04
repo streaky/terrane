@@ -1665,6 +1665,14 @@ fn canonical_rust_reports_authored_module_position() {
             "struct S { a: u8 b: u8 }",
             "1:18: error[S1133]: authored Rust module cannot be parsed: expected `,`",
         ),
+        (
+            "fn a() { let f = |x: u8; }",
+            "1:24: error[S1133]: authored Rust module cannot be parsed: expected `|`",
+        ),
+        (
+            "fn a() { let f = |x ; }",
+            "1:21: error[S1133]: authored Rust module cannot be parsed: expected `|`",
+        ),
     ] {
         fs::write(&path, source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_terrane"))

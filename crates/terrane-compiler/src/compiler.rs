@@ -212,6 +212,7 @@ fn authored_parser_message(msg: &str) -> String {
         "DOT2" => "`..`",
         "EQ" => "`=`",
         "BANG" => "`!`",
+        "PIPE" => "`|`",
         "FAT_ARROW" => "`=>`",
         "L_PAREN" => "`(`",
         "R_PAREN" => "`)`",
