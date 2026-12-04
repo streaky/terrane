@@ -124,82 +124,73 @@ fn validate_standalone_rust(
     for module in modules {
         // Authored Rust is copied, not formatted. Check its syntax without
         // comparing its layout or comments to the compiler's formatter.
-        let text = module.source.text();
-        syn::parse_file(text).map_err(|error| {
-            let span = authored_rust_error_span(&module.source, error.span());
-            CompilationFailure {
+        if let Some((span, error)) = authored_rust_error(&module.source) {
+            return Err(CompilationFailure {
                 source: module.source.clone(),
                 diagnostics: vec![Diagnostic::error(
                     "S1133",
                     format!("authored Rust module cannot be parsed: {error}"),
                     span,
                 )],
-            }
-        })?;
+            });
+        }
     }
     Ok(())
 }
 
-fn authored_rust_error_span(source: &SourceFile, span: proc_macro2::Span) -> Span {
-    let text = source.text();
-    let range = span.byte_range();
-    // A top-level EOF error has Syn's synthetic call-site span. A real
-    // zero-width lexer span, even at byte zero, has source text.
-    if range.is_empty() && span.source_text().is_none() {
-        return Span::new(source.id(), text.len(), text.len());
-    }
-    // syn::parse_file strips a BOM and a shebang before tracking token spans.
-    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let body = body
-        .strip_prefix("#!")
-        .filter(|tail| !skip_rust_trivia(tail).starts_with('['))
-        .map_or(body, |_| &body[body.find('\n').unwrap_or(body.len())..]);
-    let prefix = text.len() - body.len();
-    Span::new(source.id(), prefix + range.start, prefix + range.end)
-}
+fn authored_rust_error(source: &SourceFile) -> Option<(Span, String)> {
+    use SyntaxKind::{L_BRACK, L_CURLY, L_PAREN, R_BRACK, R_CURLY, R_PAREN};
+    use ra_ap_parser::{Edition, LexedStr, StrStep, SyntaxKind, TopEntryPoint};
 
-// An inner attribute may have trivia (including nested comments) between
-// `#!` and `[`. Match Syn's crate-header classification when rebasing spans.
-fn skip_rust_trivia(mut text: &str) -> &str {
-    loop {
-        text = text.trim_start_matches(|ch: char| {
-            ch.is_whitespace() || matches!(ch, '\u{200e}' | '\u{200f}')
-        });
-        if text.starts_with("//")
-            && (!text.starts_with("///") || text.starts_with("////"))
-            && !text.starts_with("//!")
-        {
-            text = text.find('\n').map_or("", |end| &text[end + 1..]);
-        } else if text.starts_with("/**/")
-            || text.starts_with("/*")
-                && (!text.starts_with("/**") || text.starts_with("/***"))
-                && !text.starts_with("/*!")
-        {
-            let mut depth = 1;
-            let mut rest = &text[2..];
-            loop {
-                let Some(at) = rest.find(['/', '*']) else {
-                    return text;
-                };
-                rest = &rest[at..];
-                if let Some(tail) = rest.strip_prefix("*/") {
-                    depth -= 1;
-                    rest = tail;
-                    if depth == 0 {
-                        break;
-                    }
-                } else if let Some(tail) = rest.strip_prefix("/*") {
-                    depth += 1;
-                    rest = tail;
-                } else {
-                    rest = &rest[1..];
+    let text = source.text();
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let base = text.len() - body.len();
+    let span = |start, end| Span::new(source.id(), base + start, base + end);
+    let edition = Edition::Edition2024;
+    let lexed = LexedStr::new(edition, body);
+
+    // Report tokenization failures before grammar recovery, including inside
+    // opaque macro token trees. An unmatched opener points to its own byte.
+    let mut delimiters = Vec::new();
+    for i in 0..lexed.len() {
+        let pos = lexed.text_start(i);
+        if let Some(msg) = lexed.error(i) {
+            return Some((span(pos, pos), msg.to_owned()));
+        }
+        match lexed.kind(i) {
+            SyntaxKind::ERROR => return Some((span(pos, pos), "invalid token".into())),
+            SyntaxKind::FRONTMATTER => {
+                return Some((span(pos, pos), "unexpected module frontmatter".into()));
+            }
+            L_BRACK => delimiters.push((R_BRACK, pos)),
+            L_CURLY => delimiters.push((R_CURLY, pos)),
+            L_PAREN => delimiters.push((R_PAREN, pos)),
+            close @ (R_BRACK | R_CURLY | R_PAREN) => {
+                if delimiters.pop().map(|(kind, _)| kind) != Some(close) {
+                    return Some((span(pos, pos), "unexpected closing delimiter".into()));
                 }
             }
-            text = rest;
-        } else {
-            return text;
+            _ => {}
         }
     }
+    if let Some((_, pos)) = delimiters.pop() {
+        return Some((span(pos, pos), "unclosed delimiter".into()));
+    }
+
+    let parsed = TopEntryPoint::SourceFile.parse(&lexed.to_input(edition));
+    let mut error = None;
+    lexed.intersperse_trivia(&parsed, &mut |step| {
+        if error.is_none()
+            && let StrStep::Error { msg, pos } = step
+        {
+            // Parser positions precede any trivia before the offending token.
+            let range = (0..lexed.len())
+                .find(|&i| lexed.text_start(i) >= pos && !lexed.kind(i).is_trivia())
+                .map_or(body.len()..body.len(), |i| lexed.text_range(i));
+            error = Some((span(range.start, range.end), msg.to_owned()));
+        }
+    });
+    error
 }
 
 fn compilation_sources(

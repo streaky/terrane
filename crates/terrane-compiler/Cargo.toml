@@ -11,8 +11,9 @@ indoc = "2"
 num-bigint = "0.4"
 num-traits = "0.2"
 prettyplease = "0.2"
-proc-macro2 = { version = "1", features = ["span-locations"] }
+proc-macro2 = "1"
 quote = "1"
+ra_ap_parser = "=0.0.369"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 rustdoc-types.workspace = true
