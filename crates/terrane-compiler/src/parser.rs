@@ -144,7 +144,7 @@ impl Parser<'_> {
         ) {
             self.set_documentation(&mut declaration, documentation);
         } else {
-            self.reject_detached_documentation(documentation);
+            self.reject_statement_documentation(documentation);
         }
         self.layout_header = previous_header;
         self.layout_argument = previous_argument;

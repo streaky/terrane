@@ -830,6 +830,110 @@ fn assert_documentation_diagnostics(stdin: &mut ChildStdin, stdout: &mut BufRead
     );
 }
 
+#[test]
+fn hover_negotiates_documentation_format_and_keeps_metadata_before_docs() {
+    let uri = "file:///tmp/terrane-hover-docs.trn";
+    let text = r"namespace hover-docs
+
+from /core/annotations import annotation as metadata, annotation-target
+from /core/collections import list
+
+@[metadata; targets = (list; (instance annotation-target::callable;))]
+class tag
+    value string = ''
+
+@[doc;
+    # Example
+
+    ```trn
+    answer;
+]
+@[tag; 'example']
+function answer int;
+    return 42
+
+function main;
+    print; (answer;)
+";
+    let (line, call) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("print; (answer;)"))
+        .unwrap();
+    let character = call.find("answer").unwrap() + 1;
+
+    for (formats, code) in [
+        (["markdown", "plaintext"], "`"),
+        (["plaintext", "markdown"], ""),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_terrane-language-server"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        send(
+            &mut stdin,
+            &json!({
+                "jsonrpc":"2.0","id":1,"method":"initialize",
+                "params":{"capabilities":{"textDocument":{"hover":{"contentFormat":formats}}}}
+            }),
+        );
+        let _ = receive_response(&mut stdout, 1);
+        send(
+            &mut stdin,
+            &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        );
+        send(
+            &mut stdin,
+            &json!({
+                "jsonrpc":"2.0","method":"textDocument/didOpen",
+                "params":{"textDocument":{"uri":uri,"languageId":"terrane","version":1,"text":text}}
+            }),
+        );
+        let diagnostics = receive_notification(&mut stdout, "textDocument/publishDiagnostics");
+        send(
+            &mut stdin,
+            &json!({
+                "jsonrpc":"2.0","id":2,"method":"textDocument/hover",
+                "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}
+            }),
+        );
+        let hover = receive_response(&mut stdout, 2);
+        send(
+            &mut stdin,
+            &json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+        );
+        let _ = receive_response(&mut stdout, 3);
+        send(
+            &mut stdin,
+            &json!({"jsonrpc":"2.0","method":"exit","params":null}),
+        );
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+
+        assert_eq!(
+            diagnostics["params"]["diagnostics"],
+            json!([]),
+            "{diagnostics}"
+        );
+        let contents = &hover["result"]["contents"];
+        assert_eq!(contents["kind"], formats[0], "{hover}");
+        let value = contents["value"].as_str().unwrap();
+        assert!(
+            value.starts_with(&format!("{code}answer{code}\n\n")),
+            "{hover}"
+        );
+        assert!(
+            value.ends_with(&format!(
+                "\n\nAnnotations: {code}/hover-docs::tag{code}\n\n# Example\n\n```trn\nanswer;"
+            )),
+            "{hover}"
+        );
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one server session verifies projected constructor navigation, signature help and parameter hints"

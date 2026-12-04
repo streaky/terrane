@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use terrane_compiler::highlight::{Highlight, HighlightKind, highlight};
@@ -88,7 +88,7 @@ pub struct Backend {
     tooling: Arc<Mutex<terrane_compiler::tooling::ToolingEngine>>,
     position_encoding: Arc<Mutex<PositionEncodingKind>>,
     allow_consumer_execution: AtomicBool,
-    hover_markdown: AtomicBool,
+    hover_markup: OnceLock<MarkupKind>,
     completion_markdown: AtomicBool,
     preparation: Arc<tokio::sync::Mutex<()>>,
     // Order diagnostic notifications (including the close clear) with document edits.
@@ -107,7 +107,7 @@ impl Backend {
             ))),
             position_encoding: Arc::new(Mutex::new(PositionEncodingKind::UTF16)),
             allow_consumer_execution: AtomicBool::new(false),
-            hover_markdown: AtomicBool::new(false),
+            hover_markup: OnceLock::new(),
             completion_markdown: AtomicBool::new(false),
             preparation: Arc::new(tokio::sync::Mutex::new(())),
             publication: tokio::sync::Mutex::new(()),
@@ -435,15 +435,14 @@ impl LanguageServer for Backend {
             Ordering::Relaxed,
         );
         if let Some(capabilities) = &params.capabilities.text_document {
-            self.hover_markdown.store(
-                capabilities
-                    .hover
-                    .as_ref()
-                    .and_then(|hover| hover.content_format.as_ref())
-                    .and_then(|formats| formats.first())
-                    == Some(&MarkupKind::Markdown),
-                Ordering::Relaxed,
-            );
+            if let Some(kind) = capabilities
+                .hover
+                .as_ref()
+                .and_then(|hover| hover.content_format.as_ref())
+                .and_then(|formats| formats.first())
+            {
+                let _ = self.hover_markup.set(kind.clone());
+            }
             self.completion_markdown.store(
                 capabilities
                     .completion
@@ -693,9 +692,9 @@ impl LanguageServer for Backend {
                 .ok()
                 .flatten()
         };
-        let markdown = self.hover_markdown.load(Ordering::Relaxed);
+        let markup = self.hover_markup.get();
         if let Some(object) = object
-            && let Some(hover) = semantic_hover(object, &document.text, &encoding, markdown)
+            && let Some(hover) = semantic_hover(object, &document.text, &encoding, markup)
         {
             return Ok(Some(hover));
         }
@@ -708,9 +707,9 @@ impl LanguageServer for Backend {
         let namespace = self
             .imported_dependency_item(&document, &uri, name)
             .map(|(path, _)| path);
-        let content = projected_hover_content(&projection, name, namespace);
+        let content = projected_hover_content(&projection, name, namespace, markup);
         Ok(content.map(|content| Hover {
-            contents: hover_contents(content, markdown),
+            contents: hover_contents(content, markup),
             range: None,
         }))
     }
@@ -1124,14 +1123,16 @@ fn projected_hover_content(
     projection: &terrane_compiler::rust_interop::projection::Projection,
     name: &str,
     namespace: Option<&str>,
+    markup: Option<&MarkupKind>,
 ) -> Option<String> {
+    let code = hover_code_delimiter(markup);
     projection
         .dependencies
         .iter()
         .flat_map(|dependency| &dependency.items)
         .find(|item| item.name == name && namespace.is_none_or(|value| item.namespace == value))
         .map(|item| {
-            let mut text = format!("`{}`", item.rust_path);
+            let mut text = format!("{code}{}{code}", item.rust_path);
             if let Some(requirements) = projected_execution_requirements(item) {
                 text.push_str("\n\n");
                 text.push_str(&requirements);
@@ -1158,7 +1159,12 @@ fn projected_hover_content(
                             declined_namespace(dependency, &item.rust_path) == value
                         })
                 })
-                .map(|(_, item)| format!("`{}`\n\nNot projected: {}", item.rust_path, item.reason))
+                .map(|(_, item)| {
+                    format!(
+                        "{code}{}{code}\n\nNot projected: {}",
+                        item.rust_path, item.reason
+                    )
+                })
         })
 }
 
@@ -1169,11 +1175,22 @@ fn markdown_content(value: String) -> MarkupContent {
     }
 }
 
-fn hover_contents(value: String, markdown: bool) -> HoverContents {
-    if markdown {
-        HoverContents::Markup(markdown_content(value))
+fn hover_contents(value: String, markup: Option<&MarkupKind>) -> HoverContents {
+    match markup {
+        Some(kind) => HoverContents::Markup(MarkupContent {
+            kind: kind.clone(),
+            value,
+        }),
+        // Clients that do not advertise MarkupContent can still consume the legacy hover shape.
+        None => HoverContents::Scalar(MarkedString::String(value)),
+    }
+}
+
+fn hover_code_delimiter(markup: Option<&MarkupKind>) -> &'static str {
+    if markup == Some(&MarkupKind::PlainText) {
+        ""
     } else {
-        HoverContents::Scalar(MarkedString::String(value))
+        "`"
     }
 }
 
@@ -1181,25 +1198,34 @@ fn semantic_hover(
     object: terrane_compiler::tooling::SemanticObject,
     text: &str,
     encoding: &PositionEncodingKind,
-    markdown: bool,
+    markup: Option<&MarkupKind>,
 ) -> Option<Hover> {
     let name = object.name?;
-    let mut content = format!("`{name}`");
+    let code = hover_code_delimiter(markup);
+    let mut content = format!("{code}{name}{code}");
     if let terrane_compiler::tooling::Availability::Known(value_type) = object.value_type {
-        let _ = write!(content, "\n\nType: `{value_type}`");
+        let _ = write!(content, "\n\nType: {code}{value_type}{code}");
     }
     if let terrane_compiler::tooling::Availability::Known(parameters) = object.generic_parameters
         && !parameters.is_empty()
     {
-        let _ = write!(content, "\n\nType parameters: `{}`", parameters.join(", "));
+        let _ = write!(
+            content,
+            "\n\nType parameters: {code}{}{code}",
+            parameters.join(", ")
+        );
     }
     if let terrane_compiler::tooling::Availability::Known(arguments) = object.type_arguments
         && !arguments.is_empty()
     {
-        let _ = write!(content, "\n\nSelected types: `{}`", arguments.join(", "));
+        let _ = write!(
+            content,
+            "\n\nSelected types: {code}{}{code}",
+            arguments.join(", ")
+        );
     }
     if let Some(native_target) = object.native_target {
-        let _ = write!(content, "\n\nNative bridge: `{native_target}`");
+        let _ = write!(content, "\n\nNative bridge: {code}{native_target}{code}");
     }
     if let terrane_compiler::tooling::Availability::Known(safety) = object.safety {
         let _ = write!(content, "\n\nSafety: {safety}");
@@ -1208,24 +1234,25 @@ fn semantic_hover(
         let _ = write!(content, "\n\nOwnership: {ownership}");
     }
     if let terrane_compiler::tooling::Availability::Known(identity) = object.symbol_identity {
-        let _ = write!(content, "\n\nSymbol: `{identity}`");
+        let _ = write!(content, "\n\nSymbol: {code}{identity}{code}");
     }
     if let terrane_compiler::tooling::Availability::Known(metadata) = object.declaration_metadata {
-        if let Some(documentation) = metadata.documentation {
-            let _ = write!(content, "\n\n{documentation}");
-        }
         if !metadata.annotations.is_empty() {
             content.push_str("\n\nAnnotations: ");
             for (index, annotation) in metadata.annotations.iter().enumerate() {
                 if index != 0 {
                     content.push_str(", ");
                 }
-                let _ = write!(content, "`{}`", annotation.identity);
+                let _ = write!(content, "{code}{}{code}", annotation.identity);
             }
+        }
+        // Raw Markdown may leave a code fence open, so it must follow all metadata.
+        if let Some(documentation) = metadata.documentation {
+            let _ = write!(content, "\n\n{documentation}");
         }
     }
     Some(Hover {
-        contents: hover_contents(content, markdown),
+        contents: hover_contents(content, markup),
         range: Some(range_for_public_span(text, &object.span, encoding)),
     })
 }

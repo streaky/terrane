@@ -36,23 +36,50 @@
         },
         {
           "name": "meta.documentation.terrane",
-          "begin": "(?:^|\\G)([ \\t]*)(@\\[)(doc)(;)[ \\t]*$",
-          "while": "(?:^|\\G)(?:\\1 {4}|[ \\t]*$|\\1(?=[ \\t])(?![ \\t]*\\])[ \\t]+)",
+          "begin": "(?:^|\\G)( +)(@\\[)(doc)(;)[ \\t]*$",
+          "while": "(?:^|\\G)(?:[ \\t]*$|\\1 {4}|\\1(?=[ \\t])(?![ \\t]*\\])[ \\t]+)",
           "beginCaptures": {
             "2": { "name": "punctuation.definition.annotation.terrane" },
             "3": { "name": "entity.name.type.annotation.terrane" },
             "4": { "name": "punctuation.separator.annotation.terrane" }
           },
           "contentName": "meta.embedded.block.terrane-doc text.html.markdown",
-          "patterns": [
-            { "include": "markdown.terrane.codeblock" },
-            { "include": "text.html.markdown#block" }
-          ]
+          "patterns": [{ "include": "#documentation-markdown" }]
+        },
+        {
+          "name": "meta.documentation.terrane",
+          "begin": "(?:^|\\G)(\\t+)(@\\[)(doc)(;)[ \\t]*$",
+          "while": "(?:^|\\G)(?:[ \\t]*$|\\1\\t|\\1(?=[ \\t])(?![ \\t]*\\])[ \\t]+)",
+          "beginCaptures": {
+            "2": { "name": "punctuation.definition.annotation.terrane" },
+            "3": { "name": "entity.name.type.annotation.terrane" },
+            "4": { "name": "punctuation.separator.annotation.terrane" }
+          },
+          "contentName": "meta.embedded.block.terrane-doc text.html.markdown",
+          "patterns": [{ "include": "#documentation-markdown" }]
+        },
+        {
+          "name": "meta.documentation.terrane",
+          "begin": "(?:^|\\G)(@\\[)(doc)(;)[ \\t]*$",
+          "while": "(?:^|\\G)(?:[ \\t]*$|\\t| {4}|(?![ \\t]*\\])[ \\t]+)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.annotation.terrane" },
+            "2": { "name": "entity.name.type.annotation.terrane" },
+            "3": { "name": "punctuation.separator.annotation.terrane" }
+          },
+          "contentName": "meta.embedded.block.terrane-doc text.html.markdown",
+          "patterns": [{ "include": "#documentation-markdown" }]
         },
         {
           "name": "meta.documentation.terrane",
           "match": "(?:^|\\G)[ \\t]*@\\[doc;[^\\r\\n]*$"
         }
+      ]
+    },
+    "documentation-markdown": {
+      "patterns": [
+        { "include": "markdown.terrane.codeblock" },
+        { "include": "text.html.markdown#block" }
       ]
     },
     "rust-block": {

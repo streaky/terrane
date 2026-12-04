@@ -297,6 +297,7 @@ fn tokens_and_trivia_cover_every_source_byte_once() {
         "function main;\n  /* c\n  */ value\nnext\n",
         "x = 'text' # trailing\n",
         "class item\r\n    @[doc;   \r\n        [body]\r\n    ] \t\r\n    value int\r\n",
+        "class item\r\n\t@[doc;   \r\n\t\t[body]\r\n\t] \t\r\n\tvalue int\r\n",
         "@[doc; # [link](url) \" λ ] \t\nvalue = 1\n",
     ] {
         let lexed = lex_source(source);

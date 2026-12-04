@@ -230,7 +230,7 @@ Annotation targets initially include classes, functions/methods, parameters, and
 
 ### Declaration documentation and reflection
 
-Use `@[doc; text]` for a short description. For multiline Markdown, put `@[doc;` on its own line, indent the body four spaces beyond the opener, and close with `]` at the opener’s indentation. Paragraph breaks and additional indentation are part of the documentation.
+Use `@[doc; text]` for a short description. For multiline Markdown, put `@[doc;` on its own line and close with `]` at the opener’s indentation. The [documentation directive reference](../manual/reference/records/language/declarations/annotations.yaml) specifies the structural prefix for tab- and space-indented bodies. Paragraph breaks and additional indentation are part of the documentation.
 
 Documentation attaches to the next declaration across adjacent annotations. A blank line outside the directive or an intervening comment breaks attachment. Metadata retains the dedented text and its raw source span; rendering is the consumer’s responsibility.
 

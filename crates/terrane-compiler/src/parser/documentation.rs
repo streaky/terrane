@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::lexer::{DOCUMENTATION_INDENT, DOCUMENTATION_OPENER};
+use crate::lexer::{DOCUMENTATION_OPENER, DocumentationIndent};
 use crate::syntax::{Documentation, SyntaxNode};
 use crate::tokens::TokenKind;
 use crate::{Diagnostic, Span};
@@ -73,6 +73,19 @@ impl Parser<'_> {
         }
     }
 
+    pub(super) fn reject_statement_documentation(&mut self, span: Option<Span>) {
+        if let Some(span) = span {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    "S1124",
+                    "this statement cannot carry declaration documentation",
+                    span,
+                )
+                .with_help("Use a regular comment here, or move `@[doc; …]` to a documentable declaration such as a named function or typed binding."),
+            );
+        }
+    }
+
     pub(super) fn set_documentation(&self, declaration: &mut SyntaxNode, span: Option<Span>) {
         declaration.documentation =
             span.map(|span| Box::new(normalize(&self.source.text()[span.start..span.end], span)));
@@ -93,17 +106,25 @@ fn normalize(raw: &str, span: Span) -> Documentation {
         let (body, closer) = rest.rsplit_once('\n').map_or(("", rest), |(body, closer)| {
             (body.strip_suffix('\r').unwrap_or(body), closer)
         });
-        let indent = closer.len() - 1 + DOCUMENTATION_INDENT.len();
+        let indent = DocumentationIndent::new(&closer[..closer.len() - 1]);
         let mut text = String::with_capacity(body.len());
         for raw_line in body.split_inclusive('\n') {
             let (line, newline) = raw_line.strip_suffix('\n').map_or((raw_line, ""), |line| {
                 (line.strip_suffix('\r').unwrap_or(line), "\n")
             });
-            text.push_str(if line.trim_matches([' ', '\t']).is_empty() {
-                line
-            } else {
-                &line[indent..]
-            });
+            text.push_str(
+                if line
+                    .trim_end_matches('\r')
+                    .trim_matches([' ', '\t'])
+                    .is_empty()
+                {
+                    line
+                } else {
+                    indent
+                        .strip_body(line)
+                        .expect("validated documentation body prefix")
+                },
+            );
             text.push_str(newline);
         }
         Documentation {
@@ -196,6 +217,71 @@ mod tests {
     }
 
     #[test]
+    fn tab_documentation_preserves_markdown_indent() {
+        let text = concat!(
+            "@[doc;\n    Root spaces.\n\tRoot tab.\n]\n",
+            "class example\n",
+            "\t@[doc;\n\t\tField.  \n \t\n\t\t    [code]\n\t\t]\n\t]\n",
+            "\tfield int\n",
+        );
+        let parsed = parse_text(text);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let class = &parsed.tree.root.children[0];
+        assert_eq!(class.documentation(), Some("Root spaces.\nRoot tab."));
+        let field = &class.children.last().unwrap().children[0];
+        assert_eq!(field.documentation(), Some("Field.  \n \t\n    [code]\n]"));
+        assert_eq!(
+            slice(text, field.documentation_span().unwrap()),
+            "\t\tField.  \n \t\n\t\t    [code]\n\t\t]",
+        );
+    }
+
+    #[test]
+    fn tab_docs_reject_space_body_prefix() {
+        let text = "class example\n\t@[doc;\n\t    Not a tab prefix.\n\t]\n\tfield int\n";
+        let parsed = parse_text(text);
+        assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
+        let diagnostic = &parsed.diagnostics[0];
+        assert_eq!(diagnostic.code, "L0016");
+        assert_eq!(slice(text, diagnostic.primary.unwrap()), "\t    ");
+        assert!(diagnostic.help.as_deref().unwrap().contains("one tab"));
+        let field = &parsed.tree.root.children[0]
+            .children
+            .last()
+            .unwrap()
+            .children[0];
+        assert_eq!(field.kind, SyntaxKind::Binding);
+        assert_eq!(field.documentation(), None);
+    }
+
+    #[test]
+    fn docs_before_nondocumentable_statements() {
+        for statement in [
+            "value = 1\n",
+            "add = function int;\n    return 1\n",
+            "return\n",
+        ] {
+            let text = format!("@[doc; text]\n{statement}function kept;\n    return\n");
+            let parsed = parse_text(&text);
+            assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
+            let diagnostic = &parsed.diagnostics[0];
+            assert_eq!(diagnostic.code, "S1124");
+            assert_eq!(slice(&text, diagnostic.primary.unwrap()), "@[doc; text]");
+            assert!(diagnostic.message.contains("this statement cannot carry"));
+            assert!(
+                diagnostic
+                    .help
+                    .as_deref()
+                    .unwrap()
+                    .contains("regular comment")
+            );
+            let kept = parsed.tree.root.children.last().unwrap();
+            assert_eq!(kept.kind, SyntaxKind::FunctionDeclaration);
+            assert_eq!(kept.documentation(), None);
+        }
+    }
+
+    #[test]
     fn declaration_sites() {
         let text = concat!(
             "@[doc; global binding]\namount int = 1\n",
@@ -242,13 +328,7 @@ mod tests {
 
     #[test]
     fn detached_and_duplicate_docs_recover() {
-        for separator in [
-            "\n",
-            "# comment\n",
-            "// comment\n",
-            "/* comment */\n",
-            "return\n",
-        ] {
+        for separator in ["\n", "# comment\n", "// comment\n", "/* comment */\n"] {
             let text = format!("@[doc; detached]\n{separator}function main;\n    return\n");
             let parsed = parse_text(&text);
             assert_eq!(

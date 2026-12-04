@@ -140,9 +140,10 @@ nullable primary `span`, and nullable `help`.
 Declaration annotations are `AnnotationApplication` nodes under the `annotation` child field;
 their name and argument-list fields are `annotation-type` and `arguments`. Metadata syntax is
 separate from executable declaration children internally, but appears in the same tooling tree.
-Raw `@[doc; ...]` directives are opaque `Documentation` tokens, not annotation
-argument lists, comment trivia, or syntax child nodes. Token text retains authored
-bytes, including indentation, line endings, and trailing spaces in the payload.
+The lexer emits one opaque `Documentation` token for a valid `@[doc; ...]`
+directive. For a malformed directive it emits `DocumentationRecovery` over
+the consumed bytes and reports `L0016`. Neither token is an annotation argument
+list, comment trivia, or a syntax child node. Its text retains the authored bytes.
 
 ### Package declaration consumers
 

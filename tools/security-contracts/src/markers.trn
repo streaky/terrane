@@ -8,6 +8,25 @@ from /core/encodings import utf8
 function byte-at bool; input ref bytes, count int, index int, value int
     return index >= 0 and index < count and input[index] == value
 
+// Only a bracket outside the structural body prefix can close a directive.
+function doc-body-prefix bool; input ref bytes, opener int, width int, line-start int, indent int
+    if indent <= width
+        return false
+    for offset in (range; 0, width)
+        if input[line-start + offset] != input[opener + offset]
+            return false
+    first = input[line-start + width]
+    if width > 0 and first != input[opener]
+        return false
+    if first == 9
+        return true
+    if indent < width + 4
+        return false
+    for offset in (range; 0, 4)
+        if input[line-start + width + offset] != 32
+            return false
+    return true
+
 function word-byte bool; value int
     return (value >= 65 and value <= 90) or (value >= 97 and value <= 122) or (value >= 48 and value <= 57) or value == 95 or value >= 128
 
@@ -143,6 +162,8 @@ function scan-regions list of source-region throws security-error; path string, 
     indent int = 0
     block-indent int = -1
     doc-indent int = -1
+    doc-opener int = 0
+    doc-line bool = false
     native-indent int = -1
     native bool = not terrane
     expression-start bool = true
@@ -157,13 +178,11 @@ function scan-regions list of source-region throws security-error; path string, 
             blank = index + indent >= count or (byte-at; input, count, index + indent, 10) or (byte-at; input, count, index + indent, 13)
             if block-indent >= 0 and not blank and indent <= block-indent
                 block-indent = -1
-            if doc-indent >= 0 and not blank
-                doc-body-line = indent >= doc-indent + 4
-                if doc-body-line
-                    for offset in (range; 0, 4)
-                        if input[index + doc-indent + offset] != 32
-                            doc-body-line = false
-                if not doc-body-line
+            doc-line = doc-indent >= 0
+            if doc-line and not blank
+                closer = (byte-at; input, count, index + indent, 93) and not (doc-body-prefix; input, doc-opener, doc-indent, index, indent)
+                if closer or indent <= doc-indent
+                    doc-line = closer
                     doc-indent = -1
             if native-indent >= 0 and not blank and indent <= native-indent
                 native-indent = -1
@@ -173,7 +192,7 @@ function scan-regions list of source-region throws security-error; path string, 
             native-tail = false
         byte = input[index]
         after = index + 1
-        if (block-indent >= 0 or doc-indent >= 0) and byte != 10
+        if (block-indent >= 0 or doc-line) and byte != 10
             while after < count and input[after] != 10
                 after = after + 1
         else if terrane and not native and index == line-start + indent and byte == 64 and (byte-at; input, count, index + 1, 91) and (byte-at; input, count, index + 2, 100) and (byte-at; input, count, index + 3, 111) and (byte-at; input, count, index + 4, 99) and (byte-at; input, count, index + 5, 59)
@@ -182,6 +201,7 @@ function scan-regions list of source-region throws security-error; path string, 
                 after = after + 1
             if after == count or input[after] == 10
                 doc-indent = indent
+                doc-opener = line-start
             else
                 while after < count and input[after] != 10
                     after = after + 1

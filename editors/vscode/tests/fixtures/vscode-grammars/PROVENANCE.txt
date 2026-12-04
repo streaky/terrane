@@ -1,0 +1,21 @@
+VS Code 1.107.1 TextMate test fixtures
+
+These unmodified files are from microsoft/vscode commit
+994fd12f8d3a5aa16f17d42c041e5809167e845a (tag 1.107.1):
+https://github.com/microsoft/vscode/tree/994fd12f8d3a5aa16f17d42c041e5809167e845a
+
+  markdown.tmLanguage.json: extensions/markdown-basics/syntaxes/markdown.tmLanguage.json
+  rust.tmLanguage.json: extensions/rust/syntaxes/rust.tmLanguage.json
+  LICENSE.vscode.txt: LICENSE.txt
+
+The grammar JSON version fields identify the original grammar revisions.
+Their MIT licenses are included verbatim:
+
+  LICENSE.markdown.txt:
+    https://github.com/microsoft/vscode-markdown-tm-grammar/blob/0812fc4b190efc17bfed0d5b4ff918eff8e4e377/LICENSE.txt
+  LICENSE.rust.txt:
+    https://github.com/dustypomerleau/rust-syntax/blob/268fd42cfd4aa96a6ed9024a2850d17d6cd2dc7b/LICENSE.txt
+
+To refresh, copy both grammar files from one pinned VS Code revision, update
+this provenance and licenses, and run npm run check from editors/vscode.
+The fixtures are used only by tests and are excluded from the VSIX.

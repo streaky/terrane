@@ -112,6 +112,16 @@ function test-raw-documentation-does-not-define-security-regions throws throwabl
     assert-equal-int; regions[0].start, 10
     assert-equal-int; regions[0].end, 12
 
+function test-malformed-doc-indentation-keeps-markers-opaque throws throwable;
+    source = "@[doc;\n  //# SECURITY-BEGIN [fake]\n  //# SECURITY-END [fake]\n  ] /*\n//# SECURITY-BEGIN [real]\n//# SECURITY-END [real]"
+    regions = scan-regions; 'sample.trn', source
+    assert-equal-int; regions.length, 1
+    assert-equal-string; regions[0].identity, 'real'
+    source = "\t@[doc;\n\t\t]\n\t\t//# SECURITY-BEGIN [fake]\n\t\t//# SECURITY-END [fake]\n\t]\n//# SECURITY-BEGIN [real]\n//# SECURITY-END [real]"
+    regions = scan-regions; 'sample.trn', source
+    assert-equal-int; regions.length, 1
+    assert-equal-string; regions[0].identity, 'real'
+
 function test-indentation-crlf-and-adjacent-regions throws throwable;
     source = "    //# SECURITY-BEGIN [first] \r\n    //# SECURITY-END [first]\r\n//# SECURITY-BEGIN [second]\n//# SECURITY-END [second]"
     regions = scan-regions; 'sample.trn', source

@@ -2,7 +2,6 @@ use crate::tokens::{Attachment, LexedSource, Token, TokenKind, Trivia, TriviaKin
 use crate::{Diagnostic, SourceFile, Span};
 
 pub(crate) const DOCUMENTATION_OPENER: &str = "@[doc;";
-pub(crate) const DOCUMENTATION_INDENT: &str = "    ";
 
 /// The token stream and diagnostics produced by a recovering lexical scan.
 #[derive(Clone, Debug)]
@@ -701,6 +700,48 @@ fn is_rust_block_marker(tokens: &[Token]) -> bool {
     }
 }
 
+/// Structural indentation is independent of the Markdown whitespace it encloses.
+pub(crate) struct DocumentationIndent<'source> {
+    opener: &'source str,
+    unit: Option<&'static str>,
+}
+
+impl<'source> DocumentationIndent<'source> {
+    const SPACES: &str = "    ";
+    const TAB: &str = "\t";
+
+    pub(crate) fn new(opener: &'source str) -> Self {
+        let unit = match opener.as_bytes().first() {
+            Some(b'\t') => Some(Self::TAB),
+            Some(_) => Some(Self::SPACES),
+            None => None,
+        };
+        Self { opener, unit }
+    }
+
+    /// Strip the matching prefix; an unindented opener admits either unit.
+    pub(crate) fn strip_body<'line>(&self, line: &'line str) -> Option<&'line str> {
+        let rest = line.strip_prefix(self.opener)?;
+        if let Some(unit) = self.unit {
+            return rest.strip_prefix(unit);
+        }
+        rest.strip_prefix(Self::TAB)
+            .or_else(|| rest.strip_prefix(Self::SPACES))
+    }
+
+    fn body_help(&self) -> &'static str {
+        match self.unit {
+            Some(Self::TAB) => {
+                "Start each nonblank body line with the opener's indentation plus one tab."
+            }
+            Some(_) => {
+                "Start each nonblank body line with the opener's indentation plus four ASCII spaces."
+            }
+            None => "Start each nonblank body line with one tab or four ASCII spaces.",
+        }
+    }
+}
+
 struct DocumentationScan<'source> {
     /// Bytes from the opening line to the last consumed line.
     consumed: usize,
@@ -743,6 +784,7 @@ fn scan_documentation<'source>(
         return scan;
     }
 
+    let body_indent = DocumentationIndent::new(prefix);
     let mut valid = true;
     while let Some(&raw) = lines.peek() {
         let base = offset + scan.consumed + scan.last_line.len();
@@ -750,9 +792,7 @@ fn scan_documentation<'source>(
         let width = indentation_len(line);
         let content = line[width..].trim_end_matches([' ', '\t']);
         let blank = content.is_empty();
-        let body = line
-            .strip_prefix(prefix)
-            .is_some_and(|line| line.starts_with(DOCUMENTATION_INDENT));
+        let body = !blank && body_indent.strip_body(line).is_some();
         let looks_like_closer = !body && content.starts_with(']');
         if !blank && !looks_like_closer && width <= indent {
             break;
@@ -790,10 +830,10 @@ fn scan_documentation<'source>(
             diagnostics.push(
                 Diagnostic::error(
                     "L0016",
-                    "documentation body is not indented enough",
+                    "documentation body does not match its required indentation",
                     Span::new(source.id(), base, base + width),
                 )
-                .with_help("Indent body lines by at least four spaces beyond `@[doc;`."),
+                .with_help(body_indent.body_help()),
             );
         }
     }
@@ -803,9 +843,7 @@ fn scan_documentation<'source>(
             "multiline documentation is missing its closing `]`",
             Span::new(source.id(), start, opener_end),
         )
-        .with_help(
-            "Put `]` alone at the opener's indentation, and indent body lines four spaces deeper.",
-        ),
+        .with_help("Put `]` alone at the same indentation as `@[doc;`."),
     );
     scan
 }

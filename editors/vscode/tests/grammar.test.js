@@ -9,20 +9,18 @@ const oniguruma = require('vscode-oniguruma');
 
 let registry;
 let grammar;
-const markdownPath = process.env.TERRANE_VSCODE_MARKDOWN_GRAMMAR;
-const rustPath = process.env.TERRANE_VSCODE_RUST_GRAMMAR;
+const fixtureDir = path.join(__dirname, 'fixtures/vscode-grammars');
 before(async () => {
   const wasm = await fs.readFile(require.resolve('vscode-oniguruma/release/onig.wasm'));
   await oniguruma.loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
   const raw = JSON.parse(await fs.readFile(path.join(__dirname, '../syntaxes/terrane.tmLanguage.json'), 'utf8'));
-  if (!rustPath) raw.repository['rust-block'].patterns = [];
   const fence = JSON.parse(await fs.readFile(path.join(__dirname, '../syntaxes/terrane-markdown.tmLanguage.json'), 'utf8'));
   const grammars = {
     'source.terrane': raw,
     'markdown.terrane.codeblock': fence,
+    'text.html.markdown': JSON.parse(await fs.readFile(path.join(fixtureDir, 'markdown.tmLanguage.json'), 'utf8')),
+    'source.rust': JSON.parse(await fs.readFile(path.join(fixtureDir, 'rust.tmLanguage.json'), 'utf8')),
   };
-  if (markdownPath) grammars['text.html.markdown'] = JSON.parse(await fs.readFile(markdownPath, 'utf8'));
-  if (rustPath) grammars['source.rust'] = JSON.parse(await fs.readFile(rustPath, 'utf8'));
   registry = new Registry({
     onigLib: Promise.resolve({
       createOnigScanner: patterns => new oniguruma.OnigScanner(patterns),
@@ -284,9 +282,7 @@ test('legacy comment delimiters are ordinary comments, not Markdown', () => {
   for (const row of rows) assert(!row.tokens.some(token => token.scopes.includes('text.html.markdown')));
 });
 
-test('pinned VS Code grammars handle Markdown and recursively nested fences', {
-  skip: !markdownPath || !rustPath ? 'set TERRANE_VSCODE_MARKDOWN_GRAMMAR and TERRANE_VSCODE_RUST_GRAMMAR' : false,
-}, async () => {
+test('pinned VS Code grammars handle Markdown and recursively nested fences', async () => {
   const rows = tokenize([
     '@[doc; **warning** [link](https://example.com) and `value[0]`]',
     '@[doc;',
@@ -331,4 +327,30 @@ test('pinned VS Code grammars handle Markdown and recursively nested fences', {
     has(rows[start + 3], 'after', 'markup.bold.markdown');
     lacks(rows[start + 3], 'after', 'meta.embedded.block.terrane');
   }
+});
+
+test('tab-indented documentation strips its structural prefix before tokenizing Markdown', () => {
+  const rows = tokenize([
+    '@[doc;',
+    '\t# Tab heading',
+    '    **Space body**',
+    '\t]',
+    '\t*still in Markdown*',
+    ']',
+    '\t@[doc;',
+    '\t\t~~~trn',
+    '\t\tfunction example;',
+    '\t\t~~~',
+    '\t    ]',
+    '\tfunction subject;',
+  ].join('\n'));
+  has(rows[1], 'Tab heading', 'markup.heading.markdown');
+  has(rows[2], 'Space body', 'markup.bold.markdown');
+  has(rows[3], ']', 'meta.embedded.block.terrane-doc');
+  has(rows[4], 'still in Markdown', 'markup.italic.markdown');
+  has(rows[8], 'function', 'meta.embedded.block.terrane');
+  has(rows[8], 'function', 'keyword.control.terrane');
+  lacks(rows[10], ']', 'meta.embedded.block.terrane-doc');
+  has(rows[11], 'function', 'keyword.control.terrane');
+  lacks(rows[11], 'function', 'text.html.markdown');
 });
