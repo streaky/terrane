@@ -22,6 +22,8 @@ pub enum TokenKind {
     TailString,
     BlockString,
     RawRust,
+    Documentation,
+    DocumentationRecovery,
     Newline,
     Indent,
     Dedent,
@@ -57,8 +59,6 @@ pub enum TriviaKind {
     Whitespace,
     LineComment,
     BlockComment,
-    DocumentationLine,
-    DocumentationBlock,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

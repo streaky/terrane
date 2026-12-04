@@ -94,6 +94,42 @@ test('warns about marker-like comments without accepting them as regions or warn
   assert.deepEqual(scan([]), noMarkers);
 });
 
+test('ignores apparent security markers inside documentation and its fences', () => {
+  const lines = [
+    '@[doc; //# SECURITY-BEGIN [inline]]',
+    '@[doc;',
+    '  //# SECURITY-BEGIN [underindented]',
+    '    ```trn',
+    '    //# SECURITY-BEGIN [example]',
+    '    ]',
+    '    //# SECURITY-END [example]',
+    '    ```',
+    '    //# SECURITY-BEGN [malformed]',
+    '] //# SECURITY-BEGN [malformed-closer]',
+    '//# SECURITY-BEGIN [real]',
+    '//# SECURITY-END [real]',
+  ];
+  assert.deepEqual(scan(lines, 'terrane'), { regions: [{ start: 10, end: 11 }], issues: [] });
+});
+
+test('ignores markers in tab-indented documentation until its actual closer', () => {
+  const lines = [
+    '@[doc;',
+    '\t]',
+    '    //# SECURITY-BEGIN [root-doc]',
+    '\t//# SECURITY-END [root-doc]',
+    ']',
+    '\t@[doc;',
+    '\t\t]',
+    '\t\t//# SECURITY-BEGIN [tab-doc]',
+    '\t    //# SECURITY-END [tab-doc]',
+    '\t    ] //# SECURITY-BEGN [malformed-closer]',
+    '\t//# SECURITY-BEGIN [real]',
+    '\t//# SECURITY-END [real]',
+  ];
+  assert.deepEqual(scan(lines, 'terrane'), { regions: [{ start: 10, end: 11 }], issues: [] });
+});
+
 test('excludes Rust literals and nested block comments without swallowing lifetimes or labels', () => {
   const result = scan([
     "fn f<'a>(value: &'a str) { 'label: loop { break 'label; }",

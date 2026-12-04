@@ -230,9 +230,9 @@ Annotation targets initially include classes, functions/methods, parameters, and
 
 ### Declaration documentation and reflection
 
-Proposed `///` line comments and `/** ... */` block comments form declaration documentation. Consecutive `///` lines form one block; leading `*` decoration on interior block-comment lines is optional and stripped. A contiguous documentation block attaches to the next declaration across its annotation block; empty `///` lines and blank lines inside block documentation preserve paragraphs and meaningful indentation is retained. A plain blank source line outside the comment, ordinary comment, or unrelated declaration ends the attachment opportunity; dangling blocks are diagnosed. Ordinary `#` (including `##`), `//`, and `/* ... */` implementation comments are not exported as documentation.
+Use `@[doc; text]` for a short description. For multiline Markdown, put `@[doc;` on its own line and close with `]` at the opener’s indentation. The [documentation directive reference](../manual/reference/records/language/declarations/annotations.yaml) specifies the structural prefix for tab- and space-indented bodies. Paragraph breaks and additional indentation are part of the documentation.
 
-Star-prefixed block documentation is the canonical example style; undecorated blocks are equally accepted without warnings. Extraction removes delimiters and surrounding blank lines, strips common source-layout indentation, then removes each decorative leading `*` and at most one following space. Preserve paragraph breaks and meaningful indentation after decoration. Normalize extracted documentation only, leaving the original lossless syntax-tree comment unchanged.
+Documentation attaches to the next declaration across adjacent annotations. A blank line outside the directive or an intervening comment breaks attachment. Metadata retains the dedented text and its raw source span; rendering is the consumer’s responsibility.
 
 Declaration descriptors retain annotation type identity/payloads, documentation, origin, and source spans alongside parameter names/types/defaults, fields/visibility, results, and existing callable contracts. Public metadata survives dependency export even when source and bodies are unavailable. An arbitrary callable value does not necessarily identify one declaration; aliases, re-exports, inheritance, and overrides do not silently copy metadata or manufacture a new origin.
 
@@ -262,7 +262,7 @@ The following illustrative packages define `command`, `option`, and `minimum`; t
 from /example-cli import command, option
 from /example-validation import minimum
 
-/// Summarize the requested number of rows.
+@[doc; Summarize the requested number of rows.]
 @[command; name = 'report', summary = 'Summarize rows']
 function report int; (
     @[option; long-name = 'limit', short-name = 'n', help = 'Maximum rows']
@@ -282,7 +282,7 @@ from /example-codec import wire-name, description
 from /example-validation import minimum, length
 
 class account
-    /// Stable public account identifier.
+    @[doc; Stable public account identifier.]
     @[wire-name; 'account_id']
     @[minimum; 1]
     id int

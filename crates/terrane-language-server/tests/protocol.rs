@@ -196,6 +196,7 @@ fn serves_semantic_tokens_for_an_open_document() {
     assert_eq!(diagnostics["params"]["diagnostics"], json!([]));
 
     assert_generated_projection_edge_cases(&mut stdin, &mut stdout);
+    assert_documentation_diagnostics(&mut stdin, &mut stdout);
 
     send(
         &mut stdin,
@@ -747,6 +748,192 @@ fn assert_native_from_hover(
     );
 }
 
+fn assert_projected_documentation_protocol(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    uri: &str,
+    text: &str,
+) {
+    for (id, method, line_prefix, word) in [
+        (21, "textDocument/hover", "function main;", "main"),
+        (22, "textDocument/hover", "    from /deps/", "address_port"),
+        (
+            23,
+            "textDocument/completion",
+            "    from /deps/",
+            "address_port",
+        ),
+        (24, "textDocument/completion", "from /deps/", "address_port"),
+    ] {
+        let (line, source) = text
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.starts_with(line_prefix))
+            .unwrap();
+        let character = source.find(word).unwrap() + 1;
+        send(
+            stdin,
+            &json!({
+                "jsonrpc":"2.0","id":id,"method":method,
+                "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}
+            }),
+        );
+        let response = receive_response(stdout, id);
+        assert!(response.get("error").is_none(), "{response}");
+        match id {
+            21 => {
+                let contents = &response["result"]["contents"];
+                assert_eq!(contents["kind"], "markdown");
+                assert!(
+                    contents["value"]
+                        .as_str()
+                        .unwrap()
+                        .contains("# Usage\n\n```trn\nfrom /deps/witness import address_port\n```"),
+                    "{response}"
+                );
+            }
+            22 | 23 => assert_eq!(response["result"], Value::Null, "{response}"),
+            24 => assert!(
+                response["result"].as_array().is_some_and(|items| {
+                    items.iter().any(|item| item["label"] == "address_port")
+                }),
+                "{response}"
+            ),
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn assert_documentation_diagnostics(stdin: &mut ChildStdin, stdout: &mut BufReader<ChildStdout>) {
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","method":"textDocument/didOpen",
+            "params":{
+                "textDocument":{
+                    "uri":"file:///tmp/editor-malformed-doc.trn","languageId":"terrane","version":1,
+                    "text":"namespace editor-docs\n@[doc;\n  not indented enough\n]\nfunction main;\n    return\n",
+                }
+            }
+        }),
+    );
+    let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
+    assert!(
+        diagnostics["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|entry| entry["code"] == "L0016" && entry["range"]["start"]["line"] == 2)
+            }),
+        "{diagnostics}"
+    );
+}
+
+#[test]
+fn hover_negotiates_documentation_format_and_keeps_metadata_before_docs() {
+    let uri = "file:///tmp/terrane-hover-docs.trn";
+    let text = r"namespace hover-docs
+
+from /core/annotations import annotation as metadata, annotation-target
+from /core/collections import list
+
+@[metadata; targets = (list; (instance annotation-target::callable;))]
+class tag
+    value string = ''
+
+@[doc;
+    # Example
+
+    ```trn
+    answer;
+]
+@[tag; 'example']
+function answer int;
+    return 42
+
+function main;
+    print; (answer;)
+";
+    let (line, call) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("print; (answer;)"))
+        .unwrap();
+    let character = call.find("answer").unwrap() + 1;
+
+    for (formats, code) in [
+        (["markdown", "plaintext"], "`"),
+        (["plaintext", "markdown"], ""),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_terrane-language-server"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        send(
+            &mut stdin,
+            &json!({
+                "jsonrpc":"2.0","id":1,"method":"initialize",
+                "params":{"capabilities":{"textDocument":{"hover":{"contentFormat":formats}}}}
+            }),
+        );
+        let _ = receive_response(&mut stdout, 1);
+        send(
+            &mut stdin,
+            &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        );
+        send(
+            &mut stdin,
+            &json!({
+                "jsonrpc":"2.0","method":"textDocument/didOpen",
+                "params":{"textDocument":{"uri":uri,"languageId":"terrane","version":1,"text":text}}
+            }),
+        );
+        let diagnostics = receive_notification(&mut stdout, "textDocument/publishDiagnostics");
+        send(
+            &mut stdin,
+            &json!({
+                "jsonrpc":"2.0","id":2,"method":"textDocument/hover",
+                "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}
+            }),
+        );
+        let hover = receive_response(&mut stdout, 2);
+        send(
+            &mut stdin,
+            &json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+        );
+        let _ = receive_response(&mut stdout, 3);
+        send(
+            &mut stdin,
+            &json!({"jsonrpc":"2.0","method":"exit","params":null}),
+        );
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+
+        assert_eq!(
+            diagnostics["params"]["diagnostics"],
+            json!([]),
+            "{diagnostics}"
+        );
+        let contents = &hover["result"]["contents"];
+        assert_eq!(contents["kind"], formats[0], "{hover}");
+        let value = contents["value"].as_str().unwrap();
+        assert!(
+            value.starts_with(&format!("{code}answer{code}\n\n")),
+            "{hover}"
+        );
+        assert!(
+            value.ends_with(&format!(
+                "\n\nAnnotations: {code}/hover-docs::tag{code}\n\n# Example\n\n```trn\nanswer;"
+            )),
+            "{hover}"
+        );
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one server session verifies projected constructor navigation, signature help and parameter hints"
@@ -764,6 +951,10 @@ fn projected_constructor_selection_serves_semantic_hover() {
         .replace("instance Envelope;", "instance Packet;")
         .replace("envelope Envelope =", "envelope Packet =")
         .replace("Envelope of ", "Packet of ")
+        .replace(
+            "\nfunction main;",
+            "\n@[doc;\n    # Usage\n\n    ```trn\n    from /deps/witness import address_port\n    ```\n]\nfunction main;",
+        )
         .replacen(
             "print; (address_port; envelope)",
             "print; (address_port;\n        envelope)",
@@ -778,7 +969,13 @@ fn projected_constructor_selection_serves_semantic_hover() {
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     send(
         &mut stdin,
-        &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+        &json!({
+            "jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"capabilities":{"textDocument":{
+                "hover":{"contentFormat":["markdown","plaintext"]},
+                "completion":{"completionItem":{"documentationFormat":["markdown","plaintext"]}}
+            }}}
+        }),
     );
     let initialized = receive_response(&mut stdout, 1);
     assert!(
@@ -835,7 +1032,7 @@ fn projected_constructor_selection_serves_semantic_hover() {
         }),
     );
     let hover = receive_response(&mut stdout, 3);
-    let content = hover["result"]["contents"].as_str().unwrap();
+    let content = hover["result"]["contents"]["value"].as_str().unwrap();
     assert!(
         content.contains("address_port") && content.contains("Envelope"),
         "{hover}"
@@ -878,6 +1075,7 @@ fn projected_constructor_selection_serves_semantic_hover() {
         }),
         "{hints}"
     );
+    assert_projected_documentation_protocol(&mut stdin, &mut stdout, &uri, &text);
     send(
         &mut stdin,
         &json!({"jsonrpc":"2.0","id":5,"method":"shutdown","params":null}),

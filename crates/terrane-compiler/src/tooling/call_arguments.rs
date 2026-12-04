@@ -535,7 +535,7 @@ fn same_node(left: &SyntaxNode, right: &SyntaxNode, left_source: &str, right_sou
     left.kind == right.kind
         && left.is_unsafe_call == right.is_unsafe_call
         && left.name_override == right.name_override
-        && left.documentation == right.documentation
+        && left.documentation() == right.documentation()
         && (!left.children.is_empty()
             || left_source.get(left.span.start..left.span.end)
                 == right_source.get(right.span.start..right.span.end))

@@ -56,10 +56,7 @@ pub fn highlight(source: &SourceFile) -> HighlightOutput {
         .filter(|trivia| {
             matches!(
                 trivia.kind,
-                TriviaKind::LineComment
-                    | TriviaKind::BlockComment
-                    | TriviaKind::DocumentationLine
-                    | TriviaKind::DocumentationBlock
+                TriviaKind::LineComment | TriviaKind::BlockComment
             )
         })
         .map(|trivia| Highlight {

@@ -50,6 +50,24 @@ test('does not decorate apparent Rust headers inside Terrane comments or text', 
   ]) assert.deepEqual(blocks(text), [], text);
 });
 
+test('documentation examples never create native block decorations', () => {
+  const lines = [
+    '@[doc; value int = rust]',
+    '@[doc;',
+    '  value int = rust',
+    '    11',
+    '    ```trn',
+    '    rust',
+    '        22',
+    '    ```',
+    ']',
+    'function real;',
+    '    rust',
+    '        33',
+  ];
+  assert.deepEqual(blocks(lines.join('\n')), [{ start: 10, end: 11 }]);
+});
+
 test('an unfinished Terrane quote does not hide a later native section', () => {
   assert.deepEqual(blocks("value = 'native\n  rust\n    42"), [{ start: 1, end: 2 }]);
 });

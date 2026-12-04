@@ -4,6 +4,7 @@ use crate::{Diagnostic, SourceFile, Span};
 
 #[path = "parser/documentation.rs"]
 mod documentation;
+use documentation::DeclarationPrefix;
 
 #[path = "parser/control_flow.rs"]
 mod control_flow;
@@ -54,9 +55,8 @@ pub(crate) fn parse_with_generated_projection(
         generated_projection,
         diagnostics: Vec::new(),
     };
-    let mut root = parser.parse_compilation_unit();
-    let mut diagnostics = std::mem::take(&mut parser.diagnostics);
-    documentation::attach(source, &lexed, &mut root, &mut diagnostics);
+    let root = parser.parse_compilation_unit();
+    let diagnostics = std::mem::take(&mut parser.diagnostics);
     ParseOutput {
         tree: SyntaxTree { lexed, root },
         diagnostics,
@@ -91,8 +91,7 @@ impl Parser<'_> {
                 self.error_here("S1001", "unexpected indentation outside a block");
                 self.bump();
                 self.recover_nested_block();
-            } else {
-                let statement = self.parse_statement();
+            } else if let Some(statement) = self.parse_statement() {
                 Self::append_statement(&mut children, statement);
                 self.finish_statement();
             }
@@ -100,16 +99,16 @@ impl Parser<'_> {
         }
         self.node(SyntaxKind::CompilationUnit, start, self.position, children)
     }
-    fn parse_statement(&mut self) -> SyntaxNode {
-        let mut annotations = Vec::new();
-        while self.at_text("@") {
-            annotations.push(self.parse_annotation());
-            self.expect(
-                TokenKind::Newline,
-                "S1100",
-                "declaration annotations require a following declaration on a new line",
-            );
-            self.skip_newlines();
+    fn parse_statement(&mut self) -> Option<SyntaxNode> {
+        let start = self.position;
+        let (annotations, documentation) =
+            self.parse_declaration_prefix(DeclarationPrefix::Statement);
+        if annotations.is_empty()
+            && self.position > start
+            && (self.at_line_end() || self.at(TokenKind::Indent))
+        {
+            self.reject_detached_documentation(documentation);
+            return None;
         }
         let previous_header = self.layout_header;
         let previous_argument = self.layout_argument.take();
@@ -133,16 +132,37 @@ impl Parser<'_> {
             );
         }
         declaration.annotation_applications = annotations;
+        if matches!(
+            declaration.kind,
+            SyntaxKind::ClassDeclaration
+                | SyntaxKind::FunctionDeclaration
+                | SyntaxKind::Binding
+                | SyntaxKind::AssociatedTypeDeclaration
+                | SyntaxKind::InterfaceDeclaration
+                | SyntaxKind::TraitDeclaration
+                | SyntaxKind::EnumDeclaration
+        ) {
+            self.set_documentation(&mut declaration, documentation);
+        } else {
+            self.reject_statement_documentation(documentation);
+        }
         self.layout_header = previous_header;
         self.layout_argument = previous_argument;
         self.argument_grouping = previous_grouping;
-        declaration
+        Some(declaration)
     }
 
     fn parse_annotation(&mut self) -> SyntaxNode {
         let start = self.position;
         self.bump();
         self.expect(TokenKind::OpenBracket, "S1100", "expected `[` after `@`");
+        if self.at_text("doc") {
+            self.error_here_with_help(
+                "S1124",
+                "`doc` is raw declaration documentation, not an annotation",
+                "Start a line with `@[doc;` immediately before the declaration.",
+            );
+        }
         let name = self.parse_import_name("S1100", "expected an annotation name");
         self.expect(
             TokenKind::Semicolon,
@@ -539,9 +559,16 @@ impl Parser<'_> {
             self.block_depth += 1;
             self.skip_newlines();
             while !self.at(TokenKind::Dedent) && !self.at(TokenKind::Eof) {
+                let (_, documentation) = self.parse_declaration_prefix(DeclarationPrefix::Variant);
                 if self.at(TokenKind::Identifier) {
-                    variants.push(self.parse_enum_variant());
+                    let mut variant = self.parse_enum_variant();
+                    self.set_documentation(&mut variant, documentation);
+                    variants.push(variant);
                 } else {
+                    self.reject_detached_documentation(documentation);
+                    if self.at(TokenKind::Dedent) || self.at(TokenKind::Eof) {
+                        break;
+                    }
                     self.error_here("S1090", "expected an enum variant");
                     self.recover_line();
                 }
@@ -1178,9 +1205,15 @@ impl Parser<'_> {
         let grouped = self.eat(TokenKind::OpenParen);
         let mut children = Vec::new();
         while !(self.at_line_end() || grouped && self.at(TokenKind::CloseParen)) {
-            let mut annotations = Vec::new();
-            while self.at_text("@") {
-                annotations.push(self.parse_annotation());
+            let prefix_start = self.position;
+            let (annotations, documentation) =
+                self.parse_declaration_prefix(DeclarationPrefix::Parameter);
+            if self.position > prefix_start
+                && annotations.is_empty()
+                && (self.at_line_end() || grouped && self.at(TokenKind::CloseParen))
+            {
+                self.reject_detached_documentation(documentation);
+                break;
             }
             let parameter_start = self.position;
             if self.at(TokenKind::Identifier) {
@@ -1213,8 +1246,10 @@ impl Parser<'_> {
                 let mut parameter =
                     self.node(SyntaxKind::Parameter, parameter_start, self.position, parts);
                 parameter.annotation_applications = annotations;
+                self.set_documentation(&mut parameter, documentation);
                 children.push(parameter);
             } else {
+                self.reject_detached_documentation(documentation);
                 self.error_here("S1007", "expected a parameter name");
                 while !(self.at(TokenKind::Comma)
                     || self.at_line_end()
@@ -2180,8 +2215,7 @@ impl Parser<'_> {
                     self.error_here("S1001", "unexpected indentation inside a block");
                     self.bump();
                     self.recover_nested_block();
-                } else {
-                    let statement = self.parse_statement();
+                } else if let Some(statement) = self.parse_statement() {
                     Self::append_statement(&mut children, statement);
                     self.finish_statement();
                 }
@@ -2557,6 +2591,9 @@ impl Parser<'_> {
         &self.tokens[self.position.min(self.tokens.len() - 1)]
     }
     fn bump(&mut self) {
+        if self.at(TokenKind::Documentation) {
+            self.reject_detached_documentation(Some(self.current().span));
+        }
         if !self.at(TokenKind::Eof) {
             self.position += 1;
         }

@@ -17,7 +17,7 @@ fn main() {
         __terrane_uncaught(
             TerraneError::raised(
                 TerraneErrorKind::CoercionError,
-                0 /* terrane-site: src/app/main.trn:21:9-21:29 */,
+                0 /* terrane-site: src/app/main.trn:19:9-19:29 */,
             ),
         );
     }

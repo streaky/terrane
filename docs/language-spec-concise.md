@@ -45,7 +45,7 @@ encoding: UTF-8
 layout: indentation-delimited; NEWLINE/INDENT/DEDENT
 empty_block: indented bodies legal (no pass/no-op statement); structured assignment blocks require at least one field assignment
 comments: ['# line', '// line', '/* first terminator closes */']
-documentation_comments: ['/// declaration documentation', '/** declaration documentation */']
+declaration_documentation: 'raw @[doc; text] or indented @[doc; ... ] block; see ANNOTATIONS'
 identifier_case:
   legality: uppercase and underscore are legal; user declarations may use any case
   verbatim_projection: third-party member/type names retain their Rust spelling and are exempt from Terrane naming lint
@@ -1566,11 +1566,13 @@ General declaration annotations and documentation metadata are implemented and v
 - Application syntax is `@[name; positional, named = value]`; the semicolon is required even with no arguments. Imported identities, schema, targets, and repeatability are checked.
 - Targets are classes, functions/methods, parameters, and fields. Named local functions retain enclosing callable identities; interface/trait methods retain owner identities. Parameter annotations precede parameters inside the parameter list. Source order is retained without execution precedence.
 - Values are immutable compile-time metadata: literals, immutable constants, canonical aggregates, and explicitly typed descriptor/kind slots. Descriptor slots accept canonical descriptors such as builtin `int`, `none`, and named functions; they do not admit arbitrary runtime values or calls. No I/O or user constructors execute.
-- `///` (not `////`) and `/** ... */` (not `/*** ... */` or `/**/`) declaration docs attach across annotations; ordinary comments and decorative banners do not export. Blank source lines outside comments and intervening ordinary comments break attachment. Normalization changes extracted text, not original lossless comment trivia.
+- `@[doc; text]` starts at the first non-indentation position; the last non-space/tab character must be `]`. Earlier brackets and all other payload syntax are raw. Remove one optional ASCII space after `;`, preserve remaining payload.
+- Multiline: `@[doc;` alone, `]` alone at opener indentation (trailing spaces/tabs allowed). Nonblank body lines require the exact opener indentation plus four ASCII spaces for a space-indented opener, or one tab for a tab-indented opener. An unindented opener accepts either prefix on each body line without setting the file's code indentation style. A `]` after a valid body prefix is payload. Strip only the structural prefix, retain other whitespace, and normalize internal line endings to LF. The compiler does not parse Markdown.
+- A single doc attaches in a contiguous prefix of a documentable declaration, before, between, or after annotations. Untyped assignments cannot carry documentation, even when assigning a function. Blank lines outside the doc and intervening ordinary comments detach it; detached, duplicate, and ineligible docs diagnose. Lossless syntax retains bytes; metadata exposes normalized `documentation` and the half-open raw `documentation_span`.
 - `DeclarationInterface` format 1 provides `to_json`/`from_json`, package identity, metadata fingerprint, referenced-file-ID-to-path `sources`, and declarations without source bodies. Public interfaces omit bundled roots and private descendants, and redact non-public or secret defaults. Fingerprints include byte spans so moved origins invalidate them. Runtime-only defaults have tagged `kind: "unsupported"`, not an absent value. Aliases/overrides do not copy metadata; compile-time use needs no runtime reflection storage.
 - Applying an annotation does not activate a tool or rewrite its declaration. Explicit tool execution and generation are documented separately under `BUILD_TIME_TOOLS`.
 
-Verification: `cargo test -p terrane-compiler --test annotations` passed 10 tests; `TERRANE_CONFORMANCE_FILTER=annotation cargo test -p terrane-compiler --test conformance` passed 12 harness test functions through generated Rust/Cargo; workspace Clippy with `-D warnings` passed. The latest full-workspace revision and outcome are recorded in the final `runs[]` entry of `docs/test-scoreboard.yaml`.
+Evidence: `crates/terrane-compiler/src/parser/documentation.rs`, `crates/terrane-compiler/tests/annotations.rs`, and the annotation conformance cases. Full-workspace results are revision-specific in `docs/test-scoreboard.yaml`.
 
 ## BUILD_TIME_TOOLS
 

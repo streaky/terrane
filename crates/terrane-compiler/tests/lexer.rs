@@ -296,6 +296,9 @@ fn tokens_and_trivia_cover_every_source_byte_once() {
         "x = >>\n  a\n\n  b\nafter = 1\n",
         "function main;\n  /* c\n  */ value\nnext\n",
         "x = 'text' # trailing\n",
+        "class item\r\n    @[doc;   \r\n        [body]\r\n    ] \t\r\n    value int\r\n",
+        "class item\r\n\t@[doc;   \r\n\t\t[body]\r\n\t] \t\r\n\tvalue int\r\n",
+        "@[doc; # [link](url) \" λ ] \t\nvalue = 1\n",
     ] {
         let lexed = lex_source(source);
         let covered: usize = lexed
@@ -310,6 +313,26 @@ fn tokens_and_trivia_cover_every_source_byte_once() {
                 .map(|item| item.span.end - item.span.start)
                 .sum::<usize>();
         assert_eq!(covered, source.len(), "{source:?}");
+    }
+}
+
+#[test]
+fn raw_documentation_does_not_start_inside_other_opaque_regions() {
+    for source in [
+        "/*\n@[doc; comment]\n*/\nnext = 2\n",
+        "value = rust\n    @[doc; native]\nnext = 2\n",
+        "value = >>\n    @[doc; string]\nnext = 2\n",
+        "value = '@[doc; string]'\nnext = 2\n",
+    ] {
+        let lexed = lex_source(source);
+        assert!(
+            !lexed.tokens.iter().any(|token| matches!(
+                token.kind,
+                TokenKind::Documentation | TokenKind::DocumentationRecovery
+            )),
+            "{source:?}"
+        );
+        assert!(lexed.tokens.iter().any(|token| token.text == "next"));
     }
 }
 

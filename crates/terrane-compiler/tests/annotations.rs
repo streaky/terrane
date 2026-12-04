@@ -184,6 +184,21 @@ fn source_independent_export_preserves_public_data_and_redacts_private_defaults(
         .iter()
         .find(|record| record.identity.ends_with("::parent"))
         .unwrap();
+    let parent_doc_span = parent.documentation_span.as_ref().unwrap();
+    assert_eq!(
+        &SOURCE[parent_doc_span.start..parent_doc_span.end],
+        "    Parent documentation.\n\n        An indented example."
+    );
+    let parameter = restored
+        .declarations
+        .iter()
+        .find(|record| record.identity.ends_with("::helper::value"))
+        .unwrap();
+    let parameter_doc_span = parameter.documentation_span.as_ref().unwrap();
+    assert_eq!(
+        &SOURCE[parameter_doc_span.start..parameter_doc_span.end],
+        "Parameter documentation."
+    );
     assert_eq!(parent.annotations.len(), 3);
     assert!(!parent.fields.iter().any(|field| field["name"] == "secret"));
     let credential = parent

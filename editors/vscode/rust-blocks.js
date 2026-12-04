@@ -13,6 +13,11 @@ async function createRustBlockScanner() {
   // Only the containing regions matter. Explicitly omit native tokenization:
   // an unresolved source.rust include would make TextMate discard the whole rule.
   rawGrammar.repository['rust-block'].patterns = [];
+  // Documentation is opaque even when a Markdown example embeds Terrane or Rust.
+  for (const rule of rawGrammar.repository.documentation.patterns) {
+    if (rule.patterns) rule.patterns = [];
+    for (const capture of Object.values(rule.captures ?? {})) delete capture.patterns;
+  }
   const registry = new Registry({
     onigLib: Promise.resolve({
       createOnigScanner: patterns => new oniguruma.OnigScanner(patterns),

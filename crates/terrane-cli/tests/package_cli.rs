@@ -188,7 +188,7 @@ fn bare_test_runs_manifest_suite_with_its_fixture_root() {
 #[test]
 fn declaration_interface_export_survives_removal_of_original_source() {
     let package = TempPackage::new();
-    fs::write(package.0.join("app/main.trn"), "namespace cli/app\n/// Public command documentation.\npublic function command int; count int = 7\n  return count\n").unwrap();
+    fs::write(package.0.join("app/main.trn"), "namespace cli/app\n@[doc; Public command documentation.]\npublic function command int; count int = 7\n  return count\n").unwrap();
     let interface_path = package.0.join("library.interface.json");
     let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
         .arg("declaration-interface")
