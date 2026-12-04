@@ -1,0 +1,12 @@
+package = "projected-response-owner"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.client]
+package = "terrane-response-client"
+version = "=0.1.0"
+
+[rust-dependencies.transport]
+package = "terrane-response-transport"
+version = "=0.1.0"

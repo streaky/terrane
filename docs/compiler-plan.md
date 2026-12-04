@@ -3101,9 +3101,11 @@ reconstructs only parentheses required by Rust precedence, while normalized borr
 conventional compact spelling inside otherwise opaque macro input. Generated module-association
 comments survive that canonicalization wherever they occur in the combined entrypoint.
 The renderer and the default-off `--require-canonical-rust` development check share that exact
-normalization and pinned formatting path. The check reports mismatch as compiler defect `S9004` and
-never repairs or replaces generator output. Generated projects contain copied content-addressed
-support crates, manifests, compiler/source metadata, and a build identity covering compiler version,
+normalization and pinned formatting path. The check reports a generated mismatch as compiler defect
+`S9004` and never repairs or replaces generator output. Invalid syntax in authored Rust modules is
+reported at the source as `S1133`; the check does not reformat those modules. Generated projects
+contain copied content-addressed support crates, manifests, compiler/source metadata, and a build
+identity covering compiler version,
 source and support content, target, profile, and command-relevant environment. Successful checks
 and native executables are retained under that identity; stale generated identities are bounded by
 last use. `build --release` and `run --release` select Cargo's optimized release profile, with

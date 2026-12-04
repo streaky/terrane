@@ -505,65 +505,59 @@ fn async_boundary_transferability(
 }
 
 pub(in crate::semantics) fn infer_task_transferability(package: &mut SemanticPackage) {
-    for unit_index in 0..package.units.len() {
-        let updates = {
-            let unit = &package.units[unit_index];
-            let mut suspensions = Vec::new();
-            collect_suspension_points(unit, &unit.tree.root, &mut suspensions);
-            unit.functions
-                .iter()
-                .filter(|contract| contract.is_async)
-                .map(|contract| {
-                    let boundary = async_boundary_transferability(
-                        package,
-                        unit,
-                        &unit.tree.root,
-                        contract.span,
-                    );
-                    let values_transfer = contract.parameters.iter().all(|parameter| {
-                        parameter.value_type.as_ref().is_none_or(|value_type| {
-                            value_type_is_task_transferable(package, value_type)
-                        })
-                    }) && unit.typed_bindings.iter().all(|binding| {
-                        if binding.span.start < contract.span.start
-                            || binding.span.end > contract.span.end
-                            || value_type_is_task_transferable(package, &binding.value_type)
-                        {
-                            return true;
-                        }
-                        let Some(events) = package.binding_events.get(&span_key(binding.span))
-                        else {
-                            return true;
-                        };
-                        let live_across_suspension = suspensions.iter().any(|suspension| {
-                            suspension.start >= binding.visible_from
-                                && suspension.end <= contract.span.end
-                                && events.iter().any(|event| {
-                                    matches!(
-                                        event,
-                                        BindingEvent::Read { span, .. }
-                                            if span.start > suspension.end
-                                    )
-                                })
-                        });
-                        !live_across_suspension
-                    });
-                    let transferability = if unit.namespace.starts_with("/deps/")
-                        || boundary == TaskTransferability::Local
-                        || !values_transfer
+    // Same-namespace units also carry sibling declarations. Only the owner
+    // has the body and binding events for the declaration's byte offsets.
+    let mut updates = BTreeMap::new();
+    for unit in &package.units {
+        let mut suspensions = Vec::new();
+        collect_suspension_points(unit, &unit.tree.root, &mut suspensions);
+        unit.functions
+            .iter()
+            .filter(|contract| contract.is_async && contract.span.file == unit.source.id())
+            .for_each(|contract| {
+                let boundary =
+                    async_boundary_transferability(package, unit, &unit.tree.root, contract.span);
+                let values_transfer = contract.parameters.iter().all(|parameter| {
+                    parameter.value_type.as_ref().is_none_or(|value_type| {
+                        value_type_is_task_transferable(package, value_type)
+                    })
+                }) && unit.typed_bindings.iter().all(|binding| {
+                    if binding.span.start < contract.span.start
+                        || binding.span.end > contract.span.end
+                        || value_type_is_task_transferable(package, &binding.value_type)
                     {
-                        TaskTransferability::Local
-                    } else {
-                        boundary
+                        return true;
+                    }
+                    let Some(events) = package.binding_events.get(&span_key(binding.span)) else {
+                        return true;
                     };
-                    (contract.span, transferability)
-                })
-                .collect::<Vec<_>>()
-        };
-        for contract in &mut package.units[unit_index].functions {
-            if let Some((_, transferability)) =
-                updates.iter().find(|(span, _)| *span == contract.span)
-            {
+                    let live_across_suspension = suspensions.iter().any(|suspension| {
+                        suspension.start >= binding.visible_from
+                            && suspension.end <= contract.span.end
+                            && events.iter().any(|event| {
+                                matches!(
+                                    event,
+                                    BindingEvent::Read { span, .. }
+                                        if span.start > suspension.end
+                                )
+                            })
+                    });
+                    !live_across_suspension
+                });
+                let transferability = if unit.namespace.starts_with("/deps/")
+                    || boundary == TaskTransferability::Local
+                    || !values_transfer
+                {
+                    TaskTransferability::Local
+                } else {
+                    boundary
+                };
+                updates.insert(span_key(contract.span), transferability);
+            });
+    }
+    for unit in &mut package.units {
+        for contract in &mut unit.functions {
+            if let Some(transferability) = updates.get(&span_key(contract.span)) {
                 contract.task_transferability = *transferability;
             }
         }

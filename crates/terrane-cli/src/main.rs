@@ -2021,7 +2021,7 @@ fn usage() -> String {
      [--target-condition <cargo-cfg>]\n\
      terrane toolchain <check|install>\n\
      terrane toolchains\n\
-     options:\n  --require-canonical-rust  fail unless lowering emits bundled-formatter output\n  \
+     options:\n  --require-canonical-rust  require canonical generated Rust and valid authored Rust module syntax\n  \
      --lint-name-style  warn when authored declarations are not kebab-case\n  \
      --lint-unused-functions  report authored top-level functions with no resolved references\n  \
      --release  use Cargo's optimized release profile for build or run\n  \

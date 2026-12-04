@@ -1,13 +1,20 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use terrane_compiler::{
     ArtifactKind, BuildToolchain, CompilerOptions, IMPLICIT_PACKAGE_ID, Package, PanicProfile,
     RustDependency, analyze, compile_discovered_test_tier, compile_package,
     compile_package_with_options, compile_test_package, dependency_identity_parts,
-    discover_test_package, source_tree_hash,
+    discover_test_package,
+    native_build::{
+        GeneratedCrateOptions, GeneratedCrateRole, UnsafeCodePolicy, prepare_cargo_command,
+        write_generated_crate,
+    },
+    rust_ir::RenderedFile,
+    source_tree_hash,
     testing::{TestPackage, TestTier},
     with_tokio_runtime,
 };
@@ -103,6 +110,35 @@ fn manifest_discovers_sources_in_deterministic_path_order() {
     );
     assert_eq!(loaded.units[0].source.id(), 0);
     assert_eq!(loaded.units[1].source.id(), 1);
+}
+
+#[test]
+fn threaded_task_transfer_uses_the_declaring_source() {
+    let fixture = TempPackage::new();
+    fixture.write(
+        "package.toml",
+        "package = \"example.transfer\"\nexecutor = \"threaded\"\n[namespaces]\nexample = \"src\"\n",
+    );
+    fixture.write(
+        "src/worker.trn",
+        "namespace example\nasync function produce int;\n  # Padding makes the unrelated borrow overlap this declaration's byte span.\n  return 42\n",
+    );
+    fixture.write(
+        "src/borrow.trn",
+        "namespace example\nasync function borrow int; value ref int\n  await produce;\n  return value\n",
+    );
+    fixture.write(
+        "src/main.trn",
+        "namespace example\nasync function main;\n  scope = task-scope;\n  child = scope.spawn; (produce;)\n  result = await scope.join; child\n  print; result.completed\n",
+    );
+    let package = Package::load(&fixture.0).unwrap();
+    analyze(&package).expect("an unrelated borrow must not prevent spawning produce");
+    fixture.write(
+        "src/main.trn",
+        "namespace example\nasync function main;\n  value = 42\n  scope = task-scope;\n  child = scope.spawn; (borrow; value)\n  result = await scope.join; child\n  print; result.completed\n",
+    );
+    let rejected = analyze(&Package::load(&fixture.0).unwrap()).unwrap_err();
+    assert!(format!("{rejected:?}").contains("T0104"), "{rejected:?}");
 }
 
 #[test]
@@ -274,6 +310,96 @@ fn package_compilation_parses_every_discovered_unit() {
             .rust
             .contains("String::from(\"package pipeline\")")
     );
+}
+
+#[test]
+fn canonical_generated_rust_preserves_native_modules() {
+    let package = TempPackage::new();
+    package.write(
+        "package.toml",
+        "package = \"native-layout\"\n[namespaces]\napp = \"src\"\n[rust-modules]\nadapter = \"adapter.rs\"\n",
+    );
+    package.write("src/main.trn", "namespace app\nfunction main;\n");
+    let native = "//! Application adapter.\n\n// Preserve these bytes.\npub const TEXT: &str = r\"first\nsecond\";";
+    package.write("adapter.rs", native);
+    let options = CompilerOptions {
+        require_canonical_rust: true,
+        ..CompilerOptions::default()
+    };
+    let loaded = Package::load(&package.0).unwrap();
+    let compilation = compile_package_with_options(&loaded, options).unwrap();
+    assert!(
+        compilation
+            .rust
+            .contains(&format!("mod adapter {{\n{native}\n}}\n"))
+    );
+    let files = compilation
+        .rust_files_for(Path::new("src/main.rs"))
+        .unwrap();
+    let copied = files
+        .iter()
+        .find(|file| file.path.ends_with("adapter.rs"))
+        .unwrap();
+    assert_eq!(copied.contents, native);
+}
+
+#[test]
+fn canonical_rust_reports_authored_syntax_at_its_source() {
+    let package = TempPackage::new();
+    package.write(
+        "package.toml",
+        "package = \"native-syntax\"\n[namespaces]\napp = \"src\"\n[rust-modules]\nadapter = \"adapter.rs\"\n",
+    );
+    package.write("src/main.trn", "namespace app\nfunction main;\n");
+    let options = CompilerOptions {
+        require_canonical_rust: true,
+        ..CompilerOptions::default()
+    };
+    let token_error = "pub const TEXT: &str = \"é🦀\"; let";
+    let prefixed_error = "\u{feff}#!/usr/bin/env rustx\npub const TEXT: &str = \"é🦀\"; let";
+    let attribute_error = "#! /* outer /* inner */ comment */ [allow(dead_code)]\nlet";
+    let eof_error = "// é🦀\npub const VALUE: u8 = 1";
+    package.write(
+        "adapter.rs",
+        "\u{feff}#!/usr/bin/env rustx\nconst VALUE: u8 = 1;",
+    );
+    let loaded = Package::load(&package.0).unwrap();
+    compile_package_with_options(&loaded, options).unwrap();
+    for (text, start, end) in [
+        (
+            token_error,
+            token_error.find("let").unwrap(),
+            token_error.len(),
+        ),
+        (
+            prefixed_error,
+            prefixed_error.find("let").unwrap(),
+            prefixed_error.len(),
+        ),
+        (
+            attribute_error,
+            attribute_error.find("let").unwrap(),
+            attribute_error.len(),
+        ),
+        (eof_error, eof_error.len(), eof_error.len()),
+        ("fn malformed(", "fn malformed".len(), "fn malformed".len()),
+        ("`", 0, 0),
+    ] {
+        package.write("adapter.rs", text);
+        let loaded = Package::load(&package.0).unwrap();
+        let failure = compile_package_with_options(&loaded, options).unwrap_err();
+        assert_eq!(failure.source.path(), package.0.join("adapter.rs"));
+        let [diagnostic] = failure.diagnostics.as_slice() else {
+            panic!("expected one syntax diagnostic: {failure:?}");
+        };
+        assert_eq!(diagnostic.code.as_ref(), "S1133");
+        assert!(diagnostic.message.contains("cannot be parsed"));
+        assert_eq!(
+            diagnostic.primary,
+            Some(terrane_compiler::Span::new(failure.source.id(), start, end)),
+            "{text:?}: {diagnostic:?}",
+        );
+    }
 }
 
 #[test]
@@ -861,6 +987,82 @@ fn test_packages_discover_and_lower_tiered_ordinary_functions() {
             .rust
             .contains("__terrane_run(async move")
     );
+}
+
+#[test]
+fn standalone_test_tier_preserves_authored_rust_at_runtime() {
+    let package = TempPackage::new();
+    package.write(
+        "package.toml",
+        "package = \"native-test-layout\"\nprelude = false\n[namespaces]\napp = \"src\"\n[rust-modules]\nadapter = \"adapter.rs\"\n",
+    );
+    package.write("src/main.trn", "namespace app\nfunction main;\n");
+    package.write(
+        "adapter.rs",
+        "//! Test adapter.\npub const TEXT: &str = r\"first\nsecond\";",
+    );
+    package.write(
+        "tests/unit/layout.trn",
+        "namespace app\nfunction test-native-layout;\n  rust\n    println!(\"{}\", crate::adapter::TEXT);\n",
+    );
+
+    let test_package = TestPackage::load(&package.0).unwrap();
+    let mut tiers = compile_test_package(
+        &test_package,
+        CompilerOptions {
+            require_canonical_rust: true,
+            ..CompilerOptions::default()
+        },
+    )
+    .unwrap();
+    let tier = tiers.pop().unwrap();
+    assert_eq!(tier.tier, TestTier::Unit);
+    let compilation = tier.compilation;
+    let crate_dir = package.0.join(".trn/native-test");
+    let role = GeneratedCrateRole::UnitTest;
+    write_generated_crate(
+        &crate_dir,
+        &[RenderedFile {
+            path: "src/main.rs".to_owned(),
+            contents: compilation.rust,
+            associations: Vec::new(),
+        }],
+        &tier.package.units,
+        &compilation.rust_dependencies,
+        GeneratedCrateOptions {
+            role,
+            panic: tier.package.profile.panic,
+            uses_child_process: compilation.requires_child_process,
+            uses_process_signals: compilation.requires_process_signals,
+            uses_platform_support: compilation.requires_platform_support,
+            uses_regex_support: compilation.requires_regex_support,
+            uses_async_runtime: compilation.requires_async_runtime,
+            uses_tokio_blocking: compilation.requires_blocking_runtime,
+            uses_tokio_sync: compilation.requires_runtime_sync,
+            build_toolchain: tier.package.build_toolchain,
+            unsafe_code: UnsafeCodePolicy::Forbid,
+            artifact: ArtifactKind::Executable,
+        },
+    )
+    .unwrap();
+    let target = crate_dir.join("target");
+    let built = prepare_cargo_command(
+        &crate_dir,
+        &target,
+        false,
+        compilation.dependency_containment,
+    )
+    .unwrap()
+    .args(["build", "--offline", "--quiet"])
+    .output()
+    .unwrap();
+    assert!(built.status.success(), "{built:?}");
+    let output = Command::new(target.join("debug").join(role.cargo_name()))
+        .arg(tier.cases[0].selector.to_string())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"first\nsecond\n");
 }
 
 #[test]

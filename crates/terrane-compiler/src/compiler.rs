@@ -98,34 +98,137 @@ fn embedded_authored_rust(modules: &[AuthoredRustModule]) -> String {
             continue;
         }
         writeln!(embedded, "mod {} {{", module.name).expect("writing to a string cannot fail");
-        for line in module.source.text().lines() {
-            if line.is_empty() {
-                embedded.push('\n');
-            } else {
-                writeln!(embedded, "    {line}").expect("writing to a string cannot fail");
-            }
+        let text = module.source.text();
+        embedded.push_str(text);
+        if !text.ends_with('\n') {
+            embedded.push('\n');
         }
         embedded.push_str("}\n");
     }
     embedded
 }
 
-fn canonical_authored_rust_files(
-    standalone: RenderedFile,
+fn validate_standalone_rust(
+    generated: &RenderedFile,
     modules: &[AuthoredRustModule],
-) -> Vec<RenderedFile> {
-    std::iter::once(standalone)
-        .chain(modules.iter().map(|module| RenderedFile {
-            path: module.relative_path.to_string_lossy().into_owned(),
-            contents: module.source.text().to_owned(),
-            associations: vec![SourceAssociation {
-                generated_start: 0,
-                generated_end: module.source.text().len(),
-                source: Span::new(module.source.id(), 0, module.source.text().len()),
-            }],
-        }))
-        .collect()
+    sources: &[SourceFile],
+    fallback_source: &SourceFile,
+    fallback_span: Span,
+) -> Result<(), CompilationFailure> {
+    validate_canonical_rust(
+        std::slice::from_ref(generated),
+        sources,
+        fallback_source,
+        fallback_span,
+    )?;
+    for module in modules {
+        // Authored Rust is copied, not formatted. Check its syntax without
+        // comparing its layout or comments to the compiler's formatter.
+        if let Some((span, error)) = authored_rust_error(&module.source) {
+            return Err(CompilationFailure {
+                source: module.source.clone(),
+                diagnostics: vec![Diagnostic::error(
+                    "S1133",
+                    format!("authored Rust module cannot be parsed: {error}"),
+                    span,
+                )],
+            });
+        }
+    }
+    Ok(())
 }
+
+fn authored_rust_error(source: &SourceFile) -> Option<(Span, String)> {
+    use SyntaxKind::{L_BRACK, L_CURLY, L_PAREN, R_BRACK, R_CURLY, R_PAREN};
+    use ra_ap_parser::{Edition, LexedStr, StrStep, SyntaxKind, TopEntryPoint};
+
+    let text = source.text();
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let base = text.len() - body.len();
+    let span = |start, end| Span::new(source.id(), base + start, base + end);
+    let edition = Edition::Edition2024;
+    let lexed = LexedStr::new(edition, body);
+
+    // Report tokenization failures before grammar recovery, including inside
+    // opaque macro token trees. An unmatched opener points to its own byte.
+    let mut delimiters = Vec::new();
+    for i in 0..lexed.len() {
+        let pos = lexed.text_start(i);
+        if let Some(msg) = lexed.error(i) {
+            return Some((span(pos, pos), msg.to_owned()));
+        }
+        match lexed.kind(i) {
+            SyntaxKind::ERROR => return Some((span(pos, pos), "invalid token".into())),
+            SyntaxKind::FRONTMATTER => {
+                return Some((span(pos, pos), "unexpected module frontmatter".into()));
+            }
+            L_BRACK => delimiters.push((R_BRACK, pos)),
+            L_CURLY => delimiters.push((R_CURLY, pos)),
+            L_PAREN => delimiters.push((R_PAREN, pos)),
+            close @ (R_BRACK | R_CURLY | R_PAREN)
+                if delimiters.pop().map(|(kind, _)| kind) != Some(close) =>
+            {
+                return Some((span(pos, pos), "unexpected closing delimiter".into()));
+            }
+            _ => {}
+        }
+    }
+    if let Some((_, pos)) = delimiters.pop() {
+        return Some((span(pos, pos), "unclosed delimiter".into()));
+    }
+
+    let parsed = TopEntryPoint::SourceFile.parse(&lexed.to_input(edition));
+    let mut error = None;
+    lexed.intersperse_trivia(&parsed, &mut |step| {
+        if error.is_none()
+            && let StrStep::Error { msg, pos } = step
+        {
+            // Parser positions precede any trivia before the offending token.
+            let range = (0..lexed.len())
+                .find(|&i| lexed.text_start(i) >= pos && !lexed.kind(i).is_trivia())
+                .map_or(body.len()..body.len(), |i| lexed.text_range(i));
+            error = Some((span(range.start, range.end), authored_parser_message(msg)));
+        }
+    });
+    error
+}
+
+fn authored_parser_message(msg: &str) -> String {
+    // The parser's expect() and delimited-list recovery use Debug token names.
+    // Leave free-form explanations alone; the source label shows the found token.
+    let Some(expected) = msg.strip_prefix("expected ") else {
+        return msg.to_owned();
+    };
+    let spelling = match expected
+        .split_once(", got ")
+        .map_or(expected, |(kind, _)| kind)
+    {
+        "IDENT" => "an identifier",
+        "STRING" => "a string literal",
+        "COMMA" => "`,`",
+        "SEMICOLON" => "`;`",
+        "COLON" => "`:`",
+        "DOT" => "`.`",
+        "DOT2" => "`..`",
+        "EQ" => "`=`",
+        "BANG" => "`!`",
+        "PIPE" => "`|`",
+        "FAT_ARROW" => "`=>`",
+        "L_PAREN" => "`(`",
+        "R_PAREN" => "`)`",
+        "L_BRACK" => "`[`",
+        "R_BRACK" => "`]`",
+        "L_CURLY" => "`{`",
+        "R_CURLY" => "`}`",
+        "R_ANGLE" => "`>`",
+        "CONST_KW" => "`const`",
+        "IN_KW" => "`in`",
+        "MACRO_KW" => "`macro`",
+        _ => return msg.to_owned(),
+    };
+    format!("expected {spelling}")
+}
+
 fn compilation_sources(
     semantic: &semantics::SemanticPackage,
     package: &Package,
@@ -155,13 +258,14 @@ impl Compilation {
     fn rendered_files_for(
         &self,
         entrypoint: &Path,
-    ) -> Result<Vec<RenderedFile>, RustArtifactError> {
+    ) -> Result<(Vec<RenderedFile>, usize), RustArtifactError> {
         let mut files = self
             .rendered_rust
             .files(entrypoint)
             .map_err(RustArtifactError::InvalidOutputPath)?;
+        let generated_count = files.len();
         if self.authored_rust_modules.is_empty() {
-            return Ok(files);
+            return Ok((files, generated_count));
         }
         let stem = entrypoint
             .file_stem()
@@ -221,7 +325,7 @@ impl Compilation {
         entrypoint_file
             .contents
             .insert_str(header_end, &declarations);
-        Ok(files)
+        Ok((files, generated_count))
     }
 
     /// Render the generated program as an entrypoint with an optional support file.
@@ -239,10 +343,15 @@ impl Compilation {
         &self,
         entrypoint: &Path,
     ) -> Result<Vec<RenderedFile>, RustArtifactError> {
-        let files = self.rendered_files_for(entrypoint)?;
+        let (files, generated_count) = self.rendered_files_for(entrypoint)?;
         if self.require_canonical_rust {
-            validate_canonical_rust(&files, &self.sources, &self.source, self.entry_span)
-                .map_err(RustArtifactError::Compilation)?;
+            validate_canonical_rust(
+                &files[..generated_count],
+                &self.sources,
+                &self.source,
+                self.entry_span,
+            )
+            .map_err(RustArtifactError::Compilation)?;
         }
         Ok(files)
     }
@@ -262,7 +371,7 @@ impl Compilation {
         let Some(symbols) = &self.debug_symbols else {
             return Ok(None);
         };
-        let files = self.rendered_files_for(entrypoint)?;
+        let (files, _) = self.rendered_files_for(entrypoint)?;
         Ok(Some(symbols.render(&files)))
     }
 }
@@ -788,19 +897,23 @@ pub(crate) fn compile_analyzed_package(
     lowering.finish();
     let rendering = crate::compilation_progress::start("rendering Rust", &package.identity);
     let rendered_rust = rust_ir.rendered();
-    let mut standalone_file = rendered_rust.standalone_file("<stdout>");
-    let embedded_authored_rust = embedded_authored_rust(&package.authored_rust_modules);
-    standalone_file.contents.push_str(&embedded_authored_rust);
+    let standalone_file = rendered_rust.standalone_file("<stdout>");
     rendering.finish();
     if options.require_canonical_rust {
         let validation =
             crate::compilation_progress::start("validating canonical Rust", &package.identity);
-        let canonical_files =
-            canonical_authored_rust_files(standalone_file.clone(), &package.authored_rust_modules);
-        validate_canonical_rust(&canonical_files, &sources, source, entry_span)?;
+        validate_standalone_rust(
+            &standalone_file,
+            &package.authored_rust_modules,
+            &sources,
+            source,
+            entry_span,
+        )?;
         validation.finish();
     }
-    let rust = standalone_file.contents.clone();
+    let embedded_authored_rust = embedded_authored_rust(&package.authored_rust_modules);
+    let mut rust = standalone_file.contents;
+    rust.push_str(&embedded_authored_rust);
     let mut review_rust = rendered_rust.review_file();
     review_rust.push_str(&embedded_authored_rust);
     Ok(Compilation {
@@ -1235,13 +1348,17 @@ fn lower_test_tier(
     emission_demand::select(package, semantic, options, &mut rust_ir);
     let rendered_rust = rust_ir.rendered();
     let mut standalone_file = rendered_rust.standalone_file("<stdout>");
+    if options.require_canonical_rust {
+        validate_standalone_rust(
+            &standalone_file,
+            &package.authored_rust_modules,
+            &sources,
+            &source,
+            entry_span,
+        )?;
+    }
     let embedded_authored_rust = embedded_authored_rust(&package.authored_rust_modules);
     standalone_file.contents.push_str(&embedded_authored_rust);
-    if options.require_canonical_rust {
-        let canonical_files =
-            canonical_authored_rust_files(standalone_file.clone(), &package.authored_rust_modules);
-        validate_canonical_rust(&canonical_files, &sources, &source, entry_span)?;
-    }
     Ok(Compilation {
         source,
         sources,
@@ -1355,9 +1472,9 @@ fn first_difference(left: &str, right: &str) -> usize {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{canonical_rust, first_difference, validate_canonical_rust};
+    use super::{canonical_rust, first_difference, validate_standalone_rust};
     use crate::{
-        SourceFile, Span,
+        AuthoredRustModule, SourceFile, Span,
         rust_ir::{RenderedFile, SourceAssociation},
     };
 
@@ -1374,7 +1491,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_failure_uses_the_associated_authored_source() {
+    fn noncanonical_generated_rust_with_native_module_uses_source_span() {
         let fallback =
             SourceFile::new(0, PathBuf::from("entry.trn"), "function main;\n".to_owned());
         let authored = SourceFile::new(
@@ -1384,8 +1501,8 @@ mod tests {
         );
         let source_span = Span::new(1, 0, 17);
         let rust = "fn affected(){ }\n";
-        let failure = validate_canonical_rust(
-            &[RenderedFile {
+        let failure = validate_standalone_rust(
+            &RenderedFile {
                 path: "src/main.rs".to_owned(),
                 contents: rust.to_owned(),
                 associations: vec![SourceAssociation {
@@ -1393,6 +1510,15 @@ mod tests {
                     generated_end: rust.len(),
                     source: source_span,
                 }],
+            },
+            &[AuthoredRustModule {
+                name: "adapter".to_owned(),
+                relative_path: PathBuf::from("adapter.rs"),
+                source: SourceFile::new(
+                    2,
+                    PathBuf::from("adapter.rs"),
+                    "// Authored layout is not checked.\nfn helper() {}\n".to_owned(),
+                ),
             }],
             &[fallback.clone(), authored],
             &fallback,

@@ -2450,6 +2450,7 @@ impl Projection {
     #[must_use]
     pub(crate) fn projected_type(&self, namespace: &str, name: &str) -> Option<ProjectedType> {
         let mut candidates = Vec::new();
+        let mut declaration = None;
         for item in self
             .dependencies
             .iter()
@@ -2471,20 +2472,25 @@ impl Projection {
                     ..
                 } => {
                     if item.name == name {
-                        if let ProjectedKind::ForeignType {
-                            constructor: Some(constructor),
-                            ..
-                        } = &item.kind
-                        {
-                            candidates.push(constructor.result.clone());
-                        } else {
-                            candidates.push(ProjectedType::Foreign {
-                                rust_path: item.rust_path.clone(),
-                                name: item.name.clone(),
-                                base_rust_path: item.rust_path.clone(),
-                                arguments: Vec::new(),
-                            });
+                        if declaration.is_some() {
+                            return None;
                         }
+                        declaration = Some(
+                            if let ProjectedKind::ForeignType {
+                                constructor: Some(constructor),
+                                ..
+                            } = &item.kind
+                            {
+                                constructor.result.clone()
+                            } else {
+                                ProjectedType::Foreign {
+                                    rust_path: item.rust_path.clone(),
+                                    name: item.name.clone(),
+                                    base_rust_path: item.rust_path.clone(),
+                                    arguments: Vec::new(),
+                                }
+                            },
+                        );
                     }
                     for method in methods.iter().chain(static_methods) {
                         collect_function_projected_types(method, name, &mut candidates);
@@ -2497,26 +2503,33 @@ impl Projection {
                 }
             }
         }
-        let instantiated = candidates
-            .iter()
-            .filter(|candidate| {
-                matches!(
-                    candidate,
-                    ProjectedType::Foreign { arguments, .. } if !arguments.is_empty()
-                )
+        // A signature can use the same source spelling for an unrelated Rust
+        // owner. Only an exact path or a proven nominal re-export identifies
+        // the same owner; a type alias can change the generic arguments.
+        let matches_owner = |owner: &str, ty: &ProjectedType| {
+            projected_type_owner(ty).is_some_and(|path| {
+                path == owner
+                    || self.canonical_native_type(path) == self.canonical_native_type(owner)
             })
-            .collect::<Vec<_>>();
-        if let Some(first) = instantiated.first()
-            && instantiated.iter().all(|candidate| *candidate == *first)
-        {
-            return Some((*first).clone());
+        };
+        if let Some(declared) = &declaration {
+            let owner = projected_type_owner(declared)?;
+            candidates.retain(|ty| matches_owner(owner, ty));
+        } else {
+            let owner = projected_type_owner(candidates.first()?)?;
+            if !candidates.iter().all(|ty| matches_owner(owner, ty)) {
+                return None;
+            }
         }
-        let first = candidates.first()?;
-        let first_owner = projected_type_owner(first)?;
-        candidates
-            .iter()
-            .all(|candidate| projected_type_owner(candidate) == Some(first_owner))
-            .then(|| candidates.remove(0))
+        let mut instantiated = declaration.iter().chain(&candidates).filter(
+            |ty| matches!(ty, ProjectedType::Foreign { arguments, .. } if !arguments.is_empty()),
+        );
+        if let Some(first) = instantiated.next()
+            && instantiated.all(|ty| ty == first)
+        {
+            return Some(first.clone());
+        }
+        declaration.or_else(|| candidates.into_iter().next())
     }
 
     #[must_use]
