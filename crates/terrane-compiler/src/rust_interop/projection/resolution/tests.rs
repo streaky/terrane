@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use serde_json::json;
 
@@ -385,5 +386,132 @@ fn publication_replays() {
         projection_content_hash(&rebuilt).unwrap(),
         projection_content_hash(&changed).unwrap()
     );
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn filtered_publication_fixture(root: &Path) {
+    // A vendored crates.io source gives the private owner a registry identity
+    // without depending on the network or the machine's Cargo cache.
+    fs::create_dir_all(root.join(".cargo")).unwrap();
+    fs::write(
+        root.join(".cargo/config.toml"),
+        "[source.crates-io]\nreplace-with = 'fixture'\n[source.fixture]\ndirectory = 'vendor'\n",
+    )
+    .unwrap();
+    fs::write(root.join(DEPENDENCY_LOCK_FILE), "version = 4\n").unwrap();
+    for (name, version, dependencies, source) in [
+        ("publication-owner", "0.1.0", "", "pub struct Value;\n"),
+        (
+            "publication-provider",
+            "0.1.0",
+            "publication-owner = '=0.1.0'\n",
+            "pub fn inspect(_: publication_owner::Value) -> i64 { 1 }\n\
+             pub fn obsolete() -> i64 { 2 }\n\
+             pub fn stable() -> i64 { 3 }\n",
+        ),
+        (
+            "publication-facade",
+            "0.1.0",
+            "publication-provider = '=0.1.0'\n",
+            "#[doc(no_inline)] pub use publication_provider::{inspect, obsolete, stable};\n",
+        ),
+        (
+            "publication-facade",
+            "0.2.0",
+            "publication-provider = '=0.1.0'\n",
+            "#[doc(no_inline)] pub use publication_provider::{inspect, stable};\n",
+        ),
+    ] {
+        let package = root.join("vendor").join(format!("{name}-{version}"));
+        fs::create_dir_all(package.join("src")).unwrap();
+        fs::write(
+            package.join("Cargo.toml"),
+            format!(
+                "[package]\nname = '{name}'\nversion = '{version}'\nedition = '2024'\n\
+                 [dependencies]\n{dependencies}"
+            ),
+        )
+        .unwrap();
+        fs::write(package.join("src/lib.rs"), source).unwrap();
+        fs::write(
+            package.join(".cargo-checksum.json"),
+            r#"{"files":{},"package":null}"#,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn filtered_keeps_graph_and_history() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/projection-filtered-publication-regression")
+        .join(std::process::id().to_string());
+    // A killed test process can leave projection caches behind for a reused PID.
+    match fs::remove_dir_all(&root) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("cannot reset fixture {}: {error}", root.display()),
+    }
+    filtered_publication_fixture(&root);
+    let lock_path = root.join(DEPENDENCY_LOCK_FILE);
+    let workspace_lock = root.join(".trn/dependencies/Cargo.lock");
+    let history_path = root.join(".trn/projection-cache.json");
+    let mut facade = dependency("publication-facade", "publication-facade", &[]);
+    let namespace = "/deps/publication-facade";
+    let demands = BTreeSet::from([(namespace.to_owned(), "stable".to_owned())]);
+    let member_names = |projection: &Projection| {
+        projection.dependencies[0]
+            .items
+            .iter()
+            .map(|item| item.name.clone())
+            .collect::<BTreeSet<_>>()
+    };
+
+    for (version, expected_removed) in [
+        ("0.1.0", vec![]),
+        (
+            "0.2.0",
+            vec![RemovedItem {
+                namespace: namespace.to_owned(),
+                name: "obsolete".to_owned(),
+                previous_version: "0.1.0".to_owned(),
+                current_version: "0.2.0".to_owned(),
+            }],
+        ),
+    ] {
+        facade.version = format!("={version}");
+        let dependencies = std::slice::from_ref(&facade);
+        let full = resolve(&root, dependencies, None).unwrap();
+        let mut expected_members = BTreeSet::from(["inspect".to_owned(), "stable".to_owned()]);
+        if version == "0.1.0" {
+            expected_members.insert("obsolete".to_owned());
+        }
+        assert_eq!(member_names(&full), expected_members);
+        assert_eq!(full.bound_dependencies.len(), 1);
+        assert_eq!(full.bound_dependencies[0].package, "publication-owner");
+        assert_eq!(full.removed, expected_removed);
+        let complete_lock = fs::read(&lock_path).unwrap();
+        assert_eq!(fs::read(&workspace_lock).unwrap(), complete_lock);
+        let complete_history = fs::read(&history_path).unwrap();
+
+        // Both filtered paths produce a narrower workspace graph. Neither can
+        // replace the package's complete graph or make omissions into removals.
+        for outcome in [
+            ResolutionOutcome::LocalRustdoc,
+            ResolutionOutcome::ExactCache,
+        ] {
+            let narrow = resolve(&root, dependencies, Some(&demands)).unwrap();
+            assert_eq!(narrow.resolution.outcome, outcome);
+            assert_eq!(member_names(&narrow), BTreeSet::from(["stable".to_owned()]));
+            assert_eq!(narrow.bound_dependencies, []);
+            assert_ne!(fs::read(&workspace_lock).unwrap(), complete_lock);
+            assert_eq!(fs::read(&lock_path).unwrap(), complete_lock, "{outcome:?}");
+            assert_eq!(
+                fs::read(&history_path).unwrap(),
+                complete_history,
+                "{outcome:?}"
+            );
+        }
+    }
     fs::remove_dir_all(root).unwrap();
 }

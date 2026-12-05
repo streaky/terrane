@@ -77,8 +77,13 @@ pub(crate) fn resolve_observing(
     workspace_lock
         .lock()
         .map_err(super::io_error("lock dependency workspace"))?;
-    let (projection, local_sources) =
+    let (mut projection, local_sources) =
         resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
+    // Only a complete inventory can establish removed members and bound-owner edges.
+    if demands.is_none() {
+        history::apply_projection_history(root, &mut projection)?;
+        persist_dependency_lock(root, &workspace)?;
+    }
     if let Some(observe) = observe {
         observe(&local_sources);
     }
@@ -123,7 +128,6 @@ fn resolve_dependencies(
     }
     dependency_fetch.finish();
     // Keep this base lock private: projection can add bound-owner dependencies below.
-    // Publish only the completed graph on the cache, artifact, or local-resolution path.
     let cache_check =
         crate::compilation_progress::start("validating projection cache", root.display());
     let (identity, target) = cache_identity(root, workspace, dependencies, demands, sandbox)?;
@@ -173,8 +177,6 @@ fn resolve_dependencies(
                 dependencies,
                 &cached.bound_dependencies,
             )?;
-            persist_dependency_lock(root, workspace)?;
-            history::apply_projection_history(root, &mut cached)?;
             remove_legacy_projection_cache(workspace)?;
             cache_check.finish();
             crate::compilation_progress::note("using exact projection cache", root.display());
@@ -213,13 +215,11 @@ fn resolve_dependencies(
                 dependencies,
                 &projection.bound_dependencies,
             )?;
-            persist_dependency_lock(root, workspace)?;
             let bytes =
                 serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
                     message: format!("cannot serialize published dependency projection: {error}"),
                 })?;
             write_cache_atomically(&cache_path, &[&bytes])?;
-            history::apply_projection_history(root, &mut projection)?;
             remove_legacy_projection_cache(workspace)?;
             projection
                 .probes
@@ -640,13 +640,11 @@ fn resolve_dependencies(
         dependencies,
         &projection.bound_dependencies,
     )?;
-    persist_dependency_lock(root, workspace)?;
     projection.content_hash = projection_content_hash(&projection)?;
     let bytes = serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
         message: format!("cannot serialize dependency projection: {error}"),
     })?;
     write_cache_atomically(&cache_path, &[&bytes])?;
-    history::apply_projection_history(root, &mut projection)?;
     remove_legacy_projection_cache(workspace)?;
     // Only local resolution has a complete Rustdoc live set. Exact and
     // published projections do not consume these documents.
