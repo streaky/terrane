@@ -446,6 +446,12 @@ fn filtered_keeps_graph_and_history() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/projection-filtered-publication-regression")
         .join(std::process::id().to_string());
+    // A killed test process can leave projection caches behind for a reused PID.
+    match fs::remove_dir_all(&root) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("cannot reset fixture {}: {error}", root.display()),
+    }
     filtered_publication_fixture(&root);
     let lock_path = root.join(DEPENDENCY_LOCK_FILE);
     let workspace_lock = root.join(".trn/dependencies/Cargo.lock");
@@ -497,7 +503,7 @@ fn filtered_keeps_graph_and_history() {
             let narrow = resolve(&root, dependencies, Some(&demands)).unwrap();
             assert_eq!(narrow.resolution.outcome, outcome);
             assert_eq!(member_names(&narrow), BTreeSet::from(["stable".to_owned()]));
-            assert!(narrow.bound_dependencies.is_empty());
+            assert_eq!(narrow.bound_dependencies, []);
             assert_ne!(fs::read(&workspace_lock).unwrap(), complete_lock);
             assert_eq!(fs::read(&lock_path).unwrap(), complete_lock, "{outcome:?}");
             assert_eq!(
