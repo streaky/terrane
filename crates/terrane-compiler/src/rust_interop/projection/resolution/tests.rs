@@ -442,7 +442,7 @@ fn filtered_publication_fixture(root: &Path) {
 }
 
 #[test]
-fn filtered_resolution_preserves_full_graph_and_removal_history() {
+fn filtered_keeps_graph_and_history() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/projection-filtered-publication-regression")
         .join(std::process::id().to_string());
