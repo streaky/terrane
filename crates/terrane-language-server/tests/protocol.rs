@@ -653,6 +653,8 @@ fn assert_generated_native_bridge(stdin: &mut ChildStdin, stdout: &mut BufReader
     );
     let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
     assert_eq!(diagnostics["params"]["diagnostics"], json!([]));
+    let lock = fixture.0.join("terrane-dependencies.lock");
+    let complete = fs::read(&lock).unwrap();
     send(
         stdin,
         &json!({
@@ -677,8 +679,10 @@ fn assert_generated_native_bridge(stdin: &mut ChildStdin, stdout: &mut BufReader
         .unwrap_or_else(|| panic!("native bridge missing: {generated}"));
     let bridge_location = location;
     let conversion_location = generated_native_from(stdin, stdout, &uri);
+    assert_completion_leaves_package_lock_alone(stdin, stdout, &lock, &uri);
     let package = terrane_compiler::package::Package::load(&fixture.0).unwrap();
     let compiled = terrane_compiler::compile_package(&package).unwrap();
+    assert_eq!(fs::read(lock).unwrap(), complete);
     for location in [bridge_location, &conversion_location] {
         let files = compiled
             .rust_files_for(Path::new(location["path"].as_str().unwrap()))
@@ -693,6 +697,37 @@ fn assert_generated_native_bridge(stdin: &mut ChildStdin, stdout: &mut BufReader
         assert_eq!(location["rust"], &contents[start..end]);
     }
     assert_native_from_hover(stdin, stdout, &uri);
+}
+
+fn assert_completion_leaves_package_lock_alone(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    lock: &std::path::Path,
+    uri: &str,
+) {
+    // This fixture has no transitive owner edges, so a filtered publish could
+    // write identical bytes. Removing the lock makes that write observable.
+    std::fs::remove_file(lock).unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":18,"method":"textDocument/completion",
+            "params":{"textDocument":{"uri":uri},"position":{
+                "line":1,"character":"from /deps/terrane-query-witness import ".len()
+            }}
+        }),
+    );
+    let response = receive_response(stdout, 18);
+    assert!(
+        response["result"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["label"] == "TypedRecord")),
+        "{response}"
+    );
+    assert!(
+        !lock.try_exists().unwrap(),
+        "completion published a package lock"
+    );
 }
 
 fn generated_native_from(

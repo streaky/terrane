@@ -459,6 +459,8 @@ It may retain removed-member and replay-mismatch evidence while present, allowin
 distinguish a removed member from one never projected. Clearing the cache or using a fresh checkout
 regenerates the current projection and loses that historical context; it does not change dependency
 identity. `terrane-dependencies.lock` remains the tracked source of the exact resolved Rust graph.
+Only a successful full projection publishes that lock. Demand-filtered editor queries use
+it as a resolution seed but do not create or replace it.
 Malformed JSON and unsupported cache formats are discarded and replaced with current
 projection state. Filesystem access/write failures remain errors. A same-input replay
 mismatch remains an error: investigate the drift first, then remove the named cache

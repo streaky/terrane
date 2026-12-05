@@ -79,6 +79,11 @@ pub(crate) fn resolve_observing(
         .map_err(super::io_error("lock dependency workspace"))?;
     let (projection, local_sources) =
         resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
+    // Filtered projections may seed from the package lock, but their inferred
+    // bound-owner edges describe only the requested surface.
+    if demands.is_none() {
+        persist_dependency_lock(root, &workspace)?;
+    }
     if let Some(observe) = observe {
         observe(&local_sources);
     }
@@ -173,7 +178,6 @@ fn resolve_dependencies(
                 dependencies,
                 &cached.bound_dependencies,
             )?;
-            persist_dependency_lock(root, workspace)?;
             history::apply_projection_history(root, &mut cached)?;
             remove_legacy_projection_cache(workspace)?;
             cache_check.finish();
@@ -213,7 +217,6 @@ fn resolve_dependencies(
                 dependencies,
                 &projection.bound_dependencies,
             )?;
-            persist_dependency_lock(root, workspace)?;
             let bytes =
                 serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
                     message: format!("cannot serialize published dependency projection: {error}"),
@@ -640,7 +643,6 @@ fn resolve_dependencies(
         dependencies,
         &projection.bound_dependencies,
     )?;
-    persist_dependency_lock(root, workspace)?;
     projection.content_hash = projection_content_hash(&projection)?;
     let bytes = serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
         message: format!("cannot serialize dependency projection: {error}"),
