@@ -611,6 +611,60 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
     assert_eq!(failed.stdout, b"");
 }
 
+#[test]
+fn consumer_rejections_keep_each_origin_in_stderr_and_report() {
+    let package = Package::new();
+    let main = "namespace app\nfunction main;\n";
+    let other = "namespace app\n\n\npublic function helper;\n";
+    package.source(main);
+    fs::write(package.0.join("src/other.trn"), other).unwrap();
+    fs::create_dir_all(package.0.join("tests/unit")).unwrap();
+    fs::write(
+        package.0.join("tests/unit/example.trn"),
+        "namespace app\nfunction test-example;\n",
+    )
+    .unwrap();
+    let manifest = package.0.join("package.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap();
+    text.push_str("\n[consumers.reject]\ncommand = 'python3'\nargs = ['reject.py']\ndeclarations = ['/app::main', '/app::helper']\n");
+    fs::write(manifest, text).unwrap();
+    fs::write(package.0.join("reject.py"), r#"import json, sys
+origins = {d["identity"]: d["origin"] for d in json.load(sys.stdin)["declarations"]}
+diagnostics = [{"message": name, "declaration": origins["/app::" + name]} for name in ("helper", "main")]
+json.dump({"format": 1, "generated_sources": [], "diagnostics": diagnostics}, sys.stdout)
+"#).unwrap();
+
+    let report_path = package.0.join("report.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .args(["test", "--tier", "unit", "--report"])
+        .arg(&report_path)
+        .arg(&package.0)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(report_path).unwrap()).unwrap();
+    let rows = report["discovery"]["diagnostics"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{report}");
+    let mut lines = stderr.lines().filter(|line| line.contains("error[S2061]"));
+    for (row, (file, position, name, text)) in rows.iter().zip([
+        ("other.trn", "4:17", "helper", other),
+        ("main.trn", "2:10", "main", main),
+    ]) {
+        let path = package.0.join("src").join(file);
+        let expected = format!("{}:{position}: error[S2061]: {name}", path.display());
+        assert_eq!(lines.next(), Some(expected.as_str()), "{stderr}");
+        assert_eq!(row["message"], name);
+        let start = text.find(name).unwrap();
+        assert_eq!(
+            row["source"],
+            serde_json::json!({"path": path, "start": start, "end": start + name.len()})
+        );
+    }
+    assert!(lines.next().is_none(), "{stderr}");
+}
+
 #[cfg(unix)]
 fn rejecting_consumer(package: &Package, mutate_inputs: bool) {
     let manifest = package.0.join("package.toml");

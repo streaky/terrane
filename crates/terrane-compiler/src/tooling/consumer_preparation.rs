@@ -220,14 +220,8 @@ fn failure(package: &Package, message: String) -> CompilationFailure {
         },
         |unit| unit.source.clone(),
     );
-    CompilationFailure {
-        diagnostics: vec![Diagnostic::error(
-            "S2060",
-            message,
-            Span::new(source.id(), 0, 0),
-        )],
-        source,
-    }
+    let diagnostic = Diagnostic::error("S2060", message, Span::new(source.id(), 0, 0));
+    CompilationFailure::new(source, vec![diagnostic])
 }
 
 /// Package composition owns file IDs. Rebind overlay trees when dependency
@@ -248,19 +242,21 @@ pub(super) fn synchronize_documents(
                 .is_some_and(|path| super::canonical_path(&path) == canonical)
                 && document.source.text() == unit.source.text()
         }) {
+            if document.source.id() == unit.source.id() {
+                unit.source = document.source.clone();
+                continue;
+            }
             unit.source = SourceFile::new(
                 unit.source.id(),
                 document.source.path().to_path_buf(),
-                unit.source.text().to_owned(),
+                document.source.text().to_owned(),
             );
-            if document.source.id() != unit.source.id() {
-                let lexed = crate::lexer::lex_recovering(&unit.source);
-                let parsed = crate::parser::parse(&unit.source, lexed.lexed);
-                document.tree = parsed.tree;
-                document.diagnostics = lexed.diagnostics;
-                document.diagnostics.extend(parsed.diagnostics);
-                document.source = unit.source.clone();
-            }
+            let lexed = crate::lexer::lex_recovering(&unit.source);
+            let parsed = crate::parser::parse(&unit.source, lexed.lexed);
+            document.tree = parsed.tree;
+            document.diagnostics = lexed.diagnostics;
+            document.diagnostics.extend(parsed.diagnostics);
+            document.source = unit.source.clone();
             continue;
         }
         if canonical != unit.source.path() {
@@ -291,18 +287,8 @@ pub(super) fn synchronize_documents(
 pub(super) fn record_failure(
     documents: &mut BTreeMap<String, ParsedDocument>,
     package: &Package,
-    failure: CompilationFailure,
+    mut failure: CompilationFailure,
 ) -> Option<DiagnosticProjection> {
-    // File IDs are local to one composed graph. A separately compiled consumer
-    // may have file 0 too; its diagnostics must not masquerade as caller spans.
-    let origin = failure
-        .source
-        .path()
-        .canonicalize()
-        .unwrap_or_else(|_| failure.source.path().to_path_buf());
-    let source_uri = documents.iter().find_map(|(uri, document)| {
-        (super::canonical_path(document.source.path()) == origin).then(|| uri.clone())
-    });
     let fallback = package
         .units
         .first()
@@ -310,21 +296,17 @@ pub(super) fn record_failure(
         .filter(|uri| documents.contains_key(uri))
         .or_else(|| documents.keys().next().cloned());
     let mut blocker = None;
-    for mut diagnostic in failure.diagnostics {
-        let uri = source_uri.as_ref().and_then(|source_uri| {
-            diagnostic
-                .primary
-                .and_then(|span| {
-                    documents.iter().find_map(|(uri, document)| {
-                        (document.source.id() == span.file).then(|| uri.clone())
-                    })
-                })
-                .or_else(|| Some(source_uri.clone()))
+    for (source, mut diagnostic) in failure.drain_located_diagnostics() {
+        // File IDs are local to one composed graph. Match the diagnostic's
+        // source path before trying to project its span into a document.
+        let origin = super::canonical_path(source.path());
+        let document = documents.values_mut().find(|document| {
+            document.source.path() == origin
+                || super::canonical_path(document.source.path()) == origin
         });
         if blocker.is_none() && super::is_error(&diagnostic) {
-            let path = uri
+            let path = document
                 .as_ref()
-                .and_then(|uri| documents.get(uri))
                 .map_or(origin.as_path(), |document| document.source.path());
             blocker = Some(super::project_analysis_blocker(
                 &package.root,
@@ -332,16 +314,27 @@ pub(super) fn record_failure(
                 &diagnostic,
             ));
         }
-        let uri = uri.or_else(|| fallback.clone());
-        let Some(uri) = uri else { continue };
-        let document = documents.get_mut(&uri).expect("selected snapshot document");
-        if source_uri.is_none() && diagnostic.code != "S2060" {
+        if let Some(document) = document {
+            diagnostic.primary = diagnostic.primary.map(|span| {
+                if span.file == source.id()
+                    && (std::ptr::eq(source.text(), document.source.text())
+                        || source.text() == document.source.text())
+                {
+                    Span::new(document.source.id(), span.start, span.end)
+                } else {
+                    Span::new(document.source.id(), 0, 0)
+                }
+            });
+            document.diagnostics.push(diagnostic);
+            continue;
+        }
+        let Some(document) = fallback.as_ref().and_then(|uri| documents.get_mut(uri)) else {
+            continue;
+        };
+        if diagnostic.code != "S2060" {
             diagnostic.message = format!("in `{}`: {}", origin.display(), diagnostic.message);
-            diagnostic.primary = Some(Span::new(document.source.id(), 0, 0));
-        } else if diagnostic
-            .primary
-            .is_some_and(|span| span.file != document.source.id())
-        {
+        }
+        if diagnostic.primary.is_some() {
             diagnostic.primary = Some(Span::new(document.source.id(), 0, 0));
         }
         document.diagnostics.push(diagnostic);

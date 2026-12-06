@@ -332,7 +332,7 @@ fn class_graph_rebases_interface_fields() {
     )
     .unwrap_err();
     assert!(
-        failure.diagnostics[0]
+        failure[0]
             .message
             .contains("`/published::root::child`; regenerate")
     );

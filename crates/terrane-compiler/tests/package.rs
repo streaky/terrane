@@ -388,15 +388,15 @@ fn canonical_rust_reports_authored_syntax_at_its_source() {
         package.write("adapter.rs", text);
         let loaded = Package::load(&package.0).unwrap();
         let failure = compile_package_with_options(&loaded, options).unwrap_err();
-        assert_eq!(failure.source.path(), package.0.join("adapter.rs"));
-        let [diagnostic] = failure.diagnostics.as_slice() else {
-            panic!("expected one syntax diagnostic: {failure:?}");
-        };
+        let mut diagnostics = failure.located_diagnostics();
+        let (source, diagnostic) = diagnostics.next().expect("expected a syntax diagnostic");
+        assert!(diagnostics.next().is_none(), "{failure:?}");
+        assert_eq!(source.path(), package.0.join("adapter.rs"));
         assert_eq!(diagnostic.code.as_ref(), "S1133");
         assert!(diagnostic.message.contains("cannot be parsed"));
         assert_eq!(
             diagnostic.primary,
-            Some(terrane_compiler::Span::new(failure.source.id(), start, end)),
+            Some(terrane_compiler::Span::new(source.id(), start, end)),
             "{text:?}: {diagnostic:?}",
         );
     }
@@ -492,12 +492,12 @@ fn package_requires_one_unambiguous_main_function() {
     );
 
     let missing = compile_package(&Package::load(&package.0).unwrap()).unwrap_err();
-    assert_eq!(missing.diagnostics[0].code, "S2015");
+    assert_eq!(missing[0].code, "S2015");
 
     package.write("first/first.trn", "namespace first\nfunction main;\n");
     package.write("second/second.trn", "namespace second\nfunction main;\n");
     let ambiguous = compile_package(&Package::load(&package.0).unwrap()).unwrap_err();
-    assert_eq!(ambiguous.diagnostics[0].code, "S2016");
+    assert_eq!(ambiguous[0].code, "S2016");
 }
 
 #[test]
@@ -515,8 +515,9 @@ fn syntax_failure_in_non_main_unit_stops_package_compilation() {
 
     let failure = compile_package(&Package::load(&package.0).unwrap()).unwrap_err();
 
-    assert!(failure.source.path().ends_with("support.trn"));
-    assert_eq!(failure.diagnostics[0].code, "S1019");
+    let (source, diagnostic) = failure.located_diagnostics().next().unwrap();
+    assert!(source.path().ends_with("support.trn"));
+    assert_eq!(diagnostic.code, "S1019");
 }
 
 #[test]
@@ -1214,8 +1215,9 @@ fn invalid_test_signatures_are_source_diagnostics() {
         CompilerOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2051");
-    assert!(failure.source.path().ends_with("tests/unit/case.trn"));
+    let (source, diagnostic) = failure.located_diagnostics().next().unwrap();
+    assert_eq!(diagnostic.code, "S2051");
+    assert!(source.path().ends_with("tests/unit/case.trn"));
 }
 
 #[test]
@@ -1356,13 +1358,9 @@ fn integration_tests_cannot_import_private_package_bindings() {
         CompilerOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2010");
-    assert!(
-        failure
-            .source
-            .path()
-            .ends_with("tests/integration/private.trn")
-    );
+    let (source, diagnostic) = failure.located_diagnostics().next().unwrap();
+    assert_eq!(diagnostic.code, "S2010");
+    assert!(source.path().ends_with("tests/integration/private.trn"));
 }
 
 #[test]
@@ -1387,12 +1385,10 @@ fn duplicate_test_identities_use_a_test_specific_diagnostic() {
         CompilerOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2052");
-    assert!(
-        failure.diagnostics[0]
-            .message
-            .contains("duplicate test identity")
-    );
+    let (source, diagnostic) = failure.located_diagnostics().next().unwrap();
+    assert_eq!(diagnostic.code, "S2052");
+    assert!(diagnostic.message.contains("duplicate test identity"));
+    assert!(source.path().ends_with("tests/unit/second.trn"));
 }
 
 #[test]
@@ -1416,9 +1412,9 @@ fn production_sources_cannot_import_test_only_namespaces() {
         CompilerOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2055");
+    assert_eq!(failure[0].code, "S2055");
     assert!(
-        failure.diagnostics[0]
+        failure[0]
             .message
             .contains("production source cannot import test-only namespace")
     );
@@ -1445,7 +1441,7 @@ fn integration_tests_cannot_join_production_namespaces() {
         CompilerOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2054");
+    assert_eq!(failure[0].code, "S2054");
 }
 
 #[test]
@@ -1469,8 +1465,8 @@ fn testing_process_fixtures_require_process_capability() {
         CompilerOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2032");
-    assert!(failure.diagnostics[0].message.contains("process"));
+    assert_eq!(failure[0].code, "S2032");
+    assert!(failure[0].message.contains("process"));
 }
 
 #[test]
@@ -1486,7 +1482,7 @@ fn production_compilation_rejects_test_only_namespaces() {
     );
 
     let failure = compile_package(&Package::load(&package.0).unwrap()).unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2053");
+    assert_eq!(failure[0].code, "S2053");
 }
 
 #[test]
@@ -1560,7 +1556,7 @@ fn library_packages_allow_no_main_and_reject_main() {
         "namespace acme/lib\nfunction main;\n  none\n",
     );
     let failure = compile_package(&Package::load(&package.0).unwrap()).unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "S2017");
+    assert_eq!(failure[0].code, "S2017");
 }
 
 #[test]

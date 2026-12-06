@@ -212,7 +212,6 @@ fn run(
         if !response.diagnostics.is_empty() {
             return Err(consumer_diagnostics_failure(
                 package,
-                fallback,
                 response.diagnostics,
                 &external_sources,
             ));
@@ -883,76 +882,75 @@ fn rebase_span_values(
     Ok(())
 }
 
-fn failure_at_metadata_span(
-    package: &Package,
-    span: &crate::semantics::MetadataSpan,
-    external_sources: &std::collections::BTreeMap<u32, (std::path::PathBuf, usize)>,
-    message: String,
-) -> Option<crate::CompilationFailure> {
-    if package
-        .units
-        .iter()
-        .any(|unit| unit.source.id() == span.file)
-        && let Some(span) = checked_source_span(package, span)
-    {
-        return Some(failure(package, span, message));
-    }
-    let (path, length) = external_sources.get(&span.file)?;
-    if (!span.path.is_empty() && span.path != path.to_string_lossy())
-        || span.start > span.end
-        || span.end > *length
-    {
-        return None;
-    }
-    let source = SourceFile::new(span.file, path.clone(), String::new());
-    let mut diagnostic = crate::Diagnostic::error("S2061", message, Span::new(span.file, 0, 0));
-    diagnostic.primary = None;
-    diagnostic.help = Some(format!(
-        "origin: {} bytes {}..{} (source unavailable; exported declaration metadata)",
-        path.display(),
-        span.start,
-        span.end
-    ));
-    Some(crate::CompilationFailure {
-        source,
-        diagnostics: vec![diagnostic],
-    })
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum DiagnosticOrigin {
+    Authored(usize),
+    External(u32),
+    PackageRoot,
 }
 
 fn consumer_diagnostics_failure(
     package: &Package,
-    fallback: Span,
     diagnostics: Vec<ConsumerDiagnostic>,
-    external_sources: &std::collections::BTreeMap<u32, (std::path::PathBuf, usize)>,
+    external_sources: &ExternalSources,
 ) -> crate::CompilationFailure {
-    let mut failures = diagnostics.into_iter().map(|diagnostic| {
-        let message = diagnostic.message;
-        let mut error = match diagnostic.declaration {
-            Some(declaration) => {
-                failure_at_metadata_span(package, &declaration, external_sources, message.clone())
-                    .unwrap_or_else(|| failure(package, fallback, message))
+    let fallback = fallback_span(package);
+    let fallback_origin = if package.units.is_empty() {
+        DiagnosticOrigin::PackageRoot
+    } else {
+        DiagnosticOrigin::Authored(0)
+    };
+    let located = diagnostics.into_iter().map(|diagnostic| {
+        let ConsumerDiagnostic {
+            message,
+            declaration,
+        } = diagnostic;
+        if let Some(span) = declaration {
+            if let Some((unit, primary)) = checked_source_span(package, &span) {
+                return (
+                    DiagnosticOrigin::Authored(unit),
+                    crate::Diagnostic::error("S2061", message, primary),
+                );
             }
-            None => failure(package, fallback, message),
-        };
-        for item in &mut error.diagnostics {
-            item.code = std::borrow::Cow::Borrowed("S2061");
+            if let Some((path, length)) = external_sources.get(&span.file)
+                && (span.path.is_empty() || span.path == path.to_string_lossy())
+                && span.start <= span.end
+                && span.end <= *length
+            {
+                let diagnostic = crate::Diagnostic::unlocated_error("S2061", message).with_help(
+                    format!(
+                        "origin: {} bytes {}..{} (source unavailable; exported declaration metadata)",
+                        path.display(),
+                        span.start,
+                        span.end
+                    ),
+                );
+                return (DiagnosticOrigin::External(span.file), diagnostic);
+            }
         }
-        error
+        (
+            fallback_origin,
+            crate::Diagnostic::error("S2061", message, fallback),
+        )
     });
-    let mut combined = failures
-        .next()
-        .expect("called only for a nonempty consumer diagnostics list");
-    for error in failures {
-        combined.diagnostics.extend(error.diagnostics);
-    }
-    combined
+    crate::CompilationFailure::from_diagnostic_sources(located, |origin| match origin {
+        DiagnosticOrigin::Authored(unit) => package.units[unit].source.clone(),
+        DiagnosticOrigin::External(file) => {
+            SourceFile::new(file, external_sources[&file].0.clone(), String::new())
+        }
+        DiagnosticOrigin::PackageRoot => SourceFile::new(0, package.root.clone(), String::new()),
+    })
 }
 
-fn checked_source_span(package: &Package, span: &crate::semantics::MetadataSpan) -> Option<Span> {
-    let unit = package
+fn checked_source_span(
+    package: &Package,
+    span: &crate::semantics::MetadataSpan,
+) -> Option<(usize, Span)> {
+    let (index, unit) = package
         .units
         .iter()
-        .find(|unit| unit.source.id() == span.file)?;
+        .enumerate()
+        .find(|(_, unit)| unit.source.id() == span.file)?;
     let source = unit.source.text();
     let path = unit.source.path().to_string_lossy();
     if !span.path.is_empty() && span.path != unit.relative_path_text() && span.path != path {
@@ -962,7 +960,7 @@ fn checked_source_span(package: &Package, span: &crate::semantics::MetadataSpan)
         && span.end <= source.len()
         && source.is_char_boundary(span.start)
         && source.is_char_boundary(span.end))
-    .then_some(Span::new(span.file, span.start, span.end))
+    .then_some((index, Span::new(span.file, span.start, span.end)))
 }
 
 fn fallback_span(package: &Package) -> Span {
@@ -1289,10 +1287,10 @@ fn failure(package: &Package, span: Span, message: String) -> crate::Compilation
     } else {
         Span::new(source.id(), 0, 0)
     };
-    crate::CompilationFailure {
+    crate::CompilationFailure::new(
         source,
-        diagnostics: vec![crate::Diagnostic::error("S2060", message, span)],
-    }
+        vec![crate::Diagnostic::error("S2060", message, span)],
+    )
 }
 
 fn valid_generated_identity(identity: &str) -> bool {
@@ -1393,9 +1391,9 @@ mod tests {
             fallback_span(&package),
         )
         .expect_err("selected ambiguous identities remain errors");
-        assert_eq!(error.diagnostics[0].code.as_ref(), "S2060");
+        assert_eq!(error[0].code.as_ref(), "S2060");
         assert!(
-            error.diagnostics[0]
+            error[0]
                 .message
                 .contains("duplicate canonical declaration identity")
         );
@@ -1423,15 +1421,10 @@ mod tests {
                 message: "unmapped origin message".to_owned(),
             },
         ];
-        let failure = consumer_diagnostics_failure(
-            &package,
-            fallback_span(&package),
-            diagnostics,
-            &std::collections::BTreeMap::new(),
-        );
+        let failure =
+            consumer_diagnostics_failure(&package, diagnostics, &std::collections::BTreeMap::new());
         assert_eq!(
             failure
-                .diagnostics
                 .iter()
                 .map(|diagnostic| diagnostic.message.as_str())
                 .collect::<Vec<_>>(),
@@ -1443,7 +1436,6 @@ mod tests {
         );
         assert!(
             failure
-                .diagnostics
                 .iter()
                 .all(|diagnostic| diagnostic.code.as_ref() == "S2061")
         );
@@ -1470,8 +1462,8 @@ mod tests {
         )
         .err()
         .expect("the consumer exits unsuccessfully");
-        assert_eq!(error.diagnostics[0].code.as_ref(), "S2060");
-        assert!(error.diagnostics[0].message.contains("47"));
+        assert_eq!(error[0].code.as_ref(), "S2060");
+        assert!(error[0].message.contains("47"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1511,11 +1503,8 @@ mod tests {
             );
             if let Some(expected) = expected {
                 let failure = result.err().expect("response or exit status must reject");
-                assert_eq!(failure.diagnostics[0].code.as_ref(), "S2060");
-                assert!(
-                    failure.diagnostics[0].message.contains(expected),
-                    "{failure:?}"
-                );
+                assert_eq!(failure[0].code.as_ref(), "S2060");
+                assert!(failure[0].message.contains(expected), "{failure:?}");
             } else {
                 let response = result.expect("successful tools need not read stdin");
                 assert!(matches!(
@@ -1704,7 +1693,7 @@ printf '{"format":1,"generated_sources":[%s],"diagnostics":[]}\n' "$entry"
         fs::write(root.join("force-reuse"), "").unwrap();
         let error = build(&package, true).expect_err("unoffered reuse is invalid");
         assert!(
-            error.diagnostics[0]
+            error[0]
                 .message
                 .contains("unoffered generated source `answer`")
         );
@@ -1762,9 +1751,9 @@ fi
 
         let error = run(&package, &[], context, INPUT_LIMIT)
             .expect_err("reuse was requested after its offer was dropped");
-        assert_eq!(error.diagnostics[0].code.as_ref(), "S2060");
+        assert_eq!(error[0].code.as_ref(), "S2060");
         assert!(
-            error.diagnostics[0]
+            error[0]
                 .message
                 .contains("unoffered generated source `answer`")
         );
@@ -1823,11 +1812,7 @@ fi
         publish("published").unwrap();
         assert!(!output.with_file_name(reuse::MANIFEST_NAME).exists());
         let error = publish("changed").unwrap_err();
-        assert!(
-            error.diagnostics[0]
-                .message
-                .contains("cannot persist generated file")
-        );
+        assert!(error[0].message.contains("cannot persist generated file"));
         assert_eq!(fs::read_to_string(&output).unwrap(), "published");
         assert_eq!(fs::read_to_string(&staging).unwrap(), "user data");
         fs::remove_dir_all(root).unwrap();
@@ -2021,6 +2006,75 @@ fi
         assert!(checked_source_span(&package, &valid).is_some());
         assert!(checked_source_span(&package, &split_character).is_none());
         assert!(checked_source_span(&package, &unknown_source).is_none());
+    }
+
+    #[test]
+    fn consumer_diagnostics_preserve_origin_order_and_metadata_only_spans() {
+        let mut package = Package::implicit("main.trn", "é\nmain".to_owned());
+        package.units.push(crate::SourceUnit {
+            relative_path: "details.trn".into(),
+            source: SourceFile::new(1, "details.trn".into(), "\n\nvalue".to_owned()),
+            expected_namespace: None,
+            prelude: false,
+            role: SourceRole::Production,
+        });
+        // Exercise origins with the same numeric ID. Only the authored file has source text.
+        let external_sources = ExternalSources::from([(1, ("published.trn".into(), 50))]);
+        let origin = |file, path: &str, start, end| crate::semantics::MetadataSpan {
+            file,
+            path: path.to_owned(),
+            start,
+            end,
+        };
+        let response = [
+            ("authored", Some(origin(1, "details.trn", 2, 7))),
+            ("external", Some(origin(1, "published.trn", 10, 14))),
+            ("must fall back", Some(origin(0, "main.trn", 1, 2))),
+            ("no declaration", None),
+            ("authored again", Some(origin(1, "details.trn", 3, 7))),
+            ("external again", Some(origin(1, "published.trn", 30, 40))),
+        ]
+        .into_iter()
+        .map(|(message, declaration)| ConsumerDiagnostic {
+            message: message.to_owned(),
+            declaration,
+        })
+        .collect();
+        let mut failure = consumer_diagnostics_failure(&package, response, &external_sources);
+
+        let rendered = failure
+            .located_diagnostics()
+            .map(|(source, diagnostic)| diagnostic.render(source))
+            .collect::<String>();
+        assert_eq!(
+            rendered,
+            concat!(
+                "details.trn:3:1: error[S2061]: authored\n",
+                "published.trn: error[S2061]: external\n",
+                "  help: origin: published.trn bytes 10..14 (source unavailable; exported declaration metadata)\n",
+                "main.trn:1:1: error[S2061]: must fall back\n",
+                "main.trn:1:1: error[S2061]: no declaration\n",
+                "details.trn:3:2: error[S2061]: authored again\n",
+                "published.trn: error[S2061]: external again\n",
+                "  help: origin: published.trn bytes 30..40 (source unavailable; exported declaration metadata)\n",
+            )
+        );
+        let locations = failure
+            .drain_located_diagnostics()
+            .map(|(source, diagnostic)| (source.path().to_path_buf(), diagnostic.primary))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            locations,
+            [
+                ("details.trn", Some(Span::new(1, 2, 7))),
+                ("published.trn", None),
+                ("main.trn", Some(Span::new(0, 0, 0))),
+                ("main.trn", Some(Span::new(0, 0, 0))),
+                ("details.trn", Some(Span::new(1, 3, 7))),
+                ("published.trn", None),
+            ]
+            .map(|(path, span)| (std::path::PathBuf::from(path), span))
+        );
     }
 
     #[test]

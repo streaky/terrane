@@ -104,7 +104,7 @@ fn bundled_consumer_helpers_require_host_capabilities() {
             &format!("namespace app\nfrom {namespace} import {symbol}\nfunction main;\n    print; 'app'\n"),
         );
         let failure = compile_package(&fixture.caller()).unwrap_err();
-        let diagnostic = &failure.diagnostics[0];
+        let diagnostic = &failure[0];
         assert_eq!(diagnostic.code, "S2032");
         assert!(diagnostic.message.contains(&format!(
             "forbids capability `{missing}` required by `{namespace}`"
@@ -328,7 +328,6 @@ declarations = ["/consumer-app::main"]
         .expect_err("updated generated type rejects int argument");
     assert!(
         failure
-            .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code.as_ref() == "T0012"),
         "unexpected generated-contract failure: {failure:?}"
@@ -341,7 +340,6 @@ declarations = ["/consumer-app::main"]
     let cycle = compile_package(&fixture.caller()).expect_err("actual tool action cycle rejects");
     assert!(
         cycle
-            .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code.as_ref() == "S2060"
                 && diagnostic.message.contains("build-action cycle"))

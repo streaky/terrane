@@ -37,8 +37,8 @@ impl fmt::Display for FailureMessage {
                 writeln!(formatter, "{}: error[{code}]: {message}", path.display())
             }
             Self::Compilation(failure) => {
-                for diagnostic in &failure.diagnostics {
-                    formatter.write_str(&diagnostic.render(&failure.source))?;
+                for (source, diagnostic) in failure.located_diagnostics() {
+                    formatter.write_str(&diagnostic.render(source))?;
                 }
                 Ok(())
             }

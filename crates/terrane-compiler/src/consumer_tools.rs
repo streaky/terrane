@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::package::{ConsumerConfig, ConsumerExecutable, ConsumerSelection};
-use crate::{CompilationFailure, Diagnostic, Package, Span};
+use crate::{CompilationFailure, Diagnostic, Package, SourceFile, Span};
 
 thread_local! {
     static BUILD_ACTION_STACK: RefCell<BTreeSet<PathBuf>> = const { RefCell::new(BTreeSet::new()) };
@@ -157,16 +157,12 @@ fn buildable_manifest(
     };
     let package_manifest = root.join(crate::MANIFEST_FILE_NAME);
     let exports = crate::package::consumer_tool_exports(&package_manifest).map_err(|errors| {
-        failure(
+        nested_failure(
             owner,
-            format!(
-                "cannot load consumer tool dependency `{dependency}`: {}",
-                errors
-                    .into_iter()
-                    .map(|error| error.diagnostic.message)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
+            format!("cannot load consumer tool dependency `{dependency}`:"),
+            errors
+                .iter()
+                .map(|error| (&error.source, &error.diagnostic)),
         )
     })?;
     let Some(export) = exports.get(tool) else {
@@ -201,16 +197,12 @@ fn load_buildable_package(
     manifest: &Path,
 ) -> Result<Package, CompilationFailure> {
     let package = Package::load(manifest).map_err(|errors| {
-        failure(
+        nested_failure(
             owner,
-            format!(
-                "cannot load consumer tool `{dependency}::{tool}`: {}",
-                errors
-                    .into_iter()
-                    .map(|error| error.diagnostic.message)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
+            format!("cannot load consumer tool `{dependency}::{tool}`:"),
+            errors
+                .iter()
+                .map(|error| (&error.source, &error.diagnostic)),
         )
     })?;
     if package.artifact != crate::ArtifactKind::Executable {
@@ -458,20 +450,28 @@ fn compile_tool(
     owner: &Package,
     package: &Package,
 ) -> Result<crate::Compilation, CompilationFailure> {
-    use std::fmt::Write as _;
+    // Consumer graphs have independent file IDs. Report errors at the owning
+    // build-action boundary, but render each nested diagnostic in its own graph.
     crate::with_compilation_cache(|| crate::compile_package(package)).map_err(|problem| {
-        // Consumer graphs have independent file IDs. Report their compiler errors
-        // at the owning build-action boundary, retaining their actual origin.
-        let mut message = format!(
-            "cannot compile consumer tool `{}` at `{}`:",
-            package.identity,
-            problem.source.path().display()
-        );
-        for diagnostic in problem.diagnostics {
-            let _ = write!(message, "\n[{}] {}", diagnostic.code, diagnostic.message);
-        }
-        failure(owner, message)
+        nested_failure(
+            owner,
+            format!("cannot compile consumer tool `{}`:", package.identity),
+            problem.located_diagnostics(),
+        )
     })
+}
+
+fn nested_failure<'a>(
+    owner: &Package,
+    mut message: String,
+    diagnostics: impl IntoIterator<Item = (&'a SourceFile, &'a Diagnostic)>,
+) -> CompilationFailure {
+    for (source, diagnostic) in diagnostics {
+        message.push('\n');
+        let rendered = diagnostic.render(source);
+        message.push_str(rendered.strip_suffix('\n').unwrap_or(&rendered));
+    }
+    failure(owner, message)
 }
 
 fn failure(package: &Package, message: String) -> CompilationFailure {
@@ -481,7 +481,7 @@ fn failure(package: &Package, message: String) -> CompilationFailure {
         .map_or(Span::new(0, 0, 0), |unit| Span::new(unit.source.id(), 0, 0));
     let source = package.units.first().map_or_else(
         || {
-            crate::SourceFile::new(
+            SourceFile::new(
                 0,
                 package.root.join(crate::MANIFEST_FILE_NAME),
                 String::new(),
@@ -489,10 +489,7 @@ fn failure(package: &Package, message: String) -> CompilationFailure {
         },
         |unit| unit.source.clone(),
     );
-    CompilationFailure {
-        source,
-        diagnostics: vec![Diagnostic::error("S2060", message, span)],
-    }
+    CompilationFailure::new(source, vec![Diagnostic::error("S2060", message, span)])
 }
 
 fn write_host_workspace(

@@ -126,14 +126,14 @@ fn validate_standalone_rust(
         // Authored Rust is copied, not formatted. Check its syntax without
         // comparing its layout or comments to the compiler's formatter.
         if let Some((span, error)) = authored_rust_error(&module.source) {
-            return Err(CompilationFailure {
-                source: module.source.clone(),
-                diagnostics: vec![Diagnostic::error(
+            return Err(CompilationFailure::new(
+                module.source.clone(),
+                vec![Diagnostic::error(
                     "S1133",
                     format!("authored Rust module cannot be parsed: {error}"),
                     span,
                 )],
-            });
+            ));
         }
     }
     Ok(())
@@ -379,8 +379,111 @@ impl Compilation {
 
 #[derive(Clone, Debug)]
 pub struct CompilationFailure {
-    pub source: SourceFile,
-    pub diagnostics: Vec<Diagnostic>,
+    source: SourceFile,
+    diagnostics: Vec<Diagnostic>,
+    mixed_origins: Option<Box<MixedDiagnosticOrigins>>,
+}
+
+#[derive(Clone, Debug)]
+struct MixedDiagnosticOrigins {
+    sources: Vec<SourceFile>,
+    /// Zero selects `CompilationFailure::source`; other indices are one-based.
+    indices: Vec<usize>,
+}
+
+impl MixedDiagnosticOrigins {
+    fn source<'a>(&'a self, index: usize, first: &'a SourceFile) -> &'a SourceFile {
+        match self.indices[index] {
+            0 => first,
+            index => &self.sources[index - 1],
+        }
+    }
+}
+
+impl CompilationFailure {
+    #[must_use]
+    pub fn new(source: SourceFile, diagnostics: Vec<Diagnostic>) -> Self {
+        Self {
+            source,
+            diagnostics,
+            mixed_origins: None,
+        }
+    }
+
+    /// Returns the first diagnostic's source, or the supplied fallback if there are none.
+    #[must_use]
+    pub const fn first_source(&self) -> &SourceFile {
+        &self.source
+    }
+
+    /// Returns the source and diagnostic in reporting order. Even diagnostics without a
+    /// primary span have a source, which may carry only the origin path.
+    pub fn located_diagnostics(&self) -> impl Iterator<Item = (&SourceFile, &Diagnostic)> {
+        self.diagnostics
+            .iter()
+            .enumerate()
+            .map(|(index, diagnostic)| {
+                let source = self
+                    .mixed_origins
+                    .as_deref()
+                    .map_or(&self.source, |origins| origins.source(index, &self.source));
+                (source, diagnostic)
+            })
+    }
+
+    /// Drain diagnostics in reporting order without cloning their source files.
+    pub(crate) fn drain_located_diagnostics(
+        &mut self,
+    ) -> impl Iterator<Item = (&SourceFile, Diagnostic)> {
+        let source = &self.source;
+        let origins = self.mixed_origins.as_deref();
+        self.diagnostics
+            .drain(..)
+            .enumerate()
+            .map(move |(index, diagnostic)| {
+                (
+                    origins.map_or(source, |origins| origins.source(index, source)),
+                    diagnostic,
+                )
+            })
+    }
+
+    /// Pairs a nonempty stream with its origins, creating each source at most once.
+    /// Origin keys must be unique within this stream, even when file IDs overlap.
+    pub(crate) fn from_diagnostic_sources<K: Copy + Ord>(
+        diagnostics: impl IntoIterator<Item = (K, Diagnostic)>,
+        mut source_for: impl FnMut(K) -> SourceFile,
+    ) -> Self {
+        let mut incoming = diagnostics.into_iter();
+        let (first, diagnostic) = incoming.next().expect("at least one diagnostic");
+        let mut diagnostics = Vec::with_capacity(incoming.size_hint().0 + 1);
+        diagnostics.push(diagnostic);
+        let mut failure = Self::new(source_for(first), diagnostics);
+        let mut indices_by_origin = BTreeMap::new();
+        for (origin, diagnostic) in incoming {
+            if origin != first || failure.mixed_origins.is_some() {
+                let origins = failure.mixed_origins.get_or_insert_with(|| {
+                    let mut indices = Vec::with_capacity(failure.diagnostics.capacity());
+                    indices.resize(failure.diagnostics.len(), 0);
+                    Box::new(MixedDiagnosticOrigins {
+                        sources: Vec::new(),
+                        indices,
+                    })
+                });
+                let index = if origin == first {
+                    0
+                } else {
+                    *indices_by_origin.entry(origin).or_insert_with(|| {
+                        origins.sources.push(source_for(origin));
+                        origins.sources.len()
+                    })
+                };
+                origins.indices.push(index);
+            }
+            failure.diagnostics.push(diagnostic);
+        }
+        failure
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -424,8 +527,8 @@ pub fn compile_with_options(
 ///
 /// # Errors
 ///
-/// Returns diagnostics from the first source unit that fails. All units are
-/// parsed before semantic projection, in deterministic package order.
+/// Returns frontend or declaration-consumer diagnostics. A consumer may reject
+/// declarations from several files in a single response.
 pub fn compile_package(package: &Package) -> Result<Compilation, CompilationFailure> {
     compile_package_with_options(package, CompilerOptions::default())
 }
@@ -442,14 +545,14 @@ fn lowering_failure(
             || semantic.units[0].source.clone(),
             |unit| unit.source.clone(),
         );
-    CompilationFailure {
+    CompilationFailure::new(
         source,
-        diagnostics: vec![
+        vec![
             Diagnostic::error("S9005", failure.message, failure.span).with_help(
                 "this is an internal compiler defect; report the source program and compiler version",
             ),
         ],
-    }
+    )
 }
 
 fn compilation_rust_dependencies(
@@ -577,14 +680,14 @@ fn package_entry<'a>(
             .iter()
             .find(|unit| unit.source.id() == span.file)
             .map_or(&semantic.units[0].source, |unit| &unit.source);
-        return Err(CompilationFailure {
-            source: source.clone(),
-            diagnostics: vec![Diagnostic::error(
+        return Err(CompilationFailure::new(
+            source.clone(),
+            vec![Diagnostic::error(
                 "S2017",
                 "Terrane library packages cannot declare a `main` function",
                 span,
             )],
-        });
+        ));
     }
     let application_entries = entry_points
         .into_iter()
@@ -601,14 +704,14 @@ fn package_entry<'a>(
     let entry = match application_entries.as_slice() {
         [] => {
             let source = &semantic.units[0].source;
-            return Err(CompilationFailure {
-                source: source.clone(),
-                diagnostics: vec![Diagnostic::error(
+            return Err(CompilationFailure::new(
+                source.clone(),
+                vec![Diagnostic::error(
                     "S2015",
                     "package has no `main` function",
                     Span::new(source.id(), 0, 0),
                 )],
-            });
+            ));
         }
         [entry] => *entry,
         [_, ambiguous, ..] => {
@@ -620,14 +723,14 @@ fn package_entry<'a>(
                 .iter()
                 .find(|unit| unit.source.id() == span.file)
                 .map_or(&semantic.units[0].source, |unit| &unit.source);
-            return Err(CompilationFailure {
-                source: source.clone(),
-                diagnostics: vec![Diagnostic::error(
+            return Err(CompilationFailure::new(
+                source.clone(),
+                vec![Diagnostic::error(
                     "S2016",
                     "package has more than one `main` function",
                     span,
                 )],
-            });
+            ));
         }
     };
     let entry_span = entry
@@ -690,22 +793,17 @@ pub fn prepare_package_for_tooling(
             .map(|consumer| format!("`{}`", consumer.name))
             .collect::<Vec<_>>()
             .join(", ");
-        return Err(CompilationFailure {
-            diagnostics: vec![Diagnostic::unlocated_error(
-                "S2060",
-                format!(
-                    "manifest `{}` configures compile-time consumers {consumers}; enable trusted consumer execution in editor tooling to run them",
-                    source.path().display()
-                ),
-            )],
-            source,
-        });
+        let diagnostic = Diagnostic::unlocated_error(
+            "S2060",
+            format!(
+                "manifest `{}` configures compile-time consumers {consumers}; enable trusted consumer execution in editor tooling to run them",
+                source.path().display()
+            ),
+        );
+        return Err(CompilationFailure::new(source, vec![diagnostic]));
     }
-    let semantic =
-        semantics::analyze_declarations(package).map_err(|failure| CompilationFailure {
-            source: failure.source,
-            diagnostics: failure.diagnostics,
-        })?;
+    let semantic = semantics::analyze_declarations(package)
+        .map_err(|failure| CompilationFailure::new(failure.source, failure.diagnostics))?;
     let declarations = semantic.declarations().cloned().collect::<Vec<_>>();
     let context = crate::consumers::PreparationContext { persist: false };
     crate::consumers::prepare_generated_sources(package, &declarations, context).map(Some)
@@ -763,10 +861,7 @@ fn prepare_package_for_analysis(
                 &mut resolved,
             )),
         )
-        .map_err(|failure| CompilationFailure {
-            source: failure.source,
-            diagnostics: failure.diagnostics,
-        })?;
+        .map_err(|failure| CompilationFailure::new(failure.source, failure.diagnostics))?;
         if !package.rust_dependencies.is_empty() {
             inputs = resolved;
         }
@@ -818,10 +913,7 @@ fn analyze_with_observed_projection(
         package,
         Some(&mut observe_resolved_inputs(package, before, &mut resolved)),
     )
-    .map_err(|failure| CompilationFailure {
-        source: failure.source,
-        diagnostics: failure.diagnostics,
-    })?;
+    .map_err(|failure| CompilationFailure::new(failure.source, failure.diagnostics))?;
     Ok((semantic, resolved))
 }
 
@@ -833,11 +925,8 @@ fn analyze_with_observed_projection(
 pub fn declaration_interface(
     package: &Package,
 ) -> Result<crate::DeclarationInterface, CompilationFailure> {
-    let semantic =
-        semantics::analyze_declarations(package).map_err(|failure| CompilationFailure {
-            source: failure.source,
-            diagnostics: failure.diagnostics,
-        })?;
+    let semantic = semantics::analyze_declarations(package)
+        .map_err(|failure| CompilationFailure::new(failure.source, failure.diagnostics))?;
     Ok(semantic.declaration_interface())
 }
 
@@ -845,7 +934,7 @@ pub fn declaration_interface(
 ///
 /// # Errors
 ///
-/// Returns diagnostics from source analysis or generated-Rust invariant checking.
+/// Returns diagnostics from declaration consumers, source analysis, or generated-Rust checks.
 pub fn compile_package_with_options(
     package: &Package,
     options: CompilerOptions,
@@ -1025,11 +1114,12 @@ pub fn discover_test_package(
         let discovery = discover_test_tier(package, tier, options)?;
         for case in &discovery.cases {
             if let Some(previous) = identities.insert(case.identity.clone(), case.source_span) {
-                return Err(duplicate_test_identity_failure(
-                    &discovery.sources[0],
-                    case,
-                    previous,
-                ));
+                let source = discovery
+                    .sources
+                    .iter()
+                    .find(|source| source.id() == case.source_span.file)
+                    .unwrap_or(&discovery.sources[0]);
+                return Err(duplicate_test_identity_failure(source, case, previous));
             }
         }
         discovered.push(discovery);
@@ -1042,9 +1132,9 @@ fn duplicate_test_identity_failure(
     case: &TestCase,
     previous: Span,
 ) -> CompilationFailure {
-    CompilationFailure {
-        source: source.clone(),
-        diagnostics: vec![
+    CompilationFailure::new(
+        source.clone(),
+        vec![
             Diagnostic::error(
                 "S2052",
                 format!("duplicate test identity `{}`", case.identity),
@@ -1055,7 +1145,7 @@ fn duplicate_test_identity_failure(
                 previous.start
             )),
         ],
-    }
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -1220,21 +1310,21 @@ fn discover_cases(
     }
     semantic.mark_functions_referenced(cases.iter().map(|case| case.source_span));
     if !diagnostics.is_empty() {
-        let span = diagnostics[0]
-            .primary
-            .unwrap_or_else(|| Span::new(semantic.units[0].source.id(), 0, 0));
-        let source = semantic
-            .units
-            .iter()
-            .find(|unit| unit.source.id() == span.file)
-            .map_or_else(
-                || semantic.units[0].source.clone(),
-                |unit| unit.source.clone(),
-            );
-        return Err(CompilationFailure {
-            source,
-            diagnostics,
-        });
+        let fallback = &semantic.units[0].source;
+        return Err(CompilationFailure::from_diagnostic_sources(
+            diagnostics.into_iter().map(|diagnostic| {
+                let file = diagnostic.primary.map_or(fallback.id(), |span| span.file);
+                (file, diagnostic)
+            }),
+            |file| {
+                semantic
+                    .units
+                    .iter()
+                    .find(|unit| unit.source.id() == file)
+                    .map_or(fallback, |unit| &unit.source)
+                    .clone()
+            },
+        ));
     }
     let sources = semantic
         .units
@@ -1415,19 +1505,21 @@ fn validate_canonical_rust(
     fallback_span: Span,
 ) -> Result<(), CompilationFailure> {
     for file in files {
-        let canonical = canonical_rust(&file.contents).map_err(|error| CompilationFailure {
-            source: fallback_source.clone(),
-            diagnostics: vec![
-                Diagnostic::error(
-                    "S9004",
-                    format!(
-                        "generated Rust `{}` cannot be checked for canonical formatting: {error}",
-                        file.path
-                    ),
-                    fallback_span,
-                )
-                .with_help("generated Rust must parse before its formatting can be validated"),
-            ],
+        let canonical = canonical_rust(&file.contents).map_err(|error| {
+            CompilationFailure::new(
+                fallback_source.clone(),
+                vec![
+                    Diagnostic::error(
+                        "S9004",
+                        format!(
+                            "generated Rust `{}` cannot be checked for canonical formatting: {error}",
+                            file.path
+                        ),
+                        fallback_span,
+                    )
+                    .with_help("generated Rust must parse before its formatting can be validated"),
+                ],
+            )
         })?;
         if canonical != file.contents {
             let difference = first_difference(&file.contents, &canonical);
@@ -1443,9 +1535,9 @@ fn validate_canonical_rust(
                 .iter()
                 .find(|source| source.id() == span.file)
                 .unwrap_or(fallback_source);
-            return Err(CompilationFailure {
-                source: source.clone(),
-                diagnostics: vec![
+            return Err(CompilationFailure::new(
+                source.clone(),
+                vec![
                     Diagnostic::error(
                         "S9004",
                         format!("generated Rust `{}` is not canonical", file.path),
@@ -1455,7 +1547,7 @@ fn validate_canonical_rust(
                         "lowering first differs from the bundled formatter at generated byte {difference}"
                     )),
                 ],
-            });
+            ));
         }
     }
     Ok(())
