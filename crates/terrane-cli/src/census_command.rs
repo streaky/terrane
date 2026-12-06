@@ -152,6 +152,11 @@ mod tests {
             "1.2.3",
         ]))
         .expect_err("missing target");
-        assert!(failure.message.contains("missing required --target"));
+        assert!(
+            failure
+                .message
+                .to_string()
+                .contains("missing required --target")
+        );
     }
 }

@@ -2508,7 +2508,12 @@ PERF_RECORD_LOST 1 LOST 37 events\n";
             "app".into(),
         ])
         .unwrap_err();
-        assert!(error.message.contains("separate primary evidence kinds"));
+        assert!(
+            error
+                .message
+                .to_string()
+                .contains("separate primary evidence kinds")
+        );
     }
 
     #[test]
@@ -2591,7 +2596,12 @@ PERF_RECORD_LOST 1 LOST 37 events\n";
         assert!(validate_allocation_options(EvidenceKind::Allocations, &options).is_ok());
         for kind in [EvidenceKind::CpuSamples, EvidenceKind::MemoryTimeline] {
             let error = validate_allocation_options(kind, &options).unwrap_err();
-            assert!(error.message.contains("require an allocation profile"));
+            assert!(
+                error
+                    .message
+                    .to_string()
+                    .contains("require an allocation profile")
+            );
         }
     }
 

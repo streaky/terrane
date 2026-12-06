@@ -1198,11 +1198,11 @@ fn write_message(writer: &mut impl Write, value: &Value) -> io::Result<()> {
 }
 
 fn contextual_debugger_failure(context: &str, failure: &CliFailure) -> CliFailure {
-    let detail = failure
-        .message
-        .trim()
+    let message = failure.message.to_string();
+    let detail = message.trim();
+    let detail = detail
         .strip_prefix("<debugger>: error[S5001]: ")
-        .unwrap_or(failure.message.trim());
+        .unwrap_or(detail);
     debugger_failure(format!("{context}: {detail}"))
 }
 

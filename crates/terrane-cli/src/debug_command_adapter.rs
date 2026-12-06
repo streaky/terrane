@@ -49,7 +49,7 @@ pub(crate) fn run_adapter(arguments: &[OsString]) -> Result<ExitCode, CliFailure
                     "request_seq": sequence,
                     "command": command,
                     "success": false,
-                    "message": error.message
+                    "message": error.message.into_text()
                 });
                 outgoing_sequence += 1;
                 write_message(&mut writer, &message).map_err(protocol_failure)?;
@@ -255,12 +255,13 @@ impl Adapter {
                 }
                 Err(failure) => {
                     self.provenance = None;
+                    let message = failure.message.into_text();
                     messages.push(event(
                         "terrane/fidelity",
                         json!({
                             "mode": "native",
                             "sourceTranslation": false,
-                            "reason": failure.message
+                            "reason": message
                         }),
                     ));
                     messages.push(event(
@@ -268,8 +269,7 @@ impl Adapter {
                         json!({
                             "category": "console",
                             "output": format!(
-                                "{}\nTerrane source translation is disabled; raw native debugging remains available.\n",
-                                failure.message
+                                "{message}\nTerrane source translation is disabled; raw native debugging remains available.\n"
                             )
                         }),
                     ));

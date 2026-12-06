@@ -174,12 +174,17 @@ fn run(
     let mut manifests = Manifests::new();
     let mut generated_identities = std::collections::BTreeSet::new();
     for config in &package.consumer_configs {
-        let request = Timing::start("consumer_request", &package.identity, Some(&config.name));
+        let time = |phase| Timing::start(phase, &package.identity, Some(&config.name));
         let tool = resolve_consumer_tool(package, config, fallback)?;
         let selection = tool.selection();
+        let selection_timing = time("consumer_selection");
         let (selected, external_sources) =
             prepare_declarations(package, declarations, config, selection, fallback)?;
+        selection_timing.finish("ok");
+        let executable_timing = time("consumer_tool_executable");
         let executable = tool.executable_for(package)?;
+        executable_timing.finish("ok");
+        let request = time("consumer_request");
         let mut preparation = preparation_context(package, config, &executable, context)?;
         let tool_key = reuse::tool_key(
             &preparation.tool_identity,
@@ -269,6 +274,11 @@ fn resolve_consumer_tool<'a>(
     config: &'a ConsumerConfig,
     fallback: Span,
 ) -> Result<crate::consumer_tools::ResolvedTool<'a>, crate::CompilationFailure> {
+    let timing = Timing::start(
+        "consumer_tool_resolve",
+        &package.identity,
+        Some(&config.name),
+    );
     if !valid_consumer_name(&config.name) {
         return Err(failure(
             package,
@@ -279,7 +289,9 @@ fn resolve_consumer_tool<'a>(
             ),
         ));
     }
-    crate::consumer_tools::resolve(package, config)
+    let tool = crate::consumer_tools::resolve(package, config)?;
+    timing.finish("ok");
+    Ok(tool)
 }
 
 fn consumer_input(

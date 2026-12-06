@@ -96,6 +96,13 @@ mod tests {
         let (manifest, package) = owned.unwrap();
         assert_eq!(manifest, outer_manifest);
         assert!(package.is_some());
-        assert!(no_owner.err().unwrap().message.contains(MANIFEST_FILE_NAME));
+        assert!(
+            no_owner
+                .err()
+                .unwrap()
+                .message
+                .into_text()
+                .contains(MANIFEST_FILE_NAME)
+        );
     }
 }

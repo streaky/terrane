@@ -5,55 +5,37 @@ use std::io::{self, BufRead as _, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use terrane_compiler::{Diagnostic, SourceFile};
-
 use super::{CliCommand, CliFailure, ParsedInput, run_package_command};
 
-#[derive(Debug)]
-pub(super) struct ReportedDiagnostic {
-    code: String,
-    pub(super) message: String,
-    path: String,
-    line: Option<usize>,
-    column: Option<usize>,
-}
-
-impl ReportedDiagnostic {
-    pub(super) fn new(source: &SourceFile, diagnostic: &Diagnostic) -> Self {
-        let (line, column) = diagnostic.primary.map_or((None, None), |span| {
-            let (line, column) = source.line_column(span.start);
-            (Some(line), Some(column))
-        });
-        Self {
-            code: diagnostic.code.to_string(),
-            message: diagnostic.message.clone(),
-            path: source.path().to_string_lossy().into_owned(),
-            line,
-            column,
-        }
-    }
-
-    fn into_json(self) -> serde_json::Value {
-        serde_json::json!({
-            "code": self.code,
-            "message": self.message,
-            "path": self.path,
-            "line": self.line,
-            "column": self.column,
-        })
-    }
-}
-
 pub(super) fn run(paths: &[OsString]) -> Result<ExitCode, CliFailure> {
+    let (paths, literal_paths) = batch_paths(paths)?;
     // Reuse compiler preparation across requests without bypassing the normal
     // Terrane and native checks for each path.
-    terrane_compiler::with_check_batch(|| run_paths(paths))
+    terrane_compiler::with_check_batch(|| run_paths(paths, literal_paths))
 }
 
-fn run_paths(paths: &[OsString]) -> Result<ExitCode, CliFailure> {
+fn batch_paths(paths: &[OsString]) -> Result<(&[OsString], &[OsString]), CliFailure> {
+    let (paths, literal_paths) = paths
+        .iter()
+        .position(|argument| argument == "--")
+        .map_or((paths, &[][..]), |index| {
+            (&paths[..index], &paths[index + 1..])
+        });
+    for argument in paths {
+        if argument.as_encoded_bytes().starts_with(b"-") {
+            return Err(CliFailure::usage_with(format!(
+                "unexpected batch check option `{}`; use `--` before paths beginning with `-`",
+                argument.to_string_lossy()
+            )));
+        }
+    }
+    Ok((paths, literal_paths))
+}
+
+fn run_paths(paths: &[OsString], literal_paths: &[OsString]) -> Result<ExitCode, CliFailure> {
     let mut all_ok = true;
     let mut output = BufWriter::new(io::stdout().lock());
-    if paths.is_empty() {
+    if paths.is_empty() && literal_paths.is_empty() {
         let mut input = io::stdin().lock();
         let mut line = String::new();
         while input.read_line(&mut line).map_err(|error| {
@@ -67,7 +49,7 @@ fn run_paths(paths: &[OsString]) -> Result<ExitCode, CliFailure> {
             line.clear();
         }
     } else {
-        for path in paths {
+        for path in paths.iter().chain(literal_paths) {
             all_ok &= write_result(Path::new(path), &mut output)?;
         }
     }
@@ -93,32 +75,13 @@ fn write_result(path: &Path, output: &mut impl Write) -> Result<bool, CliFailure
         Some(&mut reported),
     );
     let ok = result.is_ok();
-    let mut diagnostics = reported
-        .into_iter()
-        .map(ReportedDiagnostic::into_json)
-        .collect::<Vec<_>>();
     if let Err(failure) = result {
-        if failure.diagnostics.is_empty() {
-            diagnostics.push(serde_json::json!({
-                "code": null,
-                "message": failure.message.trim_end(),
-                "path": path.to_string_lossy(),
-                "line": null,
-                "column": null,
-            }));
-        } else {
-            diagnostics.extend(
-                failure
-                    .diagnostics
-                    .into_iter()
-                    .map(ReportedDiagnostic::into_json),
-            );
-        }
+        failure.message.append_diagnostics(path, &mut reported);
     }
     let row = serde_json::json!({
         "path": path.to_string_lossy(),
         "ok": ok,
-        "diagnostics": diagnostics,
+        "diagnostics": reported.iter().map(super::ReportedDiagnostic::to_json).collect::<Vec<_>>(),
     });
     serde_json::to_writer(&mut *output, &row).map_err(|error| {
         CliFailure::package(format!("cannot encode batch check result: {error}"))

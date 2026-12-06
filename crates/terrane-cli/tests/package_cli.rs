@@ -307,7 +307,7 @@ fn implicit_source_does_not_reconcile_manifest_consumer_outputs() {
 }
 
 #[test]
-fn projected_scoped_macro_token_mismatch_is_rejected_by_check() {
+fn batch_reports_native_macro_rejection_and_continues() {
     let serial = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     // Contained native Cargo commands hide /tmp outside their bound workspaces.
     let package = TempPackage(
@@ -332,21 +332,56 @@ fn projected_scoped_macro_token_mismatch_is_rejected_by_check() {
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(fixture.join(relative), destination).unwrap();
     }
+    let source = package.0.join("src/main.trn");
+    let text = fs::read_to_string(&source).unwrap();
+    fs::write(
+        &source,
+        format!("{text}\nfunction check-warning bool;\n    _used = true\n    return _used\n"),
+    )
+    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .arg("check")
+        .args(["check", "--batch"])
         .arg(&package.0)
+        .arg("missing.trn")
         .current_dir(&package.0)
         .output()
         .unwrap();
-    let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(5), "{diagnostic}");
-    assert!(diagnostic.contains("error[S9003]"), "{diagnostic}");
-    assert!(diagnostic.contains("invalid format string"), "{diagnostic}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let rows = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2, "{stdout}");
+    assert_eq!(rows[0]["path"].as_str(), package.0.to_str(), "{stdout}");
+    assert_eq!(rows[0]["ok"], false, "{stdout}");
+    assert_eq!(rows[1]["path"], "missing.trn", "{stdout}");
+    assert_eq!(rows[1]["diagnostics"][0]["code"], "S0000", "{stdout}");
+    let diagnostics = rows[0]["diagnostics"].as_array().unwrap();
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["severity"] == "warning" && diagnostic["code"] == "W4006"
+        }),
+        "{stdout}"
+    );
+    let native = diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("invalid format string"))
+        })
+        .unwrap_or_else(|| panic!("{stdout}"));
+    assert_eq!(native["severity"], "error", "{stdout}");
+    assert!(
+        native["path"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("src/main.trn")),
+        "{stdout}"
+    );
+    assert!(native["line"].as_u64().is_some_and(|line| line > 0));
 
-    let source = package.0.join("src/main.trn");
-    let valid = fs::read_to_string(&source)
-        .unwrap()
-        .replace("broken {", "valid {}");
+    let valid = text.replace("broken {", "valid {}");
     fs::write(source, valid).unwrap();
     let accepted = Command::new(env!("CARGO_BIN_EXE_terrane"))
         .arg("run")

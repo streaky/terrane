@@ -64,20 +64,18 @@ impl Package {
     }
 }
 
+impl Drop for Package {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
-fn check_batch_stdin_rereads_edited_inputs() {
+fn check_batch_stdin_rereads_edited_sources_and_flushes_each_row() {
     use std::io::{BufRead as _, BufReader, Write as _};
     use std::process::Stdio;
 
     let package = Package::new();
-    let manifest = package.0.join("package.toml");
-    fs::OpenOptions::new().append(true).open(&manifest).unwrap()
-        .write_all(b"\n[consumers.rule]\ncommand = 'python3'\nargs = ['rule.py']\ndeclarations = ['/app::value']\n").unwrap();
-    fs::write(package.0.join("rule.py"), r"import json, sys
-decl, = json.load(sys.stdin)['declarations']
-json.dump({'format': 1, 'generated_sources': [], 'diagnostics':
-    [] if decl['signature']['result'] == 'int' else [{'message':'expected int', 'declaration':decl['origin']}]}, sys.stdout)
-").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_terrane"))
         .args(["check", "--batch"])
         .stdin(Stdio::piped())
@@ -86,95 +84,51 @@ json.dump({'format': 1, 'generated_sources': [], 'diagnostics':
         .unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
-    for (kind, value, ok) in [
-        ("int", "0", true),
-        ("string", "'bad'", false),
-        ("int", "1", true),
-    ] {
-        package.source(&format!("namespace app\nfunction value {kind};\n    return {value}\nfunction main;\n    return\n"));
+    let mut line = String::new();
+    for (namespace, ok) in [("before-edit", false), ("app", true), ("after-edit", false)] {
+        package.source(&format!(
+            "namespace {namespace}\n\
+             function value bool;\n    _used = true\n    return _used\n\
+             function main;\n    return\n"
+        ));
         writeln!(input, "{}", package.0.display()).unwrap();
         input.flush().unwrap();
-        let mut line = String::new();
+        line.clear();
         output.read_line(&mut line).unwrap();
         let row: serde_json::Value = serde_json::from_str(&line).unwrap();
         assert_eq!(row["path"].as_str(), package.0.to_str());
         assert_eq!(row["ok"], ok, "{row}");
-        if !ok {
-            let diag = &row["diagnostics"][0];
-            assert_eq!(diag["code"], "S2061", "{row}");
-            assert_eq!(diag["line"], 2, "{row}");
-            assert!(diag["path"].as_str().unwrap().ends_with("src/main.trn"));
-            assert!(diag["column"].as_u64().is_some_and(|column| column > 0));
-            assert!(diag["message"].as_str().unwrap().contains("expected int"));
+        let diagnostic = &row["diagnostics"][0];
+        assert!(
+            diagnostic["path"]
+                .as_str()
+                .unwrap()
+                .ends_with("src/main.trn"),
+            "{row}"
+        );
+        assert!(
+            diagnostic["column"]
+                .as_u64()
+                .is_some_and(|column| column > 0)
+        );
+        if ok {
+            assert_eq!(diagnostic["code"], "W4006", "{row}");
+            assert_eq!(diagnostic["severity"], "warning", "{row}");
+            assert_eq!(diagnostic["line"], 4, "{row}");
+            assert_eq!(diagnostic["help"], "rename the binding to `used`", "{row}");
+        } else {
+            assert_eq!(diagnostic["code"], "S2020", "{row}");
+            assert_eq!(diagnostic["severity"], "error", "{row}");
+            assert_eq!(diagnostic["line"], 1, "{row}");
+            assert_eq!(diagnostic["help"], "declare `namespace app`", "{row}");
+            assert!(
+                diagnostic["message"].as_str().unwrap().contains(namespace),
+                "{row}"
+            );
         }
     }
     drop(input);
     assert_eq!(child.wait().unwrap().code(), Some(1));
-}
-
-#[test]
-fn check_batch_argv_continues_after_native_rejection() {
-    let first = Package::new();
-    let rejected = Package::new();
-    let last = Package::new();
-    for package in [&first, &rejected, &last] {
-        package.source("namespace app\nfunction main;\n    return\n");
-    }
-    let manifest = rejected.0.join("package.toml");
-    fs::write(
-        &manifest,
-        "package = 'cache-test'\nprelude = false\n[namespaces]\napp = 'src'\n\
-         [rust-modules]\nwitness = 'witness.rs'\n",
-    )
-    .unwrap();
-    fs::write(
-        rejected.0.join("witness.rs"),
-        "compile_error!(\"native batch witness\");\n",
-    )
-    .unwrap();
-
-    let paths = [&first.0, &manifest, &last.0];
-    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .args(["check", "--batch"])
-        .args(paths)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let rows = stdout
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(rows.len(), paths.len(), "{stdout}");
-    for ((row, path), ok) in rows.iter().zip(paths).zip([true, false, true]) {
-        assert_eq!(row["path"].as_str(), path.to_str(), "{row}");
-        assert_eq!(row["ok"], ok, "{row}");
-    }
-    assert!(
-        rows[1]["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|diag| {
-                diag["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("native batch witness"))
-            }),
-        "{stdout}"
-    );
-
-    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .args(["check", "--batch"])
-        .args([&first.0, &last.0])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-}
-
-impl Drop for Package {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 #[test]
