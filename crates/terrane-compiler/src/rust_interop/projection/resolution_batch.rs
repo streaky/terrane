@@ -7,7 +7,7 @@ use std::rc::Rc;
 use serde_json::Value;
 
 use super::Projection;
-use super::artifacts::ARTIFACT_URL_ENV;
+use super::artifacts::{ARTIFACT_URL_ENV, ProjectionCacheIdentity};
 use super::history::{self, HistoryInventory};
 
 // The serialized size bounds retained artifacts and serves as a proxy for the
@@ -55,6 +55,17 @@ pub(super) fn can_share_generated(
     local: &crate::cache_identity::LocalRustInputs,
     target: &str,
 ) -> bool {
+    can_share_generated_with_env(metadata, local, target, |key| {
+        std::env::var_os(key).is_some_and(|value| !value.is_empty())
+    })
+}
+
+fn can_share_generated_with_env(
+    metadata: &Value,
+    local: &crate::cache_identity::LocalRustInputs,
+    target: &str,
+    env_is_set: impl FnMut(&str) -> bool,
+) -> bool {
     if Path::new(target)
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
@@ -65,8 +76,8 @@ pub(super) fn can_share_generated(
             "RUSTC_WORKSPACE_WRAPPER",
             "RUSTDOC",
         ]
-        .iter()
-        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+        .into_iter()
+        .any(env_is_set)
     {
         return false;
     }
@@ -166,21 +177,25 @@ impl ProjectionBatch {
             .entries
             .iter()
             .find(|entry| entry.projection.cache_identity == identity)
-            .and_then(|prepared| match on_disk {
+            .and_then(|prepared| {
                 // The entire artifact must match, not just its header: the content hash doesn't
                 // cover all fields, and a different root's cache may have different provenance.
-                Ok(bytes) if prepared.bytes == *bytes => Some((Rc::clone(prepared), false)),
-                // Never propagate a projection merely because a root accepted it from disk.
-                // Only an artifact generated in this batch can fill an empty peer root; also
-                // leave any configured published-artifact resolution authoritative on misses.
-                Err(error)
-                    if error.kind() == io::ErrorKind::NotFound
-                        && prepared.share_on_miss
-                        && std::env::var_os(ARTIFACT_URL_ENV).is_none() =>
-                {
-                    Some((Rc::clone(prepared), true))
+                if on_disk.as_ref().is_ok_and(|bytes| prepared.bytes == *bytes) {
+                    return Some((Rc::clone(prepared), false));
                 }
-                _ => None,
+                // Only locally generated artifacts may fill misses. Leave any configured
+                // published-artifact lookup authoritative.
+                if !prepared.share_on_miss || std::env::var_os(ARTIFACT_URL_ENV).is_some() {
+                    return None;
+                }
+                // A readable stale header is a miss. A matching or unreadable header
+                // must still take the normal disk path.
+                let miss = match on_disk {
+                    Ok(bytes) => serde_json::from_slice::<ProjectionCacheIdentity<'_>>(bytes)
+                        .is_ok_and(|header| header.cache_identity != identity),
+                    Err(error) => error.kind() == io::ErrorKind::NotFound,
+                };
+                miss.then(|| (Rc::clone(prepared), true))
             });
         if hit.is_some() {
             self.hits += 1;
@@ -188,5 +203,80 @@ impl ProjectionBatch {
             self.misses += 1;
         }
         hit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::cache_identity::LocalRustInputs;
+
+    #[test]
+    fn batch_rejects_host_overrides() {
+        let metadata = json!({
+            "workspace_root": "/workspace",
+            "packages": [{
+                "manifest_path": "/workspace/Cargo.toml",
+                "source": null,
+                "targets": [{"kind": ["lib"]}]
+            }]
+        });
+        let mut local = LocalRustInputs::default();
+        local.configuration.extend_from_slice(b"{}");
+        let triple = "x86_64-unknown-linux-gnu";
+        let no_overrides = |_: &str| false;
+        assert!(can_share_generated_with_env(
+            &metadata,
+            &local,
+            triple,
+            no_overrides
+        ));
+        assert!(!can_share_generated_with_env(
+            &metadata,
+            &local,
+            "/workspace/custom-target.json",
+            no_overrides
+        ));
+        for variable in [
+            ARTIFACT_URL_ENV,
+            "RUSTC",
+            "RUSTC_WRAPPER",
+            "RUSTC_WORKSPACE_WRAPPER",
+            "RUSTDOC",
+        ] {
+            assert!(
+                !can_share_generated_with_env(&metadata, &local, triple, |key| key == variable),
+                "{variable}"
+            );
+        }
+        for config in [
+            json!({"source": {"crates-io": {"replace-with": "vendor"}}}),
+            json!({"paths": ["overrides"]}),
+            json!({"env": {"GENERATED_API": "enabled"}}),
+            json!({"target": {"x86_64-unknown-linux-gnu": {"rustflags": ["--cfg=feature_a"]}}}),
+            json!({"build": {"rustflags": ["--cfg=feature_a"]}}),
+            json!({"build": {"rustdocflags": ["--cfg=feature_a"]}}),
+            json!({"build": {"rustc": "custom-rustc"}}),
+            json!({"build": {"rustc-wrapper": "wrapper"}}),
+            json!({"build": {"rustc-workspace-wrapper": "workspace-wrapper"}}),
+            json!({"build": {"rustdoc": "custom-rustdoc"}}),
+        ] {
+            local.configuration = serde_json::to_vec(&config).unwrap();
+            assert!(
+                !can_share_generated_with_env(&metadata, &local, triple, no_overrides),
+                "{config}"
+            );
+        }
+        local.configuration = b"{}".to_vec();
+        let mut proc_macro = metadata;
+        proc_macro["packages"][0]["targets"][0]["kind"] = json!(["proc-macro"]);
+        assert!(!can_share_generated_with_env(
+            &proc_macro,
+            &local,
+            triple,
+            no_overrides
+        ));
     }
 }
