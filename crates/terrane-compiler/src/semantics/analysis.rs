@@ -1,4 +1,5 @@
-use crate::check_batch::{PreparedSource, prepare_source};
+use crate::SourceRole;
+use crate::check_batch::{PreparedSource, SourceCacheClass, prepare_source};
 
 use super::prelude::*;
 use super::projected_demand::{
@@ -79,34 +80,39 @@ fn name_demand_sites(units: &[SemanticUnit], source_id: u32, alias: &str) -> BTr
     sites
 }
 
-pub(super) fn parse_unit(
-    source: &SourceFile,
-    source_path: String,
-    expected_namespace: Option<&str>,
-    prelude: bool,
-    bundled: bool,
-    role: crate::SourceRole,
-) -> Result<SemanticUnit, SemanticFailure> {
-    parse_unit_mode(
-        source,
-        source_path,
-        expected_namespace,
-        prelude,
-        bundled,
-        role,
-        false,
-    )
+#[derive(Clone, Copy)]
+enum ParseUnitKind {
+    Authored(SourceRole),
+    Dependency(SourceRole),
+    Bundled,
+    Projected,
+    ProjectionInventory,
 }
 
-fn parse_unit_mode(
+fn parse_unit(
     source: &SourceFile,
     source_path: String,
     expected_namespace: Option<&str>,
     prelude: bool,
-    bundled: bool,
-    role: crate::SourceRole,
-    generated_projection: bool,
+    kind: ParseUnitKind,
 ) -> Result<SemanticUnit, SemanticFailure> {
+    let (role, bundled, generated_projection, cache_class) = match kind {
+        ParseUnitKind::Authored(role) => (role, false, false, SourceCacheClass::Authored),
+        ParseUnitKind::Dependency(role) => (role, false, false, SourceCacheClass::Dependency),
+        ParseUnitKind::Bundled => (SourceRole::Bundled, true, false, SourceCacheClass::Bundled),
+        ParseUnitKind::Projected => (
+            SourceRole::Bundled,
+            true,
+            true,
+            SourceCacheClass::Dependency,
+        ),
+        ParseUnitKind::ProjectionInventory => (
+            SourceRole::Production,
+            false,
+            true,
+            SourceCacheClass::Dependency,
+        ),
+    };
     let allow_implicit_script_namespace =
         expected_namespace.is_none() && source.text().starts_with("#!");
     let PreparedSource {
@@ -118,6 +124,7 @@ fn parse_unit_mode(
         source,
         generated_projection,
         allow_implicit_script_namespace,
+        cache_class,
         || {
             prepare_source_uncached(
                 source,
@@ -255,13 +262,17 @@ fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, Semantic
             "parsing authored source",
             unit.source.path().display(),
         );
+        let kind = if package.library_source_ids.contains(&unit.source.id()) {
+            ParseUnitKind::Dependency(unit.role)
+        } else {
+            ParseUnitKind::Authored(unit.role)
+        };
         let parsed = parse_unit(
             &unit.source,
             unit.relative_path_text(),
             unit.expected_namespace.as_deref(),
             unit.prelude,
-            false,
-            unit.role,
+            kind,
         )?;
         stage.finish();
         units.push(parsed);
@@ -297,7 +308,7 @@ fn validate_generated_projection_units(
                 .join(crate::rust_interop::projection::GENERATED_PROJECTION_FILE),
             unit.source,
         );
-        parse_unit_mode(
+        parse_unit(
             &source,
             format!(
                 "{}#{}",
@@ -306,9 +317,7 @@ fn validate_generated_projection_units(
             ),
             Some(&unit.namespace),
             package.prelude,
-            false,
-            crate::package::SourceRole::Production,
-            true,
+            ParseUnitKind::ProjectionInventory,
         )
         .map_err(|failure| {
             let diagnostics = failure
@@ -500,14 +509,12 @@ fn augment_units_with_projection_inner(
         );
         let source = SourceFile::new(next_source_id, path.clone().into(), text);
         next_source_id = next_source_id.saturating_add(1);
-        units.push(parse_unit_mode(
+        units.push(parse_unit(
             &source,
             path,
             Some(&namespace),
             package.prelude,
-            true,
-            crate::SourceRole::Bundled,
-            true,
+            ParseUnitKind::Projected,
         )?);
     }
     let mut index = 0;
@@ -549,8 +556,7 @@ fn augment_units_with_projection_inner(
                 bundled.path.to_owned(),
                 Some(bundled.namespace),
                 package.prelude,
-                true,
-                crate::SourceRole::Bundled,
+                ParseUnitKind::Bundled,
             )?);
         }
         index += 1;
@@ -2028,8 +2034,7 @@ mod check_batch_tests {
             source.path().display().to_string(),
             namespace,
             true,
-            false,
-            crate::SourceRole::Production,
+            ParseUnitKind::Authored(SourceRole::Production),
         )
     }
 
@@ -2079,8 +2084,23 @@ mod check_batch_tests {
         });
     }
 
+    fn saturate_authored_cache() {
+        let fixture = |index| {
+            SourceFile::new(
+                index,
+                "fixture.trn".into(),
+                format!("namespace fixture\n# Revision {index}\n"),
+            )
+        };
+        for index in 0..256 {
+            unit(&fixture(index), Some("/fixture")).unwrap();
+        }
+        unit(&fixture(255), Some("/fixture")).unwrap();
+        assert_eq!(source_hits(), Some(0));
+    }
+
     #[test]
-    fn roots_share_bundled_parse() {
+    fn late_bundled_parse_after_saturation() {
         let analyze_root = |path: &str, text: &str, id| {
             let mut package = Package::implicit(path, text.to_owned());
             package.units[0].source = SourceFile::new(id, path.into(), text.to_owned());
@@ -2088,6 +2108,7 @@ mod check_batch_tests {
             analyze_with_projection(&package, projection).unwrap()
         };
         with_check_batch(|| {
+            saturate_authored_cache();
             let first = analyze_root(
                 "one/main.trn",
                 "namespace first\nfrom /core/display import interpolatable\n",
@@ -2116,6 +2137,59 @@ mod check_batch_tests {
     }
 
     #[test]
+    fn dependency_parse_after_saturation() {
+        let parse_library = |root: &str, id| {
+            let mut package =
+                Package::implicit(format!("{root}/main.trn"), format!("namespace {root}\n"));
+            let relative_path = std::path::PathBuf::from("dep/lib.trn");
+            package.units.push(crate::SourceUnit {
+                source: SourceFile::new(
+                    id,
+                    package.root.join(&relative_path),
+                    "namespace library\n".to_owned(),
+                ),
+                relative_path,
+                expected_namespace: Some("/library".to_owned()),
+                prelude: true,
+                role: SourceRole::Production,
+            });
+            package.library_source_ids.insert(id);
+            parse_authored_units(&package).unwrap().pop().unwrap()
+        };
+        with_check_batch(|| {
+            saturate_authored_cache();
+            let first = parse_library("first", 3);
+            assert_eq!(source_hits(), Some(0));
+            let second = parse_library("second", 19);
+            assert_eq!(source_hits(), Some(1));
+            assert_eq!(first.tree.root.span.file, 3);
+            assert_eq!(second.tree.root.span.file, 19);
+        });
+    }
+
+    #[test]
+    fn authored_text_budget() {
+        let large = |id, namespace| {
+            SourceFile::new(
+                id,
+                "fixture.trn".into(),
+                format!("namespace {namespace}\n# {}\n", "x".repeat(40 * 1024)),
+            )
+        };
+        let first = large(1, "first");
+        let second = large(2, "second");
+        with_check_batch(|| {
+            unit(&first, Some("/first")).unwrap();
+            unit(&second, Some("/second")).unwrap();
+            assert_eq!(source_hits(), Some(0));
+            unit(&second, Some("/second")).unwrap();
+            assert_eq!(source_hits(), Some(0));
+            unit(&first, Some("/first")).unwrap();
+            assert_eq!(source_hits(), Some(1));
+        });
+    }
+
+    #[test]
     fn parser_modes_stay_separate() {
         let script = SourceFile::new(
             1,
@@ -2132,14 +2206,12 @@ mod check_batch_tests {
             unit(&script, None).unwrap();
             let failure = unit(&script, Some("/entry")).unwrap_err();
             assert_eq!(failure.diagnostics[0].code, "S2002");
-            parse_unit_mode(
+            parse_unit(
                 &projection_only,
                 "generated.trn".to_owned(),
                 Some("/example"),
                 true,
-                true,
-                crate::SourceRole::Bundled,
-                true,
+                ParseUnitKind::Projected,
             )
             .unwrap();
             let failure = unit(&projection_only, Some("/example")).unwrap_err();

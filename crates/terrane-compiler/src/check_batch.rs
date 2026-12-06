@@ -132,17 +132,37 @@ impl PreparedSource {
     }
 }
 
-// Fixtures scan dependencies in similar order. Once full, retain admitted inputs:
-// evicting the oldest during the next scan can discard every input just before reuse.
-const MAX_SOURCE_BYTES: usize = 512 * 1024;
-const MAX_SOURCES: usize = 256;
+#[derive(Clone, Copy)]
+pub(crate) enum SourceCacheClass {
+    Authored,
+    Dependency,
+    Bundled,
+}
+
+impl SourceCacheClass {
+    fn limits(self) -> (usize, usize) {
+        // Reserve capacity for late core imports and shared dependency sources.
+        // Together the classes retain at most 256 entries and 512 KiB of source text.
+        match self {
+            Self::Authored => (64, 64 * 1024),
+            Self::Dependency => (128, 256 * 1024),
+            Self::Bundled => (64, 192 * 1024),
+        }
+    }
+}
+
+#[derive(Default)]
+struct SourceUsage {
+    count: usize,
+    bytes: usize,
+}
 
 #[derive(Default)]
 struct SourceCache {
-    // Modes use separate maps to allow an exact, allocation-free &str lookup.
+    // Modes use separate maps for allocation-free &str lookup. Admission class
+    // does not affect parsing, so identical sources can still share across classes.
     modes: [HashMap<Arc<str>, PreparedSource>; 4],
-    count: usize,
-    bytes: usize,
+    usage: [SourceUsage; 3],
     hits: usize,
     misses: usize,
     hit_bytes: usize,
@@ -159,13 +179,23 @@ impl SourceCache {
         Some(entry.clone())
     }
 
-    fn insert(&mut self, source: &SourceFile, mode: usize, prepared: &PreparedSource) {
+    fn insert(
+        &mut self,
+        source: &SourceFile,
+        mode: usize,
+        class: SourceCacheClass,
+        prepared: &PreparedSource,
+    ) {
+        let (max_count, max_bytes) = class.limits();
+        let usage = &mut self.usage[class as usize];
         let bytes = source.text().len();
-        if self.count == MAX_SOURCES || bytes > MAX_SOURCE_BYTES - self.bytes {
+        // Keep admitted inputs rather than evicting each just before the next
+        // root scans its dependencies in the same order.
+        if usage.count == max_count || bytes > max_bytes - usage.bytes {
             return;
         }
-        self.count += 1;
-        self.bytes += bytes;
+        usage.count += 1;
+        usage.bytes += bytes;
         self.modes[mode].insert(source.shared_text(), prepared.clone());
     }
 }
@@ -174,6 +204,7 @@ pub(crate) fn prepare_source<E>(
     source: &SourceFile,
     generated_projection: bool,
     allow_implicit_script_namespace: bool,
+    class: SourceCacheClass,
     prepare: impl FnOnce() -> Result<PreparedSource, E>,
 ) -> Result<PreparedSource, E> {
     let mode = usize::from(generated_projection) * 2 + usize::from(allow_implicit_script_namespace);
@@ -193,7 +224,7 @@ pub(crate) fn prepare_source<E>(
     let prepared = prepare()?;
     BATCH.with(|batch| {
         if let Some(batch) = batch.borrow_mut().as_mut() {
-            batch.sources.insert(source, mode, &prepared);
+            batch.sources.insert(source, mode, class, &prepared);
         }
     });
     Ok(prepared)
