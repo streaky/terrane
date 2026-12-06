@@ -194,13 +194,7 @@ fn load_test_package(options: &mut TestOptions) -> Result<TestPackage, CliFailur
     let package_root = fs::canonicalize(&options.input).map_err(|error| {
         CliFailure::backend(format!("cannot resolve test package path: {error}"))
     })?;
-    let test_package = TestPackage::load(&package_root).map_err(|errors| CliFailure {
-        code: 3,
-        message: errors
-            .into_iter()
-            .map(|error| error.diagnostic.render(&error.source))
-            .collect(),
-    })?;
+    let test_package = TestPackage::load(&package_root).map_err(CliFailure::package_load)?;
     if options.tiers.is_empty() {
         options
             .tiers

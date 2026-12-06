@@ -63,6 +63,51 @@ impl Package {
         self.cache_stamp(name)
     }
 }
+
+#[test]
+fn fixture_session_rereads_edited_consumer_inputs() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::process::Stdio;
+
+    let package = Package::new();
+    let manifest = package.0.join("package.toml");
+    fs::OpenOptions::new().append(true).open(&manifest).unwrap()
+        .write_all(b"\n[consumers.rule]\ncommand = 'python3'\nargs = ['rule.py']\ndeclarations = ['/app::value']\n").unwrap();
+    fs::write(package.0.join("rule.py"), r"import json, sys
+decl, = json.load(sys.stdin)['declarations']
+json.dump({'format': 1, 'generated_sources': [], 'diagnostics':
+    [] if decl['signature']['result'] == 'int' else [{'message':'expected int', 'declaration':decl['origin']}]}, sys.stdout)
+").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .arg("fixture-session")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    for (kind, value, ok) in [
+        ("string", "'bad'", false),
+        ("int", "0", true),
+        ("string", "'again'", false),
+    ] {
+        package.source(&format!("namespace app\nfunction value {kind};\n    return {value}\nfunction main;\n    return\n"));
+        writeln!(input, "{}", package.0.display()).unwrap();
+        input.flush().unwrap();
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        let row: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(row["ok"], ok, "{row}");
+        if !ok {
+            let diag = &row["diagnostics"][0];
+            assert_eq!(diag["code"], "S2061", "{row}");
+            assert_eq!(diag["line"], 2, "{row}");
+            assert!(diag["message"].as_str().unwrap().contains("expected int"));
+        }
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}
 impl Drop for Package {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);

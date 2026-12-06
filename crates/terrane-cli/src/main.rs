@@ -3,6 +3,7 @@ mod census_command;
 mod debug_command;
 mod development_fingerprint;
 mod development_provenance;
+mod fixture_session;
 mod profile_command;
 mod reference_snapshot;
 mod test_command;
@@ -30,29 +31,41 @@ impl From<terrane_compiler::native_build::NativeBuildError> for CliFailure {
 struct CliFailure {
     code: u8,
     message: String,
+    diagnostics: Vec<fixture_session::ReportedDiagnostic>,
 }
 
 impl CliFailure {
-    fn usage() -> Self {
+    fn text(code: u8, message: String) -> Self {
         Self {
-            code: 2,
-            message: usage(),
+            code,
+            message,
+            diagnostics: Vec::new(),
         }
     }
 
+    fn usage() -> Self {
+        Self::text(2, usage())
+    }
+
     fn usage_with(message: impl AsRef<str>) -> Self {
-        Self {
-            code: 2,
-            message: format!("error: {}\n\n{}", message.as_ref(), usage()),
-        }
+        Self::text(2, format!("error: {}\n\n{}", message.as_ref(), usage()))
     }
 
     fn diagnostic(path: PathBuf, code: &'static str, message: String, exit_code: u8) -> Self {
         let source = terrane_compiler::SourceFile::new(0, path, String::new());
         let diagnostic = terrane_compiler::Diagnostic::unlocated_error(code, message);
+        Self::located(&source, &diagnostic, exit_code)
+    }
+
+    fn located(
+        source: &terrane_compiler::SourceFile,
+        diagnostic: &terrane_compiler::Diagnostic,
+        code: u8,
+    ) -> Self {
         Self {
-            code: exit_code,
-            message: diagnostic.render(&source),
+            code,
+            message: diagnostic.render(source),
+            diagnostics: vec![fixture_session::ReportedDiagnostic::new(source, diagnostic)],
         }
     }
 
@@ -68,7 +81,31 @@ impl CliFailure {
                 .iter()
                 .map(|diagnostic| diagnostic.render(&failure.source))
                 .collect(),
+            diagnostics: failure
+                .diagnostics
+                .iter()
+                .map(|diagnostic| {
+                    fixture_session::ReportedDiagnostic::new(&failure.source, diagnostic)
+                })
+                .collect(),
         }
+    }
+
+    fn package_load(errors: Vec<terrane_compiler::PackageLoadError>) -> Self {
+        let mut failure = Self::text(3, String::new());
+        failure.diagnostics.reserve(errors.len());
+        for error in errors {
+            failure
+                .message
+                .push_str(&error.diagnostic.render(&error.source));
+            failure
+                .diagnostics
+                .push(fixture_session::ReportedDiagnostic::new(
+                    &error.source,
+                    &error.diagnostic,
+                ));
+        }
+        failure
     }
 
     fn rust_artifact(error: terrane_compiler::RustArtifactError) -> Self {
@@ -85,16 +122,14 @@ impl CliFailure {
     }
 
     fn package(message: impl AsRef<str>) -> Self {
-        Self {
-            code: 3,
-            message: format!("error: {}\n", message.as_ref()),
-        }
+        Self::text(3, format!("error: {}\n", message.as_ref()))
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CliCommand {
     Check,
+    FixtureSession,
     Rust,
     Build,
     Fetch,
@@ -120,6 +155,7 @@ impl CliCommand {
     fn parse(argument: &OsString) -> Option<Self> {
         match argument.to_str()? {
             "check" => Some(Self::Check),
+            "fixture-session" => Some(Self::FixtureSession),
             "rust" => Some(Self::Rust),
             "build" => Some(Self::Build),
             "fetch" => Some(Self::Fetch),
@@ -181,10 +217,6 @@ fn implicit_run_arguments(arguments: &[OsString]) -> Option<Vec<OsString>> {
     Some(normalized)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the shared CLI pipeline keeps command phase ordering explicit"
-)]
 fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     let normalized = implicit_run_arguments(arguments);
     let arguments = normalized.as_deref().unwrap_or(arguments);
@@ -217,6 +249,7 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         CliCommand::Query => return run_query(arguments),
         CliCommand::Format => return run_format(arguments),
         CliCommand::Package => return run_package(arguments),
+        CliCommand::FixtureSession => return fixture_session::run(&arguments[1..]),
         CliCommand::Fetch => return run_fetch(&arguments[1..]),
         CliCommand::ProjectionCensus => return census_command::run(arguments),
         CliCommand::Test => return test_command::run_tests(arguments),
@@ -266,6 +299,39 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     } else {
         parse_input(arguments, command)?
     };
+    run_package_command(
+        arguments,
+        command,
+        parsed,
+        profile_options.as_ref(),
+        view_package,
+        None,
+    )
+}
+
+fn load_package(input_path: &Path) -> Result<terrane_compiler::Package, CliFailure> {
+    if input_path.is_dir() || input_path.extension().is_some_and(|ext| ext == "toml") {
+        terrane_compiler::Package::load(input_path).map_err(CliFailure::package_load)
+    } else {
+        let text = fs::read_to_string(input_path).map_err(|error| {
+            CliFailure::diagnostic(input_path.to_path_buf(), "S0000", error.to_string(), 3)
+        })?;
+        Ok(terrane_compiler::Package::implicit(input_path, text))
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared CLI pipeline keeps package command phase ordering explicit"
+)]
+fn run_package_command(
+    arguments: &[OsString],
+    command: CliCommand,
+    parsed: ParsedInput,
+    profile_options: Option<&profile_command::RecordOptions>,
+    view_package: Option<terrane_compiler::Package>,
+    mut probe: Option<&mut fixture_session::Probe>,
+) -> Result<ExitCode, CliFailure> {
     let ParsedInput {
         input_path,
         output_path,
@@ -279,26 +345,16 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     } = parsed;
     let mut progress =
         (command == CliCommand::Build).then(|| build_progress::BuildProgress::new(&input_path));
-    let source_input = !input_path.is_dir()
-        && input_path
-            .extension()
-            .is_none_or(|extension| extension != "toml");
+    let view_build =
+        command == CliCommand::Debug && arguments.get(1).is_some_and(|arg| arg == "--view-build");
     let package = if let Some(package) = view_package {
         package
-    } else if source_input {
-        let source_text = fs::read_to_string(&input_path).map_err(|error| {
-            CliFailure::diagnostic(input_path.clone(), "S0000", error.to_string(), 3)
-        })?;
-        terrane_compiler::Package::implicit(&input_path, source_text)
     } else {
-        terrane_compiler::Package::load(&input_path).map_err(|errors| CliFailure {
-            code: 3,
-            message: errors
-                .into_iter()
-                .map(|error| error.diagnostic.render(&error.source))
-                .collect(),
-        })?
+        load_package(&input_path)?
     };
+    if let Some(probe) = &mut probe {
+        probe.package_loaded();
+    }
     if let Some(progress) = &mut progress {
         progress.identify(&package.identity);
     }
@@ -358,7 +414,13 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         Ok(compilation) => compilation,
         Err(failure) => return Err(CliFailure::compilation(failure)),
     };
-    emit_warnings(&compilation);
+    if let Some(probe) = probe {
+        for (source, warning) in compilation_warnings(&compilation) {
+            probe.warning(source, warning);
+        }
+    } else {
+        emit_warnings(&compilation);
+    }
     if command == CliCommand::Rust && output_path.is_none() {
         print_rust(&compilation);
         return Ok(ExitCode::SUCCESS);
@@ -463,9 +525,8 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     }
     let executable = artifact;
     if command == CliCommand::Profile {
-        let options = profile_options
-            .as_ref()
-            .expect("profile record options were parsed before compilation");
+        let options =
+            profile_options.expect("profile record options were parsed before compilation");
         let debug = compilation
             .debug_information(rust_entrypoint)
             .map_err(CliFailure::rust_artifact)?
@@ -527,24 +588,7 @@ fn run_declaration_interface(arguments: &[OsString]) -> Result<ExitCode, CliFail
         ));
     }
     let input = PathBuf::from(&arguments[1]);
-    let package = if input.is_dir()
-        || input
-            .extension()
-            .is_some_and(|extension| extension == "toml")
-    {
-        terrane_compiler::Package::load(&input).map_err(|errors| CliFailure {
-            code: 3,
-            message: errors
-                .into_iter()
-                .map(|error| error.diagnostic.render(&error.source))
-                .collect(),
-        })?
-    } else {
-        let source = fs::read_to_string(&input).map_err(|error| {
-            CliFailure::diagnostic(input.clone(), "S0000", error.to_string(), 3)
-        })?;
-        terrane_compiler::Package::implicit(&input, source)
-    };
+    let package = load_package(&input)?;
     let interface = terrane_compiler::with_compilation_cache(|| {
         terrane_compiler::declaration_interface(&package)
     })
@@ -619,7 +663,7 @@ fn rust_build_identity(
     })
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Default, Eq, PartialEq)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent command-line switches retain their named parsed states"
@@ -717,8 +761,10 @@ fn parse_input(arguments: &[OsString], command: CliCommand) -> Result<ParsedInpu
     })
 }
 
-fn emit_warnings(compilation: &terrane_compiler::Compilation) {
-    for warning in &compilation.warnings {
+fn compilation_warnings(
+    compilation: &terrane_compiler::Compilation,
+) -> impl Iterator<Item = (&terrane_compiler::SourceFile, &terrane_compiler::Diagnostic)> {
+    compilation.warnings.iter().map(|warning| {
         let source = warning
             .primary
             .and_then(|span| {
@@ -728,6 +774,12 @@ fn emit_warnings(compilation: &terrane_compiler::Compilation) {
                     .find(|source| source.id() == span.file)
             })
             .unwrap_or(&compilation.source);
+        (source, warning)
+    })
+}
+
+fn emit_warnings(compilation: &terrane_compiler::Compilation) {
+    for (source, warning) in compilation_warnings(compilation) {
         eprint!("{}", warning.render(source));
     }
 }
@@ -1214,13 +1266,12 @@ fn run_cargo(
                 "generated Rust failed backend validation",
                 association.source,
             );
-            return Err(CliFailure {
-                code: 5,
-                message: format!(
-                    "{}note: raw rustc diagnostic:\n{raw}",
-                    diagnostic.render(source)
-                ),
-            });
+            let mut failure = CliFailure::located(source, &diagnostic, 5);
+            let note = format!("note: raw rustc diagnostic:\n{raw}");
+            failure.message.push_str(&note);
+            failure.diagnostics[0].message.push('\n');
+            failure.diagnostics[0].message.push_str(&note);
+            return Err(failure);
         }
         return Err(CliFailure::backend(format!(
             "Cargo {command} failed\nnote: raw rustc diagnostic:\n{raw}"
@@ -1542,24 +1593,7 @@ fn run_format(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         return Err(CliFailure::usage());
     }
     let requested = PathBuf::from(&arguments[index]);
-    let package = if requested.is_dir()
-        || requested
-            .extension()
-            .is_some_and(|extension| extension == "toml")
-    {
-        terrane_compiler::Package::load(&requested).map_err(|errors| CliFailure {
-            code: 3,
-            message: errors
-                .into_iter()
-                .map(|error| error.diagnostic.render(&error.source))
-                .collect(),
-        })?
-    } else {
-        let text = fs::read_to_string(&requested).map_err(|error| {
-            CliFailure::diagnostic(requested.clone(), "S0000", error.to_string(), 3)
-        })?;
-        terrane_compiler::Package::implicit(&requested, text)
-    };
+    let package = load_package(&requested)?;
     let sources = package
         .units
         .iter()
@@ -1970,16 +2004,11 @@ fn run_fetch(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     match arguments {
         [help] if help == "--help" || help == "-h" => print!("{USAGE}"),
         [path] if !path.as_encoded_bytes().starts_with(b"-") => {
-            terrane_compiler::Package::fetch(Path::new(path)).map_err(|message| CliFailure {
-                code: 3,
-                message: format!("{}\n", message.trim_end()),
-            })?;
+            terrane_compiler::Package::fetch(Path::new(path))
+                .map_err(|message| CliFailure::text(3, format!("{}\n", message.trim_end())))?;
         }
         _ => {
-            return Err(CliFailure {
-                code: 2,
-                message: USAGE.to_owned(),
-            });
+            return Err(CliFailure::text(2, USAGE.to_owned()));
         }
     }
     Ok(ExitCode::SUCCESS)

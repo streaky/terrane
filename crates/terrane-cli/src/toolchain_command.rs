@@ -34,10 +34,7 @@ pub(super) fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         [action] if action == "check" => false,
         [action] if action == "install" => true,
         _ => {
-            return Err(CliFailure {
-                code: 2,
-                message: USAGE.to_owned(),
-            });
+            return Err(CliFailure::text(2, USAGE.to_owned()));
         }
     };
 
@@ -223,8 +220,5 @@ fn spawn_failure(args: &[&str], error: &io::Error) -> CliFailure {
 }
 
 fn failure(message: impl std::fmt::Display) -> CliFailure {
-    CliFailure {
-        code: 4,
-        message: format!("error: {message}\n"),
-    }
+    CliFailure::text(4, format!("error: {message}\n"))
 }

@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{Read as _, Write as _};
 use std::process::{Command, Stdio};
 
+use crate::compilation_progress::Timing;
 use crate::package::{ConsumerConfig, ConsumerSelection};
 use crate::semantics::DeclarationMetadata;
 use crate::{Package, SourceFile, SourceRole, source::Span};
@@ -173,6 +174,7 @@ fn run(
     let mut manifests = Manifests::new();
     let mut generated_identities = std::collections::BTreeSet::new();
     for config in &package.consumer_configs {
+        let request = Timing::start("consumer_request", &package.identity, Some(&config.name));
         let tool = resolve_consumer_tool(package, config, fallback)?;
         let selection = tool.selection();
         let (selected, external_sources) =
@@ -198,6 +200,7 @@ fn run(
             Some(&mut preparation),
             input_limit,
         )?;
+        request.finish("ok");
         let progress =
             crate::compilation_progress::start("preparing declaration consumer", &config.name);
         let response = execute_consumer(package, config, &executable, &input, fallback)?;
@@ -424,6 +427,7 @@ fn execute_consumer(
     input: &[u8],
     fallback: Span,
 ) -> Result<ConsumerOutput, crate::CompilationFailure> {
+    let mut timing = Timing::start("consumer_generator", &package.identity, Some(&config.name));
     let output = Command::new(executable)
         .args(consumer_arguments(config))
         .current_dir(&package.root)
@@ -442,6 +446,7 @@ fn execute_consumer(
             )
         })?
         .wait_with_input(input, config, package, fallback)?;
+    timing.stop();
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let detail = stderr.trim();
@@ -475,6 +480,11 @@ fn execute_consumer(
             ),
         ));
     }
+    timing.finish(if response.diagnostics.is_empty() {
+        "ok"
+    } else {
+        "rejected"
+    });
     Ok(response)
 }
 fn prepare_declarations<'a>(

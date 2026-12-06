@@ -2,10 +2,15 @@
 //!
 //! Reporting is scoped to the calling thread so library and language-server callers stay
 //! silent, including after a reported compilation returns an error or unwinds.
+//!
+//! `TERRANE_COMPILER_TIMINGS=1` independently emits selected phase timings as JSON
+//! records prefixed with `terrane-timing ` on stderr.
 
 use std::cell::Cell;
 use std::fmt::Display;
-use std::time::Instant;
+use std::io::Write as _;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 thread_local! {
     static REPORTING: Cell<bool> = const { Cell::new(false) };
@@ -79,6 +84,75 @@ impl<T: Display> Stage<T> {
                 self.name,
                 started.elapsed().as_secs_f64()
             );
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct TimingRecord<'a> {
+    phase: &'static str,
+    package: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consumer: Option<&'a str>,
+    outcome: &'static str,
+    elapsed_ns: u128,
+}
+
+pub(crate) struct Timing<'a> {
+    phase: &'static str,
+    package: &'a str,
+    consumer: Option<&'a str>,
+    started: Option<Instant>,
+    elapsed: Option<Duration>,
+    outcome: &'static str,
+}
+
+impl<'a> Timing<'a> {
+    pub(crate) fn start(phase: &'static str, package: &'a str, consumer: Option<&'a str>) -> Self {
+        static ENABLED: LazyLock<bool> = LazyLock::new(|| {
+            std::env::var_os("TERRANE_COMPILER_TIMINGS").is_some_and(|value| value == "1")
+        });
+        Self {
+            phase,
+            package,
+            consumer,
+            started: (*ENABLED).then(Instant::now),
+            elapsed: None,
+            outcome: "error",
+        }
+    }
+
+    /// Stop measuring now, but allow the caller to classify the result afterward.
+    pub(crate) fn stop(&mut self) {
+        self.elapsed = self.started.take().map(|started| started.elapsed());
+    }
+
+    pub(crate) fn finish(mut self, outcome: &'static str) {
+        self.outcome = outcome;
+    }
+}
+
+impl Drop for Timing<'_> {
+    fn drop(&mut self) {
+        let Some(elapsed) = self
+            .elapsed
+            .or_else(|| self.started.map(|started| started.elapsed()))
+        else {
+            return;
+        };
+        let record = TimingRecord {
+            phase: self.phase,
+            package: self.package,
+            consumer: self.consumer,
+            outcome: self.outcome,
+            elapsed_ns: elapsed.as_nanos(),
+        };
+        // Timing is diagnostic-only: a closed stderr must not change the result.
+        let mut stderr = std::io::stderr().lock();
+        if stderr.write_all(b"terrane-timing ").is_ok()
+            && serde_json::to_writer(&mut stderr, &record).is_ok()
+        {
+            let _ = stderr.write_all(b"\n");
         }
     }
 }
