@@ -85,10 +85,11 @@ impl fmt::Display for FailureMessage {
             }
             Self::Native(diagnostics) => {
                 for diagnostic in diagnostics {
-                    write!(formatter, "{}: ", diagnostic.path.display())?;
+                    write!(formatter, "{}:", diagnostic.path.display())?;
                     if let Some((line, column)) = diagnostic.location {
-                        write!(formatter, "{line}:{column}: ")?;
+                        write!(formatter, "{line}:{column}:")?;
                     }
+                    formatter.write_str(" ")?;
                     formatter.write_str(diagnostic.severity_name())?;
                     if let Some(code) = &diagnostic.code {
                         write!(formatter, "[{code}]")?;
@@ -233,4 +234,70 @@ pub(super) fn primary_native_spans(message: &Value) -> impl Iterator<Item = &Val
         .into_iter()
         .flatten()
         .filter(|span| span["is_primary"] == true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Native reports can already have a location and may not have a code. Compare
+    // the overlapping formats without adding a compiler API or allocating a
+    // compiler diagnostic just to render a CLI failure.
+    #[test]
+    fn unlocated_cli_error_matches_compiler_rendering() {
+        let source = SourceFile::new(0, PathBuf::from("input.trn"), String::new());
+        let compiler = Diagnostic::unlocated_error("S9001", "build failed");
+        let cli = FailureMessage::Diagnostic {
+            path: source.path().to_owned(),
+            code: "S9001",
+            message: "build failed".to_owned(),
+        };
+
+        assert_eq!(cli.into_text(), compiler.render(&source));
+    }
+
+    #[test]
+    fn native_diagnostics_match_compiler_rendering() {
+        let source = SourceFile::new(0, PathBuf::from("input.trn"), "first\nsecond".to_owned());
+        let span = Span::new(0, 7, 8);
+        let warning = ReportedDiagnostic::native(
+            &serde_json::json!({
+                "level": "warning",
+                "code": { "code": "unused_variables" },
+                "message": "unused variable",
+                "children": [{ "level": "help", "message": "remove the binding" }],
+            }),
+            Some((&source, span)),
+        )
+        .unwrap();
+        let compiler_warning = Diagnostic::warning("unused_variables", "unused variable", span)
+            .with_help("remove the binding");
+
+        let generated = SourceFile::new(0, PathBuf::from("<generated Rust>"), String::new());
+        let error = ReportedDiagnostic::native(
+            &serde_json::json!({ "level": "error", "message": "build failed" }),
+            None,
+        )
+        .unwrap();
+        let compiler_error = Diagnostic::unlocated_error("S9002", "build failed");
+
+        assert_eq!(
+            FailureMessage::Native(vec![warning, error]).into_text(),
+            compiler_warning.render(&source) + &compiler_error.render(&generated),
+        );
+    }
+
+    #[test]
+    fn native_warning_without_code_omits_brackets() {
+        let warning = ReportedDiagnostic::native(
+            &serde_json::json!({ "level": "warning", "message": "unused variable" }),
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(
+            FailureMessage::Native(vec![warning]).into_text(),
+            "<generated Rust>: warning: unused variable\n",
+        );
+    }
 }

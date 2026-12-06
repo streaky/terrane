@@ -306,8 +306,7 @@ fn implicit_source_does_not_reconcile_manifest_consumer_outputs() {
     assert!(!generated_dir.exists());
 }
 
-#[test]
-fn batch_reports_native_macro_rejection_and_continues() {
+fn native_macro_rejection_fixture() -> TempPackage {
     let serial = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     // Contained native Cargo commands hide /tmp outside their bound workspaces.
     let package = TempPackage(
@@ -332,6 +331,12 @@ fn batch_reports_native_macro_rejection_and_continues() {
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(fixture.join(relative), destination).unwrap();
     }
+    package
+}
+
+#[test]
+fn batch_reports_native_macro_rejection_and_continues() {
+    let package = native_macro_rejection_fixture();
     let source = package.0.join("src/main.trn");
     let text = fs::read_to_string(&source).unwrap();
     fs::write(
@@ -339,10 +344,32 @@ fn batch_reports_native_macro_rejection_and_continues() {
         format!("{text}\nfunction check-warning bool;\n    _used = true\n    return _used\n"),
     )
     .unwrap();
+    let rejected = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .arg("check")
+        .arg(&package.0)
+        .current_dir(&package.0)
+        .output()
+        .unwrap();
+    let diagnostic = String::from_utf8_lossy(&rejected.stderr);
+    assert_eq!(rejected.status.code(), Some(5), "{diagnostic}");
+    assert!(diagnostic.contains("error[S9003]"), "{diagnostic}");
+    assert!(diagnostic.contains("invalid format string"), "{diagnostic}");
+
+    let valid_paths = ["first/main.trn", "last/main.trn"].map(Path::new);
+    for input in valid_paths {
+        let path = package.0.join(input);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "namespace app\nfunction main;\n    return\n").unwrap();
+    }
+    let paths = [
+        valid_paths[0],
+        &package.0,
+        valid_paths[1],
+        Path::new("missing.trn"),
+    ];
     let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
         .args(["check", "--batch"])
-        .arg(&package.0)
-        .arg("missing.trn")
+        .args(paths)
         .current_dir(&package.0)
         .output()
         .unwrap();
@@ -352,12 +379,13 @@ fn batch_reports_native_macro_rejection_and_continues() {
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(rows.len(), 2, "{stdout}");
-    assert_eq!(rows[0]["path"].as_str(), package.0.to_str(), "{stdout}");
-    assert_eq!(rows[0]["ok"], false, "{stdout}");
-    assert_eq!(rows[1]["path"], "missing.trn", "{stdout}");
-    assert_eq!(rows[1]["diagnostics"][0]["code"], "S0000", "{stdout}");
-    let diagnostics = rows[0]["diagnostics"].as_array().unwrap();
+    assert_eq!(rows.len(), paths.len(), "{stdout}");
+    for ((row, path), ok) in rows.iter().zip(paths).zip([true, false, true, false]) {
+        assert_eq!(row["path"].as_str(), path.to_str(), "{row}");
+        assert_eq!(row["ok"], ok, "{row}");
+    }
+    assert_eq!(rows[3]["diagnostics"][0]["code"], "S0000", "{stdout}");
+    let diagnostics = rows[1]["diagnostics"].as_array().unwrap();
     assert!(
         diagnostics.iter().any(|diagnostic| {
             diagnostic["severity"] == "warning" && diagnostic["code"] == "W4006"
@@ -380,6 +408,14 @@ fn batch_reports_native_macro_rejection_and_continues() {
         "{stdout}"
     );
     assert!(native["line"].as_u64().is_some_and(|line| line > 0));
+
+    let valid_batch = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .args(["check", "--batch"])
+        .args(valid_paths)
+        .current_dir(&package.0)
+        .output()
+        .unwrap();
+    assert!(valid_batch.status.success(), "{valid_batch:?}");
 
     let valid = text.replace("broken {", "valid {}");
     fs::write(source, valid).unwrap();
