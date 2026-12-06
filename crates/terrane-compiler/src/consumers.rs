@@ -1,10 +1,16 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::process::{Command, Stdio};
 
+use crate::package::{ConsumerConfig, ConsumerSelection};
+use crate::semantics::DeclarationMetadata;
 use crate::{Package, SourceFile, SourceRole, source::Span};
 
+mod graph;
+#[cfg(test)]
+mod graph_tests;
 mod reuse;
 
 const MAX_OUTPUT: usize = 16 * 1024 * 1024;
@@ -14,7 +20,7 @@ const PROTOCOL_FORMAT: u32 = 1;
 type Manifests = BTreeMap<String, Vec<u8>>;
 type SourceBodies = Vec<(String, String)>;
 
-type DeclarationMap = std::collections::BTreeMap<String, crate::semantics::DeclarationMetadata>;
+type SelectedRecords<'a> = Vec<Cow<'a, DeclarationMetadata>>;
 type ExternalSources = std::collections::BTreeMap<u32, (std::path::PathBuf, usize)>;
 
 #[derive(Clone, Copy)]
@@ -27,7 +33,9 @@ pub(crate) struct PreparationContext {
 struct ConsumerInput<'a> {
     format: u32,
     package: &'a str,
-    declarations: &'a [&'a crate::semantics::DeclarationMetadata],
+    declarations: &'a [Cow<'a, DeclarationMetadata>],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    roots: Option<&'a [String]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     preparation: Option<&'a ConsumerPreparation>,
 }
@@ -175,9 +183,11 @@ fn run(
                 ),
             ));
         }
-        let (available, external_sources) =
-            prepare_declarations(package, declarations, config, fallback)?;
-        let executable = crate::consumer_tools::executable_for(package, config)?;
+        let tool = crate::consumer_tools::resolve(package, config)?;
+        let selection = tool.selection();
+        let (selected, external_sources) =
+            prepare_declarations(package, declarations, config, selection, fallback)?;
+        let executable = tool.executable_for(package)?;
         let mut preparation = preparation_context(package, config, &executable, context)?;
         let tool_key = reuse::tool_key(
             &preparation.tool_identity,
@@ -193,8 +203,8 @@ fn run(
         let input = consumer_input(
             package,
             config,
-            &available,
-            fallback,
+            &selected,
+            selection,
             Some(&mut preparation),
             input_limit,
         )?;
@@ -263,38 +273,12 @@ fn run(
 fn consumer_input(
     package: &Package,
     config: &crate::package::ConsumerConfig,
-    available: &std::collections::BTreeMap<String, crate::semantics::DeclarationMetadata>,
-    fallback: Span,
+    declarations: &[Cow<'_, DeclarationMetadata>],
+    selection: ConsumerSelection,
     preparation: Option<&mut ConsumerPreparation>,
     input_limit: usize,
 ) -> Result<Vec<u8>, crate::CompilationFailure> {
-    let mut selected = std::collections::BTreeSet::new();
-    let declarations = config
-        .declarations
-        .iter()
-        .map(|identity| {
-            if !selected.insert(identity) {
-                return Err(failure(
-                    package,
-                    fallback,
-                    format!(
-                        "consumer `{}` repeats declaration selector `{identity}`",
-                        config.name
-                    ),
-                ));
-            }
-            available.get(identity).ok_or_else(|| {
-                failure(
-                    package,
-                    fallback,
-                    format!(
-                        "consumer `{}` selects unknown canonical declaration identity `{identity}`",
-                        config.name
-                    ),
-                )
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let fallback = fallback_span(package);
     let serialize = |preparation: Option<&ConsumerPreparation>| {
         let mut output = reuse::LimitedBytes::new(input_limit);
         serde_json::to_writer(
@@ -302,7 +286,9 @@ fn consumer_input(
             &ConsumerInput {
                 format: PROTOCOL_FORMAT,
                 package: &package.identity,
-                declarations: &declarations,
+                declarations,
+                roots: (selection == ConsumerSelection::ClassGraph)
+                    .then_some(config.declarations.as_slice()),
                 preparation,
             },
         )?;
@@ -482,75 +468,146 @@ fn execute_consumer(
     }
     Ok(response)
 }
-fn prepare_declarations(
+fn prepare_declarations<'a>(
     package: &Package,
-    declarations: &[crate::semantics::DeclarationMetadata],
-    config: &crate::package::ConsumerConfig,
+    declarations: &'a [DeclarationMetadata],
+    config: &ConsumerConfig,
+    selection: ConsumerSelection,
     fallback: Span,
-) -> Result<(DeclarationMap, ExternalSources), crate::CompilationFailure> {
-    let mut available = std::collections::BTreeMap::new();
-    let selected: std::collections::BTreeSet<_> =
-        config.declarations.iter().map(String::as_str).collect();
-    let mut external_sources =
-        std::collections::BTreeMap::<u32, (std::path::PathBuf, usize)>::new();
-    let mut next_external_file = u32::MAX;
-    for declaration in declarations {
-        if !selected.contains(declaration.identity.as_str()) {
-            continue;
-        }
-        if available
-            .insert(declaration.identity.clone(), declaration.clone())
-            .is_some()
-        {
-            return Err(failure(
-                package,
-                fallback,
-                format!(
-                    "consumer `{}` sees duplicate canonical declaration identity `{}` in semantic metadata",
-                    config.name, declaration.identity
-                ),
-            ));
+) -> Result<(SelectedRecords<'a>, ExternalSources), crate::CompilationFailure> {
+    let issue = |message| {
+        failure(
+            package,
+            fallback,
+            format!("consumer `{}` {message}", config.name),
+        )
+    };
+    let mut roots = std::collections::BTreeSet::new();
+    for identity in &config.declarations {
+        if !roots.insert(identity.as_str()) {
+            return Err(issue(format!("repeats declaration selector `{identity}`")));
         }
     }
-    for interface_path in &config.interfaces {
-        merge_interface_metadata(
-            InterfaceMerge {
+    let mut external_sources = ExternalSources::new();
+    let mut next_external_file = u32::MAX;
+    let interfaces = config
+        .interfaces
+        .iter()
+        .map(|path| {
+            load_interface(
                 package,
                 config,
                 fallback,
-                selected: &selected,
-                available: &mut available,
-                external_sources: &mut external_sources,
-                next_external_file: &mut next_external_file,
-            },
-            interface_path,
-        )?;
+                path,
+                &mut external_sources,
+                &mut next_external_file,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let groups = std::iter::once(declarations).chain(
+        interfaces
+            .iter()
+            .map(|interface| interface.declarations.as_slice()),
+    );
+    let selected = match selection {
+        ConsumerSelection::ClassGraph => {
+            graph::select(package, groups, &config.declarations, &roots)
+        }
+        ConsumerSelection::Exact => select_exact(groups, &config.declarations, &roots),
     }
-    Ok((available, external_sources))
+    .map_err(issue)?;
+    let records = selected
+        .into_iter()
+        .map(|(group, index)| {
+            let record = if group == 0 {
+                &declarations[index]
+            } else {
+                &interfaces[group - 1].declarations[index]
+            };
+            let class_graph = selection == ConsumerSelection::ClassGraph;
+            let external_field = |field: &serde_json::Value| {
+                graph::field_origin(field)
+                    .is_some_and(|(file, _, _)| package.library_source_ids.contains(&file))
+            };
+            if group != 0 {
+                let interface = &interfaces[group - 1];
+                let mut record = record.clone();
+                if class_graph {
+                    record.narrow_exported_fields();
+                }
+                rebase_declaration(record, &interface.remap, &mut external_sources)
+                    .map(Cow::Owned)
+                    .map_err(|message| {
+                        issue(format!(
+                            "has invalid source references in declaration interface `{}`: {message}",
+                            interface.path.display()
+                        ))
+                    })
+            } else if class_graph && package.library_source_ids.contains(&record.span.file) {
+                let mut record = record.clone();
+                record.narrow_exported_fields();
+                Ok(Cow::Owned(record))
+            } else if class_graph && record.fields.iter().any(external_field) {
+                let mut record = record.clone();
+                record.fields.retain_mut(|field| {
+                    !external_field(field) || DeclarationMetadata::narrow_exported_field(field)
+                });
+                Ok(Cow::Owned(record))
+            } else {
+                Ok(Cow::Borrowed(&declarations[index]))
+            }
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((records, external_sources))
 }
-#[derive(Debug)]
-struct InterfaceMerge<'a> {
-    package: &'a Package,
-    config: &'a crate::package::ConsumerConfig,
+
+type Selection = (usize, usize);
+
+fn select_exact<'a>(
+    groups: impl Iterator<Item = &'a [DeclarationMetadata]>,
+    ordered_roots: &[String],
+    roots: &std::collections::BTreeSet<&str>,
+) -> Result<Vec<Selection>, String> {
+    let mut available = BTreeMap::new();
+    for (group, records) in groups.enumerate() {
+        for (index, record) in records.iter().enumerate() {
+            let identity = record.identity.as_str();
+            if roots.contains(identity) && available.insert(identity, (group, index)).is_some() {
+                let scope = if group == 0 {
+                    "in semantic metadata"
+                } else {
+                    "across package/interface metadata"
+                };
+                return Err(format!(
+                    "sees duplicate canonical declaration identity `{identity}` {scope}"
+                ));
+            }
+        }
+    }
+    ordered_roots
+        .iter()
+        .map(|identity| {
+            available.get(identity.as_str()).copied().ok_or_else(|| {
+                format!("selects unknown canonical declaration identity `{identity}`")
+            })
+        })
+        .collect()
+}
+
+struct LoadedInterface {
+    path: std::path::PathBuf,
+    declarations: Vec<DeclarationMetadata>,
+    remap: BTreeMap<u32, u32>,
+}
+
+fn load_interface(
+    package: &Package,
+    config: &ConsumerConfig,
     fallback: Span,
-    selected: &'a std::collections::BTreeSet<&'a str>,
-    available: &'a mut std::collections::BTreeMap<String, crate::semantics::DeclarationMetadata>,
-    external_sources: &'a mut std::collections::BTreeMap<u32, (std::path::PathBuf, usize)>,
-    next_external_file: &'a mut u32,
-}
-fn merge_interface_metadata(
-    context: InterfaceMerge<'_>,
     interface_path: &std::path::Path,
-) -> Result<(), crate::CompilationFailure> {
-    let InterfaceMerge {
-        package,
-        config,
-        fallback,
-        selected,
-        available,
-        external_sources,
-        next_external_file,
-    } = context;
+    external_sources: &mut ExternalSources,
+    next_external_file: &mut u32,
+) -> Result<LoadedInterface, crate::CompilationFailure> {
     let path = package.root.join(interface_path);
     let bytes = read_interface_bytes(&path).map_err(|error| {
         failure(
@@ -608,37 +665,11 @@ fn merge_interface_metadata(
         remap.insert(*file, id);
         external_sources.insert(id, (std::path::PathBuf::from(source_path), 0));
     }
-    for declaration in interface.declarations {
-        if !selected.contains(declaration.identity.as_str()) {
-            continue;
-        }
-        let declaration = rebase_declaration(declaration, &remap, external_sources)
-            .map_err(|message| {
-                failure(
-                    package,
-                    fallback,
-                    format!(
-                        "consumer `{}` has invalid source references in declaration interface `{}`: {message}",
-                        config.name,
-                        path.display()
-                    ),
-                )
-            })?;
-        if available
-            .insert(declaration.identity.clone(), declaration.clone())
-            .is_some()
-        {
-            return Err(failure(
-                package,
-                fallback,
-                format!(
-                    "consumer `{}` sees duplicate canonical declaration identity `{}` across package/interface metadata",
-                    config.name, declaration.identity
-                ),
-            ));
-        }
-    }
-    Ok(())
+    Ok(LoadedInterface {
+        path,
+        declarations: interface.declarations,
+        remap,
+    })
 }
 trait WaitWithInput {
     fn wait_with_input(
@@ -1251,7 +1282,7 @@ mod tests {
     use super::*;
     use sha2::Digest as _;
 
-    fn temporary_package() -> (Package, std::path::PathBuf) {
+    pub(super) fn temporary_package() -> (Package, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!(
             "terrane-consumer-test-{}-{}",
             std::process::id(),
@@ -1292,15 +1323,20 @@ mod tests {
             declarations: vec!["/consumer-selection::main".to_owned()],
             interfaces: Vec::new(),
         };
-        let (available, _) =
-            prepare_declarations(&package, &declarations, &config, fallback_span(&package))
-                .expect("unselected identity collisions do not enter the request");
+        let (available, _) = prepare_declarations(
+            &package,
+            &declarations,
+            &config,
+            ConsumerSelection::Exact,
+            fallback_span(&package),
+        )
+        .expect("unselected identity collisions do not enter the request");
         let request: serde_json::Value = serde_json::from_slice(
             &consumer_input(
                 &package,
                 &config,
                 &available,
-                fallback_span(&package),
+                ConsumerSelection::Exact,
                 None,
                 MAX_INPUT,
             )
@@ -1318,8 +1354,14 @@ mod tests {
         );
 
         config.declarations = vec!["/consumer-selection::clock::seconds".to_owned()];
-        let error = prepare_declarations(&package, &declarations, &config, fallback_span(&package))
-            .expect_err("selected ambiguous identities remain errors");
+        let error = prepare_declarations(
+            &package,
+            &declarations,
+            &config,
+            ConsumerSelection::Exact,
+            fallback_span(&package),
+        )
+        .expect_err("selected ambiguous identities remain errors");
         assert_eq!(error.diagnostics[0].code.as_ref(), "S2060");
         assert!(
             error.diagnostics[0]

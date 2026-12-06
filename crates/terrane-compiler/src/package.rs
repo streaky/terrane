@@ -255,11 +255,27 @@ pub struct Package {
     pub authored_rust_modules: Vec<AuthoredRustModule>,
     pub terrane_dependencies: Vec<TerraneDependency>,
     pub consumer_configs: Vec<ConsumerConfig>,
-    pub consumer_tools: BTreeMap<String, PathBuf>,
+    pub consumer_tools: BTreeMap<String, ConsumerToolExport>,
     pub dependency_roots: BTreeMap<String, PathBuf>,
     pub dependency_manifests: Vec<PathBuf>,
     pub library_source_ids: BTreeSet<u32>,
 }
+
+/// The declaration metadata a consumer tool requests for configured identities.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConsumerSelection {
+    Exact,
+    ClassGraph,
+}
+
+/// A tool package's manifest path, relative to the exporting package, and its selection mode.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ConsumerToolExport {
+    pub path: PathBuf,
+    pub selection: ConsumerSelection,
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum ConsumerExecutable {
     Command {
@@ -653,7 +669,7 @@ fn compose_package_dependencies(
 /// Tool packages themselves still load their complete current source graph.
 pub(crate) fn consumer_tool_exports(
     manifest_path: &Path,
-) -> Result<BTreeMap<String, PathBuf>, Vec<PackageLoadError>> {
+) -> Result<BTreeMap<String, ConsumerToolExport>, Vec<PackageLoadError>> {
     let text = fs::read_to_string(manifest_path).map_err(|error| {
         vec![PackageLoadError::unreadable(
             manifest_path.to_path_buf(),
@@ -1285,7 +1301,7 @@ struct ParsedManifest {
     rust_dependencies: Vec<RustDependency>,
     authored_rust_modules: Vec<(String, PathBuf)>,
     terrane_dependencies: Vec<TerraneDependency>,
-    consumer_tools: BTreeMap<String, PathBuf>,
+    consumer_tools: BTreeMap<String, ConsumerToolExport>,
     consumer_configs: Vec<ConsumerConfig>,
 }
 
@@ -2496,6 +2512,7 @@ adapters = "../escape.rs"
             "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumers.cli]\ncommand = \"tool\"\nargs = [\"--help\", 1]\ndeclarations = [\"/app/main\"]\n",
             "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumers.cli]\ncommand = \"tool\"\nargs = []\ndeclarations = \" /app/main\"\n",
             "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumers.cli]\ncommand = \"tool\"\ndeclarations = [\"/app/main\"]\nextra = true\n",
+            "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumers.cli]\ncommand = \"tool\"\ndeclarations = [\"/app/main\"]\nselection = \"class-graph\"\n",
             "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumers.cli]\ncommand = \"tool\"\ndeclarations = [\"/app/main\"]\ninterfaces = [1]\n",
             "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumers.cli]\ncommand = \" \"\ndeclarations = [\"/app/main\"]\n",
             "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumers.cli]\ncommand = \"tool\"\ndeclarations = [\" \"]\n",
@@ -2538,12 +2555,77 @@ declarations = ["/app/main"]
     }
 
     #[test]
+    fn consumer_tool_exports_support_legacy_paths_and_selection_modes() {
+        let manifest = r#"
+package = 'example'
+[namespaces]
+app = 'src'
+[consumer-tools]
+legacy = 'legacy/package.toml'
+[consumer-tools.default]
+path = 'default/package.toml'
+[consumer-tools.exact]
+path = 'exact/package.toml'
+selection = 'exact'
+[consumer-tools.graph]
+path = 'graph/package.toml'
+selection = 'class-graph'
+"#;
+        let parsed = parse_manifest(Path::new("package.toml"), manifest).unwrap();
+        for (name, selection) in [
+            ("legacy", ConsumerSelection::Exact),
+            ("default", ConsumerSelection::Exact),
+            ("exact", ConsumerSelection::Exact),
+            ("graph", ConsumerSelection::ClassGraph),
+        ] {
+            let export = &parsed.consumer_tools[name];
+            assert_eq!(export.path, PathBuf::from(format!("{name}/package.toml")));
+            assert_eq!(export.selection, selection);
+        }
+    }
+
+    #[test]
+    fn consumer_tool_export_tables_reject_invalid_fields() {
+        for (fields, message) in [
+            (
+                "path = 'tool/package.toml'\nselection = 'class_graph'",
+                "consumer tool `generator` selection must be `exact` or `class-graph`",
+            ),
+            (
+                "path = 'tool/package.toml'\nselection = true",
+                "consumer tool `generator` selection must be `exact` or `class-graph`",
+            ),
+            (
+                "path = 'tool/package.toml'\nseletion = 'class-graph'",
+                "consumer tool `generator` has unknown field `seletion`",
+            ),
+            (
+                "selection = 'class-graph'",
+                "consumer tool `generator` must name a non-empty manifest path",
+            ),
+        ] {
+            let manifest = format!(
+                "package = 'example'\n[namespaces]\napp = 'src'\n[consumer-tools.generator]\n{fields}\n"
+            );
+            let Err(errors) = parse_manifest(Path::new("package.toml"), &manifest) else {
+                panic!("malformed export accepted: {manifest}");
+            };
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].diagnostic.message, message);
+        }
+    }
+
+    #[test]
     fn consumer_tool_exports_must_stay_inside_owner_package() {
         for path in ["../outside.toml", "/absolute/package.toml"] {
-            let manifest = format!(
-                "package = \"example\"\n[namespaces]\napp = \"src\"\n[consumer-tools]\ntemplate = {path:?}\n"
-            );
-            assert!(parse_manifest(Path::new("package.toml"), &manifest).is_err());
+            for export in [
+                format!("[consumer-tools]\ntemplate = {path:?}"),
+                format!("[consumer-tools.template]\npath = {path:?}"),
+            ] {
+                let manifest =
+                    format!("package = 'example'\n[namespaces]\napp = 'src'\n{export}\n");
+                assert!(parse_manifest(Path::new("package.toml"), &manifest).is_err());
+            }
         }
     }
 }
