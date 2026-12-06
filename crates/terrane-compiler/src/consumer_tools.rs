@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::package::{ConsumerConfig, ConsumerExecutable};
+use crate::package::{ConsumerConfig, ConsumerExecutable, ConsumerSelection};
 use crate::{CompilationFailure, Diagnostic, Package, Span};
 
 thread_local! {
@@ -48,24 +48,58 @@ impl Drop for BuildActionGuard {
     }
 }
 
-/// Resolve and build a configured tool, returning the host-native executable path.
-///
-/// # Errors
-///
-/// Returns source-oriented diagnostics for missing, ambiguous, invalid, or unbuildable exports.
-pub(crate) fn executable_for(
+pub(crate) enum ResolvedTool<'config> {
+    Command(&'config Path),
+    Buildable {
+        dependency: &'config str,
+        tool: &'config str,
+        manifest: PathBuf,
+        selection: ConsumerSelection,
+    },
+}
+
+impl ResolvedTool<'_> {
+    pub(crate) fn selection(&self) -> ConsumerSelection {
+        match self {
+            Self::Command(_) => ConsumerSelection::Exact,
+            Self::Buildable { selection, .. } => *selection,
+        }
+    }
+
+    pub(crate) fn executable_for(&self, owner: &Package) -> Result<PathBuf, CompilationFailure> {
+        match self {
+            Self::Command(executable) => resolve_command(owner, executable),
+            Self::Buildable {
+                dependency,
+                tool,
+                manifest,
+                ..
+            } => {
+                let package = load_buildable_package(owner, dependency, tool, manifest)?;
+                let _guard = BuildActionGuard::enter(manifest, owner)?;
+                build_host_executable(owner, &package)
+            }
+        }
+    }
+}
+
+/// Resolve a configured tool and its selection mode without building it.
+pub(crate) fn resolve<'config>(
     owner: &Package,
-    config: &ConsumerConfig,
-) -> Result<PathBuf, CompilationFailure> {
+    config: &'config ConsumerConfig,
+) -> Result<ResolvedTool<'config>, CompilationFailure> {
     match &config.executable {
-        ConsumerExecutable::Command { executable, .. } => resolve_command(owner, executable),
+        ConsumerExecutable::Command { executable, .. } => Ok(ResolvedTool::Command(executable)),
         ConsumerExecutable::Buildable {
             dependency, tool, ..
         } => {
-            let manifest = buildable_manifest(owner, &config.name, dependency, tool)?;
-            let package = load_buildable_package(owner, dependency, tool, &manifest)?;
-            let _guard = BuildActionGuard::enter(&manifest, owner)?;
-            build_host_executable(owner, &package)
+            let (manifest, selection) = buildable_manifest(owner, &config.name, dependency, tool)?;
+            Ok(ResolvedTool::Buildable {
+                dependency,
+                tool,
+                manifest,
+                selection,
+            })
         }
     }
 }
@@ -96,7 +130,7 @@ fn visit_native_roots(
         else {
             continue;
         };
-        let manifest = buildable_manifest(owner, &config.name, dependency, tool)?;
+        let (manifest, _) = buildable_manifest(owner, &config.name, dependency, tool)?;
         if !visited.contains(&manifest) {
             let _guard = BuildActionGuard::enter(&manifest, owner)?;
             let package = load_buildable_package(owner, dependency, tool, &manifest)?;
@@ -112,7 +146,7 @@ fn buildable_manifest(
     consumer: &str,
     dependency: &str,
     tool: &str,
-) -> Result<PathBuf, CompilationFailure> {
+) -> Result<(PathBuf, ConsumerSelection), CompilationFailure> {
     let Some(root) = owner.dependency_roots.get(dependency) else {
         return Err(failure(
             owner,
@@ -135,13 +169,13 @@ fn buildable_manifest(
             ),
         )
     })?;
-    let Some(relative_manifest) = exports.get(tool) else {
+    let Some(export) = exports.get(tool) else {
         return Err(failure(
             owner,
             format!("dependency `{dependency}` does not export consumer tool `{tool}`"),
         ));
     };
-    let tool_manifest = root.join(relative_manifest);
+    let tool_manifest = root.join(&export.path);
     if !tool_manifest.is_file() {
         return Err(failure(
             owner,
@@ -151,12 +185,13 @@ fn buildable_manifest(
             ),
         ));
     }
-    tool_manifest.canonicalize().map_err(|error| {
+    let manifest = tool_manifest.canonicalize().map_err(|error| {
         failure(
             owner,
             format!("cannot resolve consumer tool manifest: {error}"),
         )
-    })
+    })?;
+    Ok((manifest, export.selection))
 }
 
 fn load_buildable_package(

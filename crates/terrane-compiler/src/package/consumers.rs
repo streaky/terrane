@@ -1,5 +1,6 @@
 use super::{
-    ConsumerConfig, ConsumerExecutable, PackageLoadError, dependency_identity_parts, manifest_error,
+    ConsumerConfig, ConsumerExecutable, ConsumerSelection, ConsumerToolExport, PackageLoadError,
+    dependency_identity_parts, manifest_error,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ pub(super) fn parse_consumer_tools(
     text: &str,
     table: &toml::Table,
     errors: &mut Vec<PackageLoadError>,
-) -> BTreeMap<String, PathBuf> {
+) -> BTreeMap<String, ConsumerToolExport> {
     let Some(value) = table.get("consumer-tools") else {
         return BTreeMap::new();
     };
@@ -22,21 +23,24 @@ pub(super) fn parse_consumer_tools(
         errors.push(manifest_error(
             manifest_path,
             text,
-            "`consumer-tools` must be a table mapping tool names to package manifests",
+            "`consumer-tools` must be a table mapping tool names to manifest paths or export tables",
             Some("consumer-tools"),
         ));
         return BTreeMap::new();
     };
     let mut tools = BTreeMap::new();
     for (name, value) in exports {
-        let Some(path) = value.as_str().filter(|path| !path.trim().is_empty()) else {
-            errors.push(manifest_error(
-                manifest_path,
-                text,
-                format!("consumer tool `{name}` must name a non-empty manifest path"),
-                Some(name),
-            ));
-            continue;
+        let (path, selection) = match parse_consumer_tool_export(value) {
+            Ok(export) => export,
+            Err(message) => {
+                errors.push(manifest_error(
+                    manifest_path,
+                    text,
+                    format!("consumer tool `{name}` {message}"),
+                    Some(name),
+                ));
+                continue;
+            }
         };
         let path = PathBuf::from(path);
         if path.is_absolute()
@@ -57,9 +61,35 @@ pub(super) fn parse_consumer_tools(
             ));
             continue;
         }
-        tools.insert(name.clone(), path);
+        tools.insert(name.clone(), ConsumerToolExport { path, selection });
     }
     tools
+}
+
+fn parse_consumer_tool_export(value: &toml::Value) -> Result<(&str, ConsumerSelection), String> {
+    let (path, selection) = if let Some(fields) = value.as_table() {
+        if let Some(field) = fields
+            .keys()
+            .find(|field| !matches!(field.as_str(), "path" | "selection"))
+        {
+            return Err(format!("has unknown field `{field}`"));
+        }
+        let selection = match fields.get("selection") {
+            None => ConsumerSelection::Exact,
+            Some(value) => match value.as_str() {
+                Some("exact") => ConsumerSelection::Exact,
+                Some("class-graph") => ConsumerSelection::ClassGraph,
+                _ => return Err("selection must be `exact` or `class-graph`".to_owned()),
+            },
+        };
+        (fields.get("path").and_then(toml::Value::as_str), selection)
+    } else {
+        (value.as_str(), ConsumerSelection::Exact)
+    };
+    let path = path
+        .filter(|path| !path.trim().is_empty())
+        .ok_or("must name a non-empty manifest path")?;
+    Ok((path, selection))
 }
 
 pub(super) fn parse_consumers(

@@ -45,11 +45,12 @@ pub use diagnostic::{Diagnostic, Severity};
 pub use invocation::InvocationMode;
 pub use package::{
     ArtifactKind, AuthoredRustModule, BuildToolchain, CapabilityProfile, ConsumerConfig,
-    ConsumerExecutable, ExecutorProfile, IMPLICIT_PACKAGE_ID, MANIFEST_FILE_NAME, Package,
-    PackageLoadError, PackagePurpose, PanicProfile, ReflectionProfile, RustDependency, SourceRole,
-    SourceUnit, TerraneDependency, TerraneDependencySource, archive_library_metadata,
-    archive_source_tree_hash, dependency_identity_parts, git_library_metadata,
-    git_source_tree_hash, source_tree_hash, with_tokio_runtime,
+    ConsumerExecutable, ConsumerSelection, ConsumerToolExport, ExecutorProfile,
+    IMPLICIT_PACKAGE_ID, MANIFEST_FILE_NAME, Package, PackageLoadError, PackagePurpose,
+    PanicProfile, ReflectionProfile, RustDependency, SourceRole, SourceUnit, TerraneDependency,
+    TerraneDependencySource, archive_library_metadata, archive_source_tree_hash,
+    dependency_identity_parts, git_library_metadata, git_source_tree_hash, source_tree_hash,
+    with_tokio_runtime,
 };
 pub use semantics::{
     AnnotationTarget, BOOTSTRAP_VERSION, BoundMethod, CallableParameterType, CompileTimeValue,

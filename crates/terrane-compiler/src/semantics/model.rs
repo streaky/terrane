@@ -238,20 +238,7 @@ impl SemanticPackage {
             ))
         });
         for declaration in &mut declarations {
-            declaration.fields.retain_mut(|field| {
-                let public = field
-                    .get("visibility")
-                    .and_then(serde_json::Value::as_str)
-                    .is_none_or(|visibility| visibility == "public");
-                if (!public
-                    || field.get("secret").and_then(serde_json::Value::as_bool) == Some(true))
-                    && let Some(object) = field.as_object_mut()
-                {
-                    object.insert("default".to_owned(), serde_json::Value::Null);
-                    object.insert("default_value".to_owned(), serde_json::Value::Null);
-                }
-                public
-            });
+            declaration.narrow_exported_fields();
         }
         let mut sources = BTreeMap::new();
         for declaration in &declarations {
@@ -1868,6 +1855,32 @@ pub struct DeclarationMetadata {
     pub signature: Option<serde_json::Value>,
     pub fields: Vec<serde_json::Value>,
     pub contracts: serde_json::Value,
+}
+
+impl DeclarationMetadata {
+    pub(crate) fn narrow_exported_fields(&mut self) {
+        self.fields.retain_mut(Self::narrow_exported_field);
+    }
+
+    pub(crate) fn narrow_exported_field(field: &mut serde_json::Value) -> bool {
+        if !Self::is_public_field(field) {
+            return false;
+        }
+        if field.get("secret").and_then(serde_json::Value::as_bool) == Some(true)
+            && let Some(object) = field.as_object_mut()
+        {
+            object.insert("default".to_owned(), serde_json::Value::Null);
+            object.insert("default_value".to_owned(), serde_json::Value::Null);
+        }
+        true
+    }
+
+    pub(crate) fn is_public_field(field: &serde_json::Value) -> bool {
+        field
+            .get("visibility")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(|visibility| visibility == "public")
+    }
 }
 
 /// Versioned, source-independent exported declaration metadata.

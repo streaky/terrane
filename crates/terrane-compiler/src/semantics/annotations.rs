@@ -790,6 +790,43 @@ fn type_snapshot(value: &ValueType) -> serde_json::Value {
     serde_json::json!({"type": value.to_string(), "type_kind": kind})
 }
 
+/// Stable field metadata for consumers that need nominal identities rather than display text.
+fn field_type_shape(semantic: &SemanticPackage, value: &ValueType) -> serde_json::Value {
+    match value {
+        ValueType::Scalar(_) => serde_json::json!({"kind": "scalar", "name": value.to_string()}),
+        ValueType::Optional(element) => {
+            serde_json::json!({"kind": "optional", "element": field_type_shape(semantic, element)})
+        }
+        ValueType::List(element) => {
+            serde_json::json!({
+                "kind": "list",
+                "element": field_type_shape(semantic, element.value_type_ref()),
+            })
+        }
+        ValueType::Map(key, value) => serde_json::json!({
+            "kind": "map",
+            "key": field_type_shape(semantic, key.value_type_ref()),
+            "value": field_type_shape(semantic, value.value_type_ref()),
+        }),
+        ValueType::Object(identity)
+            if !identity.is_unsafe
+                && identity.application.is_none()
+                && identity.type_arguments.is_empty()
+                && identity.native_projection.is_none()
+                && identity.native_arguments.is_empty()
+                && semantic
+                    .find_nominal_descriptor(identity, |descriptor| {
+                        descriptor.kind == ObjectKind::Class
+                            && descriptor.generic_parameters.is_empty()
+                    })
+                    .is_some() =>
+        {
+            serde_json::json!({"kind": "class", "identity": identity.qualified_base()})
+        }
+        _ => serde_json::json!({"kind": "other"}),
+    }
+}
+
 fn evaluated_default(semantic: &SemanticPackage, span: Option<Span>) -> Option<CompileTimeValue> {
     let span = span?;
     let unit = source_unit(semantic, span.file)?;
@@ -919,6 +956,10 @@ fn field_snapshots(
             let object = snapshot
                 .as_object_mut()
                 .expect("type snapshot is an object");
+            object.insert(
+                "type_shape".into(),
+                field_type_shape(semantic, &field.value_type),
+            );
             object.insert("name".into(), serde_json::json!(field.name));
             object.insert("required".into(), serde_json::json!(field.required));
             object.insert("static".into(), serde_json::json!(field.is_static));
