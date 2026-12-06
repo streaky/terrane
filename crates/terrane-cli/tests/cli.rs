@@ -389,6 +389,7 @@ fn help_succeeds_and_extra_arguments_are_rejected() {
     let help = String::from_utf8(help.stdout).unwrap();
     assert!(help.contains("commands:"));
     assert!(help.contains("<file-or-manifest>"));
+    assert!(help.contains("terrane check --batch [PATH ...]"));
     assert!(!help.contains("<source.trn>"));
 
     let extra = Command::new(binary)

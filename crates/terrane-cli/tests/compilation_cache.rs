@@ -65,7 +65,7 @@ impl Package {
 }
 
 #[test]
-fn fixture_session_rereads_edited_consumer_inputs() {
+fn check_batch_stdin_rereads_edited_inputs() {
     use std::io::{BufRead as _, BufReader, Write as _};
     use std::process::Stdio;
 
@@ -79,7 +79,7 @@ json.dump({'format': 1, 'generated_sources': [], 'diagnostics':
     [] if decl['signature']['result'] == 'int' else [{'message':'expected int', 'declaration':decl['origin']}]}, sys.stdout)
 ").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .arg("fixture-session")
+        .args(["check", "--batch"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -87,9 +87,9 @@ json.dump({'format': 1, 'generated_sources': [], 'diagnostics':
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
     for (kind, value, ok) in [
-        ("string", "'bad'", false),
         ("int", "0", true),
-        ("string", "'again'", false),
+        ("string", "'bad'", false),
+        ("int", "1", true),
     ] {
         package.source(&format!("namespace app\nfunction value {kind};\n    return {value}\nfunction main;\n    return\n"));
         writeln!(input, "{}", package.0.display()).unwrap();
@@ -97,17 +97,80 @@ json.dump({'format': 1, 'generated_sources': [], 'diagnostics':
         let mut line = String::new();
         output.read_line(&mut line).unwrap();
         let row: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(row["path"].as_str(), package.0.to_str());
         assert_eq!(row["ok"], ok, "{row}");
         if !ok {
             let diag = &row["diagnostics"][0];
             assert_eq!(diag["code"], "S2061", "{row}");
             assert_eq!(diag["line"], 2, "{row}");
+            assert!(diag["path"].as_str().unwrap().ends_with("src/main.trn"));
+            assert!(diag["column"].as_u64().is_some_and(|column| column > 0));
             assert!(diag["message"].as_str().unwrap().contains("expected int"));
         }
     }
     drop(input);
-    assert!(child.wait().unwrap().success());
+    assert_eq!(child.wait().unwrap().code(), Some(1));
 }
+
+#[test]
+fn check_batch_argv_continues_after_native_rejection() {
+    let first = Package::new();
+    let rejected = Package::new();
+    let last = Package::new();
+    for package in [&first, &rejected, &last] {
+        package.source("namespace app\nfunction main;\n    return\n");
+    }
+    let manifest = rejected.0.join("package.toml");
+    fs::write(
+        &manifest,
+        "package = 'cache-test'\nprelude = false\n[namespaces]\napp = 'src'\n\
+         [rust-modules]\nwitness = 'witness.rs'\n",
+    )
+    .unwrap();
+    fs::write(
+        rejected.0.join("witness.rs"),
+        "compile_error!(\"native batch witness\");\n",
+    )
+    .unwrap();
+
+    let paths = [&first.0, &manifest, &last.0];
+    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .args(["check", "--batch"])
+        .args(paths)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let rows = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), paths.len(), "{stdout}");
+    for ((row, path), ok) in rows.iter().zip(paths).zip([true, false, true]) {
+        assert_eq!(row["path"].as_str(), path.to_str(), "{row}");
+        assert_eq!(row["ok"], ok, "{row}");
+    }
+    assert!(
+        rows[1]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|diag| {
+                diag["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("native batch witness"))
+            }),
+        "{stdout}"
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .args(["check", "--batch"])
+        .args([&first.0, &last.0])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
 impl Drop for Package {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);

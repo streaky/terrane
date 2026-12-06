@@ -30,7 +30,10 @@ pub(super) fn cache_identity(
     demands: Option<&BTreeSet<(String, String)>>,
     containment: Containment,
 ) -> Result<(String, String), ProjectionError> {
-    let manifest = fs::read(root.join(crate::MANIFEST_FILE_NAME)).unwrap_or_default();
+    // The base Cargo workspace already reflects the effective native inputs.
+    // A different declaration selection or route does not change that graph.
+    let manifest = fs::read(workspace.join("Cargo.toml"))
+        .map_err(super::io_error("read generated dependency manifest"))?;
     let lock = fs::read(workspace.join("Cargo.lock"))
         .or_else(|_| fs::read(root.join("Cargo.lock")))
         .unwrap_or_default();
@@ -40,7 +43,7 @@ pub(super) fn cache_identity(
     let rustdoc_format = rustdoc_types::FORMAT_VERSION.to_string();
     let mut hash = Sha256::new();
     for (label, bytes) in [
-        ("manifest", manifest.as_slice()),
+        ("native-manifest", manifest.as_slice()),
         ("lock", lock.as_slice()),
         ("inputs", format!("{dependencies:?}").as_bytes()),
         ("target", target.as_bytes()),

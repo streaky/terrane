@@ -63,6 +63,10 @@ impl SourceFile {
     pub fn text(&self) -> &str {
         &self.text
     }
+
+    pub(crate) fn shared_text(&self) -> Arc<str> {
+        Arc::clone(&self.text)
+    }
     #[must_use]
     pub fn line_column(&self, offset: usize) -> (usize, usize) {
         let mut offset = offset.min(self.text.len());

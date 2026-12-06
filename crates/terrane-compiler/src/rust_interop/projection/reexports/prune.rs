@@ -116,6 +116,12 @@ fn prunes_only_on_local_success() {
     write_slot(&obsolete);
     let legacy = workspace.join("owner-rustdoc/prune_fixture.json");
     write_slot(&legacy);
+    // A new consumer selection must still use the same native projection.
+    fs::write(
+        root.join("package.toml"),
+        "package = 'app'\n[consumers.http]\ncommand = 'generate'\ndeclarations = ['/app::route']\n",
+    )
+    .unwrap();
     let exact = resolve(&root, &dependencies, None).unwrap();
     assert_eq!(exact.resolution.outcome, ResolutionOutcome::ExactCache);
     assert!(!legacy.exists());

@@ -1,10 +1,9 @@
-//! Process-local probe for comparing repeated `check` invocations in one process.
+//! Check independent paths in one process and report one JSON result per path.
 
 use std::ffi::OsString;
 use std::io::{self, BufRead as _, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Instant;
 
 use terrane_compiler::{Diagnostic, SourceFile};
 
@@ -45,63 +44,56 @@ impl ReportedDiagnostic {
     }
 }
 
-pub(super) struct Probe {
-    started: Instant,
-    loaded: Option<Instant>,
-    diagnostics: Vec<ReportedDiagnostic>,
-}
-
-impl Probe {
-    pub(super) fn package_loaded(&mut self) {
-        self.loaded = Some(Instant::now());
-    }
-
-    pub(super) fn warning(&mut self, source: &SourceFile, diagnostic: &Diagnostic) {
-        self.diagnostics
-            .push(ReportedDiagnostic::new(source, diagnostic));
-    }
-}
-
 pub(super) fn run(paths: &[OsString]) -> Result<ExitCode, CliFailure> {
+    // Reuse compiler preparation across requests without bypassing the normal
+    // Terrane and native checks for each path.
+    terrane_compiler::with_check_batch(|| run_paths(paths))
+}
+
+fn run_paths(paths: &[OsString]) -> Result<ExitCode, CliFailure> {
+    let mut all_ok = true;
     let mut output = BufWriter::new(io::stdout().lock());
     if paths.is_empty() {
         let mut input = io::stdin().lock();
         let mut line = String::new();
         while input.read_line(&mut line).map_err(|error| {
-            CliFailure::package(format!("cannot read fixture session request: {error}"))
+            CliFailure::package(format!("cannot read batch check path: {error}"))
         })? != 0
         {
             let path = line.strip_suffix('\n').map_or(line.as_str(), |path| {
                 path.strip_suffix('\r').unwrap_or(path)
             });
-            write_result(Path::new(path), &mut output)?;
+            all_ok &= write_result(Path::new(path), &mut output)?;
             line.clear();
         }
     } else {
         for path in paths {
-            write_result(Path::new(path), &mut output)?;
+            all_ok &= write_result(Path::new(path), &mut output)?;
         }
     }
-    // Per-request failures belong in their JSON rows, not in the process status.
-    Ok(ExitCode::SUCCESS)
+    Ok(if all_ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
-fn write_result(path: &Path, output: &mut impl Write) -> Result<(), CliFailure> {
+fn write_result(path: &Path, output: &mut impl Write) -> Result<bool, CliFailure> {
     let parsed = ParsedInput {
         input_path: path.to_path_buf(),
         ..ParsedInput::default()
     };
-    let mut probe = Probe {
-        started: Instant::now(),
-        loaded: None,
-        diagnostics: Vec::new(),
-    };
-    let result = run_package_command(&[], CliCommand::Check, parsed, None, None, Some(&mut probe));
-    let finished = Instant::now();
-    let loaded = probe.loaded.unwrap_or(finished);
+    let mut reported = Vec::new();
+    let result = run_package_command(
+        &[],
+        CliCommand::Check,
+        parsed,
+        None,
+        None,
+        Some(&mut reported),
+    );
     let ok = result.is_ok();
-    let mut diagnostics = probe
-        .diagnostics
+    let mut diagnostics = reported
         .into_iter()
         .map(ReportedDiagnostic::into_json)
         .collect::<Vec<_>>();
@@ -127,16 +119,15 @@ fn write_result(path: &Path, output: &mut impl Write) -> Result<(), CliFailure> 
         "path": path.to_string_lossy(),
         "ok": ok,
         "diagnostics": diagnostics,
-        "load_ms": (loaded - probe.started).as_secs_f64() * 1_000.0,
-        "check_ms": (finished - loaded).as_secs_f64() * 1_000.0,
     });
     serde_json::to_writer(&mut *output, &row).map_err(|error| {
-        CliFailure::package(format!("cannot encode fixture session result: {error}"))
+        CliFailure::package(format!("cannot encode batch check result: {error}"))
     })?;
     output
         .write_all(b"\n")
         .and_then(|()| output.flush())
         .map_err(|error| {
-            CliFailure::package(format!("cannot write fixture session result: {error}"))
-        })
+            CliFailure::package(format!("cannot write batch check result: {error}"))
+        })?;
+    Ok(ok)
 }

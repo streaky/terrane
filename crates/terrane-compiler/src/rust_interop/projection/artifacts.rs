@@ -14,13 +14,15 @@ use super::{
 
 use serde::{Deserialize, Serialize};
 
+pub(super) const ARTIFACT_URL_ENV: &str = "TERRANE_PROJECTION_ARTIFACT_URL";
+
 pub(super) fn fetch_remote_projection(
     identity: &str,
     target: &str,
     dependencies: &[RustDependency],
     containment: Containment,
 ) -> Result<PublishedProjection, ProjectionError> {
-    let Some(base_url) = std::env::var_os("TERRANE_PROJECTION_ARTIFACT_URL") else {
+    let Some(base_url) = std::env::var_os(ARTIFACT_URL_ENV) else {
         return Ok(PublishedProjection::Event(ResolutionEvent {
             source: ResolutionSource::PublishedArtifact,
             status: ResolutionStatus::Skipped,

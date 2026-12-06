@@ -88,6 +88,23 @@ impl<T: Display> Stage<T> {
     }
 }
 
+pub(crate) fn timing_enabled() -> bool {
+    static ENABLED: LazyLock<bool> = LazyLock::new(|| {
+        std::env::var_os("TERRANE_COMPILER_TIMINGS").is_some_and(|value| value == "1")
+    });
+    *ENABLED
+}
+
+pub(crate) fn write_timing_record(record: &impl serde::Serialize) {
+    // Timing is diagnostic-only: a closed stderr must not change the result.
+    let mut stderr = std::io::stderr().lock();
+    if stderr.write_all(b"terrane-timing ").is_ok()
+        && serde_json::to_writer(&mut stderr, record).is_ok()
+    {
+        let _ = stderr.write_all(b"\n");
+    }
+}
+
 #[derive(serde::Serialize)]
 struct TimingRecord<'a> {
     phase: &'static str,
@@ -109,14 +126,11 @@ pub(crate) struct Timing<'a> {
 
 impl<'a> Timing<'a> {
     pub(crate) fn start(phase: &'static str, package: &'a str, consumer: Option<&'a str>) -> Self {
-        static ENABLED: LazyLock<bool> = LazyLock::new(|| {
-            std::env::var_os("TERRANE_COMPILER_TIMINGS").is_some_and(|value| value == "1")
-        });
         Self {
             phase,
             package,
             consumer,
-            started: (*ENABLED).then(Instant::now),
+            started: timing_enabled().then(Instant::now),
             elapsed: None,
             outcome: "error",
         }
@@ -147,12 +161,6 @@ impl Drop for Timing<'_> {
             outcome: self.outcome,
             elapsed_ns: elapsed.as_nanos(),
         };
-        // Timing is diagnostic-only: a closed stderr must not change the result.
-        let mut stderr = std::io::stderr().lock();
-        if stderr.write_all(b"terrane-timing ").is_ok()
-            && serde_json::to_writer(&mut stderr, &record).is_ok()
-        {
-            let _ = stderr.write_all(b"\n");
-        }
+        write_timing_record(&record);
     }
 }

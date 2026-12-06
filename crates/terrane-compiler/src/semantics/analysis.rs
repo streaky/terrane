@@ -1,3 +1,5 @@
+use crate::check_batch::{PreparedSource, prepare_source};
+
 use super::prelude::*;
 use super::projected_demand::{
     ProjectedOwner, SourceResults, collect_associated_projected_member_demands,
@@ -105,43 +107,34 @@ fn parse_unit_mode(
     role: crate::SourceRole,
     generated_projection: bool,
 ) -> Result<SemanticUnit, SemanticFailure> {
-    let lexed = lexer::lex(source).map_err(|diagnostics| SemanticFailure {
-        source: source.clone(),
-        diagnostics,
-    })?;
-    let parsed = parser::parse_with_generated_projection(source, lexed, generated_projection);
-    if !parsed.diagnostics.is_empty() {
-        return Err(SemanticFailure {
-            source: source.clone(),
-            diagnostics: parsed.diagnostics,
-        });
-    }
-    let namespace = declared_namespace(
+    let allow_implicit_script_namespace =
+        expected_namespace.is_none() && source.text().starts_with("#!");
+    let PreparedSource {
+        tree,
+        namespace,
+        enclosing_function_spans,
+        unsafe_rust_spans,
+    } = prepare_source(
         source,
-        &parsed.tree,
-        expected_namespace.is_none() && source.text().starts_with("#!"),
-    )
-    .map_err(|diagnostic| SemanticFailure {
-        source: source.clone(),
-        diagnostics: vec![diagnostic],
-    })?;
+        generated_projection,
+        allow_implicit_script_namespace,
+        || {
+            prepare_source_uncached(
+                source,
+                generated_projection,
+                allow_implicit_script_namespace,
+            )
+        },
+    )?;
     if let Some(expected) = expected_namespace
         && namespace != expected
     {
-        return Err(namespace_mismatch(
-            source,
-            &parsed.tree,
-            &namespace,
-            expected,
-        ));
+        return Err(namespace_mismatch(source, &tree, &namespace, expected));
     }
-    let enclosing_function_spans = index_enclosing_function_spans(&parsed.tree.root);
-    let mut unsafe_rust_spans = Vec::new();
-    collect_unsafe_rust_spans(&parsed.tree.root, &mut unsafe_rust_spans);
     Ok(SemanticUnit {
         source: source.clone(),
         source_path,
-        tree: parsed.tree,
+        tree,
         namespace,
         prelude,
         bundled,
@@ -190,6 +183,40 @@ fn parse_unit_mode(
         unreachable_spans: Vec::new(),
         evaluation_steps: Vec::new(),
         selections: Vec::new(),
+    })
+}
+
+fn prepare_source_uncached(
+    source: &SourceFile,
+    generated_projection: bool,
+    allow_implicit_script_namespace: bool,
+) -> Result<PreparedSource, SemanticFailure> {
+    let lexed = lexer::lex(source).map_err(|diagnostics| SemanticFailure {
+        source: source.clone(),
+        diagnostics,
+    })?;
+    let parsed = parser::parse_with_generated_projection(source, lexed, generated_projection);
+    if !parsed.diagnostics.is_empty() {
+        return Err(SemanticFailure {
+            source: source.clone(),
+            diagnostics: parsed.diagnostics,
+        });
+    }
+    let tree = parsed.tree;
+    let namespace = declared_namespace(source, &tree, allow_implicit_script_namespace).map_err(
+        |diagnostic| SemanticFailure {
+            source: source.clone(),
+            diagnostics: vec![diagnostic],
+        },
+    )?;
+    let enclosing_function_spans = index_enclosing_function_spans(&tree.root);
+    let mut unsafe_rust_spans = Vec::new();
+    collect_unsafe_rust_spans(&tree.root, &mut unsafe_rust_spans);
+    Ok(PreparedSource {
+        tree,
+        namespace,
+        enclosing_function_spans,
+        unsafe_rust_spans,
     })
 }
 
@@ -1986,5 +2013,168 @@ impl SemanticPackage {
     pub fn is_lexical_replacement(&self, unit: &SemanticUnit, span: Span, name: &str) -> bool {
         self.lexical_replaced_binding_span(unit, span, name)
             .is_some()
+    }
+}
+
+#[cfg(test)]
+mod check_batch_tests {
+    use super::*;
+    use crate::check_batch::source_hits;
+    use crate::with_check_batch;
+
+    fn unit(source: &SourceFile, namespace: Option<&str>) -> Result<SemanticUnit, SemanticFailure> {
+        parse_unit(
+            source,
+            source.path().display().to_string(),
+            namespace,
+            true,
+            false,
+            crate::SourceRole::Production,
+        )
+    }
+
+    #[test]
+    fn spans_rebind_and_edits_reparse() {
+        let text = concat!(
+            "namespace shared\n",
+            "# This source can have a different file ID in each package.\n",
+            "@[doc; A documented function.]\n",
+            "@[marker;]\n",
+            "function read int;\n",
+            "    value = unsafe rust\n",
+            "        42_i64\n",
+            "    return value\n",
+        );
+        let first = SourceFile::new(3, "first/shared.trn".into(), text.to_owned());
+        let second = SourceFile::new(41, "second/shared.trn".into(), text.to_owned());
+        let uncached = unit(&second, Some("/shared")).unwrap();
+        assert_eq!(uncached.unsafe_rust_spans.len(), 1);
+        with_check_batch(|| {
+            unit(&first, Some("/shared")).unwrap();
+            let cached = unit(&second, Some("/shared")).unwrap();
+            assert_eq!(source_hits(), Some(1));
+            assert_eq!(cached.source.path(), second.path());
+            assert_eq!(cached.source_path, uncached.source_path);
+            assert_eq!(cached.tree.root, uncached.tree.root);
+            assert_eq!(cached.tree.lexed, uncached.tree.lexed);
+            assert_eq!(
+                cached.enclosing_function_spans,
+                uncached.enclosing_function_spans
+            );
+            assert_eq!(cached.unsafe_rust_spans, uncached.unsafe_rust_spans);
+
+            let mismatch = unit(&second, Some("/different")).unwrap_err();
+            assert_eq!(mismatch.source.path(), second.path());
+            assert_eq!(mismatch.diagnostics[0].code, "S2020");
+            assert_eq!(mismatch.diagnostics[0].primary.unwrap().file, second.id());
+            assert_eq!(source_hits(), Some(2));
+
+            let edited = SourceFile::new(
+                second.id(),
+                second.path().to_path_buf(),
+                text.replace("namespace shared", "namespace edited"),
+            );
+            assert_eq!(unit(&edited, Some("/edited")).unwrap().namespace, "/edited");
+            assert_eq!(source_hits(), Some(2));
+        });
+    }
+
+    #[test]
+    fn roots_share_bundled_parse() {
+        let analyze_root = |path: &str, text: &str, id| {
+            let mut package = Package::implicit(path, text.to_owned());
+            package.units[0].source = SourceFile::new(id, path.into(), text.to_owned());
+            let projection = dependency_projection(&package, false, None).unwrap();
+            analyze_with_projection(&package, projection).unwrap()
+        };
+        with_check_batch(|| {
+            let first = analyze_root(
+                "one/main.trn",
+                "namespace first\nfrom /core/display import interpolatable\n",
+                0,
+            );
+            assert_eq!(source_hits(), Some(0));
+            let second = analyze_root(
+                "two/main.trn",
+                "namespace second\nfrom /core/display import interpolatable\n",
+                18,
+            );
+            assert_eq!(source_hits(), Some(1));
+            let bundled_span = |package: &SemanticPackage| {
+                package
+                    .units
+                    .iter()
+                    .find(|unit| unit.namespace == "/core/display")
+                    .unwrap()
+                    .tree
+                    .root
+                    .span
+            };
+            assert_eq!(bundled_span(&first).file, 1);
+            assert_eq!(bundled_span(&second).file, 19);
+        });
+    }
+
+    #[test]
+    fn parser_modes_stay_separate() {
+        let script = SourceFile::new(
+            1,
+            "entry.trn".into(),
+            "#!/usr/bin/env terrane\nconstant message = >hello\n".to_owned(),
+        );
+        let projection_only = SourceFile::new(
+            2,
+            "generated.trn".into(),
+            "namespace example\nclass Box\n    static function from Box; value int\n        return instance Box;\n"
+                .to_owned(),
+        );
+        with_check_batch(|| {
+            unit(&script, None).unwrap();
+            let failure = unit(&script, Some("/entry")).unwrap_err();
+            assert_eq!(failure.diagnostics[0].code, "S2002");
+            parse_unit_mode(
+                &projection_only,
+                "generated.trn".to_owned(),
+                Some("/example"),
+                true,
+                true,
+                crate::SourceRole::Bundled,
+                true,
+            )
+            .unwrap();
+            let failure = unit(&projection_only, Some("/example")).unwrap_err();
+            assert!(
+                failure
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == "S1038")
+            );
+            assert_eq!(source_hits(), Some(0));
+        });
+    }
+
+    #[test]
+    fn nested_scopes_unwind() {
+        let source = SourceFile::new(1, "shared.trn".into(), "namespace shared\n".to_owned());
+        let unwind = std::panic::catch_unwind(|| {
+            with_check_batch(|| {
+                unit(&source, None).unwrap();
+                assert_eq!(std::thread::spawn(source_hits).join().unwrap(), None);
+                with_check_batch(|| {
+                    unit(&source, None).unwrap();
+                    assert_eq!(source_hits(), Some(1));
+                });
+                assert_eq!(source_hits(), Some(1));
+                panic!("unwind the batch");
+            });
+        })
+        .expect_err("the test must exercise unwind cleanup");
+        assert_eq!(unwind.downcast_ref::<&str>(), Some(&"unwind the batch"));
+        assert_eq!(source_hits(), None);
+        with_check_batch(|| {
+            unit(&source, None).unwrap();
+            assert_eq!(source_hits(), Some(0));
+        });
+        assert_eq!(source_hits(), None);
     }
 }

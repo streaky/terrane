@@ -1,9 +1,9 @@
 mod build_progress;
 mod census_command;
+mod check_batch;
 mod debug_command;
 mod development_fingerprint;
 mod development_provenance;
-mod fixture_session;
 mod profile_command;
 mod reference_snapshot;
 mod test_command;
@@ -31,7 +31,7 @@ impl From<terrane_compiler::native_build::NativeBuildError> for CliFailure {
 struct CliFailure {
     code: u8,
     message: String,
-    diagnostics: Vec<fixture_session::ReportedDiagnostic>,
+    diagnostics: Vec<check_batch::ReportedDiagnostic>,
 }
 
 impl CliFailure {
@@ -65,7 +65,7 @@ impl CliFailure {
         Self {
             code,
             message: diagnostic.render(source),
-            diagnostics: vec![fixture_session::ReportedDiagnostic::new(source, diagnostic)],
+            diagnostics: vec![check_batch::ReportedDiagnostic::new(source, diagnostic)],
         }
     }
 
@@ -84,9 +84,7 @@ impl CliFailure {
             diagnostics: failure
                 .diagnostics
                 .iter()
-                .map(|diagnostic| {
-                    fixture_session::ReportedDiagnostic::new(&failure.source, diagnostic)
-                })
+                .map(|diagnostic| check_batch::ReportedDiagnostic::new(&failure.source, diagnostic))
                 .collect(),
         }
     }
@@ -100,7 +98,7 @@ impl CliFailure {
                 .push_str(&error.diagnostic.render(&error.source));
             failure
                 .diagnostics
-                .push(fixture_session::ReportedDiagnostic::new(
+                .push(check_batch::ReportedDiagnostic::new(
                     &error.source,
                     &error.diagnostic,
                 ));
@@ -129,7 +127,6 @@ impl CliFailure {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CliCommand {
     Check,
-    FixtureSession,
     Rust,
     Build,
     Fetch,
@@ -155,7 +152,6 @@ impl CliCommand {
     fn parse(argument: &OsString) -> Option<Self> {
         match argument.to_str()? {
             "check" => Some(Self::Check),
-            "fixture-session" => Some(Self::FixtureSession),
             "rust" => Some(Self::Rust),
             "build" => Some(Self::Build),
             "fetch" => Some(Self::Fetch),
@@ -249,7 +245,9 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         CliCommand::Query => return run_query(arguments),
         CliCommand::Format => return run_format(arguments),
         CliCommand::Package => return run_package(arguments),
-        CliCommand::FixtureSession => return fixture_session::run(&arguments[1..]),
+        CliCommand::Check if arguments.get(1).is_some_and(|arg| arg == "--batch") => {
+            return check_batch::run(&arguments[2..]);
+        }
         CliCommand::Fetch => return run_fetch(&arguments[1..]),
         CliCommand::ProjectionCensus => return census_command::run(arguments),
         CliCommand::Test => return test_command::run_tests(arguments),
@@ -330,7 +328,7 @@ fn run_package_command(
     parsed: ParsedInput,
     profile_options: Option<&profile_command::RecordOptions>,
     view_package: Option<terrane_compiler::Package>,
-    mut probe: Option<&mut fixture_session::Probe>,
+    diagnostics: Option<&mut Vec<check_batch::ReportedDiagnostic>>,
 ) -> Result<ExitCode, CliFailure> {
     let ParsedInput {
         input_path,
@@ -352,9 +350,6 @@ fn run_package_command(
     } else {
         load_package(&input_path)?
     };
-    if let Some(probe) = &mut probe {
-        probe.package_loaded();
-    }
     if let Some(progress) = &mut progress {
         progress.identify(&package.identity);
     }
@@ -414,10 +409,11 @@ fn run_package_command(
         Ok(compilation) => compilation,
         Err(failure) => return Err(CliFailure::compilation(failure)),
     };
-    if let Some(probe) = probe {
-        for (source, warning) in compilation_warnings(&compilation) {
-            probe.warning(source, warning);
-        }
+    if let Some(diagnostics) = diagnostics {
+        diagnostics.extend(
+            compilation_warnings(&compilation)
+                .map(|(source, warning)| check_batch::ReportedDiagnostic::new(source, warning)),
+        );
     } else {
         emit_warnings(&compilation);
     }
@@ -2017,6 +2013,7 @@ fn run_fetch(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
 fn usage() -> String {
     "usage: terrane <check|rust|build|run> [--require-canonical-rust] [--lint-name-style] \
      [--lint-unused-functions] [--release] <file-or-manifest> [-- program arguments]\n\
+     terrane check --batch [PATH ...]\n\
      terrane debug [--build-only] [--embed-sources] [--embed-generated-sources] <file-or-manifest> \
      [-- program arguments]\n\
      terrane debug --view-json <executable> <provenance> <source> <line> \
@@ -2051,6 +2048,7 @@ fn usage() -> String {
      terrane toolchain <check|install>\n\
      terrane toolchains\n\
      options:\n  --require-canonical-rust  require canonical generated Rust and valid authored Rust module syntax\n  \
+     --batch  check each path (or read one path per stdin line), emit JSON lines, and fail if any check fails\n  \
      --lint-name-style  warn when authored declarations are not kebab-case\n  \
      --lint-unused-functions  report authored top-level functions with no resolved references\n  \
      --release  use Cargo's optimized release profile for build or run\n  \

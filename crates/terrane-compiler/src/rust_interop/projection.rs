@@ -76,6 +76,7 @@ mod package_identities;
 mod partial;
 mod reexports;
 mod resolution;
+mod resolution_batch;
 mod rustdoc_support;
 mod source_rendering;
 #[cfg(test)]
@@ -87,6 +88,7 @@ pub use super::generated_projection::{GeneratedProjectionUnit, generated_project
 pub use crate::RUSTDOC_TOOLCHAIN;
 pub use resolution::resolve;
 pub(crate) use resolution::resolve_observing;
+pub(crate) use resolution_batch::ProjectionBatch;
 
 use artifacts::{
     ProjectionCacheIdentity, PublishedProjection, fetch_remote_projection, projection_content_hash,

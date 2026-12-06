@@ -4,6 +4,7 @@ pub use cache_scope::with_compilation_cache;
 mod bundled;
 mod cache_identity;
 mod cache_io;
+mod check_batch;
 mod compilation_progress;
 mod compiler;
 mod consumer_tools;
@@ -34,6 +35,7 @@ pub mod tooling;
 pub use platform_support::write_platform_support;
 pub mod types;
 
+pub use check_batch::with_check_batch;
 pub use compilation_progress::with_compilation_progress;
 pub use compiler::{
     Compilation, CompilationFailure, CompilerOptions, DebugBuild, RustArtifactError, compile,

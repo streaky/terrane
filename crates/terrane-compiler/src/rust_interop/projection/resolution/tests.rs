@@ -279,7 +279,7 @@ fn member_cache_replays() {
     let mut rebuilt = resolve(&root, &dependencies, None).unwrap();
     assert_eq!(rebuilt.cache_identity, identity);
     assert_eq!(rebuilt.content_hash, first_hash);
-    history::apply_projection_history(&root, &mut rebuilt).unwrap();
+    history::apply_projection_history(&root, &mut rebuilt, None).unwrap();
     let cache: serde_json::Value = serde_json::from_slice(&fs::read(&cache_path).unwrap()).unwrap();
     assert_eq!(cache["content_hash"], first_hash);
     fs::remove_dir_all(root).unwrap();
@@ -514,4 +514,97 @@ fn filtered_keeps_graph_and_history() {
         }
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn batch_isolates_root_state() {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(format!("projection-batch-{}-{nonce}", std::process::id()));
+    let cleanup = std::mem::DropGuard::new(root, |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    publication_fixture(cleanup.as_path());
+    let first = cleanup.join("first");
+    let second = cleanup.join("second");
+    let changed = cleanup.join("changed");
+    for case in [&first, &second, &changed] {
+        fs::create_dir_all(case).unwrap();
+        fs::copy(
+            cleanup.join(DEPENDENCY_LOCK_FILE),
+            case.join(DEPENDENCY_LOCK_FILE),
+        )
+        .unwrap();
+    }
+    let mut owner = dependency("replay-owner", "replay-owner", &[]);
+    owner.version = "=0.1.0".to_owned();
+    let dependencies = [owner];
+    let cache = |case: &Path| case.join(".trn/dependencies/projection.json");
+
+    crate::with_check_batch(|| {
+        let generated = resolve(&first, &dependencies, None).unwrap();
+        assert_eq!(
+            generated.resolution.outcome,
+            ResolutionOutcome::LocalRustdoc
+        );
+        let mut prior = generated.clone();
+        prior.cache_identity = "prior-projection".to_owned();
+        prior.dependencies[0]
+            .items
+            .push(super::super::test_support::projected_function_item(
+                "/deps/replay-owner",
+                "former",
+                "replay_owner::former",
+            ));
+        history::apply_projection_history(&second, &mut prior, None).unwrap();
+        let replay = resolve(&second, &dependencies, None).unwrap();
+        assert_eq!(replay.resolution.outcome, ResolutionOutcome::ExactCache);
+        assert_eq!(replay.source, generated.source);
+        assert_eq!(replay.content_hash, generated.content_hash);
+        assert_eq!(replay.removed.len(), 1);
+        assert_eq!(replay.removed[0].name, "former");
+        assert_eq!(generated.removed, []);
+        assert_eq!(
+            fs::read(cache(&first)).unwrap(),
+            fs::read(cache(&second)).unwrap()
+        );
+        assert_eq!(
+            fs::read(second.join(DEPENDENCY_LOCK_FILE)).unwrap(),
+            fs::read(second.join(".trn/dependencies/Cargo.lock")).unwrap(),
+        );
+        let warm = resolve(&second, &dependencies, None).unwrap();
+        assert_eq!(warm.removed, replay.removed);
+
+        let mut damaged: serde_json::Value =
+            serde_json::from_slice(&fs::read(cache(&second)).unwrap()).unwrap();
+        damaged["content_hash"] = json!("damaged");
+        fs::write(cache(&second), serde_json::to_vec(&damaged).unwrap()).unwrap();
+        let error = resolve(&second, &dependencies, None).unwrap_err();
+        assert!(
+            error.message.contains("failed its content hash"),
+            "{error:?}"
+        );
+
+        fs::write(second.join(DEPENDENCY_LOCK_FILE), "invalid Cargo lock").unwrap();
+        let error = resolve(&second, &dependencies, None).unwrap_err();
+        assert!(
+            error.message.contains("Cargo dependency projection failed")
+                && error.message.contains("Cargo.lock"),
+            "{error:?}"
+        );
+
+        fs::write(
+            cleanup.join("fixture-registry/replay-owner-0.1.0/src/lib.rs"),
+            "pub struct Changed;\n",
+        )
+        .unwrap();
+        let rebuilt = resolve(&changed, &dependencies, None).unwrap();
+        assert_ne!(rebuilt.cache_identity, generated.cache_identity);
+        assert!(rebuilt.item("/deps/replay-owner", "Changed").is_some());
+        assert!(rebuilt.item("/deps/replay-owner", "Value").is_none());
+    });
 }
