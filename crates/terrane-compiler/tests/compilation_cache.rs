@@ -80,3 +80,60 @@ fn reload_debug_options_preserve_breakpoints() {
         );
     });
 }
+
+#[test]
+fn batch_timing_reports_outer_scope() {
+    use terrane_compiler::{compile, with_check_batch};
+
+    const PROBE: &str = "TERRANE_TEST_BATCH_TIMING_PROBE";
+    const SOURCE: &str = "namespace example\nfunction main;\n";
+    if std::env::var_os(PROBE).is_some() {
+        with_check_batch(|| {
+            for _ in 0..2 {
+                with_check_batch(|| compile("example.trn", SOURCE.to_owned())).unwrap();
+            }
+        });
+        assert!(std::panic::catch_unwind(|| with_check_batch(|| panic!("probe"))).is_err());
+        return;
+    }
+
+    // Capture the real stderr protocol without changing other tests' environment.
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "batch_timing_reports_outer_scope", "--nocapture"])
+        .env(PROBE, "1")
+        .env("TERRANE_COMPILER_TIMINGS", "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(child.stderr).unwrap();
+    assert!(child.status.success(), "{stderr}");
+    let records: Vec<serde_json::Value> = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("terrane-timing "))
+        .map(|json| serde_json::from_str::<serde_json::Value>(json).unwrap())
+        .filter(|record| record["phase"] == "check_batch")
+        .collect();
+    let [complete, unwind] = records.as_slice() else {
+        panic!("expected one summary per outer scope: {stderr}");
+    };
+    assert_eq!(complete["outcome"], "complete");
+    assert_eq!(unwind["outcome"], "unwind");
+    for record in &records {
+        assert_eq!(record["package"], "");
+        assert!(record.get("consumer").is_none());
+        assert!(record["elapsed_ns"].is_u64());
+        for key in ["projection_hits", "projection_misses"] {
+            assert!(record[key].is_u64(), "{key}: {record}");
+        }
+    }
+    for (key, minimum) in [
+        ("source_hits", 1),
+        ("source_misses", 1),
+        ("source_hit_bytes", SOURCE.len() as u64),
+    ] {
+        assert!(
+            complete[key].as_u64().unwrap() >= minimum,
+            "{key}: {complete}"
+        );
+        assert_eq!(unwind[key], 0, "{key}: {unwind}");
+    }
+}

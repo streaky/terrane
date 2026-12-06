@@ -306,8 +306,7 @@ fn implicit_source_does_not_reconcile_manifest_consumer_outputs() {
     assert!(!generated_dir.exists());
 }
 
-#[test]
-fn projected_scoped_macro_token_mismatch_is_rejected_by_check() {
+fn native_macro_rejection_fixture() -> TempPackage {
     let serial = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     // Contained native Cargo commands hide /tmp outside their bound workspaces.
     let package = TempPackage(
@@ -332,21 +331,40 @@ fn projected_scoped_macro_token_mismatch_is_rejected_by_check() {
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(fixture.join(relative), destination).unwrap();
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+    package
+}
+
+#[test]
+fn check_reports_projected_native_macro_error_and_warning() {
+    let package = native_macro_rejection_fixture();
+    let source = package.0.join("src/main.trn");
+    let text = format!(
+        "{}\nfunction check-warning bool;\n    _used = true\n    return _used\n",
+        fs::read_to_string(&source).unwrap()
+    );
+    fs::write(&source, &text).unwrap();
+    let rejected = Command::new(env!("CARGO_BIN_EXE_terrane"))
         .arg("check")
         .arg(&package.0)
         .current_dir(&package.0)
         .output()
         .unwrap();
-    let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(5), "{diagnostic}");
-    assert!(diagnostic.contains("error[S9003]"), "{diagnostic}");
+    let diagnostic = String::from_utf8_lossy(&rejected.stderr);
+    assert_eq!(rejected.status.code(), Some(5), "{diagnostic}");
+    assert!(
+        diagnostic
+            .lines()
+            .any(|line| line.contains("main.trn:") && line.contains("error[S9003]")),
+        "{diagnostic}"
+    );
     assert!(diagnostic.contains("invalid format string"), "{diagnostic}");
+    assert!(diagnostic.contains("warning[W4006]"), "{diagnostic}");
+    assert!(
+        diagnostic.contains("rename the binding to `used`"),
+        "{diagnostic}"
+    );
 
-    let source = package.0.join("src/main.trn");
-    let valid = fs::read_to_string(&source)
-        .unwrap()
-        .replace("broken {", "valid {}");
+    let valid = text.replace("broken {", "valid {}");
     fs::write(source, valid).unwrap();
     let accepted = Command::new(env!("CARGO_BIN_EXE_terrane"))
         .arg("run")
@@ -355,6 +373,8 @@ fn projected_scoped_macro_token_mismatch_is_rejected_by_check() {
         .unwrap();
     assert!(accepted.status.success(), "{accepted:?}");
     assert_eq!(accepted.stdout, b"20\n");
+    let diagnostic = String::from_utf8_lossy(&accepted.stderr);
+    assert!(diagnostic.contains("warning[W4006]"), "{diagnostic}");
 }
 
 #[test]

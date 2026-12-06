@@ -5,9 +5,11 @@ mod development_fingerprint;
 mod development_provenance;
 mod profile_command;
 mod reference_snapshot;
+mod reporting;
 mod test_command;
 mod toolchain_command;
 
+use reporting::FailureMessage;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -29,45 +31,47 @@ impl From<terrane_compiler::native_build::NativeBuildError> for CliFailure {
 #[derive(Debug)]
 struct CliFailure {
     code: u8,
-    message: String,
+    message: FailureMessage,
 }
 
 impl CliFailure {
-    fn usage() -> Self {
+    fn text(code: u8, message: String) -> Self {
         Self {
-            code: 2,
-            message: usage(),
+            code,
+            message: FailureMessage::Text(message),
         }
+    }
+
+    fn usage() -> Self {
+        Self::text(2, usage())
     }
 
     fn usage_with(message: impl AsRef<str>) -> Self {
-        Self {
-            code: 2,
-            message: format!("error: {}\n\n{}", message.as_ref(), usage()),
-        }
+        Self::text(2, format!("error: {}\n\n{}", message.as_ref(), usage()))
     }
 
     fn diagnostic(path: PathBuf, code: &'static str, message: String, exit_code: u8) -> Self {
-        let source = terrane_compiler::SourceFile::new(0, path, String::new());
-        let diagnostic = terrane_compiler::Diagnostic::unlocated_error(code, message);
         Self {
             code: exit_code,
-            message: diagnostic.render(&source),
+            message: FailureMessage::Diagnostic {
+                path,
+                code,
+                message,
+            },
         }
     }
 
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "map_err transfers ownership of the compiler failure directly into this renderer"
-    )]
     fn compilation(failure: terrane_compiler::CompilationFailure) -> Self {
         Self {
             code: 3,
-            message: failure
-                .diagnostics
-                .iter()
-                .map(|diagnostic| diagnostic.render(&failure.source))
-                .collect(),
+            message: FailureMessage::Compilation(Box::new(failure)),
+        }
+    }
+
+    fn package_load(errors: Vec<terrane_compiler::PackageLoadError>) -> Self {
+        Self {
+            code: 3,
+            message: FailureMessage::PackageLoad(errors),
         }
     }
 
@@ -85,10 +89,7 @@ impl CliFailure {
     }
 
     fn package(message: impl AsRef<str>) -> Self {
-        Self {
-            code: 3,
-            message: format!("error: {}\n", message.as_ref()),
-        }
+        Self::text(3, format!("error: {}\n", message.as_ref()))
     }
 }
 
@@ -181,10 +182,6 @@ fn implicit_run_arguments(arguments: &[OsString]) -> Option<Vec<OsString>> {
     Some(normalized)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the shared CLI pipeline keeps command phase ordering explicit"
-)]
 fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     let normalized = implicit_run_arguments(arguments);
     let arguments = normalized.as_deref().unwrap_or(arguments);
@@ -266,6 +263,37 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     } else {
         parse_input(arguments, command)?
     };
+    run_package_command(
+        arguments,
+        command,
+        parsed,
+        profile_options.as_ref(),
+        view_package,
+    )
+}
+
+fn load_package(input_path: &Path) -> Result<terrane_compiler::Package, CliFailure> {
+    if input_path.is_dir() || input_path.extension().is_some_and(|ext| ext == "toml") {
+        terrane_compiler::Package::load(input_path).map_err(CliFailure::package_load)
+    } else {
+        let text = fs::read_to_string(input_path).map_err(|error| {
+            CliFailure::diagnostic(input_path.to_path_buf(), "S0000", error.to_string(), 3)
+        })?;
+        Ok(terrane_compiler::Package::implicit(input_path, text))
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared CLI pipeline keeps package command phase ordering explicit"
+)]
+fn run_package_command(
+    arguments: &[OsString],
+    command: CliCommand,
+    parsed: ParsedInput,
+    profile_options: Option<&profile_command::RecordOptions>,
+    view_package: Option<terrane_compiler::Package>,
+) -> Result<ExitCode, CliFailure> {
     let ParsedInput {
         input_path,
         output_path,
@@ -279,25 +307,12 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     } = parsed;
     let mut progress =
         (command == CliCommand::Build).then(|| build_progress::BuildProgress::new(&input_path));
-    let source_input = !input_path.is_dir()
-        && input_path
-            .extension()
-            .is_none_or(|extension| extension != "toml");
+    let view_build =
+        command == CliCommand::Debug && arguments.get(1).is_some_and(|arg| arg == "--view-build");
     let package = if let Some(package) = view_package {
         package
-    } else if source_input {
-        let source_text = fs::read_to_string(&input_path).map_err(|error| {
-            CliFailure::diagnostic(input_path.clone(), "S0000", error.to_string(), 3)
-        })?;
-        terrane_compiler::Package::implicit(&input_path, source_text)
     } else {
-        terrane_compiler::Package::load(&input_path).map_err(|errors| CliFailure {
-            code: 3,
-            message: errors
-                .into_iter()
-                .map(|error| error.diagnostic.render(&error.source))
-                .collect(),
-        })?
+        load_package(&input_path)?
     };
     if let Some(progress) = &mut progress {
         progress.identify(&package.identity);
@@ -463,9 +478,8 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     }
     let executable = artifact;
     if command == CliCommand::Profile {
-        let options = profile_options
-            .as_ref()
-            .expect("profile record options were parsed before compilation");
+        let options =
+            profile_options.expect("profile record options were parsed before compilation");
         let debug = compilation
             .debug_information(rust_entrypoint)
             .map_err(CliFailure::rust_artifact)?
@@ -527,24 +541,7 @@ fn run_declaration_interface(arguments: &[OsString]) -> Result<ExitCode, CliFail
         ));
     }
     let input = PathBuf::from(&arguments[1]);
-    let package = if input.is_dir()
-        || input
-            .extension()
-            .is_some_and(|extension| extension == "toml")
-    {
-        terrane_compiler::Package::load(&input).map_err(|errors| CliFailure {
-            code: 3,
-            message: errors
-                .into_iter()
-                .map(|error| error.diagnostic.render(&error.source))
-                .collect(),
-        })?
-    } else {
-        let source = fs::read_to_string(&input).map_err(|error| {
-            CliFailure::diagnostic(input.clone(), "S0000", error.to_string(), 3)
-        })?;
-        terrane_compiler::Package::implicit(&input, source)
-    };
+    let package = load_package(&input)?;
     let interface = terrane_compiler::with_compilation_cache(|| {
         terrane_compiler::declaration_interface(&package)
     })
@@ -717,8 +714,10 @@ fn parse_input(arguments: &[OsString], command: CliCommand) -> Result<ParsedInpu
     })
 }
 
-fn emit_warnings(compilation: &terrane_compiler::Compilation) {
-    for warning in &compilation.warnings {
+fn compilation_warnings(
+    compilation: &terrane_compiler::Compilation,
+) -> impl Iterator<Item = (&terrane_compiler::SourceFile, &terrane_compiler::Diagnostic)> {
+    compilation.warnings.iter().map(|warning| {
         let source = warning
             .primary
             .and_then(|span| {
@@ -728,6 +727,12 @@ fn emit_warnings(compilation: &terrane_compiler::Compilation) {
                     .find(|source| source.id() == span.file)
             })
             .unwrap_or(&compilation.source);
+        (source, warning)
+    })
+}
+
+fn emit_warnings(compilation: &terrane_compiler::Compilation) {
+    for (source, warning) in compilation_warnings(compilation) {
         eprint!("{}", warning.render(source));
     }
 }
@@ -1169,58 +1174,25 @@ fn run_cargo(
     if output.status.success() {
         return Ok(());
     }
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        if message["reason"] != "compiler-message" || message["message"]["level"] != "error" {
-            continue;
-        }
-        let raw = message["message"]["rendered"]
+    let messages = String::from_utf8_lossy(&output.stdout);
+    let mut messages = messages.lines().filter_map(|line| {
+        let mut message = serde_json::from_str::<serde_json::Value>(line).ok()?;
+        (message["reason"] == "compiler-message").then(|| message["message"].take())
+    });
+    if let Some(message) = messages.find(|message| message["level"] == "error") {
+        let raw = message["rendered"]
             .as_str()
             .unwrap_or("rustc reported a generated-code error");
-        for span in message["message"]["spans"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|span| span["is_primary"].as_bool().unwrap_or(false))
-        {
-            let Some(file_name) = span["file_name"].as_str() else {
-                continue;
-            };
-            let Some(file) = rust_files
-                .iter()
-                .find(|file| Path::new(file_name).ends_with(&file.path))
-            else {
-                continue;
-            };
-            let Ok(byte_start) = usize::try_from(span["byte_start"].as_u64().unwrap_or(0)) else {
-                continue;
-            };
-            let Some(association) = file.associations.iter().find(|association| {
-                association.generated_start <= byte_start && byte_start < association.generated_end
-            }) else {
-                continue;
-            };
-            let Some(source) = units
-                .iter()
-                .find(|unit| unit.source.id() == association.source.file)
-                .map(|unit| &unit.source)
-            else {
-                continue;
-            };
+        if let Some((source, span)) = native_diagnostic_origin(&message, rust_files, units) {
             let diagnostic = terrane_compiler::Diagnostic::error(
                 "S9003",
                 "generated Rust failed backend validation",
-                association.source,
+                span,
             );
-            return Err(CliFailure {
-                code: 5,
-                message: format!(
-                    "{}note: raw rustc diagnostic:\n{raw}",
-                    diagnostic.render(source)
-                ),
-            });
+            let mut rendered = diagnostic.render(source);
+            rendered.push_str("note: raw rustc diagnostic:\n");
+            rendered.push_str(raw);
+            return Err(CliFailure::text(5, rendered));
         }
         return Err(CliFailure::backend(format!(
             "Cargo {command} failed\nnote: raw rustc diagnostic:\n{raw}"
@@ -1233,6 +1205,27 @@ fn run_cargo(
         format!("Cargo {command} failed: {}", stderr.trim()),
         4,
     ))
+}
+
+fn native_diagnostic_origin<'a>(
+    message: &serde_json::Value,
+    rust_files: &[terrane_compiler::rust_ir::RenderedFile],
+    units: &'a [terrane_compiler::SourceUnit],
+) -> Option<(&'a terrane_compiler::SourceFile, terrane_compiler::Span)> {
+    reporting::primary_native_spans(message).find_map(|span| {
+        let file_name = Path::new(span["file_name"].as_str()?);
+        let byte_start = usize::try_from(span["byte_start"].as_u64()?).ok()?;
+        let file = rust_files
+            .iter()
+            .find(|file| file_name.ends_with(&file.path))?;
+        let association = file.associations.iter().find(|association| {
+            association.generated_start <= byte_start && byte_start < association.generated_end
+        })?;
+        let unit = units
+            .iter()
+            .find(|unit| unit.source.id() == association.source.file)?;
+        Some((&unit.source, association.source))
+    })
 }
 
 fn generated_crate_path(
@@ -1542,24 +1535,7 @@ fn run_format(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         return Err(CliFailure::usage());
     }
     let requested = PathBuf::from(&arguments[index]);
-    let package = if requested.is_dir()
-        || requested
-            .extension()
-            .is_some_and(|extension| extension == "toml")
-    {
-        terrane_compiler::Package::load(&requested).map_err(|errors| CliFailure {
-            code: 3,
-            message: errors
-                .into_iter()
-                .map(|error| error.diagnostic.render(&error.source))
-                .collect(),
-        })?
-    } else {
-        let text = fs::read_to_string(&requested).map_err(|error| {
-            CliFailure::diagnostic(requested.clone(), "S0000", error.to_string(), 3)
-        })?;
-        terrane_compiler::Package::implicit(&requested, text)
-    };
+    let package = load_package(&requested)?;
     let sources = package
         .units
         .iter()
@@ -1970,16 +1946,11 @@ fn run_fetch(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     match arguments {
         [help] if help == "--help" || help == "-h" => print!("{USAGE}"),
         [path] if !path.as_encoded_bytes().starts_with(b"-") => {
-            terrane_compiler::Package::fetch(Path::new(path)).map_err(|message| CliFailure {
-                code: 3,
-                message: format!("{}\n", message.trim_end()),
-            })?;
+            terrane_compiler::Package::fetch(Path::new(path))
+                .map_err(|message| CliFailure::text(3, format!("{}\n", message.trim_end())))?;
         }
         _ => {
-            return Err(CliFailure {
-                code: 2,
-                message: USAGE.to_owned(),
-            });
+            return Err(CliFailure::text(2, USAGE.to_owned()));
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -2329,7 +2300,7 @@ mod tests {
             ];
             let failure = parse_input(&arguments, command).expect_err("separator must be required");
             assert_eq!(failure.code, 2);
-            assert!(failure.message.contains(
+            assert!(failure.message.to_string().contains(
                 "program arguments must follow `--` (for example, `terrane run package.toml -- arg`)"
             ));
         }
@@ -2348,6 +2319,7 @@ mod tests {
         assert!(
             failure
                 .message
+                .to_string()
                 .contains("does not accept program arguments")
         );
     }
@@ -2405,9 +2377,15 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(failure.code, 5);
-        assert!(failure.message.contains("case.trn:1:1: error[S9003]"));
-        assert!(failure.message.contains("raw rustc diagnostic"));
-        assert!(failure.message.contains("missing_backend_name"));
+        let diagnostic = failure.message.to_string();
+        let expected = terrane_compiler::Diagnostic::error(
+            "S9003",
+            "generated Rust failed backend validation",
+            Span::new(0, 0, 14),
+        )
+        .render(&units[0].source);
+        assert!(diagnostic.starts_with(&format!("{expected}note: raw rustc diagnostic:\n")));
+        assert!(diagnostic.contains("missing_backend_name"));
         fs::remove_dir_all(directory).unwrap();
     }
 

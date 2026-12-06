@@ -279,7 +279,7 @@ fn member_cache_replays() {
     let mut rebuilt = resolve(&root, &dependencies, None).unwrap();
     assert_eq!(rebuilt.cache_identity, identity);
     assert_eq!(rebuilt.content_hash, first_hash);
-    history::apply_projection_history(&root, &mut rebuilt).unwrap();
+    history::apply_projection_history(&root, &mut rebuilt, None).unwrap();
     let cache: serde_json::Value = serde_json::from_slice(&fs::read(&cache_path).unwrap()).unwrap();
     assert_eq!(cache["content_hash"], first_hash);
     fs::remove_dir_all(root).unwrap();
@@ -514,4 +514,199 @@ fn filtered_keeps_graph_and_history() {
         }
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+fn batch_fixture_root(name: &str) -> std::path::PathBuf {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(format!(
+            "projection-batch-{name}-{}-{nonce}",
+            std::process::id()
+        ))
+}
+
+#[test]
+fn batch_isolates_root_state() {
+    let cleanup = std::mem::DropGuard::new(batch_fixture_root("isolation"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    publication_fixture(cleanup.as_path());
+    let first = cleanup.join("first");
+    let second = cleanup.join("second");
+    let stale = cleanup.join("stale");
+    let changed = cleanup.join("changed");
+    for case in [&first, &second, &stale, &changed] {
+        fs::create_dir_all(case).unwrap();
+        fs::copy(
+            cleanup.join(DEPENDENCY_LOCK_FILE),
+            case.join(DEPENDENCY_LOCK_FILE),
+        )
+        .unwrap();
+    }
+    let mut owner = dependency("replay-owner", "replay-owner", &[]);
+    owner.version = "=0.1.0".to_owned();
+    let dependencies = [owner];
+    let cache = |case: &Path| case.join(".trn/dependencies/projection.json");
+
+    crate::with_check_batch(|| {
+        let generated = resolve(&first, &dependencies, None).unwrap();
+        assert_eq!(
+            generated.resolution.outcome,
+            ResolutionOutcome::LocalRustdoc
+        );
+        let mut prior = generated.clone();
+        prior.cache_identity = "prior-projection".to_owned();
+        prior.dependencies[0]
+            .items
+            .push(super::super::test_support::projected_function_item(
+                "/deps/replay-owner",
+                "former",
+                "replay_owner::former",
+            ));
+        history::apply_projection_history(&second, &mut prior, None).unwrap();
+        let replay = resolve(&second, &dependencies, None).unwrap();
+        assert_eq!(replay.resolution.outcome, ResolutionOutcome::ExactCache);
+        assert_eq!(replay.source, generated.source);
+        assert_eq!(replay.content_hash, generated.content_hash);
+        assert_eq!(replay.removed.len(), 1);
+        assert_eq!(replay.removed[0].name, "former");
+        assert_eq!(generated.removed, []);
+        assert_eq!(
+            fs::read(cache(&first)).unwrap(),
+            fs::read(cache(&second)).unwrap()
+        );
+        assert_eq!(
+            fs::read(second.join(DEPENDENCY_LOCK_FILE)).unwrap(),
+            fs::read(second.join(".trn/dependencies/Cargo.lock")).unwrap(),
+        );
+        let warm = resolve(&second, &dependencies, None).unwrap();
+        assert_eq!(warm.removed, replay.removed);
+
+        let mut stale_artifact: serde_json::Value =
+            serde_json::from_slice(&fs::read(cache(&first)).unwrap()).unwrap();
+        stale_artifact["cache_identity"] = json!("prior-projection");
+        fs::create_dir_all(cache(&stale).parent().unwrap()).unwrap();
+        fs::write(cache(&stale), serde_json::to_vec(&stale_artifact).unwrap()).unwrap();
+        let refreshed = resolve(&stale, &dependencies, None).unwrap();
+        assert_eq!(refreshed.resolution.outcome, ResolutionOutcome::ExactCache);
+        assert_eq!(refreshed.removed, []);
+        assert_eq!(
+            fs::read(cache(&stale)).unwrap(),
+            fs::read(cache(&first)).unwrap()
+        );
+
+        let mut damaged: serde_json::Value =
+            serde_json::from_slice(&fs::read(cache(&second)).unwrap()).unwrap();
+        damaged["content_hash"] = json!("damaged");
+        fs::write(cache(&second), serde_json::to_vec(&damaged).unwrap()).unwrap();
+        let error = resolve(&second, &dependencies, None).unwrap_err();
+        assert!(
+            error.message.contains("failed its content hash"),
+            "{error:?}"
+        );
+
+        fs::write(second.join(DEPENDENCY_LOCK_FILE), "invalid Cargo lock").unwrap();
+        let error = resolve(&second, &dependencies, None).unwrap_err();
+        assert!(
+            error.message.contains("Cargo dependency projection failed")
+                && error.message.contains("Cargo.lock"),
+            "{error:?}"
+        );
+
+        fs::write(
+            cleanup.join("fixture-registry/replay-owner-0.1.0/src/lib.rs"),
+            "pub struct Changed;\n",
+        )
+        .unwrap();
+        let rebuilt = resolve(&changed, &dependencies, None).unwrap();
+        assert_ne!(rebuilt.cache_identity, generated.cache_identity);
+        assert!(rebuilt.item("/deps/replay-owner", "Changed").is_some());
+        assert!(rebuilt.item("/deps/replay-owner", "Value").is_none());
+    });
+}
+
+#[test]
+fn batch_isolates_path_inputs() {
+    let cleanup = std::mem::DropGuard::new(batch_fixture_root("path"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    let first = cleanup.join("first");
+    let second = cleanup.join("second");
+    publication_fixture(&first);
+    publication_fixture(&second);
+    fs::write(
+        second.join("fixture-registry/replay-owner-0.1.0/src/lib.rs"),
+        "pub struct Other;\n",
+    )
+    .unwrap();
+    let mut owner = dependency("replay-owner", "replay-owner", &[]);
+    owner.version = "=0.1.0".to_owned();
+    let dependencies = [owner];
+
+    crate::with_check_batch(|| {
+        let generated = resolve(&first, &dependencies, None).unwrap();
+        assert_eq!(
+            generated.resolution.outcome,
+            ResolutionOutcome::LocalRustdoc
+        );
+        assert!(generated.item("/deps/replay-owner", "Value").is_some());
+
+        let other = resolve(&second, &dependencies, None).unwrap();
+        assert_eq!(other.resolution.outcome, ResolutionOutcome::LocalRustdoc);
+        assert_ne!(generated.cache_identity, other.cache_identity);
+        assert!(other.item("/deps/replay-owner", "Other").is_some());
+        assert!(other.item("/deps/replay-owner", "Value").is_none());
+
+        // A real path in one graph must not be deemed covered by a fingerprint
+        // of the other, even though the two graphs resolve the same package name/version.
+        let first_workspace = first.join(".trn/dependencies");
+        let second_workspace = second.join(".trn/dependencies");
+        let metadata = resolved_dependency_metadata(&first_workspace).unwrap();
+        let first_inputs = crate::cache_identity::local_rust_inputs(&first_workspace).unwrap();
+        let second_inputs = crate::cache_identity::local_rust_inputs(&second_workspace).unwrap();
+        let target = "x86_64-unknown-linux-gnu";
+        assert!(can_share_generated(&metadata, &first_inputs, target));
+        assert!(!can_share_generated(&metadata, &second_inputs, target));
+    });
+}
+
+#[test]
+fn batch_isolates_build_scripts() {
+    let cleanup = std::mem::DropGuard::new(batch_fixture_root("build-script"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    publication_fixture(cleanup.as_path());
+    fs::write(
+        cleanup.join("fixture-registry/replay-owner-0.1.0/build.rs"),
+        "fn main() {}\n",
+    )
+    .unwrap();
+    let [first, second] = ["first", "second"].map(|name| {
+        let case = cleanup.join(name);
+        fs::create_dir_all(&case).unwrap();
+        fs::copy(
+            cleanup.join(DEPENDENCY_LOCK_FILE),
+            case.join(DEPENDENCY_LOCK_FILE),
+        )
+        .unwrap();
+        case
+    });
+    let mut owner = dependency("replay-owner", "replay-owner", &[]);
+    owner.version = "=0.1.0".to_owned();
+    let dependencies = [owner];
+
+    crate::with_check_batch(|| {
+        let generated = resolve(&first, &dependencies, None).unwrap();
+        assert_eq!(
+            generated.resolution.outcome,
+            ResolutionOutcome::LocalRustdoc
+        );
+        let rebuilt = resolve(&second, &dependencies, None).unwrap();
+        assert_eq!(rebuilt.cache_identity, generated.cache_identity);
+        assert_eq!(rebuilt.resolution.outcome, ResolutionOutcome::LocalRustdoc);
+    });
 }

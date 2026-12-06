@@ -576,7 +576,19 @@ fn inventory_records_admissions_and_declines() {
         removed: Vec::new(),
     };
 
-    let document = projection.documented_inventory(&ProjectionDemandSites::new());
+    let (document, source_units) =
+        projection.documented_inventory_with_units(&ProjectionDemandSites::new());
+    let active = &document[source_units.clone()];
+    let active_units = generated_projection_units(active).unwrap();
+    assert_eq!(active_units[0].namespace, "/deps/witness");
+    assert!(
+        active_units[0]
+            .source
+            .contains("class Widget\n    function ready;")
+    );
+    assert!(!active.contains("# Unused unavailable projected declarations"));
+    assert!(document[..source_units.start].ends_with("# Projected Terrane declarations\n"));
+    assert!(document[source_units.end..].contains("# Unused unavailable projected declarations"));
     let mut units = generated_projection_units(&document).unwrap();
     assert_eq!(units.len(), 1);
     let unit = units.pop().unwrap();

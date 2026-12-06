@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +14,7 @@ use super::{
 pub(super) struct ProjectionHistory {
     #[serde(default = "projection_history_format")]
     pub(super) format: u32,
-    dependencies: Vec<ProjectionHistoryDependency>,
+    dependencies: HistoryInventory,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) bound_dependencies: Vec<ProjectedBoundDependency>,
     #[serde(default)]
@@ -36,8 +37,10 @@ fn projection_history_format() -> u32 {
     1
 }
 
+pub(super) type HistoryInventory = Rc<[ProjectionHistoryDependency]>;
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct ProjectionHistoryDependency {
+pub(super) struct ProjectionHistoryDependency {
     name: String,
     version: String,
     #[serde(deserialize_with = "deserialize_projection_members")]
@@ -153,13 +156,8 @@ fn retain_removed_history_members(
     }
 }
 
-pub(super) fn apply_projection_history(
-    root: &Path,
-    projection: &mut Projection,
-) -> Result<(), ProjectionError> {
-    let path = root.join(".trn/projection-cache.json");
-    let previous = read_projection_history(&path)?;
-    let dependencies = projection
+pub(super) fn inventory(projection: &Projection) -> HistoryInventory {
+    projection
         .dependencies
         .iter()
         .map(|dependency| ProjectionHistoryDependency {
@@ -167,7 +165,17 @@ pub(super) fn apply_projection_history(
             version: dependency.version.clone(),
             members: projection_history_members(dependency),
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+pub(super) fn apply_projection_history(
+    root: &Path,
+    projection: &mut Projection,
+    dependencies: Option<HistoryInventory>,
+) -> Result<(), ProjectionError> {
+    let path = root.join(".trn/projection-cache.json");
+    let previous = read_projection_history(&path)?;
+    let dependencies = dependencies.unwrap_or_else(|| inventory(projection));
     if let Some(previous) = &previous
         && matches!(previous.format, 2..=4)
         && previous.dependencies == dependencies

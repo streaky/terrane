@@ -63,6 +63,7 @@ impl Package {
         self.cache_stamp(name)
     }
 }
+
 impl Drop for Package {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);

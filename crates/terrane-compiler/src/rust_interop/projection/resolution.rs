@@ -5,8 +5,10 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 
 use super::cargo_workspace::fetch_offline;
+use super::resolution_batch::{PreparedProjection, can_share_generated};
 use super::{
     CargoExecution, CargoToolchain, DeclinedItem, ProjectedDependency, ProjectedKind, Projection,
     ProjectionCacheIdentity, ProjectionError, ProjectionResolution, ProjectionSource,
@@ -77,17 +79,39 @@ pub(crate) fn resolve_observing(
     workspace_lock
         .lock()
         .map_err(super::io_error("lock dependency workspace"))?;
-    let (mut projection, local_sources) =
+    let (mut projection, local_sources, prepared) =
         resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
     // Only a complete inventory can establish removed members and bound-owner edges.
     if demands.is_none() {
-        history::apply_projection_history(root, &mut projection)?;
+        let inventory = prepared.as_ref().map(|entry| Rc::clone(&entry.inventory));
+        history::apply_projection_history(root, &mut projection, inventory)?;
         persist_dependency_lock(root, &workspace)?;
+        if let Some(prepared) = prepared {
+            crate::check_batch::with_projection_cache(|batch| batch.remember(prepared));
+        }
     }
     if let Some(observe) = observe {
         observe(&local_sources);
     }
     Ok(projection)
+}
+
+type ResolvedDependencies = (Projection, String, Option<Rc<PreparedProjection>>);
+
+fn exact_cache_resolution(identity: &str, installed: bool) -> ProjectionResolution {
+    let reason = if installed {
+        format!("reused projection identity `{identity}` from this check batch")
+    } else {
+        format!("matched projection identity `{identity}`")
+    };
+    ProjectionResolution {
+        outcome: ResolutionOutcome::ExactCache,
+        events: vec![ResolutionEvent {
+            source: ResolutionSource::ExactCache,
+            status: ResolutionStatus::Hit,
+            reason,
+        }],
+    }
 }
 
 #[expect(
@@ -100,7 +124,7 @@ fn resolve_dependencies(
     dependencies: &[RustDependency],
     demands: Option<&BTreeSet<(String, String)>>,
     sandbox: super::Containment,
-) -> Result<(Projection, String), ProjectionError> {
+) -> Result<ResolvedDependencies, ProjectionError> {
     // The declared manifest and resolved lock are hashed into the projection identity before any
     // review-visible bound-owner edges are injected. Once such edges exist, Cargo cannot accept
     // that deliberate manifest rewrite under `--locked`; offline resolution plus exact pins and
@@ -131,6 +155,7 @@ fn resolve_dependencies(
     let cache_check =
         crate::compilation_progress::start("validating projection cache", root.display());
     let (identity, target) = cache_identity(root, workspace, dependencies, demands, sandbox)?;
+    // This includes fresh Cargo metadata resolution with --offline --locked.
     let local_inputs = crate::cache_identity::local_rust_inputs(workspace)
         .map_err(|message| ProjectionError { message })?;
     let local_sources = &local_inputs.identity;
@@ -148,7 +173,32 @@ fn resolve_dependencies(
         ),
     })?;
     let cache_path = workspace.join("projection.json");
-    if let Ok(bytes) = fs::read(&cache_path) {
+    let on_disk = fs::read(&cache_path);
+    let (in_batch, reuse) = if demands.is_none() {
+        crate::check_batch::with_projection_cache(|batch| (true, batch.reuse(&identity, &on_disk)))
+            .unwrap_or_default()
+    } else {
+        (false, None)
+    };
+    if let Some((prepared, install)) = reuse {
+        write_workspace_with_bound_dependencies(
+            root,
+            workspace,
+            dependencies,
+            &prepared.projection.bound_dependencies,
+        )?;
+        if install {
+            write_cache_atomically(&cache_path, &[&prepared.bytes])?;
+        }
+        remove_legacy_projection_cache(workspace)?;
+        cache_check.finish();
+        crate::compilation_progress::note("using in-memory projection cache", root.display());
+        let mut projection = prepared.projection.clone();
+        projection.containment = sandbox;
+        projection.resolution = exact_cache_resolution(&identity, install);
+        return Ok((projection, local_inputs.identity, Some(prepared)));
+    }
+    if let Ok(bytes) = on_disk {
         let matches_identity = serde_json::from_slice::<ProjectionCacheIdentity<'_>>(&bytes)
             .is_ok_and(|header| header.cache_identity == identity);
         if matches_identity && let Ok(mut cached) = serde_json::from_slice::<Projection>(&bytes) {
@@ -163,14 +213,7 @@ fn resolve_dependencies(
                 });
             }
             cached.containment = sandbox;
-            cached.resolution = ProjectionResolution {
-                outcome: ResolutionOutcome::ExactCache,
-                events: vec![ResolutionEvent {
-                    source: ResolutionSource::ExactCache,
-                    status: ResolutionStatus::Hit,
-                    reason: format!("matched projection identity `{identity}`"),
-                }],
-            };
+            cached.resolution = exact_cache_resolution(&identity, false);
             write_workspace_with_bound_dependencies(
                 root,
                 workspace,
@@ -180,7 +223,10 @@ fn resolve_dependencies(
             remove_legacy_projection_cache(workspace)?;
             cache_check.finish();
             crate::compilation_progress::note("using exact projection cache", root.display());
-            return Ok((cached, local_inputs.identity));
+            let prepared = in_batch
+                .then(|| PreparedProjection::new(&cached, bytes, false))
+                .flatten();
+            return Ok((cached, local_inputs.identity, prepared));
         }
     }
     cache_check.finish();
@@ -225,7 +271,7 @@ fn resolve_dependencies(
                 .probes
                 .sort_by(|left, right| left.question.cmp(&right.question));
             artifact.finish();
-            return Ok((projection, local_inputs.identity));
+            return Ok((projection, local_inputs.identity, None));
         }
         PublishedProjection::Event(event) => resolution_events.push(event),
     }
@@ -650,7 +696,13 @@ fn resolve_dependencies(
     // published projections do not consume these documents.
     rustdoc_inputs.prune_cache()?;
     finalization.finish();
-    Ok((projection, local_inputs.identity))
+    let prepared = in_batch
+        .then(|| {
+            let share_on_miss = can_share_generated(&metadata, &local_inputs, &target);
+            PreparedProjection::new(&projection, bytes, share_on_miss)
+        })
+        .flatten();
+    Ok((projection, local_inputs.identity, prepared))
 }
 fn normalize_projected_round(
     projected: &mut [ProjectedDependency],

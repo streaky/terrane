@@ -1,3 +1,6 @@
+use crate::SourceRole;
+use crate::check_batch::{PreparedSource, SourceCacheClass, prepare_source};
+
 use super::prelude::*;
 use super::projected_demand::{
     ProjectedOwner, SourceResults, collect_associated_projected_member_demands,
@@ -77,71 +80,64 @@ fn name_demand_sites(units: &[SemanticUnit], source_id: u32, alias: &str) -> BTr
     sites
 }
 
-pub(super) fn parse_unit(
-    source: &SourceFile,
-    source_path: String,
-    expected_namespace: Option<&str>,
-    prelude: bool,
-    bundled: bool,
-    role: crate::SourceRole,
-) -> Result<SemanticUnit, SemanticFailure> {
-    parse_unit_mode(
-        source,
-        source_path,
-        expected_namespace,
-        prelude,
-        bundled,
-        role,
-        false,
-    )
+#[derive(Clone, Copy)]
+enum ParseUnitKind {
+    Authored(SourceRole),
+    Dependency(SourceRole),
+    Bundled,
+    Projected,
 }
 
-fn parse_unit_mode(
+fn parse_unit(
     source: &SourceFile,
     source_path: String,
     expected_namespace: Option<&str>,
     prelude: bool,
-    bundled: bool,
-    role: crate::SourceRole,
-    generated_projection: bool,
+    kind: ParseUnitKind,
 ) -> Result<SemanticUnit, SemanticFailure> {
-    let lexed = lexer::lex(source).map_err(|diagnostics| SemanticFailure {
-        source: source.clone(),
-        diagnostics,
-    })?;
-    let parsed = parser::parse_with_generated_projection(source, lexed, generated_projection);
-    if !parsed.diagnostics.is_empty() {
-        return Err(SemanticFailure {
-            source: source.clone(),
-            diagnostics: parsed.diagnostics,
-        });
-    }
-    let namespace = declared_namespace(
+    let (role, bundled, generated_projection, cache_class) = match kind {
+        ParseUnitKind::Authored(role) => (role, false, false, SourceCacheClass::Authored),
+        ParseUnitKind::Dependency(role) => (role, false, false, SourceCacheClass::Dependency),
+        ParseUnitKind::Bundled => (SourceRole::Bundled, true, false, SourceCacheClass::Bundled),
+        ParseUnitKind::Projected => (
+            SourceRole::Bundled,
+            true,
+            true,
+            SourceCacheClass::Dependency,
+        ),
+    };
+    let allow_implicit_script_namespace =
+        expected_namespace.is_none() && source.text().starts_with("#!");
+    let PreparedSource {
+        tree,
+        namespace,
+        enclosing_function_spans,
+        unsafe_rust_spans,
+    } = prepare_source(
         source,
-        &parsed.tree,
-        expected_namespace.is_none() && source.text().starts_with("#!"),
-    )
-    .map_err(|diagnostic| SemanticFailure {
-        source: source.clone(),
-        diagnostics: vec![diagnostic],
-    })?;
+        generated_projection,
+        allow_implicit_script_namespace,
+        cache_class,
+        || {
+            prepare_source_uncached(
+                source,
+                generated_projection,
+                allow_implicit_script_namespace,
+            )
+        },
+    )?;
     if let Some(expected) = expected_namespace
         && namespace != expected
     {
-        return Err(namespace_mismatch(
-            source,
-            &parsed.tree,
-            &namespace,
-            expected,
-        ));
+        return Err(SemanticFailure {
+            source: source.clone(),
+            diagnostics: vec![namespace_mismatch(source, &tree, &namespace, expected)],
+        });
     }
-    let enclosing_function_spans = index_enclosing_function_spans(&parsed.tree.root);
-    let mut unsafe_rust_spans = Vec::new();
-    collect_unsafe_rust_spans(&parsed.tree.root, &mut unsafe_rust_spans);
     Ok(SemanticUnit {
         source: source.clone(),
         source_path,
-        tree: parsed.tree,
+        tree,
         namespace,
         prelude,
         bundled,
@@ -193,12 +189,52 @@ fn parse_unit_mode(
     })
 }
 
+fn prepare_source_uncached(
+    source: &SourceFile,
+    generated_projection: bool,
+    allow_implicit_script_namespace: bool,
+) -> Result<PreparedSource, SemanticFailure> {
+    let tree =
+        parse_syntax(source, generated_projection).map_err(|diagnostics| SemanticFailure {
+            source: source.clone(),
+            diagnostics,
+        })?;
+    let namespace = declared_namespace(source, &tree, allow_implicit_script_namespace).map_err(
+        |diagnostic| SemanticFailure {
+            source: source.clone(),
+            diagnostics: vec![diagnostic],
+        },
+    )?;
+    let enclosing_function_spans = index_enclosing_function_spans(&tree.root);
+    let mut unsafe_rust_spans = Vec::new();
+    collect_unsafe_rust_spans(&tree.root, &mut unsafe_rust_spans);
+    Ok(PreparedSource {
+        tree,
+        namespace,
+        enclosing_function_spans,
+        unsafe_rust_spans,
+    })
+}
+
+fn parse_syntax(
+    source: &SourceFile,
+    generated_projection: bool,
+) -> Result<SyntaxTree, Vec<Diagnostic>> {
+    let lexed = lexer::lex(source)?;
+    let parsed = parser::parse_with_generated_projection(source, lexed, generated_projection);
+    if parsed.diagnostics.is_empty() {
+        Ok(parsed.tree)
+    } else {
+        Err(parsed.diagnostics)
+    }
+}
+
 fn namespace_mismatch(
     source: &SourceFile,
-    tree: &crate::syntax::SyntaxTree,
+    tree: &SyntaxTree,
     namespace: &str,
     expected: &str,
-) -> SemanticFailure {
+) -> Diagnostic {
     let span = tree
         .root
         .children
@@ -207,18 +243,14 @@ fn namespace_mismatch(
         .map_or(Span::new(source.id(), 0, source.text().len()), |node| {
             node.span
         });
-    let diagnostic = Diagnostic::error(
+    Diagnostic::error(
         "S2020",
         format!(
             "declared namespace `{namespace}` does not match `{expected}` required by its source directory"
         ),
         span,
     )
-    .with_help(format!("declare `namespace {}`", expected.trim_start_matches('/')));
-    SemanticFailure {
-        source: source.clone(),
-        diagnostics: vec![diagnostic],
-    }
+    .with_help(format!("declare `namespace {}`", expected.trim_start_matches('/')))
 }
 
 fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, SemanticFailure> {
@@ -228,24 +260,42 @@ fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, Semantic
             "parsing authored source",
             unit.source.path().display(),
         );
+        let kind = if package.library_source_ids.contains(&unit.source.id()) {
+            ParseUnitKind::Dependency(unit.role)
+        } else {
+            ParseUnitKind::Authored(unit.role)
+        };
         let parsed = parse_unit(
             &unit.source,
             unit.relative_path_text(),
             unit.expected_namespace.as_deref(),
             unit.prelude,
-            false,
-            unit.role,
+            kind,
         )?;
         stage.finish();
         units.push(parsed);
     }
     Ok(units)
 }
+
+// Inventory units are only syntax-checked, not added to the semantic package.
+fn validate_projection_unit(source: &SourceFile, expected: &str) -> Result<(), Vec<Diagnostic>> {
+    let tree = parse_syntax(source, true)?;
+    let namespace =
+        declared_namespace(source, &tree, false).map_err(|diagnostic| vec![diagnostic])?;
+    if namespace != expected {
+        return Err(vec![namespace_mismatch(
+            source, &tree, &namespace, expected,
+        )]);
+    }
+    Ok(())
+}
+
 fn validate_generated_projection_units(
     package: &Package,
-    inventory: &str,
+    source_units: &str,
 ) -> Result<(), SemanticFailure> {
-    let units = crate::rust_interop::projection::generated_projection_units(inventory).map_err(
+    let units = crate::rust_interop::projection::generated_projection_units(source_units).map_err(
         |message| {
             failure(
                 &package.units[0].source,
@@ -270,22 +320,8 @@ fn validate_generated_projection_units(
                 .join(crate::rust_interop::projection::GENERATED_PROJECTION_FILE),
             unit.source,
         );
-        parse_unit_mode(
-            &source,
-            format!(
-                "{}#{}",
-                crate::rust_interop::projection::GENERATED_PROJECTION_FILE,
-                unit.namespace
-            ),
-            Some(&unit.namespace),
-            package.prelude,
-            false,
-            crate::package::SourceRole::Production,
-            true,
-        )
-        .map_err(|failure| {
-            let diagnostics = failure
-                .diagnostics
+        validate_projection_unit(&source, &unit.namespace).map_err(|diagnostics| {
+            let diagnostics = diagnostics
                 .into_iter()
                 .map(|diagnostic| {
                     let detail = diagnostic.primary.map_or_else(String::new, |span| {
@@ -322,8 +358,8 @@ fn persist_projection_inventory(
     projection: &crate::rust_interop::projection::Projection,
     demand_sites: &crate::rust_interop::projection::ProjectionDemandSites,
 ) -> Result<(), SemanticFailure> {
-    let inventory = projection.documented_inventory(demand_sites);
-    validate_generated_projection_units(package, &inventory)?;
+    let (inventory, source_units) = projection.documented_inventory_with_units(demand_sites);
+    validate_generated_projection_units(package, &inventory[source_units])?;
     let path = package
         .root
         .join(crate::rust_interop::projection::GENERATED_PROJECTION_FILE);
@@ -473,14 +509,12 @@ fn augment_units_with_projection_inner(
         );
         let source = SourceFile::new(next_source_id, path.clone().into(), text);
         next_source_id = next_source_id.saturating_add(1);
-        units.push(parse_unit_mode(
+        units.push(parse_unit(
             &source,
             path,
             Some(&namespace),
             package.prelude,
-            true,
-            crate::SourceRole::Bundled,
-            true,
+            ParseUnitKind::Projected,
         )?);
     }
     let mut index = 0;
@@ -522,8 +556,7 @@ fn augment_units_with_projection_inner(
                 bundled.path.to_owned(),
                 Some(bundled.namespace),
                 package.prelude,
-                true,
-                crate::SourceRole::Bundled,
+                ParseUnitKind::Bundled,
             )?);
         }
         index += 1;
@@ -1986,5 +2019,268 @@ impl SemanticPackage {
     pub fn is_lexical_replacement(&self, unit: &SemanticUnit, span: Span, name: &str) -> bool {
         self.lexical_replaced_binding_span(unit, span, name)
             .is_some()
+    }
+}
+
+#[cfg(test)]
+mod projection_inventory_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_units() {
+        let package = Package::implicit("main.trn", "namespace app\n".to_owned());
+        let marker = "# Generated source unit: /deps/widget\n";
+        for (source, detail) in [
+            (
+                "namespace deps/widget\nclass\n",
+                "object declaration requires a name",
+            ),
+            (
+                "namespace deps/widget\nnamespace deps/other\n",
+                "duplicate namespace declaration",
+            ),
+        ] {
+            let failure =
+                validate_generated_projection_units(&package, &format!("{marker}{source}"))
+                    .unwrap_err();
+            let diagnostic = &failure.diagnostics[0];
+            assert_eq!(diagnostic.code, "S2028");
+            assert_eq!(failure.source.path(), package.units[0].source.path());
+            assert!(
+                diagnostic.message.contains("`/deps/widget` is invalid")
+                    && diagnostic.message.contains(detail),
+                "{}",
+                diagnostic.message,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod check_batch_tests {
+    use super::*;
+    use crate::check_batch::source_hits;
+    use crate::with_check_batch;
+
+    fn unit(source: &SourceFile, namespace: Option<&str>) -> Result<SemanticUnit, SemanticFailure> {
+        parse_unit(
+            source,
+            source.path().display().to_string(),
+            namespace,
+            true,
+            ParseUnitKind::Authored(SourceRole::Production),
+        )
+    }
+
+    #[test]
+    fn spans_rebind_and_edits_reparse() {
+        let text = concat!(
+            "namespace shared\n",
+            "# This source can have a different file ID in each package.\n",
+            "@[doc; A documented function.]\n",
+            "@[marker;]\n",
+            "function read int;\n",
+            "    value = unsafe rust\n",
+            "        42_i64\n",
+            "    return value\n",
+        );
+        let first = SourceFile::new(3, "first/shared.trn".into(), text.to_owned());
+        let second = SourceFile::new(41, "second/shared.trn".into(), text.to_owned());
+        let uncached = unit(&second, Some("/shared")).unwrap();
+        assert_eq!(uncached.unsafe_rust_spans.len(), 1);
+        with_check_batch(|| {
+            unit(&first, Some("/shared")).unwrap();
+            let cached = unit(&second, Some("/shared")).unwrap();
+            assert_eq!(source_hits(), Some(1));
+            assert_eq!(cached.source.path(), second.path());
+            assert_eq!(cached.source_path, uncached.source_path);
+            assert_eq!(cached.tree.root, uncached.tree.root);
+            assert_eq!(cached.tree.lexed, uncached.tree.lexed);
+            assert_eq!(
+                cached.enclosing_function_spans,
+                uncached.enclosing_function_spans
+            );
+            assert_eq!(cached.unsafe_rust_spans, uncached.unsafe_rust_spans);
+
+            let mismatch = unit(&second, Some("/different")).unwrap_err();
+            assert_eq!(mismatch.source.path(), second.path());
+            assert_eq!(mismatch.diagnostics[0].code, "S2020");
+            assert_eq!(mismatch.diagnostics[0].primary.unwrap().file, second.id());
+            assert_eq!(source_hits(), Some(2));
+
+            let edited = SourceFile::new(
+                second.id(),
+                second.path().to_path_buf(),
+                text.replace("namespace shared", "namespace edited"),
+            );
+            assert_eq!(unit(&edited, Some("/edited")).unwrap().namespace, "/edited");
+            assert_eq!(source_hits(), Some(2));
+        });
+    }
+
+    fn saturate_authored_cache() {
+        let fixture = |index| {
+            SourceFile::new(
+                index,
+                "fixture.trn".into(),
+                format!("namespace fixture\n# Revision {index}\n"),
+            )
+        };
+        for index in 0..256 {
+            unit(&fixture(index), Some("/fixture")).unwrap();
+        }
+        unit(&fixture(255), Some("/fixture")).unwrap();
+        assert_eq!(source_hits(), Some(0));
+    }
+
+    #[test]
+    fn late_bundled_parse_after_saturation() {
+        let analyze_root = |path: &str, text: &str, id| {
+            let mut package = Package::implicit(path, text.to_owned());
+            package.units[0].source = SourceFile::new(id, path.into(), text.to_owned());
+            let projection = dependency_projection(&package, false, None).unwrap();
+            analyze_with_projection(&package, projection).unwrap()
+        };
+        with_check_batch(|| {
+            saturate_authored_cache();
+            let first = analyze_root(
+                "one/main.trn",
+                "namespace first\nfrom /core/display import interpolatable\n",
+                0,
+            );
+            assert_eq!(source_hits(), Some(0));
+            let second = analyze_root(
+                "two/main.trn",
+                "namespace second\nfrom /core/display import interpolatable\n",
+                18,
+            );
+            assert_eq!(source_hits(), Some(1));
+            let bundled_span = |package: &SemanticPackage| {
+                package
+                    .units
+                    .iter()
+                    .find(|unit| unit.namespace == "/core/display")
+                    .unwrap()
+                    .tree
+                    .root
+                    .span
+            };
+            assert_eq!(bundled_span(&first).file, 1);
+            assert_eq!(bundled_span(&second).file, 19);
+        });
+    }
+
+    #[test]
+    fn dependency_parse_after_saturation() {
+        let parse_library = |root: &str, id| {
+            let mut package =
+                Package::implicit(format!("{root}/main.trn"), format!("namespace {root}\n"));
+            let relative_path = std::path::PathBuf::from("dep/lib.trn");
+            package.units.push(crate::SourceUnit {
+                source: SourceFile::new(
+                    id,
+                    package.root.join(&relative_path),
+                    "namespace library\n".to_owned(),
+                ),
+                relative_path,
+                expected_namespace: Some("/library".to_owned()),
+                prelude: true,
+                role: SourceRole::Production,
+            });
+            package.library_source_ids.insert(id);
+            parse_authored_units(&package).unwrap().pop().unwrap()
+        };
+        with_check_batch(|| {
+            saturate_authored_cache();
+            let first = parse_library("first", 3);
+            assert_eq!(source_hits(), Some(0));
+            let second = parse_library("second", 19);
+            assert_eq!(source_hits(), Some(1));
+            assert_eq!(first.tree.root.span.file, 3);
+            assert_eq!(second.tree.root.span.file, 19);
+        });
+    }
+
+    #[test]
+    fn authored_text_budget() {
+        let large = |id, namespace| {
+            SourceFile::new(
+                id,
+                "fixture.trn".into(),
+                format!("namespace {namespace}\n# {}\n", "x".repeat(40 * 1024)),
+            )
+        };
+        let first = large(1, "first");
+        let second = large(2, "second");
+        with_check_batch(|| {
+            unit(&first, Some("/first")).unwrap();
+            unit(&second, Some("/second")).unwrap();
+            assert_eq!(source_hits(), Some(0));
+            unit(&second, Some("/second")).unwrap();
+            assert_eq!(source_hits(), Some(0));
+            unit(&first, Some("/first")).unwrap();
+            assert_eq!(source_hits(), Some(1));
+        });
+    }
+
+    #[test]
+    fn parser_modes_stay_separate() {
+        let script = SourceFile::new(
+            1,
+            "entry.trn".into(),
+            "#!/usr/bin/env terrane\nconstant message = >hello\n".to_owned(),
+        );
+        let projection_only = SourceFile::new(
+            2,
+            "generated.trn".into(),
+            "namespace example\nclass Box\n    static function from Box; value int\n        return instance Box;\n"
+                .to_owned(),
+        );
+        with_check_batch(|| {
+            unit(&script, None).unwrap();
+            let failure = unit(&script, Some("/entry")).unwrap_err();
+            assert_eq!(failure.diagnostics[0].code, "S2002");
+            parse_unit(
+                &projection_only,
+                "generated.trn".to_owned(),
+                Some("/example"),
+                true,
+                ParseUnitKind::Projected,
+            )
+            .unwrap();
+            let failure = unit(&projection_only, Some("/example")).unwrap_err();
+            assert!(
+                failure
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == "S1038")
+            );
+            assert_eq!(source_hits(), Some(0));
+        });
+    }
+
+    #[test]
+    fn nested_scopes_unwind() {
+        let source = SourceFile::new(1, "shared.trn".into(), "namespace shared\n".to_owned());
+        let unwind = std::panic::catch_unwind(|| {
+            with_check_batch(|| {
+                unit(&source, None).unwrap();
+                assert_eq!(std::thread::spawn(source_hits).join().unwrap(), None);
+                with_check_batch(|| {
+                    unit(&source, None).unwrap();
+                    assert_eq!(source_hits(), Some(1));
+                });
+                assert_eq!(source_hits(), Some(1));
+                panic!("unwind the batch");
+            });
+        })
+        .expect_err("the test must exercise unwind cleanup");
+        assert_eq!(unwind.downcast_ref::<&str>(), Some(&"unwind the batch"));
+        assert_eq!(source_hits(), None);
+        with_check_batch(|| {
+            unit(&source, None).unwrap();
+            assert_eq!(source_hits(), Some(0));
+        });
+        assert_eq!(source_hits(), None);
     }
 }

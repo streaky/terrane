@@ -388,6 +388,7 @@ fn help_succeeds_and_extra_arguments_are_rejected() {
     assert!(help.status.success());
     let help = String::from_utf8(help.stdout).unwrap();
     assert!(help.contains("commands:"));
+    assert!(help.starts_with("usage: terrane <check|rust|build|run> "));
     assert!(help.contains("<file-or-manifest>"));
     assert!(!help.contains("<source.trn>"));
 
@@ -699,6 +700,82 @@ fn canonical_rust_requirement_preserves_successful_rust_output() {
     assert!(canonical.status.success());
     assert_eq!(canonical.stdout, ordinary.stdout);
     assert_eq!(canonical.stderr, b"");
+}
+
+#[cfg(unix)]
+#[test]
+fn check_reports_compiler_timing_phases_and_consumer_outcomes() {
+    let fixture = TemporaryDirectory::new("compiler-timing");
+    let root = fixture.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("package.toml"),
+        "\
+package = 'timing-test'
+prelude = false
+[namespaces]
+app = 'src'
+[consumers.rule]
+command = '/bin/sh'
+args = ['consumer.sh']
+declarations = ['/app::main']
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.trn"),
+        "namespace app\nfunction main;\n    return\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("consumer.sh"),
+        r#"cat >/dev/null
+printf '%s\n' '{"format":1,"generated_sources":[],"diagnostics":[{"message":"timing witness rejected"}]}'
+"#,
+    )
+    .unwrap();
+
+    // The check stops in the consumer, before the generated Rust reaches Cargo.
+    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .arg("check")
+        .arg(root)
+        .env("TERRANE_COMPILER_TIMINGS", "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("timing witness rejected"), "{stderr}");
+    let timings: Vec<serde_json::Value> = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("terrane-timing "))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for timing in &timings {
+        assert!(timing["elapsed_ns"].is_u64(), "{timing}");
+    }
+    for (phase, consumer, expected) in [
+        ("declarations", None, "ok"),
+        ("consumer_tool_resolve", Some("rule"), "ok"),
+        ("consumer_selection", Some("rule"), "ok"),
+        ("consumer_tool_executable", Some("rule"), "ok"),
+        ("consumer_request", Some("rule"), "ok"),
+        ("consumer_generator", Some("rule"), "rejected"),
+        ("compile", None, "error"),
+    ] {
+        let outcomes: Vec<_> = timings
+            .iter()
+            .filter(|timing| timing["phase"] == phase)
+            .map(|timing| {
+                assert_eq!(timing["package"], "timing-test", "{timing}");
+                assert_eq!(
+                    timing.get("consumer").map(|name| name.as_str().unwrap()),
+                    consumer
+                );
+                timing["outcome"].as_str().unwrap()
+            })
+            .collect();
+        assert_eq!(outcomes, [expected], "{phase}: {stderr}");
+    }
 }
 
 #[test]

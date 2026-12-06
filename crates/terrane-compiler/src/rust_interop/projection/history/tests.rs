@@ -104,7 +104,7 @@ fn checks_versions_keep_removed() {
             resolution: ProjectionResolution::default(),
             removed: Vec::new(),
         };
-        apply_projection_history(&directory, &mut old).unwrap();
+        apply_projection_history(&directory, &mut old, None).unwrap();
         let cache_path = directory.join(".trn/projection-cache.json");
         let mut current = Projection {
             native_owner_aliases: BTreeMap::default(),
@@ -120,7 +120,7 @@ fn checks_versions_keep_removed() {
             removed: Vec::new(),
         };
         current.content_hash = projection_content_hash(&current).unwrap();
-        apply_projection_history(&directory, &mut current).unwrap();
+        apply_projection_history(&directory, &mut current, None).unwrap();
         assert_eq!(
             current
                 .removed
@@ -130,7 +130,7 @@ fn checks_versions_keep_removed() {
             BTreeSet::from(["removed", "removed.read", "removed::create"])
         );
         current.removed.clear();
-        apply_projection_history(&directory, &mut current).unwrap();
+        apply_projection_history(&directory, &mut current, None).unwrap();
         assert_eq!(current.removed.len(), 3);
         let persisted: serde_json::Value =
             serde_json::from_slice(&fs::read(&cache_path).unwrap()).unwrap();
@@ -141,17 +141,17 @@ fn checks_versions_keep_removed() {
         assert!(persisted["cache_identity"].is_string());
         assert!(persisted["content_hash"].is_string());
         let cache_bytes = fs::read(&cache_path).unwrap();
-        apply_projection_history(&directory, &mut current).unwrap();
+        apply_projection_history(&directory, &mut current, None).unwrap();
         assert_eq!(fs::read(&cache_path).unwrap(), cache_bytes);
         current.dependencies[0].version = "2.0.1".to_owned();
         current.content_hash = projection_content_hash(&current).unwrap();
-        apply_projection_history(&directory, &mut current).unwrap();
+        apply_projection_history(&directory, &mut current, None).unwrap();
         let updated: serde_json::Value =
             serde_json::from_slice(&fs::read(&cache_path).unwrap()).unwrap();
         assert_eq!(updated["dependencies"][0]["version"], "2.0.1");
         assert_eq!(updated["removed"].as_array().unwrap().len(), 3);
         fs::remove_file(&cache_path).unwrap();
-        apply_projection_history(&directory, &mut current).unwrap();
+        apply_projection_history(&directory, &mut current, None).unwrap();
         assert_eq!(current.removed, [] as [RemovedItem; 0]);
         let rebuilt: serde_json::Value =
             serde_json::from_slice(&fs::read(&cache_path).unwrap()).unwrap();
@@ -188,12 +188,12 @@ fn cache_hits_keep_content_origin() {
         removed: Vec::new(),
     };
     projection.content_hash = projection_content_hash(&projection).unwrap();
-    apply_projection_history(&directory, &mut projection).unwrap();
+    apply_projection_history(&directory, &mut projection, None).unwrap();
     projection.resolution = ProjectionResolution {
         outcome: ResolutionOutcome::ExactCache,
         events: Vec::new(),
     };
-    apply_projection_history(&directory, &mut projection).unwrap();
+    apply_projection_history(&directory, &mut projection, None).unwrap();
     let history: ProjectionHistory =
         serde_json::from_slice(&fs::read(directory.join(".trn/projection-cache.json")).unwrap())
             .unwrap();
@@ -254,7 +254,7 @@ fn v3_migration_keeps_removed_members() {
         removed: Vec::new(),
     };
     projection.content_hash = projection_content_hash(&projection).unwrap();
-    apply_projection_history(&directory, &mut projection).unwrap();
+    apply_projection_history(&directory, &mut projection, None).unwrap();
     assert_eq!(
         projection
             .removed
@@ -295,7 +295,7 @@ fn migration_detects_replay_drift() {
         removed: Vec::new(),
     };
     projection.content_hash = projection_content_hash(&projection).unwrap();
-    apply_projection_history(&directory, &mut projection).unwrap();
+    apply_projection_history(&directory, &mut projection, None).unwrap();
 
     let migrated: ProjectionHistory =
         serde_json::from_slice(&fs::read(directory.join(".trn/projection-cache.json")).unwrap())
@@ -309,7 +309,7 @@ fn migration_detects_replay_drift() {
     );
 
     projection.source = ProjectionSource::Remote;
-    apply_projection_history(&directory, &mut projection).unwrap();
+    apply_projection_history(&directory, &mut projection, None).unwrap();
     let changed_source: ProjectionHistory =
         serde_json::from_slice(&fs::read(directory.join(".trn/projection-cache.json")).unwrap())
             .unwrap();
@@ -321,13 +321,13 @@ fn migration_detects_replay_drift() {
     projection.probe_wall_time_ms = 1;
     projection.content_hash = projection_content_hash(&projection).unwrap();
     assert_eq!(projection.content_hash, semantic_hash);
-    apply_projection_history(&directory, &mut projection).unwrap();
+    apply_projection_history(&directory, &mut projection, None).unwrap();
     assert_eq!(fs::read(&cache_path).unwrap(), stable_bytes);
     projection
         .native_owner_aliases
         .insert("foo::State".to_owned(), "foo::state::State".to_owned());
     projection.content_hash = projection_content_hash(&projection).unwrap();
-    let error = apply_projection_history(&directory, &mut projection).unwrap_err();
+    let error = apply_projection_history(&directory, &mut projection, None).unwrap_err();
     assert!(error.message.contains("projection cache replay mismatch"));
     assert!(error.message.contains(&semantic_hash));
     assert!(error.message.contains(&projection.content_hash));
@@ -371,7 +371,7 @@ fn invalid_histories_are_replaced() {
         fs::create_dir_all(cache_path.parent().unwrap()).unwrap();
         fs::write(&cache_path, bytes).unwrap();
         let mut projection = empty_projection();
-        apply_projection_history(&directory, &mut projection).unwrap();
+        apply_projection_history(&directory, &mut projection, None).unwrap();
         let persisted: ProjectionHistory =
             serde_json::from_slice(&fs::read(&cache_path).unwrap()).unwrap();
         assert_eq!(persisted.format, 4);
@@ -392,7 +392,7 @@ fn cache_read_errors_propagate() {
     let cache_path = directory.join(".trn/projection-cache.json");
     fs::create_dir_all(&cache_path).unwrap();
     let mut projection = empty_projection();
-    let error = apply_projection_history(&directory, &mut projection).unwrap_err();
+    let error = apply_projection_history(&directory, &mut projection, None).unwrap_err();
     assert!(error.message.contains(cache_path.to_str().unwrap()));
     assert!(cache_path.is_dir());
     fs::remove_dir_all(directory).unwrap();

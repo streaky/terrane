@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{Read as _, Write as _};
 use std::process::{Command, Stdio};
 
+use crate::compilation_progress::Timing;
 use crate::package::{ConsumerConfig, ConsumerSelection};
 use crate::semantics::DeclarationMetadata;
 use crate::{Package, SourceFile, SourceRole, source::Span};
@@ -173,11 +174,17 @@ fn run(
     let mut manifests = Manifests::new();
     let mut generated_identities = std::collections::BTreeSet::new();
     for config in &package.consumer_configs {
+        let time = |phase| Timing::start(phase, &package.identity, Some(&config.name));
         let tool = resolve_consumer_tool(package, config, fallback)?;
         let selection = tool.selection();
+        let selection_timing = time("consumer_selection");
         let (selected, external_sources) =
             prepare_declarations(package, declarations, config, selection, fallback)?;
+        selection_timing.finish("ok");
+        let executable_timing = time("consumer_tool_executable");
         let executable = tool.executable_for(package)?;
+        executable_timing.finish("ok");
+        let request = time("consumer_request");
         let mut preparation = preparation_context(package, config, &executable, context)?;
         let tool_key = reuse::tool_key(
             &preparation.tool_identity,
@@ -198,6 +205,7 @@ fn run(
             Some(&mut preparation),
             input_limit,
         )?;
+        request.finish("ok");
         let progress =
             crate::compilation_progress::start("preparing declaration consumer", &config.name);
         let response = execute_consumer(package, config, &executable, &input, fallback)?;
@@ -266,6 +274,11 @@ fn resolve_consumer_tool<'a>(
     config: &'a ConsumerConfig,
     fallback: Span,
 ) -> Result<crate::consumer_tools::ResolvedTool<'a>, crate::CompilationFailure> {
+    let timing = Timing::start(
+        "consumer_tool_resolve",
+        &package.identity,
+        Some(&config.name),
+    );
     if !valid_consumer_name(&config.name) {
         return Err(failure(
             package,
@@ -276,7 +289,9 @@ fn resolve_consumer_tool<'a>(
             ),
         ));
     }
-    crate::consumer_tools::resolve(package, config)
+    let tool = crate::consumer_tools::resolve(package, config)?;
+    timing.finish("ok");
+    Ok(tool)
 }
 
 fn consumer_input(
@@ -424,6 +439,7 @@ fn execute_consumer(
     input: &[u8],
     fallback: Span,
 ) -> Result<ConsumerOutput, crate::CompilationFailure> {
+    let mut timing = Timing::start("consumer_generator", &package.identity, Some(&config.name));
     let output = Command::new(executable)
         .args(consumer_arguments(config))
         .current_dir(&package.root)
@@ -442,6 +458,7 @@ fn execute_consumer(
             )
         })?
         .wait_with_input(input, config, package, fallback)?;
+    timing.stop();
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let detail = stderr.trim();
@@ -475,6 +492,11 @@ fn execute_consumer(
             ),
         ));
     }
+    timing.finish(if response.diagnostics.is_empty() {
+        "ok"
+    } else {
+        "rejected"
+    });
     Ok(response)
 }
 fn prepare_declarations<'a>(

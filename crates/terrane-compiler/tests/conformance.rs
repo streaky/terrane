@@ -626,17 +626,21 @@ where
             let sender = sender.clone();
             let operation = &operation;
             let next = &next;
+            // Batch dependency preparation on the worker, not the caller or an
+            // individual case. Every case still compiles and checks its own inputs.
             scope.spawn(move || {
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = items.get(index) else {
-                        break;
-                    };
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        operation(index, item)
-                    }));
-                    sender.send((index, result)).unwrap();
-                }
+                terrane_compiler::with_check_batch(|| {
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else {
+                            break;
+                        };
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            operation(index, item)
+                        }));
+                        sender.send((index, result)).unwrap();
+                    }
+                });
             });
         }
         drop(sender);

@@ -5,6 +5,7 @@ pub(crate) mod cache;
 mod emission_demand;
 use crate::{
     AuthoredRustModule, Diagnostic, Package, RustDependency, ScalarType, SourceFile, Span,
+    compilation_progress::Timing,
     rust_ir::{RenderedFile, SourceAssociation},
     semantics::{self, SymbolKind, ValueType},
     testing::{TestCase, TestPackage, TestTier, TestTierDiscovery},
@@ -736,6 +737,7 @@ fn prepare_package_for_analysis(
         }
         return Ok((None, inputs));
     }
+    let timing = Timing::start("declarations", &package.identity, None);
     let declaration_key = inputs
         .as_ref()
         .and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs));
@@ -745,6 +747,7 @@ fn prepare_package_for_analysis(
     let reused_declarations = cached.is_some();
     let declarations = if let Some(declarations) = cached {
         crate::compilation_progress::note("reusing declaration metadata", &package.identity);
+        timing.finish("cache_hit");
         declarations
     } else {
         let progress = crate::compilation_progress::start(
@@ -769,6 +772,7 @@ fn prepare_package_for_analysis(
         }
         let declarations = semantic.declarations().cloned().collect::<Vec<_>>();
         progress.finish();
+        timing.finish("ok");
         declarations
     };
     // Publish successful declaration analysis after every consumer outcome, but only
@@ -794,12 +798,14 @@ fn analyze_prepared_package(
     package: &Package,
     inputs: Option<cache::Inputs>,
 ) -> Result<(semantics::SemanticPackage, Option<cache::Inputs>), CompilationFailure> {
+    let timing = Timing::start("semantic_analysis", &package.identity, None);
     let (semantic, resolved) = analyze_with_observed_projection(package, inputs.as_ref())?;
     let inputs = if package.rust_dependencies.is_empty() {
         inputs
     } else {
         resolved
     };
+    timing.finish("ok");
     Ok((semantic, inputs))
 }
 
@@ -844,10 +850,13 @@ pub fn compile_package_with_options(
     package: &Package,
     options: CompilerOptions,
 ) -> Result<Compilation, CompilationFailure> {
+    let timing = Timing::start("compile", &package.identity, None);
+    let preparation_timing = Timing::start("package_prepare", &package.identity, None);
     let preparation =
         crate::compilation_progress::start("preparing declaration consumers", &package.identity);
     let (prepared, inputs) = prepare_package_for_analysis(package, cache::current(package))?;
     preparation.finish();
+    preparation_timing.finish("ok");
     let package = prepared.as_ref().unwrap_or(package);
     if let Some(key) = inputs
         .as_ref()
@@ -855,18 +864,22 @@ pub fn compile_package_with_options(
         && let Some(compilation) = cache::load(&package.root, "compilation", &key)
     {
         crate::compilation_progress::note("reusing unchanged compilation", &package.identity);
+        timing.finish("cache_hit");
         return Ok(compilation);
     }
     let analysis = crate::compilation_progress::start("semantic analysis", &package.identity);
     let (semantic, inputs) = analyze_prepared_package(package, inputs)?;
     analysis.finish();
+    let emission = Timing::start("rust_emission", &package.identity, None);
     let compilation = compile_analyzed_package(package, &semantic, options)?;
+    emission.finish("ok");
     if let Some(inputs) = inputs
         && cache::current(package).as_ref() == Some(&inputs)
         && let Some(key) = cache::key(package, options, &inputs)
     {
         cache::store(&package.root, "compilation", &key, &compilation);
     }
+    timing.finish("ok");
     Ok(compilation)
 }
 
