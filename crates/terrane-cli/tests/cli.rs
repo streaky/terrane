@@ -388,8 +388,8 @@ fn help_succeeds_and_extra_arguments_are_rejected() {
     assert!(help.status.success());
     let help = String::from_utf8(help.stdout).unwrap();
     assert!(help.contains("commands:"));
+    assert!(help.starts_with("usage: terrane <check|rust|build|run> "));
     assert!(help.contains("<file-or-manifest>"));
-    assert!(help.contains("terrane check --batch [--] [PATH ...]"));
     assert!(!help.contains("<source.trn>"));
 
     let extra = Command::new(binary)
@@ -402,51 +402,6 @@ fn help_succeeds_and_extra_arguments_are_rejected() {
             .unwrap()
             .starts_with("usage:")
     );
-}
-
-#[test]
-fn batch_validates_options_before_checking_paths_and_honors_separator() {
-    let binary = env!("CARGO_BIN_EXE_terrane");
-    let fixture = TemporaryDirectory::new("batch-options");
-    fs::create_dir_all(fixture.path()).unwrap();
-    for arguments in [
-        ["check", "--batch", "first.trn", "--require-canonical-rust"],
-        ["check", "--require-canonical-rust", "--batch", "first.trn"],
-    ] {
-        let output = Command::new(binary)
-            .args(arguments)
-            .current_dir(fixture.path())
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
-        assert!(output.stdout.is_empty(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("usage:"));
-    }
-
-    let paths = ["first.trn", "-literal.trn", "--batch"];
-    let output = Command::new(binary)
-        .args(["check", "--batch", paths[0], "--", paths[1], paths[2]])
-        .current_dir(fixture.path())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let rows = stdout
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(rows.len(), paths.len(), "{stdout}");
-    for (row, path) in rows.iter().zip(paths) {
-        assert_eq!(row["path"], path, "{row}");
-        assert_eq!(row["ok"], false, "{row}");
-        let diagnostic = &row["diagnostics"][0];
-        assert_eq!(diagnostic["path"], path, "{row}");
-        assert_eq!(diagnostic["code"], "S0000", "{row}");
-        assert_eq!(diagnostic["severity"], "error", "{row}");
-        assert!(diagnostic["help"].is_null(), "{row}");
-        assert!(diagnostic["line"].is_null(), "{row}");
-        assert!(diagnostic["column"].is_null(), "{row}");
-    }
 }
 
 fn initialize_tagged_repository(path: &Path) {
@@ -749,7 +704,7 @@ fn canonical_rust_requirement_preserves_successful_rust_output() {
 
 #[cfg(unix)]
 #[test]
-fn compiler_timings_report_consumer_outcomes_and_batch_summary() {
+fn check_reports_compiler_timing_phases_and_consumer_outcomes() {
     let fixture = TemporaryDirectory::new("compiler-timing");
     let root = fixture.path();
     fs::create_dir_all(root.join("src")).unwrap();
@@ -780,25 +735,17 @@ printf '%s\n' '{"format":1,"generated_sources":[],"diagnostics":[{"message":"tim
     )
     .unwrap();
 
-    // Both checks stop in the consumer, before the generated Rust reaches Cargo.
+    // The check stops in the consumer, before the generated Rust reaches Cargo.
     let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .args(["check", "--batch"])
-        .args([root, root])
+        .arg("check")
+        .arg(root)
         .env("TERRANE_COMPILER_TIMINGS", "1")
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let rows: Vec<_> = stdout.lines().collect();
-    assert_eq!(rows.len(), 2, "{stdout}");
-    for row in rows {
-        let row: serde_json::Value = serde_json::from_str(row).unwrap();
-        assert_eq!(row["ok"], false, "{row}");
-        assert_eq!(row["diagnostics"][0]["message"], "timing witness rejected");
-    }
-
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
     let stderr = String::from_utf8(output.stderr).unwrap();
-    let mut timings: Vec<serde_json::Value> = stderr
+    assert!(stderr.contains("timing witness rejected"), "{stderr}");
+    let timings: Vec<serde_json::Value> = stderr
         .lines()
         .filter_map(|line| line.strip_prefix("terrane-timing "))
         .map(|line| serde_json::from_str(line).unwrap())
@@ -806,32 +753,14 @@ printf '%s\n' '{"format":1,"generated_sources":[],"diagnostics":[{"message":"tim
     for timing in &timings {
         assert!(timing["elapsed_ns"].is_u64(), "{timing}");
     }
-    let summary = timings.pop().expect("missing batch timing summary");
-    assert_eq!(summary["phase"], "check_batch", "{stderr}");
-    assert_eq!(summary["outcome"], "complete");
-    assert_eq!(summary["package"], "");
-    assert!(summary.get("consumer").is_none());
-    for counter in [
-        "source_hits",
-        "source_misses",
-        "source_hit_bytes",
-        "projection_hits",
-        "projection_misses",
-    ] {
-        assert!(summary[counter].is_u64(), "{summary}");
-    }
-    assert!(summary["source_misses"].as_u64().unwrap() > 0);
-    assert_eq!(summary["projection_hits"], 0);
-    assert_eq!(summary["projection_misses"], 0);
-
     for (phase, consumer, expected) in [
-        ("declarations", None, ["ok", "cache_hit"]),
-        ("consumer_tool_resolve", Some("rule"), ["ok", "ok"]),
-        ("consumer_selection", Some("rule"), ["ok", "ok"]),
-        ("consumer_tool_executable", Some("rule"), ["ok", "ok"]),
-        ("consumer_request", Some("rule"), ["ok", "ok"]),
-        ("consumer_generator", Some("rule"), ["rejected", "rejected"]),
-        ("compile", None, ["error", "error"]),
+        ("declarations", None, "ok"),
+        ("consumer_tool_resolve", Some("rule"), "ok"),
+        ("consumer_selection", Some("rule"), "ok"),
+        ("consumer_tool_executable", Some("rule"), "ok"),
+        ("consumer_request", Some("rule"), "ok"),
+        ("consumer_generator", Some("rule"), "rejected"),
+        ("compile", None, "error"),
     ] {
         let outcomes: Vec<_> = timings
             .iter()
@@ -845,7 +774,7 @@ printf '%s\n' '{"format":1,"generated_sources":[],"diagnostics":[{"message":"tim
                 timing["outcome"].as_str().unwrap()
             })
             .collect();
-        assert_eq!(outcomes, expected, "{phase}: {stderr}");
+        assert_eq!(outcomes, [expected], "{phase}: {stderr}");
     }
 }
 

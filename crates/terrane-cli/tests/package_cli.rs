@@ -335,15 +335,14 @@ fn native_macro_rejection_fixture() -> TempPackage {
 }
 
 #[test]
-fn batch_reports_native_macro_rejection_and_continues() {
+fn check_reports_projected_native_macro_error_and_warning() {
     let package = native_macro_rejection_fixture();
     let source = package.0.join("src/main.trn");
-    let text = fs::read_to_string(&source).unwrap();
-    fs::write(
-        &source,
-        format!("{text}\nfunction check-warning bool;\n    _used = true\n    return _used\n"),
-    )
-    .unwrap();
+    let text = format!(
+        "{}\nfunction check-warning bool;\n    _used = true\n    return _used\n",
+        fs::read_to_string(&source).unwrap()
+    );
+    fs::write(&source, &text).unwrap();
     let rejected = Command::new(env!("CARGO_BIN_EXE_terrane"))
         .arg("check")
         .arg(&package.0)
@@ -352,70 +351,18 @@ fn batch_reports_native_macro_rejection_and_continues() {
         .unwrap();
     let diagnostic = String::from_utf8_lossy(&rejected.stderr);
     assert_eq!(rejected.status.code(), Some(5), "{diagnostic}");
-    assert!(diagnostic.contains("error[S9003]"), "{diagnostic}");
+    assert!(
+        diagnostic
+            .lines()
+            .any(|line| line.contains("main.trn:") && line.contains("error[S9003]")),
+        "{diagnostic}"
+    );
     assert!(diagnostic.contains("invalid format string"), "{diagnostic}");
-
-    let valid_paths = ["first/main.trn", "last/main.trn"].map(Path::new);
-    for input in valid_paths {
-        let path = package.0.join(input);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, "namespace app\nfunction main;\n    return\n").unwrap();
-    }
-    let paths = [
-        valid_paths[0],
-        &package.0,
-        valid_paths[1],
-        Path::new("missing.trn"),
-    ];
-    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .args(["check", "--batch"])
-        .args(paths)
-        .current_dir(&package.0)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let rows = stdout
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(rows.len(), paths.len(), "{stdout}");
-    for ((row, path), ok) in rows.iter().zip(paths).zip([true, false, true, false]) {
-        assert_eq!(row["path"].as_str(), path.to_str(), "{row}");
-        assert_eq!(row["ok"], ok, "{row}");
-    }
-    assert_eq!(rows[3]["diagnostics"][0]["code"], "S0000", "{stdout}");
-    let diagnostics = rows[1]["diagnostics"].as_array().unwrap();
+    assert!(diagnostic.contains("warning[W4006]"), "{diagnostic}");
     assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["severity"] == "warning" && diagnostic["code"] == "W4006"
-        }),
-        "{stdout}"
+        diagnostic.contains("rename the binding to `used`"),
+        "{diagnostic}"
     );
-    let native = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("invalid format string"))
-        })
-        .unwrap_or_else(|| panic!("{stdout}"));
-    assert_eq!(native["severity"], "error", "{stdout}");
-    assert!(
-        native["path"]
-            .as_str()
-            .is_some_and(|path| path.ends_with("src/main.trn")),
-        "{stdout}"
-    );
-    assert!(native["line"].as_u64().is_some_and(|line| line > 0));
-
-    let valid_batch = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .args(["check", "--batch"])
-        .args(valid_paths)
-        .current_dir(&package.0)
-        .output()
-        .unwrap();
-    assert!(valid_batch.status.success(), "{valid_batch:?}");
 
     let valid = text.replace("broken {", "valid {}");
     fs::write(source, valid).unwrap();
@@ -426,6 +373,8 @@ fn batch_reports_native_macro_rejection_and_continues() {
         .unwrap();
     assert!(accepted.status.success(), "{accepted:?}");
     assert_eq!(accepted.stdout, b"20\n");
+    let diagnostic = String::from_utf8_lossy(&accepted.stderr);
+    assert!(diagnostic.contains("warning[W4006]"), "{diagnostic}");
 }
 
 #[test]

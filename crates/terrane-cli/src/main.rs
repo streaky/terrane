@@ -1,6 +1,5 @@
 mod build_progress;
 mod census_command;
-mod check_batch;
 mod debug_command;
 mod development_fingerprint;
 mod development_provenance;
@@ -10,7 +9,7 @@ mod reporting;
 mod test_command;
 mod toolchain_command;
 
-use reporting::{FailureMessage, ReportedDiagnostic};
+use reporting::FailureMessage;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -215,9 +214,6 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         CliCommand::Query => return run_query(arguments),
         CliCommand::Format => return run_format(arguments),
         CliCommand::Package => return run_package(arguments),
-        CliCommand::Check if arguments.get(1).is_some_and(|arg| arg == "--batch") => {
-            return check_batch::run(&arguments[2..]);
-        }
         CliCommand::Fetch => return run_fetch(&arguments[1..]),
         CliCommand::ProjectionCensus => return census_command::run(arguments),
         CliCommand::Test => return test_command::run_tests(arguments),
@@ -273,7 +269,6 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         parsed,
         profile_options.as_ref(),
         view_package,
-        None,
     )
 }
 
@@ -298,7 +293,6 @@ fn run_package_command(
     parsed: ParsedInput,
     profile_options: Option<&profile_command::RecordOptions>,
     view_package: Option<terrane_compiler::Package>,
-    diagnostics: Option<&mut Vec<ReportedDiagnostic>>,
 ) -> Result<ExitCode, CliFailure> {
     let ParsedInput {
         input_path,
@@ -379,15 +373,7 @@ fn run_package_command(
         Ok(compilation) => compilation,
         Err(failure) => return Err(CliFailure::compilation(failure)),
     };
-    let report_native_diagnostics = diagnostics.is_some();
-    if let Some(diagnostics) = diagnostics {
-        diagnostics.extend(
-            compilation_warnings(&compilation)
-                .map(|(source, warning)| ReportedDiagnostic::new(source, warning)),
-        );
-    } else {
-        emit_warnings(&compilation);
-    }
+    emit_warnings(&compilation);
     if command == CliCommand::Rust && output_path.is_none() {
         print_rust(&compilation);
         return Ok(ExitCode::SUCCESS);
@@ -478,7 +464,6 @@ fn run_package_command(
             _ => CargoProfile::Debug,
         },
         compilation.native_dependency_identity(),
-        report_native_diagnostics,
     )?;
     if command == CliCommand::Check {
         return Ok(ExitCode::SUCCESS);
@@ -631,7 +616,7 @@ fn rust_build_identity(
     })
 }
 
-#[derive(Debug, Default, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent command-line switches retain their named parsed states"
@@ -677,11 +662,6 @@ fn parse_input(arguments: &[OsString], command: CliCommand) -> Result<ParsedInpu
                         .map(PathBuf::from)
                         .ok_or_else(CliFailure::usage)?,
                 );
-            }
-            "--batch" if command == CliCommand::Check => {
-                return Err(CliFailure::usage_with(
-                    "`--batch` must immediately follow `check` and cannot be combined with check options",
-                ));
             }
             _ => break,
         }
@@ -896,7 +876,6 @@ fn prepare_artifact(
     artifact_kind: terrane_compiler::ArtifactKind,
     profile: CargoProfile,
     dependency_identity: Option<&str>,
-    report_native_diagnostics: bool,
 ) -> Result<Option<PathBuf>, CliFailure> {
     let identity = artifact_identity(crate_dir, containment, artifact_kind, dependency_identity)?;
     if fs::read_to_string(crate_dir.join(".artifact-identity"))
@@ -924,7 +903,6 @@ fn prepare_artifact(
                 has_rust_dependencies,
                 containment,
                 CargoProfile::Debug,
-                report_native_diagnostics,
             )?;
             record_artifact_identity(
                 crate_dir,
@@ -963,7 +941,6 @@ fn prepare_artifact(
             has_rust_dependencies,
             containment,
             profile,
-            false,
         )?;
         let built = artifact_path(
             &target_dir.join(profile_directory),
@@ -1159,7 +1136,6 @@ fn run_cargo(
     has_rust_dependencies: bool,
     containment: terrane_compiler::rust_interop::projection::Containment,
     profile: CargoProfile,
-    report_native_diagnostics: bool,
 ) -> Result<(), CliFailure> {
     let rustflags = std::env::var_os("RUSTFLAGS").unwrap_or_default();
     let mut cargo = terrane_compiler::native_build::prepare_cargo_command(
@@ -1198,38 +1174,12 @@ fn run_cargo(
     if output.status.success() {
         return Ok(());
     }
-    let cargo_failure_message = || {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        format!("Cargo {command} failed: {}", stderr.trim())
-    };
     let messages = String::from_utf8_lossy(&output.stdout);
     let mut messages = messages.lines().filter_map(|line| {
         let mut message = serde_json::from_str::<serde_json::Value>(line).ok()?;
         (message["reason"] == "compiler-message").then(|| message["message"].take())
     });
-    if report_native_diagnostics {
-        let mut diagnostics = messages
-            .filter(|message| message["level"] == "error" || message["level"] == "warning")
-            .filter_map(|message| {
-                let mapped = native_diagnostic_origin(&message, rust_files, units);
-                ReportedDiagnostic::native(&message, mapped)
-            })
-            .collect::<Vec<_>>();
-        let code = if diagnostics.iter().any(ReportedDiagnostic::is_error) {
-            5
-        } else {
-            diagnostics.push(ReportedDiagnostic::unlocated(
-                PathBuf::from("<toolchain>"),
-                Some("S9001"),
-                cargo_failure_message(),
-            ));
-            4
-        };
-        return Err(CliFailure {
-            code,
-            message: FailureMessage::Native(diagnostics),
-        });
-    } else if let Some(message) = messages.find(|message| message["level"] == "error") {
+    if let Some(message) = messages.find(|message| message["level"] == "error") {
         let raw = message["rendered"]
             .as_str()
             .unwrap_or("rustc reported a generated-code error");
@@ -1248,10 +1198,11 @@ fn run_cargo(
             "Cargo {command} failed\nnote: raw rustc diagnostic:\n{raw}"
         )));
     }
+    let stderr = String::from_utf8_lossy(&output.stderr);
     Err(CliFailure::diagnostic(
         PathBuf::from("<toolchain>"),
         "S9001",
-        cargo_failure_message(),
+        format!("Cargo {command} failed: {}", stderr.trim()),
         4,
     ))
 }
@@ -2008,7 +1959,6 @@ fn run_fetch(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
 fn usage() -> String {
     "usage: terrane <check|rust|build|run> [--require-canonical-rust] [--lint-name-style] \
      [--lint-unused-functions] [--release] <file-or-manifest> [-- program arguments]\n\
-     terrane check --batch [--] [PATH ...]\n\
      terrane debug [--build-only] [--embed-sources] [--embed-generated-sources] <file-or-manifest> \
      [-- program arguments]\n\
      terrane debug --view-json <executable> <provenance> <source> <line> \
@@ -2043,7 +1993,6 @@ fn usage() -> String {
      terrane toolchain <check|install>\n\
      terrane toolchains\n\
      options:\n  --require-canonical-rust  require canonical generated Rust and valid authored Rust module syntax\n  \
-     --batch  check each path (or read one path per stdin line), emit JSON lines, and fail if any check fails\n  \
      --lint-name-style  warn when authored declarations are not kebab-case\n  \
      --lint-unused-functions  report authored top-level functions with no resolved references\n  \
      --release  use Cargo's optimized release profile for build or run\n  \
@@ -2425,13 +2374,17 @@ mod tests {
             false,
             terrane_compiler::rust_interop::projection::Containment::Unavailable,
             CargoProfile::Debug,
-            false,
         )
         .unwrap_err();
         assert_eq!(failure.code, 5);
         let diagnostic = failure.message.to_string();
-        assert!(diagnostic.contains("case.trn:1:1: error[S9003]"));
-        assert!(diagnostic.contains("raw rustc diagnostic"));
+        let expected = terrane_compiler::Diagnostic::error(
+            "S9003",
+            "generated Rust failed backend validation",
+            Span::new(0, 0, 14),
+        )
+        .render(&units[0].source);
+        assert!(diagnostic.starts_with(&format!("{expected}note: raw rustc diagnostic:\n")));
         assert!(diagnostic.contains("missing_backend_name"));
         fs::remove_dir_all(directory).unwrap();
     }

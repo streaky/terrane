@@ -71,67 +71,6 @@ impl Drop for Package {
 }
 
 #[test]
-fn check_batch_stdin_rereads_edited_sources_and_flushes_each_row() {
-    use std::io::{BufRead as _, BufReader, Write as _};
-    use std::process::Stdio;
-
-    let package = Package::new();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .args(["check", "--batch"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    let mut output = BufReader::new(child.stdout.take().unwrap());
-    let mut line = String::new();
-    for (namespace, ok) in [("before-edit", false), ("app", true), ("after-edit", false)] {
-        package.source(&format!(
-            "namespace {namespace}\n\
-             function value bool;\n    _used = true\n    return _used\n\
-             function main;\n    return\n"
-        ));
-        writeln!(input, "{}", package.0.display()).unwrap();
-        input.flush().unwrap();
-        line.clear();
-        output.read_line(&mut line).unwrap();
-        let row: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(row["path"].as_str(), package.0.to_str());
-        assert_eq!(row["ok"], ok, "{row}");
-        let diagnostic = &row["diagnostics"][0];
-        assert!(
-            diagnostic["path"]
-                .as_str()
-                .unwrap()
-                .ends_with("src/main.trn"),
-            "{row}"
-        );
-        assert!(
-            diagnostic["column"]
-                .as_u64()
-                .is_some_and(|column| column > 0)
-        );
-        if ok {
-            assert_eq!(diagnostic["code"], "W4006", "{row}");
-            assert_eq!(diagnostic["severity"], "warning", "{row}");
-            assert_eq!(diagnostic["line"], 4, "{row}");
-            assert_eq!(diagnostic["help"], "rename the binding to `used`", "{row}");
-        } else {
-            assert_eq!(diagnostic["code"], "S2020", "{row}");
-            assert_eq!(diagnostic["severity"], "error", "{row}");
-            assert_eq!(diagnostic["line"], 1, "{row}");
-            assert_eq!(diagnostic["help"], "declare `namespace app`", "{row}");
-            assert!(
-                diagnostic["message"].as_str().unwrap().contains(namespace),
-                "{row}"
-            );
-        }
-    }
-    drop(input);
-    assert_eq!(child.wait().unwrap().code(), Some(1));
-}
-
-#[test]
 fn package_build_compiles_with_bodyless_consumer_reuse() {
     let package = Package::new();
     let manifest = package.0.join("package.toml");

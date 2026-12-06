@@ -558,7 +558,6 @@ fn build_native_compilation(
         terrane_compiler::ArtifactKind::Executable,
         crate::CargoProfile::Debug,
         compilation.native_dependency_identity(),
-        false,
     )?
     .ok_or_else(|| CliFailure::backend("native build produced no executable".to_owned()))
 }
