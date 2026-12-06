@@ -86,7 +86,6 @@ enum ParseUnitKind {
     Dependency(SourceRole),
     Bundled,
     Projected,
-    ProjectionInventory,
 }
 
 fn parse_unit(
@@ -103,12 +102,6 @@ fn parse_unit(
         ParseUnitKind::Projected => (
             SourceRole::Bundled,
             true,
-            true,
-            SourceCacheClass::Dependency,
-        ),
-        ParseUnitKind::ProjectionInventory => (
-            SourceRole::Production,
-            false,
             true,
             SourceCacheClass::Dependency,
         ),
@@ -136,7 +129,10 @@ fn parse_unit(
     if let Some(expected) = expected_namespace
         && namespace != expected
     {
-        return Err(namespace_mismatch(source, &tree, &namespace, expected));
+        return Err(SemanticFailure {
+            source: source.clone(),
+            diagnostics: vec![namespace_mismatch(source, &tree, &namespace, expected)],
+        });
     }
     Ok(SemanticUnit {
         source: source.clone(),
@@ -198,18 +194,11 @@ fn prepare_source_uncached(
     generated_projection: bool,
     allow_implicit_script_namespace: bool,
 ) -> Result<PreparedSource, SemanticFailure> {
-    let lexed = lexer::lex(source).map_err(|diagnostics| SemanticFailure {
-        source: source.clone(),
-        diagnostics,
-    })?;
-    let parsed = parser::parse_with_generated_projection(source, lexed, generated_projection);
-    if !parsed.diagnostics.is_empty() {
-        return Err(SemanticFailure {
+    let tree =
+        parse_syntax(source, generated_projection).map_err(|diagnostics| SemanticFailure {
             source: source.clone(),
-            diagnostics: parsed.diagnostics,
-        });
-    }
-    let tree = parsed.tree;
+            diagnostics,
+        })?;
     let namespace = declared_namespace(source, &tree, allow_implicit_script_namespace).map_err(
         |diagnostic| SemanticFailure {
             source: source.clone(),
@@ -227,12 +216,25 @@ fn prepare_source_uncached(
     })
 }
 
+fn parse_syntax(
+    source: &SourceFile,
+    generated_projection: bool,
+) -> Result<SyntaxTree, Vec<Diagnostic>> {
+    let lexed = lexer::lex(source)?;
+    let parsed = parser::parse_with_generated_projection(source, lexed, generated_projection);
+    if parsed.diagnostics.is_empty() {
+        Ok(parsed.tree)
+    } else {
+        Err(parsed.diagnostics)
+    }
+}
+
 fn namespace_mismatch(
     source: &SourceFile,
-    tree: &crate::syntax::SyntaxTree,
+    tree: &SyntaxTree,
     namespace: &str,
     expected: &str,
-) -> SemanticFailure {
+) -> Diagnostic {
     let span = tree
         .root
         .children
@@ -241,18 +243,14 @@ fn namespace_mismatch(
         .map_or(Span::new(source.id(), 0, source.text().len()), |node| {
             node.span
         });
-    let diagnostic = Diagnostic::error(
+    Diagnostic::error(
         "S2020",
         format!(
             "declared namespace `{namespace}` does not match `{expected}` required by its source directory"
         ),
         span,
     )
-    .with_help(format!("declare `namespace {}`", expected.trim_start_matches('/')));
-    SemanticFailure {
-        source: source.clone(),
-        diagnostics: vec![diagnostic],
-    }
+    .with_help(format!("declare `namespace {}`", expected.trim_start_matches('/')))
 }
 
 fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, SemanticFailure> {
@@ -279,11 +277,25 @@ fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, Semantic
     }
     Ok(units)
 }
+
+// Inventory units are only syntax-checked, not added to the semantic package.
+fn validate_projection_unit(source: &SourceFile, expected: &str) -> Result<(), Vec<Diagnostic>> {
+    let tree = parse_syntax(source, true)?;
+    let namespace =
+        declared_namespace(source, &tree, false).map_err(|diagnostic| vec![diagnostic])?;
+    if namespace != expected {
+        return Err(vec![namespace_mismatch(
+            source, &tree, &namespace, expected,
+        )]);
+    }
+    Ok(())
+}
+
 fn validate_generated_projection_units(
     package: &Package,
-    inventory: &str,
+    source_units: &str,
 ) -> Result<(), SemanticFailure> {
-    let units = crate::rust_interop::projection::generated_projection_units(inventory).map_err(
+    let units = crate::rust_interop::projection::generated_projection_units(source_units).map_err(
         |message| {
             failure(
                 &package.units[0].source,
@@ -308,20 +320,8 @@ fn validate_generated_projection_units(
                 .join(crate::rust_interop::projection::GENERATED_PROJECTION_FILE),
             unit.source,
         );
-        parse_unit(
-            &source,
-            format!(
-                "{}#{}",
-                crate::rust_interop::projection::GENERATED_PROJECTION_FILE,
-                unit.namespace
-            ),
-            Some(&unit.namespace),
-            package.prelude,
-            ParseUnitKind::ProjectionInventory,
-        )
-        .map_err(|failure| {
-            let diagnostics = failure
-                .diagnostics
+        validate_projection_unit(&source, &unit.namespace).map_err(|diagnostics| {
+            let diagnostics = diagnostics
                 .into_iter()
                 .map(|diagnostic| {
                     let detail = diagnostic.primary.map_or_else(String::new, |span| {
@@ -358,8 +358,8 @@ fn persist_projection_inventory(
     projection: &crate::rust_interop::projection::Projection,
     demand_sites: &crate::rust_interop::projection::ProjectionDemandSites,
 ) -> Result<(), SemanticFailure> {
-    let inventory = projection.documented_inventory(demand_sites);
-    validate_generated_projection_units(package, &inventory)?;
+    let (inventory, source_units) = projection.documented_inventory_with_units(demand_sites);
+    validate_generated_projection_units(package, &inventory[source_units])?;
     let path = package
         .root
         .join(crate::rust_interop::projection::GENERATED_PROJECTION_FILE);
@@ -2019,6 +2019,40 @@ impl SemanticPackage {
     pub fn is_lexical_replacement(&self, unit: &SemanticUnit, span: Span, name: &str) -> bool {
         self.lexical_replaced_binding_span(unit, span, name)
             .is_some()
+    }
+}
+
+#[cfg(test)]
+mod projection_inventory_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_units() {
+        let package = Package::implicit("main.trn", "namespace app\n".to_owned());
+        let marker = "# Generated source unit: /deps/widget\n";
+        for (source, detail) in [
+            (
+                "namespace deps/widget\nclass\n",
+                "object declaration requires a name",
+            ),
+            (
+                "namespace deps/widget\nnamespace deps/other\n",
+                "duplicate namespace declaration",
+            ),
+        ] {
+            let failure =
+                validate_generated_projection_units(&package, &format!("{marker}{source}"))
+                    .unwrap_err();
+            let diagnostic = &failure.diagnostics[0];
+            assert_eq!(diagnostic.code, "S2028");
+            assert_eq!(failure.source.path(), package.units[0].source.path());
+            assert!(
+                diagnostic.message.contains("`/deps/widget` is invalid")
+                    && diagnostic.message.contains(detail),
+                "{}",
+                diagnostic.message,
+            );
+        }
     }
 }
 
