@@ -26,7 +26,7 @@ fn request(
 }
 
 #[test]
-fn class_graph_request_follows_resolved_fields_not_signatures() {
+fn class_graph_follows_fields_not_signatures() {
     let source = concat!(
         "namespace graph-app\n",
         "from /graph-child import leaf as chosen\n",
@@ -102,11 +102,9 @@ fn class_graph_request_follows_resolved_fields_not_signatures() {
     let callback = &declarations[5];
     assert_eq!(callback["kind"], "callable");
     let origin = &callback["origin"];
-    assert_eq!(
-        &source
-            [origin["start"].as_u64().unwrap() as usize..origin["end"].as_u64().unwrap() as usize],
-        "validate"
-    );
+    let start = usize::try_from(origin["start"].as_u64().unwrap()).unwrap();
+    let end = usize::try_from(origin["end"].as_u64().unwrap()).unwrap();
+    assert_eq!(&source[start..end], "validate");
 
     let exact: Value = serde_json::from_slice(&request(
         &package,
@@ -120,7 +118,117 @@ fn class_graph_request_follows_resolved_fields_not_signatures() {
 }
 
 #[test]
-fn class_graph_request_does_not_expose_private_dependency_members() {
+fn class_graph_keeps_effective_field_origins() {
+    let package = Package::implicit(
+        "graph-owners.trn",
+        concat!(
+            "namespace graph-owners\n",
+            "public class base\n",
+            "    inherited int = 1\n",
+            "    public function check int;\n",
+            "        return 1\n",
+            "public trait carrier\n",
+            "    carried int = 2\n",
+            "    public function from-trait int;\n",
+            "        return 2\n",
+            "public class root extends base uses carrier\n",
+            "    own int = 3\n",
+            "    public function token int;\n",
+            "        return 3\n",
+        )
+        .to_owned(),
+    );
+    let records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .cloned()
+        .collect();
+    for method in [
+        "/graph-owners::base::check",
+        "/graph-owners::carrier::from-trait",
+    ] {
+        assert!(records.iter().any(|record| record.identity == method));
+    }
+    let graph: Value = serde_json::from_slice(&request(
+        &package,
+        &records,
+        &config(&["/graph-owners::root"]),
+        ConsumerSelection::ClassGraph,
+    ))
+    .unwrap();
+    let declarations = graph["declarations"].as_array().unwrap();
+    assert_eq!(
+        declarations
+            .iter()
+            .map(|record| record["identity"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "/graph-owners::root",
+            "/graph-owners::base::inherited",
+            "/graph-owners::carrier::carried",
+            "/graph-owners::root::own",
+            "/graph-owners::root::token",
+        ]
+    );
+    let fields = declarations[0]["fields"].as_array().unwrap();
+    for (name, index) in [("inherited", 1), ("carried", 2)] {
+        let field = fields.iter().find(|field| field["name"] == name).unwrap();
+        assert_eq!(field["origin"], declarations[index]["span"]);
+    }
+}
+
+#[test]
+fn class_graph_does_not_follow_other_shapes() {
+    let package = Package::implicit(
+        "graph-other.trn",
+        concat!(
+            "namespace graph-other\n",
+            "from /core/collections import unordered-map, set, unordered-set, tuple\n",
+            "public class root\n",
+            "    mapping unordered-map of string, leaf\n",
+            "    ordered set of string\n",
+            "    hashed unordered-set of string\n",
+            "    pair tuple of leaf\n",
+            "public class leaf\n",
+            "    value int = 1\n",
+        )
+        .to_owned(),
+    );
+    let records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .cloned()
+        .collect();
+    let graph: Value = serde_json::from_slice(&request(
+        &package,
+        &records,
+        &config(&["/graph-other::root"]),
+        ConsumerSelection::ClassGraph,
+    ))
+    .unwrap();
+    let declarations = graph["declarations"].as_array().unwrap();
+    assert_eq!(
+        declarations
+            .iter()
+            .map(|record| record["identity"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "/graph-other::root",
+            "/graph-other::root::hashed",
+            "/graph-other::root::mapping",
+            "/graph-other::root::ordered",
+            "/graph-other::root::pair",
+        ]
+    );
+    let fields = declarations[0]["fields"].as_array().unwrap();
+    for name in ["mapping", "ordered", "hashed", "pair"] {
+        let field = fields.iter().find(|field| field["name"] == name).unwrap();
+        assert_eq!(field["type_shape"], json!({"kind": "other"}), "{name}");
+    }
+}
+
+#[test]
+fn class_graph_hides_private_dependency_members() {
     let mut package = Package::implicit(
         "graph-library.trn",
         concat!(
@@ -164,7 +272,7 @@ fn class_graph_request_does_not_expose_private_dependency_members() {
 }
 
 #[test]
-fn class_graph_rebases_exported_fields_and_requires_resolved_interface_metadata() {
+fn class_graph_rebases_interface_fields() {
     use sha2::Digest as _;
 
     let published_source = concat!(

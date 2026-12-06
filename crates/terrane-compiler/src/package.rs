@@ -2556,7 +2556,7 @@ declarations = ["/app/main"]
 
     #[test]
     fn consumer_tool_exports_support_legacy_paths_and_selection_modes() {
-        let manifest = r#"
+        let manifest = r"
 package = 'example'
 [namespaces]
 app = 'src'
@@ -2570,7 +2570,7 @@ selection = 'exact'
 [consumer-tools.graph]
 path = 'graph/package.toml'
 selection = 'class-graph'
-"#;
+";
         let parsed = parse_manifest(Path::new("package.toml"), manifest).unwrap();
         for (name, selection) in [
             ("legacy", ConsumerSelection::Exact),

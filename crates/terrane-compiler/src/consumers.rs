@@ -173,17 +173,7 @@ fn run(
     let mut manifests = Manifests::new();
     let mut generated_identities = std::collections::BTreeSet::new();
     for config in &package.consumer_configs {
-        if !valid_consumer_name(&config.name) {
-            return Err(failure(
-                package,
-                fallback,
-                format!(
-                    "consumer name `{}` cannot be used as a generated-source path segment",
-                    config.name
-                ),
-            ));
-        }
-        let tool = crate::consumer_tools::resolve(package, config)?;
+        let tool = resolve_consumer_tool(package, config, fallback)?;
         let selection = tool.selection();
         let (selected, external_sources) =
             prepare_declarations(package, declarations, config, selection, fallback)?;
@@ -270,6 +260,25 @@ fn run(
     }
     Ok((generated, manifests))
 }
+
+fn resolve_consumer_tool<'a>(
+    package: &Package,
+    config: &'a ConsumerConfig,
+    fallback: Span,
+) -> Result<crate::consumer_tools::ResolvedTool<'a>, crate::CompilationFailure> {
+    if !valid_consumer_name(&config.name) {
+        return Err(failure(
+            package,
+            fallback,
+            format!(
+                "consumer name `{}` cannot be used as a generated-source path segment",
+                config.name
+            ),
+        ));
+    }
+    crate::consumer_tools::resolve(package, config)
+}
+
 fn consumer_input(
     package: &Package,
     config: &crate::package::ConsumerConfig,
@@ -516,6 +525,11 @@ fn prepare_declarations<'a>(
         ConsumerSelection::Exact => select_exact(groups, &config.declarations, &roots),
     }
     .map_err(issue)?;
+    let class_graph = selection == ConsumerSelection::ClassGraph;
+    let external_field = |field: &serde_json::Value| {
+        graph::field_origin(field)
+            .is_some_and(|(file, _, _)| package.library_source_ids.contains(&file))
+    };
     let records = selected
         .into_iter()
         .map(|(group, index)| {
@@ -523,11 +537,6 @@ fn prepare_declarations<'a>(
                 &declarations[index]
             } else {
                 &interfaces[group - 1].declarations[index]
-            };
-            let class_graph = selection == ConsumerSelection::ClassGraph;
-            let external_field = |field: &serde_json::Value| {
-                graph::field_origin(field)
-                    .is_some_and(|(file, _, _)| package.library_source_ids.contains(&file))
             };
             if group != 0 {
                 let interface = &interfaces[group - 1];

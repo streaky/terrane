@@ -148,6 +148,123 @@ main
     compile_package(&fixture.caller()).unwrap();
 }
 
+fn write_graph_provider(fixture: &Fixture) {
+    fixture.write(
+        "provider/package.toml",
+        r#"package = "example/provider"
+artifact = "library"
+[namespaces]
+"example/provider" = "src"
+[consumer-tools.schema]
+path = "tool/package.toml"
+selection = "class-graph"
+"#,
+    );
+    fixture.write(
+        "provider/src/main.trn",
+        "namespace example/provider\npublic constant marker = true\n",
+    );
+    fixture.write(
+        "provider/tool/package.toml",
+        r#"package = "schema-tool"
+prelude = false
+[profile]
+capabilities = ["process"]
+[namespaces]
+schema-tool = "src"
+"#,
+    );
+    fixture.write(
+        "provider/tool/src/main.trn",
+        r#"namespace schema-tool
+from /core/build/consumer import at, consumer-error, emit-error, emit-source, error-origin, get, quote-terrane-string, read-request, text
+from /core/documents import document-value, make-document-none
+
+function find-class document-value; declarations document-value, identity string
+    index int = 0
+    while index < (declarations.length;)
+        declaration = at; declarations, index
+        if (text; (get; declaration, 'identity')) == identity and (text; (get; declaration, 'kind')) == 'class'
+            return declaration
+        index = index + 1
+    return make-document-none;
+
+function main;
+    try
+        request = read-request;
+        declarations = get; request, 'declarations'
+        root = text; (at; (get; request, 'roots'), 0)
+        record = find-class; declarations, root
+        field = at; (get; record, 'fields'), 0
+        outer = get; field, 'type_shape'
+        inner = get; outer, 'element'
+        element = get; inner, 'element'
+        identity = text; (get; element, 'identity')
+        target = find-class; declarations, identity
+        member = at; (get; target, 'fields'), 0
+        outer-kind = text; (get; outer, 'kind')
+        inner-kind = text; (get; inner, 'kind')
+        member-name = text; (get; member, 'name')
+        member-type = text; (get; (get; member, 'type_shape'), 'name')
+        schema = "{root} -> {outer-kind}({inner-kind}({identity})) -> {member-name}: {member-type}"
+        literal = quote-terrane-string; schema
+        emit-source; 'schema', "namespace generated/schema\npublic function describe string;\n    return {literal}\n"
+    catch consumer-error as error
+        emit-error; (error-origin;), error.message
+main
+"#,
+    );
+}
+
+#[test]
+fn exported_class_graph_tool_generates_schema_from_reachable_types() {
+    let fixture = Fixture::new();
+    write_graph_provider(&fixture);
+    fixture.write(
+        "app/package.toml",
+        r#"package = "graph-app"
+[namespaces]
+graph-app = "src/app"
+graph-model = "src/model"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.schema]
+tool = "example/provider::schema"
+declarations = ["/graph-app::root"]
+"#,
+    );
+    fixture.write(
+        "app/src/app/main.trn",
+        r"namespace graph-app
+from /core/collections import list
+from /generated/schema import describe
+from /graph-model import leaf as chosen
+
+public class root
+    children (list of chosen)|none = none
+
+function main;
+    print; (describe;)
+main
+",
+    );
+    fixture.write(
+        "app/src/model/main.trn",
+        "namespace graph-model\npublic class leaf\n    enabled bool = true\n",
+    );
+
+    compile_package(&fixture.caller()).expect("buildable graph tool supplies the app's schema");
+    let generated =
+        fs::read_to_string(fixture.0.join("app/.trn/generated/schema/schema.trn")).unwrap();
+    assert_eq!(
+        generated,
+        concat!(
+            "namespace generated/schema\npublic function describe string;\n",
+            "    return \"/graph-app::root -> optional(list(/graph-model::leaf)) -> enabled: bool\"\n",
+        ),
+    );
+}
+
 #[test]
 fn transitive_tools_refresh_contracts_and_reject_action_cycles() {
     let fixture = Fixture::new();
