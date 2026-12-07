@@ -1192,41 +1192,36 @@ impl<'unit> Emitter<'unit> {
             })
     }
 
-    pub(super) fn object_field(&self, receiver: &SyntaxNode, name: &str) -> bool {
-        let Some(ValueType::Object(identity)) = self.receiver_value_type(receiver) else {
-            return false;
+    fn instance_field(
+        &self,
+        receiver: &SyntaxNode,
+        name: &str,
+    ) -> Option<&crate::semantics::ObjectField> {
+        let ValueType::Object(identity) = self.receiver_value_type(receiver)? else {
+            return None;
         };
-        self.unit
-            .descriptors
-            .iter()
-            .find(|object| object.identity == identity)
-            .is_some_and(|object| {
-                effective_object_fields(self.package, object)
-                    .iter()
-                    .any(|field| field.name == name)
-            })
+        // An applied source type shares its storage declarations with the
+        // generic class, even though the receiver has a distinct identity.
+        let object = self.package.find_nominal_descriptor(&identity, |object| {
+            object.identity == identity || !object.generic_parameters.is_empty()
+        })?;
+        effective_object_fields(self.package, object)
+            .into_iter()
+            .find(|field| !field.is_static && field.name == name)
+            .map(|field| field.field)
+    }
+
+    pub(super) fn object_field(&self, receiver: &SyntaxNode, name: &str) -> bool {
+        self.instance_field(receiver, name).is_some()
     }
 
     pub(super) fn callable_object_field(&self, receiver: &SyntaxNode, name: &str) -> bool {
-        let Some(ValueType::Object(identity)) = self.receiver_value_type(receiver) else {
-            return false;
-        };
-        self.package
-            .units
-            .iter()
-            .flat_map(|unit| &unit.descriptors)
-            .find(|object| object.identity == identity)
-            .is_some_and(|object| {
-                effective_object_fields(self.package, object)
-                    .iter()
-                    .any(|field| {
-                        field.name == name
-                            && matches!(
-                                field.value_type,
-                                ValueType::Function(..) | ValueType::AsyncFunction(..)
-                            )
-                    })
-            })
+        self.instance_field(receiver, name).is_some_and(|field| {
+            matches!(
+                field.value_type,
+                ValueType::Function(..) | ValueType::AsyncFunction(..)
+            )
+        })
     }
     pub(super) fn callable_static_field(&self, node: &SyntaxNode) -> bool {
         let [class, member] = node.children.as_slice() else {

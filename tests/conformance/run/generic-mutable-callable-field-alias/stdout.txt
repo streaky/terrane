@@ -1,0 +1,6 @@
+6
+rejected
+6
+invalid byte sequence for selected encoding
+6
+12
