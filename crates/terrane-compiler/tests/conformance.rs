@@ -374,10 +374,7 @@ fn stale_removed_history_does_not_override_owned_callback_diagnostics() {
             let package = terrane_compiler::Package::load(&source_path).unwrap();
             let failure = terrane_compiler::compile_package(&package).unwrap_err();
             assert!(
-                failure
-                    .diagnostics
-                    .iter()
-                    .any(|diagnostic| diagnostic.code == "S2031"),
+                failure.iter().any(|diagnostic| diagnostic.code == "S2031"),
                 "seeded history must affect the diagnostic before harness preparation: {failure:?}"
             );
             let refreshed = case_source_path(&build, &case, "package.toml", case_name);
@@ -385,13 +382,11 @@ fn stale_removed_history_does_not_override_owned_callback_diagnostics() {
             let failure = terrane_compiler::compile_package(&package).unwrap_err();
             let manifest = fs::read_to_string(case.join("case.toml")).unwrap();
             let code = field(&manifest, "code").unwrap();
+            let expected = field(&manifest, "contains");
             assert!(
-                reports(
-                    &failure.diagnostics,
-                    code,
-                    field(&manifest, "contains"),
-                    None
-                ),
+                failure
+                    .iter()
+                    .any(|diagnostic| matches_diagnostic(diagnostic, code, expected, None)),
                 "{case_name} should report its declared {code} rejection: {failure:?}"
             );
         });
@@ -481,22 +476,20 @@ fn stage_native_tools(case: &Path, staged: &Path) {
     }
 }
 
-fn reports(
-    diagnostics: &[terrane_compiler::Diagnostic],
+fn matches_diagnostic(
+    diagnostic: &terrane_compiler::Diagnostic,
     code: &str,
     expected: Option<&str>,
     expected_help: Option<&str>,
 ) -> bool {
-    diagnostics.iter().any(|diagnostic| {
-        diagnostic.code == code
-            && expected.is_none_or(|text| diagnostic.message.contains(text))
-            && expected_help.is_none_or(|text| {
-                diagnostic
-                    .help
-                    .as_deref()
-                    .is_some_and(|help| help.contains(text))
-            })
-    })
+    diagnostic.code == code
+        && expected.is_none_or(|text| diagnostic.message.contains(text))
+        && expected_help.is_none_or(|text| {
+            diagnostic
+                .help
+                .as_deref()
+                .is_some_and(|help| help.contains(text))
+        })
 }
 
 fn assert_expected_warnings(
@@ -747,16 +740,24 @@ fn prepare_conformance_case(
                 let source = fs::read_to_string(&source_path).unwrap();
                 terrane_compiler::compile(&source_path, source).unwrap_err()
             };
-            let diagnostics = &failure.diagnostics;
+            let expected_source = field(&manifest, "source");
+            let expected_line = field(&manifest, "line").map(|line| line.parse::<usize>().unwrap());
             let expected = field(&manifest, "contains");
             let expected_help = field(&manifest, "help");
-            let reported = reports(diagnostics, code, expected, expected_help);
+            let reported = failure.located_diagnostics().any(|(source, diagnostic)| {
+                matches_diagnostic(diagnostic, code, expected, expected_help)
+                    && expected_source.is_none_or(|path| source.path().ends_with(path))
+                    && expected_line.is_none_or(|line| {
+                        diagnostic
+                            .primary
+                            .is_some_and(|span| source.line_column(span.start).0 == line)
+                    })
+            });
             assert!(
                 reported,
-                "{} did not report {code} matching {expected:?} with help {expected_help:?}: {diagnostics:?}",
+                "{} did not report {code} matching {expected:?}, help {expected_help:?}, source {expected_source:?}, line {expected_line:?}: {failure:?}",
                 case.display()
             );
-            assert_diagnostic_location(case, &manifest, &failure, code);
             timing.pass();
             None
         }
@@ -764,39 +765,6 @@ fn prepare_conformance_case(
             "unsupported conformance manifest {}: phase={phase}, status={status}",
             manifest_path.display()
         ),
-    }
-}
-
-fn assert_diagnostic_location(
-    case: &Path,
-    manifest: &str,
-    failure: &terrane_compiler::CompilationFailure,
-    code: &str,
-) {
-    if let Some(expected_source) = field(manifest, "source") {
-        assert!(
-            failure.source.path().ends_with(expected_source),
-            "{} reported {code} against {} instead of {expected_source}",
-            case.display(),
-            failure.source.path().display()
-        );
-    }
-    if let Some(expected_line) = field(manifest, "line") {
-        let expected_line = expected_line.parse::<usize>().unwrap();
-        let diagnostic = failure
-            .diagnostics
-            .iter()
-            .find(|diagnostic| diagnostic.code == code)
-            .expect("the reported diagnostic was checked before its location");
-        let span = diagnostic
-            .primary
-            .expect("a diagnostic with an expected line must have a primary span");
-        assert_eq!(
-            failure.source.line_column(span.start).0,
-            expected_line,
-            "{} reported {code} on the wrong line",
-            case.display()
-        );
     }
 }
 

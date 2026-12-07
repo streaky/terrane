@@ -228,9 +228,12 @@ fn permits_a_comment_after_a_closed_quote() {
 fn compilation_failure_owns_the_original_source() {
     let source = "namespace app\nfunction main;\n  print; missing\n".to_owned();
     let failure = terrane_compiler::compile("owned.trn", source.clone()).unwrap_err();
-    assert_eq!(failure.source.text(), source);
-    assert_eq!(failure.source.path(), PathBuf::from("owned.trn").as_path());
-    assert!(failure.iter().any(|diagnostic| diagnostic.code == "S2013"));
+    let (origin, _) = failure
+        .located_diagnostics()
+        .find(|(_, diagnostic)| diagnostic.code == "S2013")
+        .expect("expected unresolved name diagnostic");
+    assert_eq!(origin.text(), source);
+    assert_eq!(origin.path(), PathBuf::from("owned.trn").as_path());
 }
 
 #[test]

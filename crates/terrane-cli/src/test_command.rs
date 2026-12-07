@@ -1094,9 +1094,8 @@ fn compilation_report(
                 && failed_tier == *tier
             {
                 let diagnostics = failure
-                    .diagnostics
-                    .iter()
-                    .map(|diagnostic| diagnostic_report(diagnostic, &[], &failure.source))
+                    .located_diagnostics()
+                    .map(|(source, diagnostic)| diagnostic_report(diagnostic, &[], source))
                     .collect::<Vec<_>>();
                 serde_json::json!({
                     "tier": tier.name(),
@@ -1120,9 +1119,8 @@ fn write_discovery_failure_report(
     options: &TestOptions,
 ) -> Result<(), CliFailure> {
     let diagnostics = failure
-        .diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic_report(diagnostic, &[], &failure.source))
+        .located_diagnostics()
+        .map(|(source, diagnostic)| diagnostic_report(diagnostic, &[], source))
         .collect::<Vec<_>>();
     write_report_value(
         path,

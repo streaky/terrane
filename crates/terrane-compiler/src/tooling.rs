@@ -16,6 +16,7 @@ use crate::{Diagnostic, SourceFile, Span};
 
 mod call_arguments;
 mod consumer_preparation;
+mod diagnostic_origins;
 mod import_rename;
 mod rename;
 
@@ -850,10 +851,7 @@ impl ToolingEngine {
                         analysis_blocker = consumer_preparation::record_failure(
                             &mut documents,
                             &package,
-                            crate::CompilationFailure {
-                                source: failure.source,
-                                diagnostics: failure.diagnostics,
-                            },
+                            crate::CompilationFailure::new(failure.source, failure.diagnostics),
                         );
                         (None, true)
                     }
@@ -3336,14 +3334,29 @@ fn candidate_sources(
         let prepared =
             consumer_preparation::prepare(&package, snapshot.allow_consumer_execution, None);
         match prepared.and_then(|package| {
-            crate::semantics::analyze(&package).map_err(|failure| crate::CompilationFailure {
-                source: failure.source,
-                diagnostics: failure.diagnostics,
+            crate::semantics::analyze(&package).map_err(|failure| {
+                crate::CompilationFailure::new(failure.source, failure.diagnostics)
             })
         }) {
             Ok(_) => true,
             Err(failure) => {
-                diagnostics.extend(failure.diagnostics.iter().map(project_diagnostic));
+                let located = failure.located_diagnostics();
+                let mut origins = diagnostic_origins::DiagnosticOrigins::new(
+                    package.units.iter().map(|unit| (unit.source.path(), ())),
+                );
+                diagnostics.extend(located.map(|(source, diagnostic)| {
+                    let mut projection = project_diagnostic(diagnostic);
+                    // Edit previews have no document URIs in their schema.
+                    let (target, origin) = origins.find(source.path());
+                    if target.is_none() {
+                        diagnostic_origins::prefix_external(
+                            origin,
+                            &diagnostic.code,
+                            &mut projection.message,
+                        );
+                    }
+                    projection
+                }));
                 false
             }
         }
@@ -3977,10 +3990,7 @@ mod tests {
         let blocker = consumer_preparation::record_failure(
             &mut caller.documents,
             &caller.package,
-            crate::CompilationFailure {
-                source: failure.source,
-                diagnostics: failure.diagnostics,
-            },
+            crate::CompilationFailure::new(failure.source, failure.diagnostics),
         )
         .expect("external compilation failure should produce a blocker");
         assert!(
@@ -3989,6 +3999,100 @@ mod tests {
         );
         assert!(blocker.message.contains("missing-name"), "{blocker:?}");
         assert_eq!(blocker.span, None);
+    }
+
+    #[test]
+    fn editor_diagnostics_keep_mixed_failure_origins() {
+        let mut engine = ToolingEngine::default();
+        let caller_uri = "file:///workspace/caller.trn";
+        let model_uri = "file:///workspace/model.trn";
+        let peer_uri = "file:///workspace/peer.trn";
+        let snapshot_id = engine
+            .open_snapshot(
+                [
+                    (caller_uri, "caller"),
+                    (model_uri, "model"),
+                    (peer_uri, "peer"),
+                ]
+                .into_iter()
+                .map(|(uri, namespace)| SourceInput {
+                    uri: uri.to_owned(),
+                    text: format!("namespace {namespace}\n"),
+                })
+                .collect(),
+                None,
+                None,
+                SnapshotOptions::default(),
+            )
+            .unwrap()
+            .snapshot_id;
+        let snapshot = engine.snapshots.get_mut(&snapshot_id).unwrap();
+        let caller = snapshot.documents[caller_uri].source.clone();
+        let model = snapshot.documents[model_uri].source.clone();
+        let external_path = PathBuf::from("/workspace/tool/model.trn");
+        let external = SourceFile::new(caller.id(), external_path.clone(), String::new());
+        let diagnostics = [
+            (
+                0,
+                Diagnostic::unlocated_error("S2061", "external model rejected")
+                    .with_help("exported declaration bytes 14..19"),
+            ),
+            (
+                1,
+                Diagnostic::error(
+                    "S2061",
+                    "local model rejected",
+                    Span::new(model.id(), 10, 15),
+                ),
+            ),
+            (
+                2,
+                Diagnostic::error(
+                    "S2061",
+                    "unmapped declaration",
+                    Span::new(caller.id(), 0, 0),
+                ),
+            ),
+        ];
+        let sources = [external, model, caller];
+        let failure = crate::CompilationFailure::from_diagnostic_sources(diagnostics, |index| {
+            sources[index].clone()
+        });
+        snapshot.analysis_blocker = consumer_preparation::record_failure(
+            &mut snapshot.documents,
+            &snapshot.package,
+            failure,
+        );
+        snapshot.semantic_invalid = true;
+
+        let caller = engine.editor_diagnostics(&snapshot_id, caller_uri).unwrap();
+        assert_eq!(caller.len(), 2, "{caller:?}");
+        assert_eq!(
+            caller[0].message,
+            format!("in `{}`: external model rejected", external_path.display())
+        );
+        assert_eq!(caller[0].span, None);
+        assert_eq!(
+            caller[0].help.as_deref(),
+            Some("exported declaration bytes 14..19")
+        );
+        assert_eq!(caller[1].message, "unmapped declaration");
+        assert_eq!(caller[1].span, Some(PublicSpan { start: 0, end: 0 }));
+
+        let model = engine.editor_diagnostics(&snapshot_id, model_uri).unwrap();
+        assert_eq!(model.len(), 1, "{model:?}");
+        assert_eq!(model[0].message, "local model rejected");
+        assert_eq!(model[0].span, Some(PublicSpan { start: 10, end: 15 }));
+
+        let peer = engine.editor_diagnostics(&snapshot_id, peer_uri).unwrap();
+        assert_eq!(peer.len(), 1, "{peer:?}");
+        assert!(peer[0].message.contains("tool/model.trn"), "{peer:?}");
+        assert!(
+            peer[0].message.ends_with("external model rejected"),
+            "{peer:?}"
+        );
+        assert_eq!(peer[0].span, None);
+        assert_eq!(peer[0].help, caller[0].help);
     }
 
     #[test]

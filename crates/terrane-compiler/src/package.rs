@@ -403,9 +403,8 @@ impl Package {
         let roots = crate::consumer_tools::discover_native_roots(&package, &manifest).map_err(
             |failure| {
                 failure
-                    .diagnostics
-                    .iter()
-                    .map(|diagnostic| diagnostic.render(&failure.source))
+                    .located_diagnostics()
+                    .map(|(source, diagnostic)| diagnostic.render(source))
                     .collect::<String>()
             },
         )?;
