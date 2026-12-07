@@ -410,12 +410,6 @@ impl CompilationFailure {
         }
     }
 
-    /// Returns the first diagnostic's source, or the supplied fallback if there are none.
-    #[must_use]
-    pub const fn first_source(&self) -> &SourceFile {
-        &self.source
-    }
-
     /// Returns the source and diagnostic in reporting order. Even diagnostics without a
     /// primary span have a source, which may carry only the origin path.
     pub fn located_diagnostics(&self) -> impl Iterator<Item = (&SourceFile, &Diagnostic)> {
@@ -1077,23 +1071,17 @@ pub fn compile_test_package_tiers(
     options: CompilerOptions,
     tiers: &BTreeSet<TestTier>,
 ) -> Result<Vec<crate::testing::TestTierCompilation>, CompilationFailure> {
-    let mut compiled = Vec::new();
-    let mut identities = BTreeMap::<String, Span>::new();
+    let mut compiled: Vec<crate::testing::TestTierCompilation> = Vec::new();
+    let mut identities = BTreeMap::new();
     for (&tier, package) in test_package
         .tier_packages
         .iter()
         .filter(|(tier, _)| tiers.contains(tier))
     {
         let discovery = discover_test_tier(package, tier, options)?;
-        for case in &discovery.cases {
-            if let Some(previous) = identities.insert(case.identity.clone(), case.source_span) {
-                return Err(duplicate_test_identity_failure(
-                    &discovery.sources[0],
-                    case,
-                    previous,
-                ));
-            }
-        }
+        check_test_identities(&discovery, &mut identities, compiled.len(), |index| {
+            &compiled[index].compilation.sources
+        })?;
         compiled.push(compile_discovered_test_tier(discovery, options)?);
     }
     Ok(compiled)
@@ -1108,30 +1096,60 @@ pub fn discover_test_package(
     test_package: &TestPackage,
     options: CompilerOptions,
 ) -> Result<Vec<TestTierDiscovery>, CompilationFailure> {
-    let mut discovered = Vec::new();
-    let mut identities = BTreeMap::<String, Span>::new();
+    let mut discovered: Vec<TestTierDiscovery> = Vec::new();
+    let mut identities = BTreeMap::new();
     for (&tier, package) in &test_package.tier_packages {
         let discovery = discover_test_tier(package, tier, options)?;
-        for case in &discovery.cases {
-            if let Some(previous) = identities.insert(case.identity.clone(), case.source_span) {
-                let source = discovery
-                    .sources
-                    .iter()
-                    .find(|source| source.id() == case.source_span.file)
-                    .unwrap_or(&discovery.sources[0]);
-                return Err(duplicate_test_identity_failure(source, case, previous));
-            }
-        }
+        check_test_identities(&discovery, &mut identities, discovered.len(), |index| {
+            &discovered[index].sources
+        })?;
         discovered.push(discovery);
     }
     Ok(discovered)
 }
 
+fn check_test_identities<'a>(
+    discovery: &TestTierDiscovery,
+    identities: &mut BTreeMap<String, (usize, Span)>,
+    tier_index: usize,
+    previous_tier_sources: impl Fn(usize) -> &'a [SourceFile],
+) -> Result<(), CompilationFailure> {
+    for case in &discovery.cases {
+        if let Some((previous_tier, previous_span)) =
+            identities.insert(case.identity.clone(), (tier_index, case.source_span))
+        {
+            let previous_sources = if previous_tier == tier_index {
+                &discovery.sources
+            } else {
+                previous_tier_sources(previous_tier)
+            };
+            let source = test_case_source(&discovery.sources, case.source_span);
+            let previous_source = test_case_source(previous_sources, previous_span);
+            return Err(duplicate_test_identity_failure(
+                source,
+                case,
+                previous_source,
+                previous_span,
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn test_case_source(sources: &[SourceFile], span: Span) -> &SourceFile {
+    sources
+        .iter()
+        .find(|source| source.id() == span.file)
+        .expect("discovered test case must have a source")
+}
+
 fn duplicate_test_identity_failure(
     source: &SourceFile,
     case: &TestCase,
+    previous_source: &SourceFile,
     previous: Span,
 ) -> CompilationFailure {
+    let (line, column) = previous_source.line_column(previous.start);
     CompilationFailure::new(
         source.clone(),
         vec![
@@ -1141,8 +1159,8 @@ fn duplicate_test_identity_failure(
                 case.source_span,
             )
             .with_help(format!(
-                "the first test with this identity starts at byte {}",
-                previous.start
+                "the first test with this identity starts at {}:{line}:{column}",
+                previous_source.path().display()
             )),
         ],
     )

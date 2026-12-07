@@ -1,3 +1,4 @@
+use super::diagnostic_origins::{DiagnosticOrigins, prefix_external};
 use super::{
     DiagnosticProjection, ParsedDocument, ProtocolError, SourceIdentity, hash_text,
     project_diagnostic,
@@ -295,49 +296,50 @@ pub(super) fn record_failure(
         .map(|unit| super::path_uri(unit.source.path()))
         .filter(|uri| documents.contains_key(uri))
         .or_else(|| documents.keys().next().cloned());
+    let located = failure.drain_located_diagnostics();
+    let mut fallback_index = None;
+    let mut origins = DiagnosticOrigins::new(documents.iter_mut().enumerate().map(
+        |(index, (uri, document))| {
+            if fallback.as_ref() == Some(uri) {
+                fallback_index = Some(index);
+            }
+            let source = &document.source;
+            (source.path(), (source, &mut document.diagnostics))
+        },
+    ));
     let mut blocker = None;
-    for (source, mut diagnostic) in failure.drain_located_diagnostics() {
+    for (source, mut diagnostic) in located {
         // File IDs are local to one composed graph. Match the diagnostic's
         // source path before trying to project its span into a document.
-        let origin = super::canonical_path(source.path());
-        let document = documents.values_mut().find(|document| {
-            document.source.path() == origin
-                || super::canonical_path(document.source.path()) == origin
-        });
+        let (target, path) = origins.find(source.path());
         if blocker.is_none() && super::is_error(&diagnostic) {
-            let path = document
-                .as_ref()
-                .map_or(origin.as_path(), |document| document.source.path());
             blocker = Some(super::project_analysis_blocker(
                 &package.root,
                 path,
                 &diagnostic,
             ));
         }
-        if let Some(document) = document {
-            diagnostic.primary = diagnostic.primary.map(|span| {
-                if span.file == source.id()
-                    && (std::ptr::eq(source.text(), document.source.text())
-                        || source.text() == document.source.text())
-                {
-                    Span::new(document.source.id(), span.start, span.end)
-                } else {
-                    Span::new(document.source.id(), 0, 0)
-                }
-            });
-            document.diagnostics.push(diagnostic);
-            continue;
-        }
-        let Some(document) = fallback.as_ref().and_then(|uri| documents.get_mut(uri)) else {
+        let index = if let Some(index) = target {
+            index
+        } else if let Some(index) = fallback_index {
+            prefix_external(path, &diagnostic.code, &mut diagnostic.message);
+            index
+        } else {
             continue;
         };
-        if diagnostic.code != "S2060" {
-            diagnostic.message = format!("in `{}`: {}", origin.display(), diagnostic.message);
-        }
-        if diagnostic.primary.is_some() {
-            diagnostic.primary = Some(Span::new(document.source.id(), 0, 0));
-        }
-        document.diagnostics.push(diagnostic);
+        let (document, diagnostics) = origins.target_mut(index);
+        diagnostic.primary = diagnostic.primary.map(|span| {
+            if target.is_some()
+                && span.file == source.id()
+                && (std::ptr::eq(source.text(), document.text())
+                    || source.text() == document.text())
+            {
+                Span::new(document.id(), span.start, span.end)
+            } else {
+                Span::new(document.id(), 0, 0)
+            }
+        });
+        diagnostics.push(diagnostic);
     }
     blocker
 }

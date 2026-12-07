@@ -352,8 +352,7 @@ declarations = ["/consumer-app::main"]
     );
 }
 
-fn editor_fixture() -> (Fixture, &'static str) {
-    let fixture = Fixture::new();
+fn write_editor_tool_provider(fixture: &Fixture, source: &str) {
     fixture.write(
         "provider/package.toml",
         r#"package = "example/provider"
@@ -375,7 +374,14 @@ generate = "consumer/package.toml"
 editor-tool = "src"
 "#,
     );
-    fixture.write("provider/consumer/src/main.trn", r#"namespace editor-tool
+    fixture.write("provider/consumer/src/main.trn", source);
+}
+
+fn editor_fixture() -> (Fixture, &'static str) {
+    let fixture = Fixture::new();
+    write_editor_tool_provider(
+        &fixture,
+        r#"namespace editor-tool
 from /core/build/consumer import read-request, get, at, text, emit-source
 from /core/filesystem import filesystem-capability, filesystem-read-bounded
 from /core/filesystem/paths import path
@@ -391,7 +397,8 @@ function main;
     else
         emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'changed'\n"
 main
-"#);
+"#,
+    );
     fixture.write(
         "app/package.toml",
         r#"package = "consumer-app"
@@ -542,6 +549,29 @@ fn editor_consumers_track_overlays_and_external_inputs_without_build_writes() {
             .0
             .join("app/.trn/generated/generate/answer.trn")
             .exists()
+    );
+}
+
+#[test]
+fn compiled_consumer_reports_nested_error_in_later_tool_source() {
+    let (fixture, _) = editor_fixture();
+    // The valid tool entry point in main.trn is discovered first.
+    let broken = "provider/consumer/src/z-broken.trn";
+    fixture.write(
+        broken,
+        "namespace editor-tool\n\nfunction broken string;\n    return 'unterminated\n",
+    );
+    let path = fixture.0.join(broken).canonicalize().unwrap();
+    let failure = compile_package(&fixture.caller()).expect_err("the consumer tool must fail");
+    let expected = format!(
+        "cannot compile consumer tool `editor-tool`:\n{}:4:12: error[L0007]: unterminated string literal",
+        path.display()
+    );
+    assert!(
+        failure
+            .iter()
+            .any(|diagnostic| diagnostic.code == "S2060" && diagnostic.message == expected),
+        "{failure:?}"
     );
 }
 
@@ -725,4 +755,95 @@ fn editor_previews_validate_generated_types_without_publishing() {
         editor_files(&fixture.0.join("app/.trn/editor-generated")),
         before_preview
     );
+}
+
+#[test]
+fn editor_preview_reports_rejected_external_declaration_origin() {
+    use terrane_compiler::tooling::{PublicSpan, Replacement, ToolingEngine};
+
+    let fixture = Fixture::new();
+    write_editor_tool_provider(
+        &fixture,
+        r#"namespace editor-tool
+from /core/build/consumer import at, emit-error, get, read-request, text
+
+function main;
+    request = read-request;
+    declarations = get; request, 'declarations'
+    caller = at; declarations, 0
+    if (text; (get; caller, 'documentation')) == 'reject'
+        published = at; declarations, 1
+        emit-error; published, 'published model rejected'
+    else
+        print; '{"format":1,"generated_sources":[],"diagnostics":[]}'
+main
+"#,
+    );
+    fixture.write(
+        "published/package.toml",
+        r#"package = "published"
+artifact = "library"
+[namespaces]
+published = "src"
+"#,
+    );
+    let published_source = "src/published-model.trn";
+    fixture.write(
+        &format!("published/{published_source}"),
+        "namespace published\n@[doc; Published model]\npublic class model\n    value string\n",
+    );
+    let published = Package::load(fixture.0.join("published/package.toml")).unwrap();
+    let interface = terrane_compiler::declaration_interface(&published).unwrap();
+    fixture.write("app/published.json", &interface.to_json().unwrap());
+    fixture.write(
+        "app/package.toml",
+        r#"package = "consumer-app"
+[namespaces]
+consumer-app = "src"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.generate]
+tool = "example/provider::generate"
+declarations = ["/consumer-app::main", "/published::model"]
+interfaces = ["published.json"]
+"#,
+    );
+    let original = "namespace consumer-app\n@[doc; accept]\nfunction main;\nmain\n";
+    fixture.write("app/src/main.trn", original);
+    let app_uri = format!("file://{}", fixture.0.join("app/src/main.trn").display());
+    let mut engine = ToolingEngine::default();
+    let accepted = open_editor_snapshot(&mut engine, &fixture, original, true, false);
+    let diagnostics = engine
+        .syntax(&accepted.snapshot_id, &app_uri, None)
+        .unwrap()
+        .diagnostics;
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    let start = original.find("accept").unwrap();
+    let preview = engine
+        .propose_edits(
+            &accepted.snapshot_id,
+            vec![Replacement {
+                uri: app_uri,
+                span: PublicSpan {
+                    start,
+                    end: start + "accept".len(),
+                },
+                text: "reject".to_owned(),
+            }],
+        )
+        .unwrap();
+    let [diagnostic] = preview.preview_diagnostics.as_slice() else {
+        panic!(
+            "expected one rejection, got {:?}",
+            preview.preview_diagnostics
+        );
+    };
+    assert_eq!(diagnostic.code, "S2061");
+    assert_eq!(
+        diagnostic.message,
+        format!("in `{published_source}`: published model rejected")
+    );
+    assert_eq!(diagnostic.span, None);
+    assert!(!preview.semantic_reanalysis);
 }

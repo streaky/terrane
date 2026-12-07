@@ -1392,6 +1392,38 @@ fn duplicate_test_identities_use_a_test_specific_diagnostic() {
 }
 
 #[test]
+fn duplicate_test_identity_reports_previous_location_across_tiers() {
+    let package = TempPackage::new();
+    package.write(
+        "package.toml",
+        "package = \"duplicate-test-tiers\"\nprelude = false\n[namespaces]\napp = \"src\"\n",
+    );
+    package.write("src/library.trn", "namespace app\nconstant value int = 1\n");
+    let first_path = "tests/unit/first.trn";
+    let duplicate_path = "tests/integration/duplicate.trn";
+    package.write(
+        first_path,
+        "namespace app-tests\n\nfunction test-other;\nfunction test-same;\n",
+    );
+    package.write(duplicate_path, "namespace app-tests\nfunction test-same;\n");
+
+    let test_package = TestPackage::load(&package.0).unwrap();
+    let expected = format!(
+        "{}:2:1: error[S2052]: duplicate test identity `/app-tests::test-same`\n  help: the first test with this identity starts at {}:4:1\n",
+        test_package.package.root.join(duplicate_path).display(),
+        test_package.package.root.join(first_path).display(),
+    );
+    let options = CompilerOptions::default();
+    for failure in [
+        discover_test_package(&test_package, options).unwrap_err(),
+        compile_test_package(&test_package, options).unwrap_err(),
+    ] {
+        let (source, diagnostic) = failure.located_diagnostics().next().unwrap();
+        assert_eq!(diagnostic.render(source), expected);
+    }
+}
+
+#[test]
 fn production_sources_cannot_import_test_only_namespaces() {
     let package = TempPackage::new();
     package.write(

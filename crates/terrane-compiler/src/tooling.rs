@@ -16,6 +16,7 @@ use crate::{Diagnostic, SourceFile, Span};
 
 mod call_arguments;
 mod consumer_preparation;
+mod diagnostic_origins;
 mod import_rename;
 mod rename;
 
@@ -3339,23 +3340,20 @@ fn candidate_sources(
         }) {
             Ok(_) => true,
             Err(failure) => {
-                diagnostics.extend(failure.located_diagnostics().map(|(source, diagnostic)| {
+                let located = failure.located_diagnostics();
+                let mut origins = diagnostic_origins::DiagnosticOrigins::new(
+                    package.units.iter().map(|unit| (unit.source.path(), ())),
+                );
+                diagnostics.extend(located.map(|(source, diagnostic)| {
                     let mut projection = project_diagnostic(diagnostic);
-                    let path = source.path();
-                    // Edit previews are a flat list without document URIs. Keep
-                    // external origins visible without changing that schema.
-                    if diagnostic.code != "S2060"
-                        && !package.units.iter().any(|unit| unit.source.path() == path)
-                    {
-                        let origin = canonical_path(path);
-                        if !package
-                            .units
-                            .iter()
-                            .any(|unit| canonical_path(unit.source.path()) == origin)
-                        {
-                            projection.message =
-                                format!("in `{}`: {}", origin.display(), projection.message);
-                        }
+                    // Edit previews have no document URIs in their schema.
+                    let (target, origin) = origins.find(source.path());
+                    if target.is_none() {
+                        diagnostic_origins::prefix_external(
+                            origin,
+                            &diagnostic.code,
+                            &mut projection.message,
+                        );
                     }
                     projection
                 }));
