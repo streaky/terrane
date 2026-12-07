@@ -318,7 +318,7 @@ public function generic-failure of (T implements any-error) none throws T;
     package.units.push(SourceUnit {
         relative_path: "other.trn".into(),
         source: SourceFile::new(
-            1,
+            package.next_source_id(),
             "other.trn".into(),
             r"namespace other-errors
 from /core/errors import throwable
