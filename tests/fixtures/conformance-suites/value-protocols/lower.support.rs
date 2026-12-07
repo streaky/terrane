@@ -1523,14 +1523,14 @@ mod __terrane_trace {
         { Site { function: 78, file: 52, line: 11, column: 56, end_line: 11, end_column: 72 } },
         /* terrane-site-row: site 411: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:13:30-13:48) */
         { Site { function: 78, file: 52, line: 13, column: 30, end_line: 13, end_column: 48 } },
-        /* terrane-site-row: site 412: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:15:30-15:43) */
-        { Site { function: 78, file: 52, line: 15, column: 30, end_line: 15, end_column: 43 } },
-        /* terrane-site-row: site 413: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:15:50-15:63) */
-        { Site { function: 78, file: 52, line: 15, column: 50, end_line: 15, end_column: 63 } },
-        /* terrane-site-row: site 414: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:17:31-17:45) */
-        { Site { function: 78, file: 52, line: 17, column: 31, end_line: 17, end_column: 45 } },
-        /* terrane-site-row: site 415: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:17:52-17:66) */
-        { Site { function: 78, file: 52, line: 17, column: 52, end_line: 17, end_column: 66 } },
+        /* terrane-site-row: site 412: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:17:30-17:43) */
+        { Site { function: 78, file: 52, line: 17, column: 30, end_line: 17, end_column: 43 } },
+        /* terrane-site-row: site 413: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:17:50-17:63) */
+        { Site { function: 78, file: 52, line: 17, column: 50, end_line: 17, end_column: 63 } },
+        /* terrane-site-row: site 414: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:19:31-19:45) */
+        { Site { function: 78, file: 52, line: 19, column: 31, end_line: 19, end_column: 45 } },
+        /* terrane-site-row: site 415: /typed-serialization-destinations::test-destinations (tests/integration/typed-serialization-destinations/case.trn:19:52-19:66) */
+        { Site { function: 78, file: 52, line: 19, column: 52, end_line: 19, end_column: 66 } },
         /* terrane-site-row: site 416: /typed-serialization-matrix::test-matrix (tests/integration/typed-serialization-matrix/case.trn:39:91-39:115) */
         { Site { function: 79, file: 53, line: 39, column: 91, end_line: 39, end_column: 115 } },
         /* terrane-site-row: site 417: /typed-serialization-matrix::test-matrix (tests/integration/typed-serialization-matrix/case.trn:39:122-39:149) */
