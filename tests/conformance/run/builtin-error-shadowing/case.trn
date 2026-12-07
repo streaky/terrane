@@ -1,0 +1,35 @@
+namespace builtin-error-shadowing
+
+from /core/errors import decode-error as builtin-decode-error, throwable
+
+class decode-error implements throwable
+    message string = ''
+    function construct; message string
+        this.message = message
+    function render string;
+        return this.message
+
+class error implements throwable
+    message string = 'custom error'
+    function render string;
+        return this.message
+
+function main;
+    try
+        throw instance decode-error; 'custom decode error'
+    catch builtin-decode-error, error
+        print; 'wrong descriptor'
+    catch decode-error as caught
+        print; caught.message
+
+    try
+        throw builtin-decode-error
+    catch decode-error, error
+        print; 'wrong descriptor'
+    catch builtin-decode-error as caught
+        print; caught.message
+
+    try
+        throw instance error;
+    catch error as caught
+        print; caught.message

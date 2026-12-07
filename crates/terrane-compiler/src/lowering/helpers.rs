@@ -1007,8 +1007,8 @@ pub(super) fn statement_may_fall_through(statement: &SyntaxNode) -> bool {
     }
 }
 
-pub(super) fn rust_builtin_error_kind(kind: &str) -> Option<&'static str> {
-    match kind {
+pub(super) fn rust_builtin_error_kind(identity: &str) -> Option<&'static str> {
+    match identity.strip_prefix("/core/errors::")? {
         "arithmetic-overflow" => Some("ArithmeticOverflow"),
         "division-by-zero" => Some("DivisionByZero"),
         "integer-conversion-overflow" => Some("IntegerConversionOverflow"),
@@ -1018,8 +1018,6 @@ pub(super) fn rust_builtin_error_kind(kind: &str) -> Option<&'static str> {
         "replace-error" => Some("ReplaceError"),
         "index-error" => Some("IndexError"),
         "missing-key" => Some("MissingKey"),
-        "resource-error" => Some("ResourceError"),
-        "error" | "throwable" => Some("SourceError"),
         _ => None,
     }
 }

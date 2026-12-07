@@ -128,12 +128,22 @@ fn decode_number(
     value: terrane_int_support::Int,
 ) -> Result<terrane_int_support::Int, TerraneError> {
     if value < terrane_int_support::Int::from(0_i128) {
-        return Err(
-            TerraneError::raised(
-                TerraneErrorKind::DecodeError,
+        return Err({
+            let value = DecodeError::terrane_construct();
+            let rendered = value.render();
+            let original = &value.message;
+            let (message, rendered) = if &rendered == original {
+                (rendered, None)
+            } else {
+                (original.clone(), Some(rendered))
+            };
+            TerraneError::raised_with_rendered_message(
+                TerraneErrorKind::Custom(DescriptorId(0)),
+                message,
+                rendered,
                 1 /* terrane-site: case.trn:33:9-33:37 */,
-            ),
-        );
+            )
+        });
     }
     return Ok(&value * &terrane_int_support::Int::from(2_i128));
 }
@@ -186,7 +196,8 @@ fn main() {
             TerraneCompletion::Error(__terrane_error_0) => {
                 let mut __terrane_handled_0 = false;
                 if !__terrane_handled_0
-                    && __terrane_error_0.kind == TerraneErrorKind::DecodeError
+                    && __terrane_error_0.kind
+                        == TerraneErrorKind::Custom(DescriptorId(0))
                 {
                     __terrane_handled_0 = true;
                     let _ = error.insert(__terrane_error_0.clone());

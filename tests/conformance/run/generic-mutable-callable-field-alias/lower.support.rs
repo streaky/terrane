@@ -465,7 +465,9 @@ enum TerraneCompletion<T> {
 }
 mod __terrane_error_registry {
     #[allow(dead_code, reason = "custom descriptors are absent from some programs")]
-    pub static DESCRIPTORS: [&str; 0] = [];
+    pub static DESCRIPTORS: [&str; 1] = [
+        "/generic-mutable-callable-field-alias::decode-error",
+    ];
 }
 mod __terrane_trace {
     pub struct Site {
