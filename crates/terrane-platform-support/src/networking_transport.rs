@@ -108,7 +108,7 @@ fn dns_resolver() -> Result<&'static hickory_resolver::TokioResolver, ResultValu
     static RESOLVER: LazyLock<Result<hickory_resolver::TokioResolver, String>> =
         LazyLock::new(|| {
             hickory_resolver::TokioResolver::builder_tokio()
-                .map(hickory_resolver::ResolverBuilder::build)
+                .and_then(hickory_resolver::ResolverBuilder::build)
                 .map_err(|error| format!("cannot configure DNS resolver: {error}"))
         });
     RESOLVER

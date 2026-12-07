@@ -26,7 +26,7 @@ the stream for writing and explicit close; no shared connection wrapper is neede
 
 ## Run it
 
-Requires Python 3.11+, Go 1.22+, and the repository-selected Rust toolchain. The Terrane adapter builds the repository compiler automatically. First builds need network access for the pinned reference dependencies; Go sums and Cargo locks are checked in.
+Requires Python 3.11+, Go 1.24+, and the repository-selected Rust toolchain. The Terrane adapter builds the repository compiler automatically. First builds need network access for the pinned reference dependencies; Go sums and Cargo locks are checked in.
 
 From the repository root:
 

@@ -1,0 +1,56 @@
+format: 1
+id: package.source-archive-extraction
+kind: security-contract
+surface: null
+lifecycle:
+  status: current
+  stability: experimental
+  since: "0.1"
+  deprecated-since: null
+  removed-in: null
+  replacement: null
+documentation:
+  status: complete
+  title: Source archive extraction confines archive entries to staging
+  title-style: text
+  summary: Terrane validates ZIP structure before writing entries and extracts bounded ZIP and tar.gz inputs into fresh staging before using the package tree.
+  tags: [security, packages, archives]
+  sections: []
+  see-also: []
+security:
+  audiences: [core, application]
+  invariant: |-
+    Package archive inspection and installation extract into fresh staging before inspecting or moving the package tree. Decoded archive paths must be relative UTF-8 paths without parent traversal, backslashes, or a drive prefix. Extraction materializes only regular files and directories, rejects duplicate output paths and file/directory conflicts, and does not overwrite files. ZIP header consistency is validated across the whole archive before any entry is written. Extraction rejects downloads over 128 MiB, more than 10,000 entries reported by the archive reader, and data beyond the 512 MiB expansion budget. The ZIP budget includes file data discarded by metadata-path filtering; the tar.gz budget includes the decompressed stream, including metadata and padding.
+  threats:
+    - Untrusted names, links, special files, and conflicting entries must not redirect archive writes or replace files.
+    - Inconsistent ZIP structure must not make the package tree depend on which header supplies entry information.
+    - Oversized downloads, excessive entry counts, and expanding data can exhaust storage or memory without explicit budgets.
+  assumptions:
+    - The caller trusts the destination and the resolution of its ancestors. The fresh staging directory and its parents are not concurrently changed by an untrusted local process.
+    - The ZIP, tar, and gzip readers correctly parse their formats and surface validation and decompression errors.
+  limitations:
+    - This is not directory-handle confinement against local filesystem races. Errors during entry extraction can leave partial staging data until cleanup, which can itself fail. The byte and entry limits do not guarantee a CPU or peak-memory bound.
+    - Safe extraction does not authenticate an archive or make its source safe to execute. The header-consistency regression checks one benign local metadata disagreement, not every malformed ZIP structure.
+  guidance: |-
+    Use the shared archive extractor for package inspection and installation. Keep staging isolated, and do not use the extracted package until extraction has succeeded. Use an independently trusted source-tree hash when consuming a remote package.
+  review:
+    considerations:
+      - Keep whole-archive ZIP validation ahead of entry writes and preserve relative path checks, rejected entry types, and exclusive file creation for both formats.
+      - Preserve byte and entry accounting, including discarded ZIP files and tar stream overhead. Run the compiler's package archive unit tests and the CLI package archive integration test when changing extraction or its parsing dependencies.
+  files:
+    - path: crates/terrane-compiler/src/package_archive.rs
+      role: enforcement
+      detail: Owns bounded download, fresh staging, path and entry validation, and extraction. Unit tests cover rejection and limits, including a ZIP header disagreement that leaves staging empty.
+    - path: crates/terrane-compiler/Cargo.toml
+      role: dependency
+      detail: Declares the download, archive, and decompression readers used by the extractor.
+    - path: Cargo.lock
+      role: dependency
+      detail: Pins the resolved versions of the download, archive, and decompression readers.
+    - path: crates/terrane-cli/tests/package_archives.rs
+      role: evidence
+      detail: Exercises package archive hashing, installation, and execution for ZIP and tar.gz and checks that failed installs leave the manifest unchanged.
+provenance:
+  specification: []
+  conformance: []
+  compiler: null

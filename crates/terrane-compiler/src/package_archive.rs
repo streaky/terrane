@@ -4,6 +4,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+//# SECURITY-BEGIN [package.source-archive-extraction]
+// Treat archive names, entry types, structure, and sizes as untrusted. Validate and
+// extract into fresh staging before exposing a package root.
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct LimitedReader<R> {
@@ -306,17 +309,23 @@ fn extract_zip_with_limit(bytes: &[u8], root: &Path, limit: u64) -> Result<(), S
     if archive.len() > MAX_ENTRIES {
         return Err("source archive exceeds 10,000-entry limit".into());
     }
+    archive
+        .validate_header_consistency()
+        .map_err(|error| format!("invalid ZIP archive: {error}"))?;
     let mut seen = std::collections::BTreeSet::new();
     let mut total = 0;
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
             .map_err(|error| format!("invalid ZIP entry: {error}"))?;
-        let path = safe_relative(Path::new(entry.name()))?;
+        let name = entry
+            .name()
+            .map_err(|error| format!("invalid ZIP entry name: {error}"))?;
+        let path = safe_relative(Path::new(name.as_ref()))?;
         let mode = entry.unix_mode().unwrap_or(0);
         let kind = mode & 0o170_000;
         if kind != 0 && kind != 0o100_000 && kind != 0o040_000 {
-            return Err(format!("unsupported ZIP entry type `{}`", entry.name()));
+            return Err(format!("unsupported ZIP entry type `{name}`"));
         }
         write_entry(
             root,
@@ -394,6 +403,7 @@ fn extract_tar_gz_with_limit(bytes: &[u8], root: &Path, limit: u64) -> Result<()
         result
     }
 }
+//# SECURITY-END [package.source-archive-extraction]
 
 #[cfg(test)]
 mod tests {
@@ -520,6 +530,27 @@ mod tests {
         assert!(extract(b"PK\x03\x04malformed", &root).is_err());
         fs::remove_dir_all(sandbox).unwrap();
     }
+
+    #[test]
+    fn rejects_inconsistent_zip_headers_before_writing_entries() {
+        const LOCAL_CRC_OFFSET: usize = 14;
+        let root = TempDir::new(temp());
+        let mut bytes = zip(&[("first.txt", b"", 0o100_644), ("empty.txt", b"", 0o100_644)]);
+        let last_local_header = bytes
+            .windows(4)
+            .rposition(|signature| signature == b"PK\x03\x04")
+            .unwrap();
+        // Change only the empty member's local CRC; leave its name and central header intact.
+        bytes[last_local_header + LOCAL_CRC_OFFSET] ^= 1;
+
+        let error = extract(&bytes, &root.0).unwrap_err();
+        assert!(
+            error.starts_with("invalid ZIP archive:") && error.contains("header inconsistency"),
+            "{error}"
+        );
+        assert!(fs::read_dir(&root.0).unwrap().next().is_none());
+    }
+
     #[test]
     fn handles_global_pax_and_excludes_unhashed_metadata_paths() {
         let root = temp();
