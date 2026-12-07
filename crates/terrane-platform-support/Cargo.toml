@@ -14,7 +14,7 @@ process-signals = ["dep:terrane-signal-support"]
 base64 = "0.22"
 flate2 = "1"
 getrandom = "0.3"
-hickory-resolver = "0.25"
+hickory-resolver = "0.26.2"
 hostname = "0.4"
 log = { version = "0.4", features = ["kv_serde"] }
 idna = "1"
@@ -22,7 +22,7 @@ hmac = "0.12"
 rand_chacha = "0.9"
 rand_core = "0.9"
 rustix = { version = "1", features = ["process"] }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 sha2 = "0.10"
 md-5 = "0.10"
 sha1 = "0.10"

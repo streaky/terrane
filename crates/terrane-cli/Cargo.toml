@@ -27,7 +27,7 @@ nix = { version = "0.30", features = ["signal", "process"] }
 toml = "0.8"
 flate2 = "1"
 tar = "0.4"
-zip = { version = "8.6", default-features = false, features = ["deflate"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

@@ -306,17 +306,23 @@ fn extract_zip_with_limit(bytes: &[u8], root: &Path, limit: u64) -> Result<(), S
     if archive.len() > MAX_ENTRIES {
         return Err("source archive exceeds 10,000-entry limit".into());
     }
+    archive
+        .validate_header_consistency()
+        .map_err(|error| format!("invalid ZIP archive: {error}"))?;
     let mut seen = std::collections::BTreeSet::new();
     let mut total = 0;
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
             .map_err(|error| format!("invalid ZIP entry: {error}"))?;
-        let path = safe_relative(Path::new(entry.name()))?;
+        let name = entry
+            .name()
+            .map_err(|error| format!("invalid ZIP entry name: {error}"))?;
+        let path = safe_relative(Path::new(name.as_ref()))?;
         let mode = entry.unix_mode().unwrap_or(0);
         let kind = mode & 0o170_000;
         if kind != 0 && kind != 0o100_000 && kind != 0o040_000 {
-            return Err(format!("unsupported ZIP entry type `{}`", entry.name()));
+            return Err(format!("unsupported ZIP entry type `{name}`"));
         }
         write_entry(
             root,
