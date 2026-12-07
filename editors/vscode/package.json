@@ -2,7 +2,7 @@
   "name": "terrane-language",
   "displayName": "Terrane Language",
   "description": "Compiler-backed language support for Terrane",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "publisher": "terrane",
   "license": "UNLICENSED",
   "main": "./extension.js",
@@ -20,9 +20,14 @@
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
-    "vscode-languageclient": "^10.1.0",
+    "vscode-languageclient": "^12.0.0",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.3.2"
+  },
+  "overrides": {
+    "vscode-languageclient": {
+      "minimatch": "^11.0.10"
+    }
   },
   "categories": [
     "Programming Languages",
