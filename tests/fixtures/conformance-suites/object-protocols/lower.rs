@@ -44,7 +44,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -150,7 +150,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -497,7 +497,9 @@ fn test_scenario_terrane_authored_generic_class_phantom_parameter() {
         terrane_int_support::Int,
     >::terrane_construct();
     {
-        let __terrane_value = terrane_int_support::Int::from(7_i128);
+        let __terrane_value: terrane_int_support::Int = terrane_int_support::Int::from(
+            7_i128,
+        );
         text_holder.count = __terrane_value;
     }
     println!("{}", terrane_scalar_support::scalar_text(&text_holder.count));
@@ -526,7 +528,7 @@ impl<TerraneType54> Envelope<TerraneType54> {
     }
     pub fn construct(&mut self, payload: TerraneType54) {
         {
-            let __terrane_value = payload;
+            let __terrane_value: TerraneType54 = payload;
             self.payload = Some(__terrane_value);
         }
     }
@@ -551,7 +553,7 @@ impl<
     }
     pub fn set(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = Some(value);
+            let __terrane_value: Option<TerraneType54> = Some(value);
             self.value = __terrane_value;
         }
     }
@@ -634,7 +636,7 @@ fn test_scenario_terrane_authored_generic_contracts() {
         String,
     >::terrane_construct();
     pending.set(String::from("ready"));
-    value = pending.value;
+    value = pending.value.clone();
     if (&value).is_some() {
         println!(
             "{}", terrane_scalar_support::scalar_text(&match &value { Some(value) =>
@@ -786,7 +788,7 @@ impl<
     }
     pub fn construct(&mut self, input: TerraneType54) {
         {
-            let __terrane_value = input;
+            let __terrane_value: TerraneType54 = input;
             self.value = Some(__terrane_value);
         }
     }
@@ -1126,7 +1128,7 @@ impl<
         fail: bool,
     ) -> Result<(), TerraneError> {
         {
-            let __terrane_value = first;
+            let __terrane_value: TerraneType54 = first;
             self.first = Some(__terrane_value);
         }
         if fail {
@@ -1139,7 +1141,7 @@ impl<
             );
         }
         {
-            let __terrane_value = second;
+            let __terrane_value: TerraneType54 = second;
             self.second = Some(__terrane_value);
         }
         Ok(())
@@ -2097,7 +2099,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -2285,7 +2287,7 @@ impl<
     }
     pub fn construct(&mut self, item: TerraneType54) {
         {
-            let __terrane_value = item;
+            let __terrane_value: TerraneType54 = item;
             self.item = Some(__terrane_value);
         }
     }
@@ -4817,7 +4819,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -5138,7 +5140,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -5179,7 +5181,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -5213,7 +5215,9 @@ impl<TerraneType54> Wrap<TerraneType54> {
         >,
     ) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneNsGenericConditionalCloneAndInheritedInterfaceBoxIdentity2F67656E657269632D636F6E646974696F6E616C2D636C6F6E652D616E642D696E686572697465642D696E7465726661636500426F78<
+                TerraneType54,
+            > = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -5234,7 +5238,7 @@ impl<TerraneType54> Nested<TerraneType54> {
     }
     pub fn construct(&mut self, value: Wrap<Wrap<TerraneType54>>) {
         {
-            let __terrane_value = value;
+            let __terrane_value: Wrap<Wrap<TerraneType54>> = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -5278,15 +5282,17 @@ impl<TerraneType54> Generic<TerraneType54> {
         values: terrane_collection_support::List<TerraneType54>,
     ) {
         {
-            let __terrane_value = direct;
+            let __terrane_value: TerraneNsGenericConditionalCloneAndInheritedInterfaceBoxIdentity2F67656E657269632D636F6E646974696F6E616C2D636C6F6E652D616E642D696E686572697465642D696E7465726661636500426F78<
+                TerraneType54,
+            > = direct;
             self.direct = Some(__terrane_value);
         }
         {
-            let __terrane_value = nested;
+            let __terrane_value: Nested<TerraneType54> = nested;
             self.nested = Some(__terrane_value);
         }
         {
-            let __terrane_value = values;
+            let __terrane_value: terrane_collection_support::List<TerraneType54> = values;
             self.values = __terrane_value;
         }
     }
@@ -5603,7 +5609,9 @@ fn test_scenario_terrane_generic_field_cloneable_control() {
     );
     copied = original.clone();
     {
-        let __terrane_value = terrane_int_support::Int::from(9_i128);
+        let __terrane_value: terrane_int_support::Int = terrane_int_support::Int::from(
+            9_i128,
+        );
         copied.value.as_mut().expect("required field initialized").number = __terrane_value;
     }
     println!(
@@ -5905,7 +5913,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -5991,7 +5999,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -6102,7 +6110,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -6266,7 +6274,7 @@ impl<TerraneType54> V<TerraneType54> {
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -6396,7 +6404,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -6430,7 +6438,9 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = TerraneNsGenericRequiredFieldConsumingInnerIdentity2F67656E657269632D72657175697265642D6669656C642D636F6E73756D696E6700496E6E6572::<
+            let __terrane_value: TerraneNsGenericRequiredFieldConsumingInnerIdentity2F67656E657269632D72657175697265642D6669656C642D636F6E73756D696E6700496E6E6572<
+                TerraneType54,
+            > = TerraneNsGenericRequiredFieldConsumingInnerIdentity2F67656E657269632D72657175697265642D6669656C642D636F6E73756D696E6700496E6E6572::<
                 TerraneType54,
             >::terrane_construct(value);
             self.inner = Some(__terrane_value);
@@ -6538,7 +6548,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -6569,7 +6579,9 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = TerraneNsGroupedConsumingFieldAndNestedGenericInnerIdentity2F67726F757065642D636F6E73756D696E672D6669656C642D616E642D6E65737465642D67656E6572696300496E6E6572::<
+            let __terrane_value: TerraneNsGroupedConsumingFieldAndNestedGenericInnerIdentity2F67726F757065642D636F6E73756D696E672D6669656C642D616E642D6E65737465642D67656E6572696300496E6E6572<
+                TerraneType54,
+            > = TerraneNsGroupedConsumingFieldAndNestedGenericInnerIdentity2F67726F757065642D636F6E73756D696E672D6669656C642D616E642D6E65737465642D67656E6572696300496E6E6572::<
                 TerraneType54,
             >::terrane_construct(value);
             self.inner = Some(__terrane_value);
@@ -10892,7 +10904,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -10969,7 +10981,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -10994,7 +11006,7 @@ impl<
     }
     pub fn construct(&mut self, value: Wrapped<TerraneType55>) {
         {
-            let __terrane_value = value;
+            let __terrane_value: Wrapped<TerraneType55> = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -12322,7 +12334,7 @@ impl<
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }

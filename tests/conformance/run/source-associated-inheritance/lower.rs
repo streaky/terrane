@@ -142,7 +142,7 @@ impl<TerraneType54> Generic<TerraneType54> {
     }
     pub fn construct(&mut self, evidence: TerraneType54) {
         {
-            let __terrane_value = evidence;
+            let __terrane_value: TerraneType54 = evidence;
             self.evidence = Some(__terrane_value);
         }
     }

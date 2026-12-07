@@ -261,6 +261,18 @@ fn mapping_accepts_optional_fields_applies_defaults_and_rejects_unknown_fields()
 }
 
 #[test]
+fn yaml_integer_text_changes_notation_without_rounding() {
+    for (input, canonical) in [
+        ("999999999999999999999", "999999999999999999999"),
+        ("1000000000000000000000", "1e+21"),
+        ("-1000000000000000000001", "-1.000000000000000000001e+21"),
+    ] {
+        let parsed = parse_yaml(input, 1, 128, 0);
+        assert_eq!(parsed.value(), Some(&Document::Integer(canonical.into())));
+    }
+}
+
+#[test]
 fn yaml_preserves_exact_scalars_and_enforces_limits_before_expansion() {
     let exact = parse_yaml(
         "integer: 123456789012345678901234567890\ndecimal: 3.141592653589793238462643383279",

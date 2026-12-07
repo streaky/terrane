@@ -1,0 +1,54 @@
+namespace generic-mutable-callable-field-alias
+
+from /core/errors import throwable
+
+class decode-error implements throwable
+    message string = 'invalid input'
+    function render string;
+        return this.message
+
+class store of (T)
+    private decoder function from int to T throws throwable
+    private validator (function from ref T to (string|none))|none
+    value T
+
+    function construct; decode function from int to T throws throwable, validate (function from ref T to (string|none))|none, value T
+        this.decoder = move decode
+        this.validator = move validate
+        this.value = move value
+
+    mutable function update throws throwable; input int
+        decode = this.decoder
+        candidate = decode; input
+        validate = this.validator
+        if validate != none
+            message = validate; candidate
+            if message != none
+                print; message
+                return
+        this.value = move candidate
+
+function decode-number int throws throwable; value int
+    if value < 0
+        throw instance decode-error;
+    return value * 2
+
+function validate-number string|none; value ref int
+    if value > 10
+        return 'rejected'
+    return none
+
+function main throws throwable;
+    checked = instance (store of int); decode-number, validate-number, 0
+    checked.update; 3
+    print; checked.value
+    checked.update; 6
+    print; checked.value
+    try
+        checked.update; -1
+    catch decode-error as error
+        print; error.message
+    print; checked.value
+    unchecked = instance (store of int); decode-number, none, 0
+    unchecked.update; 6
+    print; unchecked.value

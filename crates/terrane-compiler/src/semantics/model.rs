@@ -140,7 +140,7 @@ impl SemanticPackage {
         )
     }
 
-    pub(super) fn find_nominal_descriptor(
+    pub(crate) fn find_nominal_descriptor(
         &self,
         identity: &ObjectIdentity,
         mut matches: impl FnMut(&DescriptorContract) -> bool,

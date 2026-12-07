@@ -359,7 +359,9 @@ impl Package {
         }
     }
 
-    pub(crate) fn next_source_id(&self) -> u32 {
+    /// Next source ID for an appended unit, accounting for authored Rust modules too.
+    #[must_use]
+    pub fn next_source_id(&self) -> u32 {
         self.units
             .iter()
             .map(|unit| unit.source.id())

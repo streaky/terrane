@@ -942,6 +942,7 @@ pub(super) fn declared_value_type_with_visible_objects(
                         | SymbolKind::Interface
                         | SymbolKind::Trait
                         | SymbolKind::Enum
+                        | SymbolKind::ErrorObject
                 )
                 .then(|| ObjectIdentity::new(&symbol.namespace, &symbol.name))
             })

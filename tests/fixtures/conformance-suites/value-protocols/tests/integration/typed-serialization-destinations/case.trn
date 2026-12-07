@@ -11,6 +11,8 @@ function test-destinations;
     print; numbers.failed, '|', numbers.value[0], '|', numbers.value[1]
     keys = decode-typed-yaml; 'left: 9', (map; (entry; '', 0)), (default-yaml-options;), false
     print; keys.failed, '|', keys.value['left']
+    large = decode-typed-yaml; '123456789012345678901234567890', int, (default-yaml-options;), false
+    print; large.failed, '|', large.value
     pair = decode-typed-json; '[4,6]', (tuple; 0, 0), options, false
     print; pair.failed, '|', pair.value[0], '|', pair.value[1]
     wrong = decode-typed-json; '[4]', (tuple; 1, 2), options, false

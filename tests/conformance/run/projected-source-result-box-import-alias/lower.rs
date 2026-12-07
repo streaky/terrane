@@ -18,7 +18,7 @@ impl<TerraneType54> TerraneNsHelpersBoxIdentity2F68656C7065727300426F78<TerraneT
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }

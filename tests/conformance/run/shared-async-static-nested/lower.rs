@@ -16,7 +16,7 @@ impl<TerraneType54> Counter<TerraneType54> {
     }
     pub fn increment(&mut self) -> terrane_int_support::Int {
         {
-            let __terrane_value = self.total.clone()
+            let __terrane_value: terrane_int_support::Int = self.total.clone()
                 + terrane_int_support::Int::from(1_i128);
             self.total = __terrane_value;
         }
@@ -27,7 +27,7 @@ impl<TerraneType54> Counter<TerraneType54> {
         delta: terrane_int_support::Int,
     ) -> terrane_int_support::Int {
         {
-            let __terrane_value = &self.total.clone() + &delta;
+            let __terrane_value: terrane_int_support::Int = &self.total.clone() + &delta;
             self.total = __terrane_value;
         }
         return self.increment();
@@ -37,7 +37,7 @@ impl<TerraneType54> Counter<TerraneType54> {
         delta: terrane_int_support::Int,
     ) -> terrane_int_support::Int {
         {
-            let __terrane_value = &{
+            let __terrane_value: terrane_int_support::Int = &{
                 let __terrane_snapshot = __terrane_shared_handle
                     .lock()
                     .expect("shared async receiver lock poisoned")

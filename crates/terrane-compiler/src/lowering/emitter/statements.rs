@@ -551,72 +551,34 @@ impl Emitter<'_> {
         }
     }
 
-    pub(super) fn error_kind(&self, node: &SyntaxNode) -> String {
-        let descriptor = if node.kind == SyntaxKind::CallExpression {
-            node.children.first().unwrap_or(node)
-        } else {
-            node
-        };
-        let descriptor = if descriptor.kind == SyntaxKind::ConstructionExpression {
-            descriptor.children.first().unwrap_or(descriptor)
-        } else {
-            descriptor
-        };
-        self.package
-            .resolve_name_at(self.unit, descriptor.span.start, self.text(descriptor))
-            .map_or_else(
-                || {
-                    self.text(descriptor)
-                        .trim()
-                        .trim_start_matches('.')
-                        .to_owned()
-                },
-                |symbol| symbol.name.clone(),
-            )
-    }
-
-    pub(super) fn rust_error_kind(&self, node: &SyntaxNode) -> String {
-        if let Some(ValueType::Object(identity)) = self.value_type(node)
-            && (identity.namespace != "/core/errors" || identity.name != "throwable")
-        {
-            if let Some(kind) = rust_builtin_error_kind(&identity.name) {
-                return kind.to_owned();
-            }
-            let descriptor = self
-                .registry
-                .register_descriptor(&identity.qualified_base(), &identity.name);
-            return format!("Custom(DescriptorId({descriptor}))");
-        }
-        let descriptor = if node.kind == SyntaxKind::CallExpression {
-            node.children.first().unwrap_or(node)
-        } else {
-            node
-        };
-        let descriptor = if descriptor.kind == SyntaxKind::ConstructionExpression {
-            descriptor.children.first().unwrap_or(descriptor)
-        } else {
-            descriptor
-        };
-        if let Some(symbol) =
-            self.package
-                .resolve_name_at(self.unit, descriptor.span.start, self.text(descriptor))
-        {
-            if let Some(kind) = rust_builtin_error_kind(&symbol.name) {
-                return kind.to_owned();
-            }
-            let descriptor = self
-                .registry
-                .register_descriptor(&symbol.identity, &symbol.name);
-            return format!("Custom(DescriptorId({descriptor}))");
-        }
-        let name = self.error_kind(node);
-        if let Some(kind) = rust_builtin_error_kind(&name) {
+    fn rust_error_kind(&self, identity: &str, name: &str) -> String {
+        if let Some(kind) = rust_builtin_error_kind(identity) {
             kind.to_owned()
         } else {
-            let identity = format!("{}::{name}", self.unit.namespace.trim_end_matches('/'));
-            let descriptor = self.registry.register_descriptor(&identity, &name);
+            let descriptor = self.registry.register_descriptor(identity, name);
             format!("Custom(DescriptorId({descriptor}))")
         }
+    }
+
+    fn rust_thrown_error_kind(&self, node: &SyntaxNode) -> String {
+        if let Some(ValueType::Object(identity)) = self.value_type(node) {
+            return self.rust_error_kind(&identity.qualified_base(), &identity.name);
+        }
+        let descriptor = if node.kind == SyntaxKind::CallExpression {
+            node.children.first().unwrap_or(node)
+        } else {
+            node
+        };
+        let descriptor = if descriptor.kind == SyntaxKind::ConstructionExpression {
+            descriptor.children.first().unwrap_or(descriptor)
+        } else {
+            descriptor
+        };
+        let symbol = self
+            .package
+            .resolve_name_at(self.unit, descriptor.span.start, self.text(descriptor))
+            .expect("semantic throw must have a resolved descriptor");
+        self.rust_error_kind(&symbol.identity, &symbol.name)
     }
     fn drain_select_operation(
         &mut self,
@@ -958,7 +920,7 @@ impl Emitter<'_> {
                 self.expression_as(error_node, value_type)
             )
         } else {
-            let kind = self.rust_error_kind(error_node);
+            let kind = self.rust_thrown_error_kind(error_node);
             if kind.starts_with("Custom(") {
                 let value = self.expression(error_node);
                 let message = if self.wrapped_object_field(error_node, "message") {
@@ -1077,18 +1039,26 @@ impl Emitter<'_> {
                 .take_while(|child| child.kind == SyntaxKind::Name)
                 .collect::<Vec<_>>();
             let condition = if descriptors.is_empty()
-                || descriptors.iter().any(|descriptor| {
-                    let name = self.error_kind(descriptor);
-                    name == "error" || self.is_builtin(descriptor, "/core/errors::throwable")
-                }) {
+                || descriptors
+                    .iter()
+                    .any(|descriptor| self.is_builtin(descriptor, "/core/errors::throwable"))
+            {
                 format!("!__terrane_handled_{index}")
             } else {
                 let comparisons = descriptors
                     .iter()
                     .map(|descriptor| {
+                        let symbol = self
+                            .package
+                            .resolve_name_at(
+                                self.unit,
+                                descriptor.span.start,
+                                self.text(descriptor),
+                            )
+                            .expect("semantic catch must have a resolved descriptor");
                         format!(
                             "__terrane_error_{index}.kind == TerraneErrorKind::{}",
-                            self.rust_error_kind(descriptor)
+                            self.rust_error_kind(&symbol.identity, &symbol.name)
                         )
                     })
                     .collect::<Vec<_>>()

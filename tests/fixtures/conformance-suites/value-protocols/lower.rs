@@ -577,7 +577,7 @@ impl<
     }
     pub fn construct(&mut self, x: TerraneType54) {
         {
-            let __terrane_value = x;
+            let __terrane_value: TerraneType54 = x;
             self.x = Some(__terrane_value);
         }
     }
@@ -1257,7 +1257,7 @@ impl<
     }
     pub fn construct(&mut self, item: TerraneType54) {
         {
-            let __terrane_value = item;
+            let __terrane_value: TerraneType54 = item;
             self.item = Some(__terrane_value);
         }
     }
@@ -5655,7 +5655,7 @@ impl<TerraneType54> GenericHolder<TerraneType54> {
         values: terrane_collection_support::List<TerraneType54>,
     ) {
         {
-            let __terrane_value = values;
+            let __terrane_value: terrane_collection_support::List<TerraneType54> = values;
             self.values = __terrane_value;
         }
     }
@@ -18903,6 +18903,7 @@ fn test_destinations() {
     let keys: TerraneDocumentDecodeOutcome<
         terrane_collection_support::Map<String, terrane_int_support::Int>,
     >;
+    let large: TerraneDocumentDecodeOutcome<terrane_int_support::Int>;
     let pair: TerraneDocumentDecodeOutcome<
         terrane_collection_support::Tuple<terrane_int_support::Int>,
     >;
@@ -19033,6 +19034,33 @@ fn test_destinations() {
         __terrane_raised(__terrane_receiver_value_2.get_or_error(&String::from("left")),
         411 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:13:30-13:48 */) })
     );
+    large = {
+        let __terrane_document_source = &String::from("123456789012345678901234567890");
+        let __terrane_document_options = &default_yaml_options();
+        let __terrane_document_allow_unknown = false;
+        __terrane_decode_document::<
+            terrane_int_support::Int,
+        >(
+            terrane_document_support::parse_yaml_document(
+                __terrane_document_source,
+                terrane_limit(&__terrane_document_options.max_depth),
+                terrane_limit(&__terrane_document_options.max_bytes),
+                terrane_limit(&__terrane_document_options.max_alias_nodes),
+            ),
+            || terrane_int_support::Int::from(0_i128),
+            __terrane_document_allow_unknown,
+            "tests/integration/typed-serialization-destinations/case.trn:14:13",
+            "int",
+            &TerraneDocumentShape {
+                tuple_length: None,
+                inner: None,
+            },
+        )
+    };
+    println!(
+        "{}{}{}", terrane_scalar_support::scalar_text(&(large.diagnostics.length() !=
+        0)), String::from("|"), terrane_scalar_support::scalar_text(&large.value.clone())
+    );
     pair = {
         let __terrane_document_source = &String::from("[4,6]");
         let __terrane_document_fallback = &terrane_collection_support::Tuple::<
@@ -19055,7 +19083,7 @@ fn test_destinations() {
             ),
             || (*__terrane_document_fallback).clone(),
             __terrane_document_allow_unknown,
-            "tests/integration/typed-serialization-destinations/case.trn:14:12",
+            "tests/integration/typed-serialization-destinations/case.trn:16:12",
             "tuple of int",
             &TerraneDocumentShape {
                 tuple_length: Some(2),
@@ -19074,14 +19102,14 @@ fn test_destinations() {
         __terrane_receiver_value_3 = &pair.value.clone();
         __terrane_raised(__terrane_receiver_value_3
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        412 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:15:30-15:43 */)),
-        412 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:15:30-15:43 */) }),
+        412 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:30-17:43 */)),
+        412 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:30-17:43 */) }),
         String::from("|"), terrane_scalar_support::scalar_text(&{ let
         __terrane_receiver_value_4 = &pair.value.clone();
         __terrane_raised(__terrane_receiver_value_4
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        413 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:15:50-15:63 */)),
-        413 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:15:50-15:63 */) })
+        413 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:50-17:63 */)),
+        413 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:50-17:63 */) })
     );
     wrong = {
         let __terrane_document_source = &String::from("[4]");
@@ -19105,7 +19133,7 @@ fn test_destinations() {
             ),
             || (*__terrane_document_fallback).clone(),
             __terrane_document_allow_unknown,
-            "tests/integration/typed-serialization-destinations/case.trn:16:13",
+            "tests/integration/typed-serialization-destinations/case.trn:18:13",
             "tuple of int",
             &TerraneDocumentShape {
                 tuple_length: Some(2),
@@ -19124,14 +19152,14 @@ fn test_destinations() {
         __terrane_receiver_value_5 = &wrong.value.clone();
         __terrane_raised(__terrane_receiver_value_5
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        414 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:31-17:45 */)),
-        414 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:31-17:45 */) }),
+        414 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:19:31-19:45 */)),
+        414 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:19:31-19:45 */) }),
         String::from("|"), terrane_scalar_support::scalar_text(&{ let
         __terrane_receiver_value_6 = &wrong.value.clone();
         __terrane_raised(__terrane_receiver_value_6
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        415 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:52-17:66 */)),
-        415 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:17:52-17:66 */) })
+        415 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:19:52-19:66 */)),
+        415 /* terrane-site: tests/integration/typed-serialization-destinations/case.trn:19:52-19:66 */) })
     );
     prototype = Some(String::from("fallback"));
     nulled = {
@@ -19149,7 +19177,7 @@ fn test_destinations() {
             ),
             || (*__terrane_document_fallback).clone(),
             __terrane_document_allow_unknown,
-            "tests/integration/typed-serialization-destinations/case.trn:19:14",
+            "tests/integration/typed-serialization-destinations/case.trn:21:14",
             "string|none",
             &TerraneDocumentShape {
                 tuple_length: None,
@@ -19184,7 +19212,7 @@ fn test_destinations() {
             ),
             || (*__terrane_document_fallback).clone(),
             __terrane_document_allow_unknown,
-            "tests/integration/typed-serialization-destinations/case.trn:21:15",
+            "tests/integration/typed-serialization-destinations/case.trn:23:15",
             "string|none",
             &TerraneDocumentShape {
                 tuple_length: None,
@@ -19219,7 +19247,7 @@ fn test_destinations() {
             ),
             || (*__terrane_document_fallback).clone(),
             __terrane_document_allow_unknown,
-            "tests/integration/typed-serialization-destinations/case.trn:23:15",
+            "tests/integration/typed-serialization-destinations/case.trn:25:15",
             "string|none",
             &TerraneDocumentShape {
                 tuple_length: None,
@@ -19253,7 +19281,7 @@ fn test_destinations() {
             __terrane_document_source,
             terrane_limit(&__terrane_document_options.max_depth),
             terrane_limit(&__terrane_document_options.max_bytes),
-            "tests/integration/typed-serialization-destinations/case.trn:25:15",
+            "tests/integration/typed-serialization-destinations/case.trn:27:15",
             "list of int",
         )
     };
@@ -19277,7 +19305,7 @@ fn test_destinations() {
             __terrane_document_source,
             terrane_limit(&__terrane_document_options.max_depth),
             terrane_limit(&__terrane_document_options.max_bytes),
-            "tests/integration/typed-serialization-destinations/case.trn:27:20",
+            "tests/integration/typed-serialization-destinations/case.trn:29:20",
             "map of string, int",
         )
     };
@@ -19294,7 +19322,7 @@ fn test_destinations() {
             __terrane_document_source,
             terrane_limit(&__terrane_document_options.max_depth),
             terrane_limit(&__terrane_document_options.max_bytes),
-            "tests/integration/typed-serialization-destinations/case.trn:29:20",
+            "tests/integration/typed-serialization-destinations/case.trn:31:20",
             "string|none",
         )
     };
