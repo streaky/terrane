@@ -18,7 +18,7 @@ impl<TerraneType54> TerraneNsAppBoxIdentity2F61707000426F78<TerraneType54> {
     }
     pub fn construct(&mut self, value: TerraneType54) {
         {
-            let __terrane_value = value;
+            let __terrane_value: TerraneType54 = value;
             self.value = Some(__terrane_value);
         }
     }
@@ -52,7 +52,9 @@ impl<TerraneType54> Factory<TerraneType54> {
         __trn_626f78: TerraneNsAppBoxIdentity2F61707000426F78<TerraneType54>,
     ) {
         {
-            let __terrane_value = __trn_626f78;
+            let __terrane_value: TerraneNsAppBoxIdentity2F61707000426F78<
+                TerraneType54,
+            > = __trn_626f78;
             self.__trn_626f78 = Some(__terrane_value);
         }
     }

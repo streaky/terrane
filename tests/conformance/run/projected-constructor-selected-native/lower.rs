@@ -51,7 +51,7 @@ fn main() {
     );
     println!("{}", terrane_scalar_support::scalar_text(&envelope.payload.port));
     {
-        let __terrane_value = {
+        let __terrane_value: witness::Address = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(8081_i128);
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
@@ -211,7 +211,7 @@ fn main() {
         &numeric.payload)) + terrane_int_support::Int::from(1_i128)))
     );
     {
-        let __terrane_value = __terrane_raised(
+        let __terrane_value: i64 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 let __terrane_field_value: terrane_int_support::Int = terrane_int_support::Int::from(
                     i128::from(*&numeric.payload),
@@ -247,7 +247,7 @@ fn main() {
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             {
-                let __terrane_value = __terrane_raised_completion!(
+                let __terrane_value: i64 = __terrane_raised_completion!(
                     | | -> Result < _, crate ::TerraneForeignError > { let
                     __terrane_field_value : terrane_int_support::Int =
                     terrane_int_support::Int::from(9223372036854775808_i128);

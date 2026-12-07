@@ -18,7 +18,7 @@ impl<TerraneType54> ImportedBoxedError<TerraneType54> {
     }
     pub fn construct(&mut self, message: String) {
         {
-            let __terrane_value = message;
+            let __terrane_value: String = message;
             self.message = __terrane_value;
         }
     }
@@ -46,11 +46,11 @@ impl<TerraneType54> BoxedError<TerraneType54> {
     }
     pub fn construct(&mut self, message: String, payload: TerraneType54) {
         {
-            let __terrane_value = message;
+            let __terrane_value: String = message;
             self.message = __terrane_value;
         }
         {
-            let __terrane_value = payload;
+            let __terrane_value: TerraneType54 = payload;
             self.payload = Some(__terrane_value);
         }
     }

@@ -24,10 +24,12 @@ fn main() {
     let value: Option<String>;
     numeric = other();
     {
-        let __terrane_value = Some(terrane_int_support::Int::from(42_i128));
+        let __terrane_value: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(42_i128),
+        );
         numeric.value = __terrane_value;
     }
-    number = numeric.value;
+    number = numeric.value.clone();
     if (&number).is_some() {
         println!(
             "{}", terrane_scalar_support::scalar_text(&match &number { Some(value) =>
@@ -36,10 +38,10 @@ fn main() {
     }
     made = make();
     {
-        let __terrane_value = Some(String::from("ready"));
+        let __terrane_value: Option<String> = Some(String::from("ready"));
         made.value = __terrane_value;
     }
-    value = made.value;
+    value = made.value.clone();
     if (&value).is_some() {
         println!(
             "{}", terrane_scalar_support::scalar_text(&match &value { Some(value) =>
