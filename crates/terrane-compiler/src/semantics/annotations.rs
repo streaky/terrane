@@ -1002,7 +1002,20 @@ fn contract_snapshot(
     descriptor: Option<&DescriptorContract>,
 ) -> serde_json::Value {
     if let Some(contract) = contract {
-        serde_json::json!({"throws":contract.throws, "throwable_types":contract.thrown_types.iter().map(ToString::to_string).collect::<Vec<_>>(), "escaping_throwables":contract.escaping_throwables, "invocation_mode":format!("{:?}",contract.written_invocation_mode), "exact_invocation_mode":format!("{:?}",contract.exact_invocation_mode), "async":contract.is_async, "unsafe":contract.is_unsafe, "receiver":contract.owner, "static":contract.is_static})
+        serde_json::json!({
+            "throws": contract.throws,
+            "throwable_types": contract.thrown_types.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            // Preserve positional correspondence with the display types even for non-nominal bounds.
+            "throwable_type_identities": contract.thrown_types.iter().map(|bound| match bound {
+                ValueType::Object(identity) => Some(identity.qualified_base()),
+                _ => None,
+            }).collect::<Vec<_>>(),
+            "escaping_throwables": contract.escaping_throwables,
+            "invocation_mode": format!("{:?}", contract.written_invocation_mode),
+            "exact_invocation_mode": format!("{:?}", contract.exact_invocation_mode),
+            "async": contract.is_async, "unsafe": contract.is_unsafe,
+            "receiver": contract.owner, "static": contract.is_static,
+        })
     } else {
         let constructor = descriptor.and_then(|descriptor| {
             unit.functions.iter().find(|function| {

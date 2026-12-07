@@ -1,4 +1,7 @@
-use terrane_compiler::{CompileTimeValue, DeclarationInterface, Package, analyze};
+use terrane_compiler::{
+    CompileTimeValue, DeclarationInterface, Package, SourceFile, SourceRole, SourceUnit, analyze,
+    declaration_interface,
+};
 
 const SOURCE: &str =
     include_str!("../../../tests/conformance/run/declaration-annotations/case.trn");
@@ -282,6 +285,102 @@ fn declaration_interface_sources_only_include_referenced_authored_files() {
             .all(|path| !path.starts_with("/core/"))
     );
     assert!(interface.sources.values().any(|path| path == "case.trn"));
+}
+
+#[test]
+fn pre_consumer_metadata_preserves_declared_throwable_identities() {
+    let mut package = Package::implicit(
+        "main.trn",
+        r"namespace throwable-metadata
+from /core/errors import throwable as any-error, division-by-zero as divide-error
+from /other-errors import collision as remote-collision
+
+public class collision implements any-error
+    message string = 'local'
+    function render string;
+        return this.message
+
+public function local-failure none throws collision;
+    return
+public function remote-failure none throws remote-collision;
+    return
+public function builtin-failure none throws divide-error;
+    return
+public function broad-failure none throws any-error;
+    return
+public function inferred-failure;
+    throw division-by-zero
+public function generic-failure of (T implements any-error) none throws T;
+    return
+"
+        .into(),
+    );
+    package.units.push(SourceUnit {
+        relative_path: "other.trn".into(),
+        source: SourceFile::new(
+            1,
+            "other.trn".into(),
+            r"namespace other-errors
+from /core/errors import throwable
+public class collision implements throwable
+    message string = 'remote'
+    function render string;
+        return this.message
+"
+            .into(),
+        ),
+        expected_namespace: None,
+        prelude: true,
+        role: SourceRole::Production,
+    });
+
+    let interface = declaration_interface(&package).unwrap();
+    for (name, types, identities) in [
+        (
+            "local-failure",
+            &["collision"][..],
+            &[Some("/throwable-metadata::collision")][..],
+        ),
+        (
+            "remote-failure",
+            &["collision"][..],
+            &[Some("/other-errors::collision")][..],
+        ),
+        (
+            "builtin-failure",
+            &["division-by-zero"][..],
+            &[Some("/core/errors::division-by-zero")][..],
+        ),
+        (
+            "broad-failure",
+            &["throwable"][..],
+            &[Some("/core/errors::throwable")][..],
+        ),
+        ("inferred-failure", &[][..], &[][..]),
+        ("generic-failure", &["T"][..], &[None][..]),
+    ] {
+        let identity = format!("/throwable-metadata::{name}");
+        let declaration = interface
+            .declarations
+            .iter()
+            .find(|declaration| declaration.identity == identity)
+            .unwrap();
+        assert_eq!(
+            declaration.contracts["throwable_types"],
+            serde_json::json!(types),
+            "{name}"
+        );
+        assert_eq!(
+            declaration.contracts["throwable_type_identities"],
+            serde_json::json!(identities),
+            "{name}"
+        );
+        assert_eq!(
+            declaration.contracts["escaping_throwables"],
+            serde_json::json!([]),
+            "{name}"
+        );
+    }
 }
 
 #[test]
