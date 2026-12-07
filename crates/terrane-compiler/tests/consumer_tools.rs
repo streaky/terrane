@@ -761,6 +761,7 @@ fn editor_previews_validate_generated_types_without_publishing() {
 fn editor_preview_reports_rejected_external_declaration_origin() {
     // The editor must run in the caller's root without changing other tests' cwd.
     const CHILD: &str = "TERRANE_TEST_EXTERNAL_ORIGIN_CHILD";
+    const COMPLETED: &str = "checked publisher-relative diagnostic in caller root";
     if std::env::var_os(CHILD).is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -776,9 +777,17 @@ fn editor_preview_reports_rejected_external_declaration_origin() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .any(|line| line == COMPLETED),
+            "child exited without exercising the regression: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
         return;
     }
     check_external_origin_in_caller_root();
+    println!("{COMPLETED}");
 }
 
 fn external_origin_fixture() -> (Fixture, &'static str) {
