@@ -2009,7 +2009,7 @@ fi
     }
 
     #[test]
-    fn consumer_diagnostics_preserve_origin_order_and_metadata_only_spans() {
+    fn diagnostics_keep_origin_order_and_metadata_spans() {
         let mut package = Package::implicit("main.trn", "é\nmain".to_owned());
         package.units.push(crate::SourceUnit {
             relative_path: "details.trn".into(),

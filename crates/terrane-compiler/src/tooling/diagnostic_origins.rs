@@ -69,7 +69,7 @@ mod tests {
     use std::{fs, os::unix::fs::symlink};
 
     #[test]
-    fn diagnostic_origins_prefer_exact_paths_then_first_alias() {
+    fn exact_path_precedes_first_alias() {
         let directory = TemporaryDirectory::new("diagnostic-origins");
         fs::create_dir(directory.path()).unwrap();
         let target = directory.path().join("source.trn");
