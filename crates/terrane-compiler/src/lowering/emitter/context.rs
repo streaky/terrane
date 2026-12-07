@@ -1200,10 +1200,11 @@ impl<'unit> Emitter<'unit> {
         let ValueType::Object(identity) = self.receiver_value_type(receiver)? else {
             return None;
         };
-        // An applied source type shares its storage declarations with the
-        // generic class, even though the receiver has a distinct identity.
+        // Like method lookup, match a non-exact receiver only for a type
+        // application. Fields also require a generic storage declaration.
         let object = self.package.find_nominal_descriptor(&identity, |object| {
-            object.identity == identity || !object.generic_parameters.is_empty()
+            object.identity == identity
+                || (!identity.type_arguments.is_empty() && !object.generic_parameters.is_empty())
         })?;
         effective_object_fields(self.package, object)
             .into_iter()
