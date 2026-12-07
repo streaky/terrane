@@ -759,8 +759,29 @@ fn editor_previews_validate_generated_types_without_publishing() {
 
 #[test]
 fn editor_preview_reports_rejected_external_declaration_origin() {
-    use terrane_compiler::tooling::{PublicSpan, Replacement, ToolingEngine};
+    // The editor must run in the caller's root without changing other tests' cwd.
+    const CHILD: &str = "TERRANE_TEST_EXTERNAL_ORIGIN_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "editor_preview_reports_rejected_external_declaration_origin",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    check_external_origin_in_caller_root();
+}
 
+fn external_origin_fixture() -> (Fixture, &'static str) {
     let fixture = Fixture::new();
     write_editor_tool_provider(
         &fixture,
@@ -787,9 +808,8 @@ artifact = "library"
 published = "src"
 "#,
     );
-    let published_source = "src/published-model.trn";
     fixture.write(
-        &format!("published/{published_source}"),
+        "published/src/main.trn",
         "namespace published\n@[doc; Published model]\npublic class model\n    value string\n",
     );
     let published = Package::load(fixture.0.join("published/package.toml")).unwrap();
@@ -810,6 +830,14 @@ interfaces = ["published.json"]
     );
     let original = "namespace consumer-app\n@[doc; accept]\nfunction main;\nmain\n";
     fixture.write("app/src/main.trn", original);
+    (fixture, original)
+}
+
+fn check_external_origin_in_caller_root() {
+    use terrane_compiler::tooling::{PublicSpan, Replacement, ToolingEngine};
+
+    let (fixture, original) = external_origin_fixture();
+    std::env::set_current_dir(fixture.0.join("app")).unwrap();
     let app_uri = format!("file://{}", fixture.0.join("app/src/main.trn").display());
     let mut engine = ToolingEngine::default();
     let accepted = open_editor_snapshot(&mut engine, &fixture, original, true, false);
@@ -824,7 +852,7 @@ interfaces = ["published.json"]
         .propose_edits(
             &accepted.snapshot_id,
             vec![Replacement {
-                uri: app_uri,
+                uri: app_uri.clone(),
                 span: PublicSpan {
                     start,
                     end: start + "accept".len(),
@@ -842,8 +870,29 @@ interfaces = ["published.json"]
     assert_eq!(diagnostic.code, "S2061");
     assert_eq!(
         diagnostic.message,
-        format!("in `{published_source}`: published model rejected")
+        "in `src/main.trn`: published model rejected"
     );
     assert_eq!(diagnostic.span, None);
     assert!(!preview.semantic_reanalysis);
+
+    let rejected = open_editor_snapshot(
+        &mut engine,
+        &fixture,
+        &original.replace("accept", "reject"),
+        true,
+        false,
+    );
+    let snapshot = engine
+        .syntax(&rejected.snapshot_id, &app_uri, None)
+        .unwrap();
+    assert!(
+        snapshot
+            .diagnostics
+            .iter()
+            .any(|d| d.code == diagnostic.code
+                && d.message == diagnostic.message
+                && d.span.is_none()),
+        "{:?}",
+        snapshot.diagnostics
+    );
 }

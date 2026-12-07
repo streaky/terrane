@@ -27,6 +27,10 @@ impl<'a, T> DiagnosticOrigins<'a, T> {
 
     /// Returns the matching target and its path, or the canonical external path.
     pub(super) fn find(&mut self, path: &'a Path) -> (Option<usize>, &Path) {
+        // An interface's relative path belongs to its publisher, not our cwd.
+        if path.is_relative() {
+            return (None, path);
+        }
         if let Some(&index) = self.exact.get(path) {
             return (Some(index), self.targets[index].0);
         }
