@@ -1324,12 +1324,18 @@ fn project_resolved_type(
             }
         }
     }
-    if matches!(resolved.as_str(), "alloc::vec::Vec" | "std::vec::Vec") {
+    if terrane_ir_interop::is_standard_vec(resolved.split("::")) {
         let item = arguments
             .first()
             .ok_or_else(|| "Vec has no item type".to_owned())?;
         let item = project_type_with_context(item, index, paths, generics, active)?;
-        if item == ProjectedType::RustInt("u8".to_owned()) {
+        let primitive = match &item {
+            ProjectedType::RustInt(name) => Some(name.as_str()),
+            _ => None,
+        };
+        if terrane_ir_interop::VectorSurface::from_primitive(primitive)
+            == terrane_ir_interop::VectorSurface::Bytes
+        {
             return Ok(ProjectedType::Bytes);
         }
         let rust_path = render_collection_path(path, index, paths, generics, &[&item])?;

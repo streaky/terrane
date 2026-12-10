@@ -380,16 +380,9 @@ pub(super) fn is_rust_byte_vector_type(ty: &Type, paths: &HashMap<Id, ItemSummar
     let Type::ResolvedPath(path) = ty else {
         return false;
     };
-    if !matches!(
-        resolved_path_name(path, paths).as_str(),
-        "alloc::vec::Vec" | "std::vec::Vec" | "std::vec::vec::Vec"
-    ) {
-        return false;
-    }
-    matches!(
+    terrane_ir_interop::is_byte_vector_argument(
+        &resolved_path_name(path, paths),
         path.args.as_deref(),
-        Some(GenericArgs::AngleBracketed { args, .. })
-            if matches!(args.as_slice(), [GenericArg::Type(Type::Primitive(name))] if name == "u8")
     )
 }
 

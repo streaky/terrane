@@ -2234,6 +2234,7 @@ dependencies = [
  "tar",
  "terrane-collection-support",
  "terrane-int-support",
+ "terrane-ir-interop",
  "terrane-rust-analysis",
  "terrane-string-support",
  "tokio",
@@ -2269,8 +2270,16 @@ dependencies = [
  "rustdoc-types 0.61.0",
  "serde",
  "serde_json",
+ "terrane-ir-interop",
  "terrane-rust-analysis",
  "yaml-rust2",
+]
+
+[[package]]
+name = "terrane-ir-interop"
+version = "0.1.0"
+dependencies = [
+ "rustdoc-types 0.61.0",
 ]
 
 [[package]]

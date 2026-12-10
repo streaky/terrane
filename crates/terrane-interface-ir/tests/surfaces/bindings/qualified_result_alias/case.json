@@ -2,7 +2,7 @@
   "evidence": ["run/projected-local-cleanup"],
   "contract": "Native::inspect is async and returns int64 or the Error defined in errors, through a public local Result alias. It borrows text and bytes; the root Error re-export must not change the thrown owner.",
   "model": "represented",
-  "gap": "The public Result alias does not expand to the native Result, so inspect is omitted. A complete projection also needs a borrowed bytes argument, not a list of uint8.",
+  "gap": "The public Result alias does not expand to the native Result, so inspect is omitted.",
   "omissions": {"Native::inspect": "Rust type `Result` has no projected declaration"},
   "allow_exact_projection": true
 }

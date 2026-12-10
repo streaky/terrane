@@ -1,3 +1,0 @@
-namespace surface
-
-public function same_bytes bool; left ref (list of uint8), right ref (list of uint8)

@@ -6,7 +6,7 @@
 
 Each named specimen owns a small `lib.rs`, optional direct dependency crates in `deps/`, and `case.json` recording its provenance and caller-visible contract. For a representable contract, `expected.trn` is independently authored, not copied from the converter. The test constructs both interfaces, checks YAML serialization and Terrane rendering, and compares declarations. An unrepresentable contract records the missing fact; a partial artifact is **not** evidence that the contract is supported. The test also checks that every specimen is registered and that every frozen compiler case is accounted for exactly once in the review.
 
-Where a partial projection has a reviewed shape worth protecting, `projected.trn` describes that observed shape, **not** the desired interface. For example, the [byte-storage specimen](tests/surfaces/calls/read_bytes_storage) distinguishes the known silent `ref (list of uint8)` result from both the wanted `ref bytes` and any *other* incorrect result. Selected omissions check the diagnostic and verify that the rejected item was not exposed anyway.
+Where a partial projection has a reviewed shape worth protecting, `projected.trn` describes that observed shape, **not** the desired interface. Selected omissions check the diagnostic and verify that the rejected item was not exposed anyway. Once the producer matches, retain the independent `expected.trn` alone. The [byte-storage specimen](tests/surfaces/calls/read_bytes_storage) now requires `ref bytes`, using the same native vector rule as the compiler.
 
 From the workspace root:
 

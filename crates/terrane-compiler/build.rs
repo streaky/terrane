@@ -47,7 +47,10 @@ fn main() {
         if !name.ends_with("-support")
             && !matches!(
                 name,
-                "terrane-compiler" | "terrane-rust-analysis" | "terrane-stream-abi"
+                "terrane-compiler"
+                    | "terrane-ir-interop"
+                    | "terrane-rust-analysis"
+                    | "terrane-stream-abi"
             )
         {
             continue;

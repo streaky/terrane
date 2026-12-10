@@ -325,6 +325,17 @@ impl<'a> Converter<'a> {
                         path.path
                     ));
                 };
+                if container == Native::Vec {
+                    let primitive = match element {
+                        rust::Type::Primitive(name) => Some(name.as_str()),
+                        _ => None,
+                    };
+                    if terrane_ir_interop::VectorSurface::from_primitive(primitive)
+                        == terrane_ir_interop::VectorSurface::Bytes
+                    {
+                        return Ok(named("bytes"));
+                    }
+                }
                 let element = self.convert(element, scope, borrows)?;
                 if container == Native::Option {
                     if matches!(element, Type::Optional(_)) {
@@ -372,13 +383,17 @@ impl<'a> Converter<'a> {
         {
             return None;
         }
+        if summary.kind == ItemKind::Struct
+            && terrane_ir_interop::is_standard_vec(summary.path.iter().map(String::as_str))
+        {
+            return Some(Native::Vec);
+        }
         let [root, module, name] = summary.path.as_slice() else {
             return None;
         };
         match (root.as_str(), module.as_str(), name.as_str(), summary.kind) {
             ("core" | "std", "option", "Option", ItemKind::Enum) => Some(Native::Option),
             ("core" | "std", "result", "Result", ItemKind::Enum) => Some(Native::Result),
-            ("alloc" | "std", "vec", "Vec", ItemKind::Struct) => Some(Native::Vec),
             ("alloc" | "std", "string", "String", ItemKind::Struct) => Some(Native::String),
             ("core" | "std", "marker", "Sized", ItemKind::Trait) => Some(Native::Sized),
             _ => None,

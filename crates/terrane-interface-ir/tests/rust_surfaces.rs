@@ -26,7 +26,6 @@ struct Spec {
     omissions: BTreeMap<String, String>,
     #[serde(default)]
     opaque_fields: BTreeMap<String, Vec<String>>,
-    silent_mismatch: Option<String>,
     #[serde(default)]
     allow_exact_projection: bool,
 }
@@ -129,14 +128,8 @@ fn assert_baseline(
             assert_no_member(owner, field, context);
         }
     }
-    if let Some(target) = &spec.silent_mismatch {
-        assert!(
-            target_gaps(actual, target).next().is_none(),
-            "{context}: {target} is no longer silent; review its diagnostic"
-        );
-    }
     // An optional authored projection shape pins positive controls and partial signatures.
-    if !promoted && (spec.silent_mismatch.is_some() || projected_file.is_file()) {
+    if !promoted && projected_file.is_file() {
         let source = fs::read_to_string(projected_file).unwrap();
         let projected = read_terrane(&source).unwrap();
         assert_eq!(actual.interface, projected, "{context}: projected shape");
