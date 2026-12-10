@@ -1,0 +1,11 @@
+[package]
+name = "terrane_dependency_projection"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies.sqlx]
+version = "=0.9.0"
+default-features = false
+features = ["runtime-tokio", "sqlite", "postgres", "mysql", "tls-rustls-ring-native-roots"]
+
+[workspace]

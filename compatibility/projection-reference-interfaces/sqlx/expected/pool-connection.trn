@@ -1,0 +1,6 @@
+namespace projection/expected/sqlx/pool
+from /projection/expected/sqlx import Database, Error
+
+public class PoolConnection of (DB implements Database)
+    public mutable function close_on_drop;
+    public consuming async function close throws Error;

@@ -1,0 +1,8 @@
+namespace finished-transaction-example
+from /deps/sqlx import Error, Pool, Postgres
+
+async function finish-twice throws Error; pool ref (Pool of Postgres)
+    tx = await pool.begin;
+    await tx.commit;
+    # Reject here: commit consumed tx; rollback requires an owned transaction.
+    await tx.rollback;

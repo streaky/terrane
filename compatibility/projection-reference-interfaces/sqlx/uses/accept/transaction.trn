@@ -1,0 +1,14 @@
+namespace transaction-example
+from /deps/sqlx import Error, Pool, Postgres, Transaction
+
+async function commit-one throws Error; pool ref (Pool of Postgres)
+    tx = await pool.begin;
+    await tx.commit;
+
+# The owned pool handle goes out of scope; the returned transaction holds the lease.
+async function begin-from-owned-pool Transaction of Postgres throws Error; pool Pool of Postgres
+    return await pool.begin;
+
+async function rollback-one throws Error; pool Pool of Postgres
+    tx = await begin-from-owned-pool; pool
+    await tx.rollback;

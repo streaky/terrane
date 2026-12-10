@@ -1,0 +1,8 @@
+namespace escaped-error-example
+
+from /deps/sqlx import Error
+from /deps/sqlx/error import DatabaseError
+
+function invalid-detail (ref DatabaseError)|none; failure Error
+    # Reject: a present view would borrow the local error after its destruction.
+    return failure.as_database_error;

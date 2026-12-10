@@ -1,0 +1,15 @@
+namespace projection/expected/sqlx
+from /projection/expected/sqlx/pool import PoolConnection
+
+public class Pool of (DB implements Database)
+    public static async function connect Pool of DB throws Error; url ref string
+    public static function connect_lazy Pool of DB throws Error; url ref string
+    public function size uint32;
+    public function num_idle int;
+    public function is_closed bool;
+    public function try_acquire (PoolConnection of DB)|none;
+    public async function acquire PoolConnection of DB throws Error;
+    public async function begin Transaction of DB throws Error;
+    public async function try_begin (Transaction of DB)|none throws Error;
+    # Immediate await only; see the native shutdown timing in pool.md.
+    public async function close;

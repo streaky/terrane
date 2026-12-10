@@ -1,0 +1,26 @@
+# Partial native interface and opaque result declarations; see query-result.md.
+namespace projection/expected/sqlx
+
+public interface Database
+    associated type Connection
+    associated type Arguments
+    associated type Row
+    associated type QueryResult
+
+namespace projection/expected/sqlx/postgres
+
+public class PgQueryResult
+    # Shared receiver (&self).
+    public function rows_affected uint64;
+
+namespace projection/expected/sqlx/mysql
+
+public class MySqlQueryResult
+    # Shared receiver (&self).
+    public function rows_affected uint64;
+
+namespace projection/expected/sqlx/sqlite
+
+public class SqliteQueryResult
+    # Shared receiver (&self).
+    public function rows_affected uint64;

@@ -1,0 +1,10 @@
+namespace checkout-example
+from /deps/sqlx import Error, Pool, Postgres
+from /deps/sqlx/pool import PoolConnection
+
+function try-checkout (PoolConnection of Postgres)|none; pool ref (Pool of Postgres)
+    return pool.try_acquire;
+
+async function retire-one throws Error; pool ref (Pool of Postgres)
+    lease = await pool.acquire;
+    await lease.close;

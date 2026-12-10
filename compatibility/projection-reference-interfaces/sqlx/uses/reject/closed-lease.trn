@@ -1,0 +1,8 @@
+namespace closed-lease-example
+from /deps/sqlx import Error, Postgres
+from /deps/sqlx/pool import PoolConnection
+
+async function retire-twice throws Error; lease PoolConnection of Postgres
+    await lease.close;
+    # Reject here: the first close consumed the lease, even if the pool still exists.
+    await lease.close;

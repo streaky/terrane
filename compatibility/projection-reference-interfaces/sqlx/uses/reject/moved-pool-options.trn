@@ -1,0 +1,9 @@
+namespace moved-options-example
+
+from /deps/sqlx import Sqlite
+from /deps/sqlx/pool import PoolOptions
+
+function old-limit uint32; options PoolOptions of Sqlite, limit uint32
+    configured = options.max_connections; limit
+    # Reject the moved receiver; configured.get_max_connections would be valid.
+    return options.get_max_connections;

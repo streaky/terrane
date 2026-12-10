@@ -1,0 +1,25 @@
+# A transaction owns its completion
+
+[Expected declarations](transaction.trn) describe the single public `/deps/sqlx::Transaction` identity, re-exported by `sqlx/src/lib.rs:35`. The definition is `sqlx_core::transaction::Transaction<'c, DB>` with `DB: Database` (`sqlx-core/src/transaction.rs:86–92`). `Transaction of DB` leaves the connection lifetime implicit in interface notation, not erased in the native type. There is no distinct transaction type per driver or per owning mode.
+
+## Expose: pool-owned begin, consuming completion
+
+- [Pool](pool.md) provides `Pool::begin(&self) -> Result<Transaction<'static, DB>, Error>` asynchronously. The call uses a shared pool borrow while beginning; the returned transaction does not retain that borrow. It owns an acquired `PoolConnection<DB>`, which holds the inner pool by `Arc`. The transaction can therefore outlive the caller’s pool handle without ceasing to hold its checkout. `'static` here means there is no borrowed connection, not that the transaction or checkout lives forever (`sqlx-core/src/pool/mod.rs:116–120,370–377`, `pool/connection.rs:20–25`, `pool/maybe.rs:5–9`).
+- **`commit` and `rollback`** are native inherent `async fn` methods taking `mut self` by value, each returning `Result<(), sqlx::Error>` (`sqlx-core/src/transaction.rs:119–133`). Project both as consuming, asynchronous, empty-success operations throwing the native `Error`. There is no usable handle after either call, including on error; an error does not return a transaction for retry.
+- **Destruction is not explicitly awaited rollback.** SQLx clears the private `open` flag only after successful completion. Destruction while still open calls the driver’s `start_rollback`, including when a completion fails and leaves the value open; it does not await confirmation or return a rollback result. The pool-owned value retains ordinary SQLx lease cleanup (`sqlx-core/src/transaction.rs:119–133,265–279`, `pool/connection.rs:198–210`).
+
+## Execute through a live transaction’s connection
+
+SQLx does not implement `Executor` on `Transaction` or its mutable reference. `Transaction` implements `DerefMut<Target = DB::Connection>` through `Deref`, so the native executor argument is `&mut *tx`, not `&mut tx`. For the PostgreSQL witness, `&mut PgConnection` is an `Executor` with `Database = Postgres` (`sqlx-core/src/transaction.rs:64–78,217–237`, `executor.rs:20–31`, `sqlx-postgres/src/connection/executor.rs:379–391`).
+
+The [transaction query witness](../uses/accept/transaction-query.trn) uses a native operation that already exists: `AsMut<DB::Connection>::as_mut(&mut tx)` (`sqlx-core/src/transaction.rs:237–247`). Its expected Terrane spelling is a trait operation under the concrete owner namespace, `/deps/sqlx/Transaction::as_mut`, not an invented inherent method. `Database.Connection` names the native associated connection type. The inline call lends it exclusively to the awaited query; once that operation completes, `tx` can be consumed by `commit`. This is a design expectation, not a claim that the current projector admits it. Do not substitute a different pool connection or manufacture a `Transaction: Executor` implementation.
+
+## Reviewed boundary: borrowed transactions and savepoints
+
+`Connection::begin(&mut self)` returns `Transaction<'_, Self::Database>` tied to the mutable connection loan. `Acquire::begin` for `&'c mut PoolConnection<DB>` similarly borrows through the existing lease rather than transferring it. `Acquire::begin` for `&'t mut Transaction<'_, DB>` returns `Transaction<'t, DB>` by mutably borrowing the same underlying connection through the parent. The nested transaction is a savepoint, not a second pool checkout: nested commit releases the savepoint, and nested rollback rolls back to it. The inner transaction must not escape the parent loan or allow the parent to be consumed while that loan is live (`sqlx-core/src/connection.rs:48–53`, `pool/connection.rs:179–195`, `pool/maybe.rs:39–42`, `transaction.rs:18–38,249–263,282–308`). This slice omits borrowed and nested creation; any later declarations must preserve these loans rather than treating those results like a pool-owned `Transaction<'static, DB>`.
+
+## Exclusions and checks
+
+**Exclude** the doc-hidden inherent `Transaction::begin`, direct construction or access to private `connection`/`open`, a callable destructor, and a synthetic transaction `Executor` conformance (`sqlx-core/src/transaction.rs:86–117,265–279`, `executor.rs:20–31`). Other connection-view routes, the broader `Acquire` surface, and alternate begin options are **unreviewed**.
+
+[Accept](../uses/accept/transaction.trn): begin through a shared pool reference and commit; separately return a transaction from a function that owns its pool handle, then roll it back in the caller. [Reject](../uses/reject/finished-transaction.trn): `rollback` after `commit` must fail at the second use, not at begin or the first finish. These are expected-interface witnesses, not evidence of a working projection or database run.

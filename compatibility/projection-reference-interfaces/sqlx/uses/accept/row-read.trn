@@ -1,0 +1,22 @@
+namespace app
+
+from /deps/sqlx import Error
+from /deps/sqlx/sqlite import SqliteRow
+
+function read-owned-label string throws Error; row SqliteRow
+    return row.try_get; 'label'
+
+function read-label-view ref string throws Error; row ref SqliteRow, column string
+    return row.try_get; column
+
+function label-matches bool; row ref SqliteRow, expected string
+    try
+        label ref string = read-label-view; row, 'label'
+        return label == expected
+    catch Error
+        return false
+
+function read-optional-label string|none throws Error; row SqliteRow|none
+    if row == none
+        return none
+    return read-owned-label; row

@@ -1,0 +1,9 @@
+namespace inspect-error-example
+
+from /deps/sqlx import Error
+
+function duplicate bool; failure ref Error
+    detail = failure.as_database_error;
+    if detail != none
+        return detail.is_unique_violation;
+    return false

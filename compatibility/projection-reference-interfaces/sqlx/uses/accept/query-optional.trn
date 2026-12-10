@@ -1,0 +1,10 @@
+namespace witness
+
+from /deps/sqlx import Error, Sqlite, SqliteConnection, query
+from /deps/sqlx/query import Query
+from /deps/sqlx/sqlite import SqliteArguments, SqliteRow
+
+async function fetch-if-nonempty SqliteRow|none throws Error; connection mutable ref SqliteConnection, payload string
+  prepared Query of (Sqlite, SqliteArguments) = query; 'SELECT $1 AS payload WHERE length($1) > 0'
+  bound = prepared.bind; payload
+  return await bound.fetch_optional; connection

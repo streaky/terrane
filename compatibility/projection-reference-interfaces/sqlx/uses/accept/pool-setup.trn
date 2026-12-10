@@ -1,0 +1,16 @@
+namespace pool-example
+
+from /deps/sqlx import Error, Pool, Sqlite
+from /deps/sqlx/pool import PoolOptions
+
+async function eager Pool of Sqlite throws Error; url ref string
+    return await (Pool of Sqlite)::connect; url
+
+function lazy Pool of Sqlite throws Error; url ref string, limit uint32
+    defaults = (PoolOptions of Sqlite)::new;
+    configured = defaults.max_connections; limit
+    return configured.connect_lazy; url
+
+async function shutdown bool; pool ref (Pool of Sqlite)
+    await pool.close;
+    return pool.is_closed;

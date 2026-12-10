@@ -1,0 +1,22 @@
+namespace witness
+
+from /deps/sqlx import Error, MySql, MySqlConnection, PgConnection, Postgres, Sqlite, SqliteConnection, query
+from /deps/sqlx/mysql import MySqlArguments, MySqlQueryResult
+from /deps/sqlx/postgres import PgArguments, PgQueryResult
+from /deps/sqlx/query import Query
+from /deps/sqlx/sqlite import SqliteArguments, SqliteQueryResult
+
+async function count-postgres uint64 throws Error; connection mutable ref PgConnection
+  prepared Query of (Postgres, PgArguments) = query; 'DELETE FROM projection_witness WHERE 1 = 0'
+  result PgQueryResult = await prepared.execute; connection
+  return result.rows_affected;
+
+async function count-mysql uint64 throws Error; connection mutable ref MySqlConnection
+  prepared Query of (MySql, MySqlArguments) = query; 'DELETE FROM projection_witness WHERE 1 = 0'
+  result MySqlQueryResult = await prepared.execute; connection
+  return result.rows_affected;
+
+async function count-sqlite uint64 throws Error; connection mutable ref SqliteConnection
+  prepared Query of (Sqlite, SqliteArguments) = query; 'DELETE FROM projection_witness WHERE 1 = 0'
+  result SqliteQueryResult = await prepared.execute; connection
+  return result.rows_affected;

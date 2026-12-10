@@ -1,0 +1,9 @@
+namespace witness
+
+from /deps/sqlx import Error, PgConnection, Sqlite, query
+from /deps/sqlx/query import Query
+from /deps/sqlx/sqlite import SqliteArguments, SqliteRow
+
+async function wrong-executor SqliteRow throws Error; connection mutable ref PgConnection
+  prepared Query of (Sqlite, SqliteArguments) = query; 'SELECT 1'
+  return await prepared.fetch_one; connection

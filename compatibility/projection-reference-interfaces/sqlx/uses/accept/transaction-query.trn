@@ -1,0 +1,13 @@
+namespace transaction-query-example
+
+from /deps/sqlx import Error, Pool, Postgres, query
+from /deps/sqlx/Transaction import as_mut
+from /deps/sqlx/postgres import PgArguments, PgRow
+from /deps/sqlx/query import Query
+
+async function read-in-transaction PgRow throws Error; pool ref (Pool of Postgres)
+    tx = await pool.begin;
+    prepared Query of (Postgres, PgArguments) = query; 'SELECT 1 AS value'
+    row PgRow = await prepared.fetch_one; (as_mut; tx)
+    await tx.commit;
+    return row

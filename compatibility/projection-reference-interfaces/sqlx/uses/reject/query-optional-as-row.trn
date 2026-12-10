@@ -1,0 +1,9 @@
+namespace witness
+
+from /deps/sqlx import Error, Sqlite, SqliteConnection, query
+from /deps/sqlx/query import Query
+from /deps/sqlx/sqlite import SqliteArguments, SqliteRow
+
+async function optional-as-required SqliteRow throws Error; connection mutable ref SqliteConnection
+  prepared Query of (Sqlite, SqliteArguments) = query; 'SELECT 1 WHERE 1 = 0'
+  return await prepared.fetch_optional; connection

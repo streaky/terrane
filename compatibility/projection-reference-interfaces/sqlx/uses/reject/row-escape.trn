@@ -1,0 +1,8 @@
+namespace app
+
+from /deps/sqlx import Error
+from /deps/sqlx/sqlite import SqliteRow
+
+function escape-label ref string throws Error; row SqliteRow
+    label ref string = row.try_get; 'label'
+    return label

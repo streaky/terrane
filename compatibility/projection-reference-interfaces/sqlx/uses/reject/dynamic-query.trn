@@ -1,0 +1,9 @@
+namespace witness
+
+from /deps/sqlx import Sqlite, query
+from /deps/sqlx/query import Query
+from /deps/sqlx/sqlite import SqliteArguments
+
+function prepare-dynamic Query of (Sqlite, SqliteArguments); statement string
+  prepared Query of (Sqlite, SqliteArguments) = query; statement
+  return prepared
