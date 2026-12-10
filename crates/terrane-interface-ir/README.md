@@ -13,15 +13,37 @@ rustdoc +nightly-2026-10-02 --edition=2024 --crate-type lib --crate-name ledger 
   -Z unstable-options --output-format json -o "$work" "$fixture/ledger.rs"
 cargo build -p terrane-interface-ir
 ir=target/debug/terrane-interface-ir
-"$ir" from-rustdoc "$work/ledger.json" ledger > "$work/native.ir.json"
-"$ir" from-terrane "$fixture/ledger.trn" > "$work/authored.ir.json"
-diff -u "$work/authored.ir.json" "$work/native.ir.json"
-"$ir" to-terrane "$work/native.ir.json" > "$work/ledger.trn"
-"$ir" from-terrane "$work/ledger.trn" > "$work/reread.ir.json"
-diff -u "$work/native.ir.json" "$work/reread.ir.json"
+"$ir" from-rustdoc "$work/ledger.json" ledger > "$work/native.ir.yaml"
+"$ir" from-terrane "$fixture/ledger.trn" > "$work/authored.ir.yaml"
+diff -u "$work/authored.ir.yaml" "$work/native.ir.yaml"
+"$ir" to-terrane "$work/native.ir.yaml" > "$work/ledger.trn"
+"$ir" from-terrane "$work/ledger.trn" > "$work/reread.ir.yaml"
+diff -u "$work/native.ir.yaml" "$work/reread.ir.yaml"
 ```
 
-The first diff asks whether the projection is right; the second asks whether the interface can be rendered without losing meaning. The fixture exercises a consuming async method with a typed error and optional unsigned result, a shared method, an associated result selected by a generic bound, and docs. The JSON envelope (`terrane-interface/1`) contains only Terrane declarations. Namespaces and members are keyed by name, parameter lists preserve order, and documentation is carried on declarations and methods. This is an experimental schema, not a stable compiler interchange promise. Equality in this experiment is structural (including docs, binder names, and import bindings), not a proof of type equivalence or native behavior.
+The first diff asks whether the projection is right; the second asks whether the interface can be rendered without losing meaning. The fixture exercises a consuming async method with a typed error and optional unsigned result, a shared method, an associated result selected by a generic bound, and docs. Equality here is structural (including docs, binder names, and import bindings), not proof of type equivalence or native behavior.
+
+## The artifact readers see
+
+`terrane-interface/2` is a strict YAML profile, replacing the experiment's JSON envelope. Rustdoc input remains JSON. The separate gap report is a YAML sequence of `path` and `reason` records; redirect stderr to `package.gaps.yaml` to keep it beside `package.ir.yaml`. A complete projection emits no gap report. Namespaces and members are keyed by name; parameters and type arguments retain their order. This is an experimental schema, not a stable compiler interchange promise. Regenerate old artifacts from the Terrane or Rustdoc source.
+
+```yaml
+format: terrane-interface/2
+namespaces:
+  ledger:
+    declarations:
+      ready:
+        kind: function
+        receiver: free
+        params:
+          - {name: entry, type: {ref: Entry}}
+        returns: bool
+        docs: |-
+          Check whether this entry can be used immediately.
+          Does not wait for it to become ready.
+```
+
+The reader treats scalars as text first. Only an `async` field interprets `true` or `false` as a boolean. Omit `docs` for absent documentation; `docs: ""` is present but empty and `docs: "null"` is literally the word *null*. There is no wire null. The writer quotes ambiguous text and keys and preserves documentation’s trailing newlines. The reader rejects duplicate keys, unknown contract fields, explicit tags, anchors, aliases, merge keys, and multiple documents. Consumers should compare decoded interfaces, not alternate YAML layouts.
 
 ## Boundaries
 

@@ -6,7 +6,7 @@ use terrane_interface_ir::{
     project_rustdoc, read_artifact, read_terrane, render_terrane, write_artifact,
 };
 
-const USAGE: &str = "usage:\n  terrane-interface-ir from-terrane <interface.trn>\n  terrane-interface-ir to-terrane <interface.json>\n  terrane-interface-ir from-rustdoc <rustdoc.json> <namespace> [--allow-gaps]\n\nWrites to stdout. Rustdoc conversion reports gaps on stderr and refuses partial output unless --allow-gaps is given.";
+const USAGE: &str = "usage:\n  terrane-interface-ir from-terrane <interface.trn>\n  terrane-interface-ir to-terrane <interface.ir.yaml>\n  terrane-interface-ir from-rustdoc <rustdoc.json> <namespace> [--allow-gaps]\n\nRustdoc input is JSON. Interface artifacts and native gap reports are YAML. Gap reports go to stderr; partial projection requires --allow-gaps.";
 
 fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
     match args {
@@ -25,10 +25,11 @@ fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
             let projection = project_rustdoc(&doc, namespace)?;
             if !projection.gaps.is_empty() {
                 let mut stderr = io::stderr().lock();
-                serde_json::to_writer_pretty(&mut stderr, &projection.gaps)?;
-                writeln!(stderr)?;
+                stderr.write_all(
+                    terrane_interface_ir::write_gap_report(&projection.gaps)?.as_bytes(),
+                )?;
                 if options.is_empty() {
-                    return Err("surface is partial; no interface written".into());
+                    return Err("# surface is partial; no interface written".into());
                 }
             }
             Ok(write_artifact(&projection.interface)?)

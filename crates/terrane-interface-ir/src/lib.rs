@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 mod rust_surface;
 mod rust_types;
 mod terrane;
+mod yaml_emit;
+mod yaml_model;
+mod yaml_parse;
 pub use rust_surface::project_rustdoc;
 pub use terrane::{read_terrane, render_terrane};
 
@@ -114,31 +117,21 @@ pub struct Gap {
     pub reason: String,
 }
 
-/// Versioned wire envelope, separate from producer metadata and projection gaps.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Artifact<T> {
-    format: Format,
-    interface: T,
+/// Write the ordered native path/reason records using the same YAML scalar rules as interfaces.
+pub fn write_gap_report(gaps: &[Gap]) -> Result<String, String> {
+    let records = serde_json::to_value(gaps).map_err(|err| err.to_string())?;
+    yaml_emit::emit(&records)
 }
 
-#[derive(Serialize, Deserialize)]
-enum Format {
-    #[serde(rename = "terrane-interface/1")]
-    V1,
+/// Write the deterministic, human-readable Terrane interface YAML profile.
+pub fn write_artifact(ir: &Interface) -> Result<String, String> {
+    yaml_emit::emit(&yaml_model::encode(ir)?)
 }
 
-/// Encode a deterministic artifact for tooling, independent of its producer.
-pub fn write_artifact(ir: &Interface) -> Result<String, serde_json::Error> {
-    serde_json::to_string_pretty(&Artifact {
-        format: Format::V1,
-        interface: ir,
-    })
-}
-
-/// Read a versioned artifact, rejecting unknown formats rather than guessing semantics.
-pub fn read_artifact(input: &str) -> Result<Interface, serde_json::Error> {
-    serde_json::from_str::<Artifact<Interface>>(input).map(|a| a.interface)
+/// Read one strict YAML interface document. Scalar meaning comes from the IR field,
+/// not implicit YAML scalar resolution. Native gap reports are separate.
+pub fn read_artifact(input: &str) -> Result<Interface, String> {
+    yaml_model::decode(yaml_parse::parse(input)?)
 }
 
 pub(crate) use terrane::identifier as valid_ident;
