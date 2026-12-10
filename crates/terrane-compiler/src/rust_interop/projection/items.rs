@@ -1021,17 +1021,9 @@ pub(super) fn project_rustdoc(
                     let mut variants = Vec::new();
                     let mut data_carrying = false;
                     let exhaustive = variants::exhaustive(enumeration, &item.attrs);
-                    for variant_id in &enumeration.variants {
-                        let Some(variant_item) = index.get(variant_id) else {
-                            continue;
-                        };
-                        let Some(variant_name) = variant_item.name.as_deref() else {
-                            continue;
-                        };
-                        let ItemEnum::Variant(variant) = &variant_item.inner else {
-                            continue;
-                        };
-                        let layout = Layout::classify(&variant.kind);
+                    for (variant_item, variant_name, layout) in
+                        variants::documented_variants(enumeration, index)
+                    {
                         let unit = matches!(layout, Layout::Unit);
                         data_carrying |= !unit;
                         variant_names.push(variant_name.to_owned());
@@ -1209,14 +1201,7 @@ pub(super) fn project_rustdoc(
                         static_methods,
                         constants: projected_constants,
                         send: false,
-                        copyable: !enumeration.generics.params.iter().any(|parameter| {
-                            matches!(parameter.kind, GenericParamDefKind::Type { .. })
-                        }) && implements_trait(
-                            &enumeration.impls,
-                            index,
-                            paths,
-                            "core::marker::Copy",
-                        ),
+                        copyable: variants::is_copyable(enumeration, index, paths),
                         sync: false,
                         displayable: implements_trait(
                             &enumeration.impls,
@@ -1225,12 +1210,7 @@ pub(super) fn project_rustdoc(
                             "core::fmt::Display",
                         ),
                         data_carrying,
-                        comparable: implements_trait(
-                            &enumeration.impls,
-                            index,
-                            paths,
-                            "core::cmp::PartialEq",
-                        ),
+                        comparable: variants::is_comparable(enumeration, index, paths),
                         generic_parameters,
                     })
                 }

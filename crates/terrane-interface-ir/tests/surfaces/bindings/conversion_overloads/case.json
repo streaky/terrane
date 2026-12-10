@@ -4,5 +4,6 @@
   ],
   "contract": "FromText::from accepts either borrowed str or owned String. Both return FromText, but moving the String selects the owned conversion rather than the copying borrow.",
   "model": "unrepresented",
-  "gap": "The method table admits only one signature per name; accepting either argument as an owned string would erase a real caller choice."
+  "gap": "The method table admits only one signature per name; accepting either argument as an owned string would erase a real caller choice.",
+  "omissions": {"FromText::from": "borrowed `&str`, owned `String`"}
 }

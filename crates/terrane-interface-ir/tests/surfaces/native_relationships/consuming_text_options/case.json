@@ -4,5 +4,8 @@
   ],
   "contract": "Options consumes self in all three methods, but the other input is respectively a by-value impl AsRef<str>, a native &str loan, or a borrow of an owned String. All three produce an owned String.",
   "model": "unrepresented",
-  "gap": "The IR distinguishes consuming receivers but not the native AsRef<str> obligation or the two native text storage and borrowing contracts."
+  "gap": "The IR distinguishes consuming receivers but not the native AsRef<str> obligation or the two native text storage and borrowing contracts.",
+  "omissions": {
+    "Options::with_label": "synthetic Rust generic `impl AsRef<str>`"
+  }
 }

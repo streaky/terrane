@@ -223,13 +223,10 @@ pub(crate) fn native_type_gap(doc: &Crate, path: &Path) -> Option<String> {
         )
     {
         let dynamic = weak_pointee(doc, path)?;
-        let thread_safe = weak_is_thread_safe(|marker| {
+        let thread_safe = weak_is_thread_safe(|path| {
             dynamic.traits.iter().any(|bound| {
-                matches!(
-                    external_path(doc, &bound.trait_, ItemKind::Trait),
-                    Some([root, module, name])
-                        if matches!(root.as_str(), "core" | "std") && module == "marker" && name == marker
-                )
+                external_path(doc, &bound.trait_, ItemKind::Trait)
+                    .is_some_and(|segments| segments.iter().map(String::as_str).eq(path))
             })
         });
         let capability = if thread_safe {

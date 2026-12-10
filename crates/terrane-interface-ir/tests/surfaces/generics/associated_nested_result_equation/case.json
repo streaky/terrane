@@ -4,5 +4,8 @@
   ],
   "contract": "Request for Maybe fixes the whole response as Option<Vec<AlphaReply>>, distinguishing absence from a present list of native responses.",
   "model": "unrepresented",
-  "gap": "Optional and list result nodes exist, but no associated binding stores them as this particular implementation equation."
+  "gap": "Optional and list result nodes exist, but no associated binding stores them as this particular implementation equation.",
+  "partial_declarations": {
+    "Request::Response": ["associated type equation `Maybe::Response = Option<Vec<AlphaReply>>` is not represented"]
+  }
 }

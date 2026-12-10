@@ -6,12 +6,13 @@ use rustdoc_types::{
 };
 use terrane_ir_interop::{
     binders,
+    constants::AssociatedConstant,
     fields::{can_construct_record, struct_field_slots},
     public_bindings::{
-        ExpressionMacro, alias_parameters, expands_descendants, external_target,
+        ExpressionMacro, NativeFrom, alias_parameters, expands_descendants, external_target,
         is_doc_hidden as is_hidden, is_documented_public as public, is_module, prefers_public_path,
     },
-    standard::StandardOwner,
+    standard::{StandardOwner, network_owner},
     traits::{InterfaceMethod, Member},
     variants::{self, Layout, Scalar},
     views::{
@@ -20,7 +21,7 @@ use terrane_ir_interop::{
     },
 };
 
-use crate::rust_types::Converter;
+use crate::rust_types::{Converter, native_type_label};
 use crate::{
     Declaration, Function, Gap, Generic, Kind, Method, Owner, Projection, Type, valid_ident,
 };
@@ -176,19 +177,26 @@ fn report_enum_gaps(doc: &Crate, item: &Item, enumeration: &Enum, path: &str, ga
     } else {
         " with owner generics"
     };
-    gap(
-        gaps,
-        path,
-        format!("interface model cannot represent a {openness} Rust enum{generics}"),
-    );
-    for id in &enumeration.variants {
-        let Some(variant) = doc.index.get(id) else {
-            continue;
-        };
-        let (Some(name), ItemEnum::Variant(data)) = (&variant.name, &variant.inner) else {
-            continue;
-        };
-        let reason = match Layout::classify(&data.kind) {
+    let mut reason = format!("interface model cannot represent a {openness} Rust enum{generics}");
+    if variants::is_comparable(enumeration, &doc.index, &doc.paths) {
+        reason.push_str("; native value equality via PartialEq is not represented");
+    }
+    if variants::is_copyable(enumeration, &doc.index, &doc.paths) {
+        reason.push_str("; native Copy capability is not represented");
+    } else if terrane_ir_interop::traits::declared_impls_of(
+        &enumeration.impls,
+        &doc.index,
+        &doc.paths,
+        "core::clone::Clone",
+    )
+    .next()
+    .is_some()
+    {
+        reason.push_str("; documented native Clone capability is not represented");
+    }
+    gap(gaps, path, reason);
+    for (_, name, layout) in variants::documented_variants(enumeration, &doc.index) {
+        let reason = match layout {
             Layout::Unit => "interface model cannot represent a unit variant".to_owned(),
             Layout::Single(field) => match variants::single_field(field, &doc.index) {
                 Ok(ty) => single_payload_gap(doc, ty),
@@ -601,6 +609,7 @@ fn rust_namespace(doc: &Crate, item: &Item) -> u8 {
 
 fn external_gap(import: &Use, target: &rustdoc_types::ItemSummary) -> String {
     let canonical = target.path.join("::");
+    let canonical = network_owner(&canonical).unwrap_or(&canonical);
     let mode = if expands_descendants(import, target) {
         "descendants of"
     } else {
@@ -683,14 +692,43 @@ fn project_struct<'a>(
 ) -> Result<Owner, String> {
     let converter = converter.with_owner(id);
     descriptor_fields::report(doc, &converter, structure, path, gaps);
+    let generics = match converter.generics(&structure.generics) {
+        Ok(generics) => generics,
+        Err(reason) => {
+            // An omitted class can still have a public constant on one applied owner.
+            for implementation in
+                structure
+                    .impls
+                    .iter()
+                    .filter_map(|id| match &doc.index.get(id)?.inner {
+                        ItemEnum::Impl(implementation) => Some(implementation),
+                        _ => None,
+                    })
+            {
+                for member in implementation
+                    .items
+                    .iter()
+                    .filter_map(|id| doc.index.get(id))
+                {
+                    if public(member)
+                        && let Some(constant) = AssociatedConstant::of(implementation, member)
+                    {
+                        report_associated_constant(doc, constant, path, gaps);
+                    }
+                }
+            }
+            return Err(
+                unrepresentable_native_view(doc, id, structure).map_or(reason, str::to_owned)
+            );
+        }
+    };
     let mut owner = Owner {
-        generics: converter.generics(&structure.generics).map_err(|reason| {
-            unrepresentable_native_view(doc, id, structure).map_or(reason, str::to_owned)
-        })?,
+        generics,
         ..Owner::default()
     };
     let mut methods = BTreeMap::new();
     let mut origins = Vec::new();
+    let mut conversions = Vec::new();
     for impl_id in &structure.impls {
         let Some(Item {
             inner: ItemEnum::Impl(implementation),
@@ -703,7 +741,13 @@ fn project_struct<'a>(
         if implementation.is_synthetic || implementation.blanket_impl.is_some() {
             continue;
         }
-        if implementation.trait_.is_some() {
+        if let Some(trait_) = &implementation.trait_ {
+            if !implementation.is_negative
+                && let Some(summary) = doc.paths.get(&trait_.id)
+                && let Some(source) = NativeFrom::argument(trait_, summary)
+            {
+                conversions.push(source);
+            }
             rust_traits::report_concrete_trait_impl(doc, implementation, path, gaps);
             continue;
         }
@@ -721,6 +765,10 @@ fn project_struct<'a>(
                 continue;
             };
             if !public(member) {
+                continue;
+            }
+            if let Some(constant) = AssociatedConstant::of(implementation, member) {
+                report_associated_constant(doc, constant, path, gaps);
                 continue;
             }
             let Some(name) = valid_member_name(member, path, gaps) else {
@@ -743,8 +791,56 @@ fn project_struct<'a>(
         }
     }
     owner.methods = project_methods(&converter, methods, &origins, &owner, path, gaps);
+    let shadowed =
+        !NativeFrom::offers_checked_fallback(true, owner.methods.keys().map(String::as_str));
+    if !conversions.is_empty() && (shadowed || conversions.len() > 1) {
+        let mut sources = conversions
+            .into_iter()
+            .map(|source| {
+                let ownership = if matches!(source, RustType::BorrowedRef { .. }) {
+                    "borrowed"
+                } else {
+                    "owned"
+                };
+                let source = crate::rust_types::native_type_label(doc, source);
+                format!("{ownership} `{source}`")
+            })
+            .collect::<Vec<_>>();
+        sources.sort_unstable();
+        let reason = if shadowed {
+            "inherent `from` does not represent the qualified trait call"
+        } else {
+            "conversion overloads have no interface representation"
+        };
+        gap(
+            gaps,
+            &member_path(path, NativeFrom::MEMBER),
+            format!("native From sources {}: {reason}", sources.join(", ")),
+        );
+    }
     protocols::report_endpoint_adaptations(&owner, path, gaps);
     Ok(owner)
+}
+
+fn report_associated_constant(
+    doc: &Crate,
+    constant: AssociatedConstant<'_>,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) {
+    let owner = native_type_label(doc, constant.owner);
+    let access = constant.native_access(&owner);
+    let value_type = match constant.value_type {
+        RustType::Generic(name) if name == "Self" => owner,
+        ty => native_type_label(doc, ty),
+    };
+    gap(
+        gaps,
+        &member_path(path, constant.name),
+        format!(
+            "unsupported public associated Rust constant `{access}` of native type `{value_type}`"
+        ),
+    );
 }
 
 fn impl_parameters(

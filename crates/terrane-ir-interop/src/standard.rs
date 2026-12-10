@@ -44,6 +44,27 @@ impl ReturnContainer {
     }
 }
 
+/// Public Rust spelling of the standard network types declared in `core`.
+/// Match complete owners so a foreign type with the same leaf never joins them.
+#[must_use]
+pub fn network_owner(path: &str) -> Option<&'static str> {
+    match path {
+        "core::net::socket_addr::SocketAddr" | "core::net::SocketAddr" | "std::net::SocketAddr" => {
+            Some("std::net::SocketAddr")
+        }
+        "core::net::ip_addr::IpAddr" | "core::net::IpAddr" | "std::net::IpAddr" => {
+            Some("std::net::IpAddr")
+        }
+        "core::net::ip_addr::Ipv4Addr" | "core::net::Ipv4Addr" | "std::net::Ipv4Addr" => {
+            Some("std::net::Ipv4Addr")
+        }
+        "core::net::ip_addr::Ipv6Addr" | "core::net::Ipv6Addr" | "std::net::Ipv6Addr" => {
+            Some("std::net::Ipv6Addr")
+        }
+        _ => None,
+    }
+}
+
 /// The compiler's conversion-impl probe also recognizes the expanded
 /// `std::string::string::String` facade spelling; ordinary value projection does not.
 #[must_use]
@@ -94,8 +115,22 @@ impl<'a> TypeArguments<'a> {
     #[must_use]
     pub fn optional_value(self) -> Option<&'a Type> {
         match self {
-            Self::Exact([GenericArg::Type(inner)]) => Some(inner),
+            Self::Exact(_) => self.single_optional_value(),
             Self::TypeEntries(args) => type_entries(args).next(),
+        }
+    }
+
+    /// Borrowed carriers and exact interfaces require one payload type.
+    /// Legacy owned projection may instead use the first type entry.
+    #[must_use]
+    pub fn single_optional_value(self) -> Option<&'a Type> {
+        match self {
+            Self::Exact([GenericArg::Type(inner)]) => Some(inner),
+            Self::TypeEntries(args) => {
+                let mut types = type_entries(args);
+                let value = types.next()?;
+                types.next().is_none().then_some(value)
+            }
             Self::Exact(_) => None,
         }
     }
@@ -200,6 +235,12 @@ mod tests {
             crate::errors::interface_parts(&fallible_optional).unwrap(),
             (&optional, &error),
         );
+        let Type::ResolvedPath(path) = &fallible else {
+            unreachable!()
+        };
+        let args = TypeArguments::TypeEntries(path.args.as_deref());
+        assert_eq!(args.single_optional_value(), None);
+        assert_eq!(args.optional_value(), Some(&Type::Primitive("bool".into())));
     }
 
     #[test]

@@ -111,7 +111,10 @@ impl FieldSlot {
 ///
 /// # Errors
 /// The slot is stripped or its Rustdoc field item is missing or of the wrong kind.
-pub fn single_field(id: Option<Id>, index: &HashMap<Id, Item>) -> Result<&Type, UnavailableField> {
+pub fn single_field(
+    id: Option<Id>,
+    index: &HashMap<Id, Item, impl std::hash::BuildHasher>,
+) -> Result<&Type, UnavailableField> {
     let id = id.ok_or(UnavailableField::Stripped)?;
     match index.get(&id).map(|item| &item.inner) {
         Some(ItemEnum::StructField(ty)) => Ok(ty),
@@ -125,6 +128,51 @@ pub fn exhaustive(enumeration: &Enum, attrs: &[Attribute]) -> bool {
         && !attrs
             .iter()
             .any(|attribute| matches!(attribute, Attribute::NonExhaustive))
+}
+
+/// Retain native variant identity, declaration order and field layout together.
+pub fn documented_variants<'a>(
+    enumeration: &'a Enum,
+    index: &'a HashMap<Id, Item, impl std::hash::BuildHasher + 'a>,
+) -> impl Iterator<Item = (&'a Item, &'a str, Layout<'a>)> + 'a {
+    enumeration.variants.iter().filter_map(move |id| {
+        let item = index.get(id)?;
+        let ItemEnum::Variant(variant) = &item.inner else {
+            return None;
+        };
+        Some((item, item.name.as_deref()?, Layout::classify(&variant.kind)))
+    })
+}
+
+/// Enum value equality requires native `PartialEq` evidence, not unit variants
+/// or a numeric discriminant.
+#[must_use]
+pub fn is_comparable(
+    enumeration: &Enum,
+    index: &HashMap<Id, Item, impl std::hash::BuildHasher>,
+    paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
+) -> bool {
+    crate::traits::declared_impls_of(&enumeration.impls, index, paths, "core::cmp::PartialEq")
+        .next()
+        .is_some()
+}
+
+/// Preserve the compiler's declaration-time Copy fallback for non-generic
+/// enums. Exact capability probes for a selected value still belong to core.
+#[must_use]
+pub fn is_copyable(
+    enumeration: &Enum,
+    index: &HashMap<Id, Item, impl std::hash::BuildHasher>,
+    paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
+) -> bool {
+    !enumeration.generics.params.iter().any(|parameter| {
+        matches!(
+            parameter.kind,
+            rustdoc_types::GenericParamDefKind::Type { .. }
+        )
+    }) && crate::traits::declared_impls_of(&enumeration.impls, index, paths, "core::marker::Copy")
+        .next()
+        .is_some()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,6 +306,14 @@ pub fn boundary_conversions(
         let Some(summary) = paths.get(&trait_.id) else {
             continue;
         };
+        if let Some(source) = crate::public_bindings::NativeFrom::argument(trait_, summary) {
+            match owned_scalar(source, paths) {
+                Some(Scalar::String) => result.from_string = true,
+                Some(Scalar::Bytes) => result.from_bytes = true,
+                None => {}
+            }
+            continue;
+        }
         let mut segments = summary.path.iter().flat_map(|part| part.split("::"));
         match (
             segments.next(),
@@ -265,25 +321,17 @@ pub fn boundary_conversions(
             segments.next(),
             segments.next(),
         ) {
-            (Some("core"), Some("convert"), Some(trait_name @ ("From" | "AsRef")), None) => {
+            (Some("core"), Some("convert"), Some("AsRef"), None) => {
                 let Some(GenericArgs::AngleBracketed { args, .. }) = trait_.args.as_deref() else {
                     continue;
                 };
                 let [GenericArg::Type(argument)] = args.as_slice() else {
                     continue;
                 };
-                if trait_name == "From" {
-                    match owned_scalar(argument, paths) {
-                        Some(Scalar::String) => result.from_string = true,
-                        Some(Scalar::Bytes) => result.from_bytes = true,
-                        None => {}
-                    }
-                } else {
-                    match scalar_view(argument) {
-                        Some(Scalar::String) => result.to_string = Some(Extraction::AsRef),
-                        Some(Scalar::Bytes) => result.to_bytes = Some(Extraction::AsRef),
-                        None => {}
-                    }
+                match scalar_view(argument) {
+                    Some(Scalar::String) => result.to_string = Some(Extraction::AsRef),
+                    Some(Scalar::Bytes) => result.to_bytes = Some(Extraction::AsRef),
+                    None => {}
                 }
             }
             (Some("core"), Some("ops"), Some("deref"), Some("Deref"))
@@ -321,9 +369,162 @@ pub fn boundary_conversions(
     result
 }
 
+pub struct BorrowedSliceVariant<'a> {
+    pub name: &'a str,
+    pub field: &'a Type,
+    pub element: &'a Type,
+}
+
+/// Resolve single-slot enum variants after substituting the applied type
+/// arguments. Keep each Rust variant's identity and its native slice loan.
+pub fn borrowed_slice_variants<'a>(
+    sum: &'a Type,
+    index: &'a HashMap<Id, Item, impl std::hash::BuildHasher + 'a>,
+) -> Option<impl Iterator<Item = BorrowedSliceVariant<'a>> + 'a> {
+    let Type::ResolvedPath(path) = sum else {
+        return None;
+    };
+    let ItemEnum::Enum(enumeration) = &index.get(&path.id)?.inner else {
+        return None;
+    };
+    let arguments = crate::standard::type_entries(path.args.as_deref());
+    let parameters = &enumeration.generics.params;
+    if parameters.len() != arguments.count()
+        || parameters.iter().any(|parameter| {
+            !matches!(
+                parameter.kind,
+                rustdoc_types::GenericParamDefKind::Type { .. }
+            )
+        })
+    {
+        return None;
+    }
+    Some(enumeration.variants.iter().filter_map(move |id| {
+        let variant = index.get(id)?;
+        let ItemEnum::Variant(variant_data) = &variant.inner else {
+            return None;
+        };
+        let Layout::Single(slot) = Layout::classify(&variant_data.kind) else {
+            return None;
+        };
+        let field = single_field(slot, index).ok()?;
+        let field = if let Type::Generic(name) = field {
+            let ordinal = parameters
+                .iter()
+                .position(|parameter| &parameter.name == name)?;
+            crate::standard::type_entries(path.args.as_deref()).nth(ordinal)?
+        } else {
+            field
+        };
+        let element = crate::loans::Reference::direct(field)?.shared_slice()?;
+        Some(BorrowedSliceVariant {
+            name: variant.name.as_deref()?,
+            field,
+            element,
+        })
+    }))
+}
+
+/// A borrowed slice selector feeds a cloned element terminal. Projection
+/// admits only a non-generic native struct with documented Clone.
+#[must_use]
+pub fn slice_selector_element(
+    element: &Type,
+    index: &HashMap<Id, Item, impl std::hash::BuildHasher>,
+    paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
+) -> bool {
+    let Type::ResolvedPath(path) = element else {
+        return false;
+    };
+    let Some(ItemEnum::Struct(owner)) = index.get(&path.id).map(|item| &item.inner) else {
+        return false;
+    };
+    owner.generics.params.is_empty()
+        && owner.impls.iter().any(|id| {
+            let Some(ItemEnum::Impl(implementation)) = index.get(id).map(|item| &item.inner) else {
+                return false;
+            };
+            implementation
+                .trait_
+                .as_ref()
+                .and_then(|trait_| paths.get(&trait_.id))
+                .is_some_and(|summary| {
+                    summary
+                        .path
+                        .iter()
+                        .flat_map(|part| part.split("::"))
+                        .eq(["core", "clone", "Clone"])
+                })
+        })
+}
+
+/// Assign distinct callable names without stealing another variant's natural
+/// name. Only admitted variants participate, in native declaration order.
+pub fn borrowed_selector_names<'a>(variants: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    use std::collections::{BTreeMap, btree_map::Entry};
+
+    let mut names = variants.into_iter().map(selector_name).collect::<Vec<_>>();
+    let mut reserved = names
+        .iter()
+        .map(|name| (name.clone(), false))
+        .collect::<BTreeMap<_, _>>();
+    for (index, name) in names.iter_mut().enumerate() {
+        if !reserved
+            .get_mut(name)
+            .is_some_and(|used| std::mem::replace(used, true))
+        {
+            continue;
+        }
+        let mut suffix = index + 1;
+        loop {
+            let candidate = format!("{name}_variant{suffix}");
+            if let Entry::Vacant(entry) = reserved.entry(candidate.clone()) {
+                entry.insert(true);
+                *name = candidate;
+                break;
+            }
+            suffix += 1;
+        }
+    }
+    names
+}
+
+fn selector_name(name: &str) -> String {
+    let mut characters = name.chars().peekable();
+    let mut snake = String::with_capacity(name.len() + "select_".len());
+    snake.push_str("select_");
+    let mut previous = '_';
+    while let Some(character) = characters.next() {
+        if character.is_ascii_uppercase()
+            && (previous.is_ascii_lowercase()
+                || previous.is_ascii_digit()
+                || (previous.is_ascii_uppercase()
+                    && characters.peek().is_some_and(char::is_ascii_lowercase)))
+        {
+            snake.push('_');
+        }
+        snake.push(character.to_ascii_lowercase());
+        previous = character;
+    }
+    snake
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_selectors_reserve_natural_names() {
+        assert_eq!(
+            borrowed_selector_names(["TextValue", "HttpValue", "HTTPValue", "HttpValueVariant3",]),
+            [
+                "select_text_value",
+                "select_http_value",
+                "select_http_value_variant4",
+                "select_http_value_variant3",
+            ],
+        );
+    }
 
     #[test]
     fn payload_conversion_requires_one_native_octet_argument() {

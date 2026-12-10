@@ -4,5 +4,6 @@
   ],
   "contract": "Worker requires the Terrane implementor to meet native Send and Sync as well as implement work; these bounds are checked for its selected native field types.",
   "model": "unrepresented",
-  "gap": "No interface spelling for native auto-trait requirements on implementors; a plain interface would admit the wrong set of classes."
+  "gap": "No interface spelling for native auto-trait requirements on implementors; a plain interface would admit the wrong set of classes.",
+  "partial_declarations": {"Worker": ["::Send` is not represented", "::Sync` is not represented"]}
 }

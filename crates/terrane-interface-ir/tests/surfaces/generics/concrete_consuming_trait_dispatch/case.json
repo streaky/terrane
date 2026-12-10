@@ -4,5 +4,6 @@
   ],
   "contract": "Token::into_response consumes Token through its IntoResponse implementation, returning the nominal Response; it is not an inherent method.",
   "model": "represented",
-  "gap": "The producer omits the ordinary named class-to-trait implementation edge."
+  "gap": "The producer omits the ordinary named class-to-trait implementation edge.",
+  "partial_declarations": {"Token": ["trait implementation IntoResponse is not represented"]}
 }

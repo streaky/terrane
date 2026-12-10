@@ -38,9 +38,9 @@ use std::process::Command;
 
 use quote::ToTokens as _;
 use rustdoc_types::{
-    AssocItemConstraintKind, Crate as RustdocCrate, Function, GenericArg, GenericArgs,
-    GenericBound, GenericParamDef, GenericParamDefKind, Generics, Id, Impl, Item, ItemEnum,
-    ItemSummary, Path as RustdocPath, Struct, Term, Type, Visibility, WherePredicate,
+    Crate as RustdocCrate, Function, GenericArg, GenericArgs, GenericBound, GenericParamDef,
+    GenericParamDefKind, Generics, Id, Item, ItemEnum, ItemSummary, Path as RustdocPath, Struct,
+    Type, Visibility,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -115,7 +115,7 @@ use cargo_workspace::{
 use data::{
     SourceConstantCache, default_generic_instantiation, extern_rust_path,
     normalize_projected_items, project_rust_constant_expression, project_struct_fields,
-    projected_constant_name, source_constant_expression,
+    source_constant_expression,
 };
 use dependency_owners::{
     canonicalize_projected_type_names, decline_unnameable_bound_owners,
@@ -167,7 +167,7 @@ use type_rendering::{
 use types::{
     immediate_generic_input, project_associated_binding, project_borrowed_graph_type,
     project_dyn_interface, project_invocation_scoped_type, project_type,
-    projectable_interface_bound, type_arguments,
+    projectable_interface_bound,
 };
 
 const PROJECTION_SCHEMA: &str = "396";

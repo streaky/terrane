@@ -1,18 +1,22 @@
 //! Projects Rust types and borrowed/invocation-scoped type shapes.
 use terrane_ir_interop::associated;
+use terrane_ir_interop::binders::{extend_application_defaults, path_type_arguments};
 use terrane_ir_interop::bounds;
 use terrane_ir_interop::callback::OwningCarrier as NativeCarrier;
 use terrane_ir_interop::collections::{Collection, Payload, require_homogeneous_tuple};
 use terrane_ir_interop::loans::{Reference, ReferenceTarget, try_contains_reference};
 use terrane_ir_interop::scalar::Primitive;
 use terrane_ir_interop::standard::{ReturnContainer, StandardOwner, TypeArguments};
+use terrane_ir_interop::variants::{
+    borrowed_selector_names, borrowed_slice_variants, slice_selector_element,
+};
 
 use super::{
-    BTreeMap, BTreeSet, GenericArg, GenericArgs, GenericBound, GenericParamDefKind, HashMap, Id,
-    Item, ItemEnum, ItemSummary, OwningCarrier, ProjectedAssociatedBinding, ProjectedType,
-    RustdocPath, Type, alias_type_substitutions, instantiated_nominal_name, nominal_generics,
-    project_interface, render_generic_bound, render_resolved_path, render_rust_type,
-    resolved_path_name, rust_lifetimes, trait_bound_name, type_contains_lifetime_argument,
+    BTreeMap, BTreeSet, GenericBound, GenericParamDefKind, HashMap, Id, Item, ItemEnum,
+    ItemSummary, OwningCarrier, ProjectedAssociatedBinding, ProjectedType, RustdocPath, Type,
+    alias_type_substitutions, instantiated_nominal_name, nominal_generics, project_interface,
+    render_generic_bound, render_resolved_path, render_rust_type, resolved_path_name,
+    rust_lifetimes, trait_bound_name, type_contains_lifetime_argument,
 };
 
 pub(super) fn projectable_interface_bound<'a>(
@@ -182,29 +186,6 @@ pub(super) fn project_borrowed_graph_type(
     })
 }
 
-fn rust_variant_selector(name: &str) -> String {
-    let mut characters = name.chars().peekable();
-    let mut snake = String::with_capacity(name.len());
-    let mut previous = '_';
-    while let Some(character) = characters.next() {
-        if character.is_ascii_uppercase()
-            && (previous.is_ascii_lowercase()
-                || previous.is_ascii_digit()
-                || (previous.is_ascii_uppercase()
-                    && characters.peek().is_some_and(char::is_ascii_lowercase)))
-        {
-            snake.push('_');
-        }
-        snake.push(character.to_ascii_lowercase());
-        previous = character;
-    }
-    snake
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "prove the optional sum and its borrowed payloads against one rustdoc index"
-)]
 fn optional_slice_sum(
     ty: &Type,
     index: &HashMap<Id, Item>,
@@ -219,105 +200,34 @@ fn optional_slice_sum(
     {
         return None;
     }
-    let [sum_ty] = type_arguments(ty).try_into().ok()?;
+    let sum_ty = TypeArguments::TypeEntries(option.args.as_deref()).single_optional_value()?;
     let Type::ResolvedPath(sum) = sum_ty else {
         return None;
     };
-    let ItemEnum::Enum(enumeration) = &index.get(&sum.id)?.inner else {
-        return None;
-    };
-    let arguments = type_arguments(sum_ty);
-    let parameters = &enumeration.generics.params;
-    if parameters.len() != arguments.len()
-        || parameters
-            .iter()
-            .any(|parameter| !matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-    {
-        return None;
-    }
+    let slices = borrowed_slice_variants(sum_ty, index)?;
     let owner = resolved_path_name(sum, paths);
     let rust_type = render_rust_type(ty, index, paths, generics).ok()?;
     let name = super::type_rendering::instantiated_type_name("borrowed-optional-sum", &rust_type);
-    let mut variants = enumeration
-        .variants
-        .iter()
-        .filter_map(|id| {
-            let variant = index.get(id)?;
-            let variant_name = variant.name.as_ref()?;
-            let ItemEnum::Variant(rustdoc_types::Variant {
-                kind: rustdoc_types::VariantKind::Tuple(fields),
-                ..
-            }) = &variant.inner
-            else {
-                return None;
-            };
-            let [Some(field)] = fields.as_slice() else {
-                return None;
-            };
-            let ItemEnum::StructField(field) = &index.get(field)?.inner else {
-                return None;
-            };
-            let field = if let Type::Generic(name) = field {
-                let ordinal = parameters
-                    .iter()
-                    .position(|parameter| &parameter.name == name)?;
-                arguments[ordinal]
-            } else {
-                field
-            };
-            let element = Reference::direct(field)?.shared_slice()?;
-            let Type::ResolvedPath(element_path) = element else {
-                return None;
-            };
-            let ItemEnum::Struct(element_struct) = &index.get(&element_path.id)?.inner else {
-                return None;
-            };
-            if !element_struct.generics.params.is_empty()
-                || !super::rustdoc_support::implements_trait(
-                    &element_struct.impls,
-                    index,
-                    paths,
-                    "core::clone::Clone",
-                )
-            {
-                return None;
-            }
+    let selected = slices
+        .filter(|variant| slice_selector_element(variant.element, index, paths))
+        .filter_map(|variant| {
             let ProjectedType::InvocationScoped { owned, .. } =
-                project_borrowed_graph_type(field, index, paths, generics).ok()?
+                project_borrowed_graph_type(variant.field, index, paths, generics).ok()?
             else {
                 return None;
             };
-            Some(super::ProjectedBorrowedVariant {
-                name: format!("select_{}", rust_variant_selector(variant_name)),
-                path: format!("{owner}::{variant_name}"),
-                slice: *owned,
-            })
+            Some((variant.name, *owned))
         })
         .collect::<Vec<_>>();
-    let mut selectors = variants
-        .iter()
-        .map(|variant| (variant.name.clone(), false))
-        .collect::<BTreeMap<_, _>>();
-    for (index, variant) in variants.iter_mut().enumerate() {
-        if !std::mem::replace(
-            selectors.get_mut(&variant.name).expect("reserved selector"),
-            true,
-        ) {
-            continue;
-        }
-        let mut suffix = index + 1;
-        loop {
-            let candidate = format!("{}_variant{suffix}", variant.name);
-            if let std::collections::btree_map::Entry::Vacant(entry) =
-                selectors.entry(candidate.clone())
-            {
-                entry.insert(true);
-                variant.name = candidate;
-                break;
-            }
-            suffix += 1;
-        }
-    }
+    let variants = borrowed_selector_names(selected.iter().map(|(variant, _)| *variant))
+        .into_iter()
+        .zip(selected)
+        .map(|(name, (variant, slice))| super::ProjectedBorrowedVariant {
+            name,
+            path: format!("{owner}::{variant}"),
+            slice,
+        })
+        .collect::<Vec<_>>();
     (!variants.is_empty()).then(|| ProjectedType::InvocationScoped {
         name: name.clone(),
         lifetimes: rust_lifetimes(&rust_type),
@@ -366,10 +276,9 @@ fn project_borrowed_graph_value(
                 == Some(StandardOwner::Option)
                 && type_contains_borrowed_ref_after_aliases(ty, index, paths, generics)? =>
         {
-            let arguments = type_arguments(ty);
-            let [value] = arguments.as_slice() else {
-                return Err("Option does not have exactly one value type".to_owned());
-            };
+            let value = TypeArguments::TypeEntries(path.args.as_deref())
+                .single_optional_value()
+                .ok_or_else(|| "Option does not have exactly one value type".to_owned())?;
             Ok(ProjectedType::Optional(Box::new(
                 project_borrowed_graph_value(value, index, paths, generics)?,
             )))
@@ -1246,29 +1155,15 @@ fn finish_nominal_type(
         .rsplit("::")
         .next()
         .unwrap_or(&base_rust_path);
-    let mut substitutions = generics.clone();
-    if let Some(declaration_generics) = declaration_generics {
-        let parameters = declaration_generics
-            .params
-            .iter()
-            .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-            .collect::<Vec<_>>();
-        for (parameter, argument) in parameters.iter().zip(&projected_arguments) {
-            substitutions.insert(parameter.name.clone(), argument.clone());
-        }
-        for parameter in parameters.iter().skip(projected_arguments.len()) {
-            let GenericParamDefKind::Type {
-                default: Some(default),
-                ..
-            } = &parameter.kind
-            else {
-                break;
-            };
-            let argument =
-                project_type_with_context(default, index, paths, &substitutions, active)?;
-            substitutions.insert(parameter.name.clone(), argument.clone());
-            projected_arguments.push(argument);
-        }
+    if let Some(declaration) = declaration_generics {
+        extend_application_defaults(
+            declaration,
+            &mut projected_arguments,
+            generics,
+            |default, substitutions| {
+                project_type_with_context(default, index, paths, substitutions, active)
+            },
+        )?;
     }
     let rust_path = if projected_arguments.is_empty() {
         base_rust_path.clone()
@@ -1353,28 +1248,13 @@ pub(super) fn type_arguments(ty: &Type) -> Vec<&Type> {
     let Type::ResolvedPath(path) = ty else {
         return Vec::new();
     };
-    let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() else {
-        return Vec::new();
-    };
-    args.iter()
-        .filter_map(|argument| match argument {
-            GenericArg::Type(ty) => Some(ty),
-            _ => None,
-        })
-        .collect()
+    path_type_arguments(path).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rustdoc_types::{ItemKind, Path};
-
-    #[test]
-    fn rust_variant_selectors_use_snake_case() {
-        assert_eq!(rust_variant_selector("TextValue"), "text_value");
-        assert_eq!(rust_variant_selector("HTTPValue"), "http_value");
-        assert_eq!(rust_variant_selector("Left"), "left");
-    }
 
     #[test]
     fn result_error_prefers_rustdoc_identity() {

@@ -8,7 +8,7 @@ use super::{
     BTreeMap, BTreeSet, Converter, Crate, Gap, Id, ItemEnum, MethodScope, Owner, Visibility, gap,
     insert_method, is_hidden, item_kind, member_path, project_methods, public, valid_member_name,
 };
-use crate::rust_types::native_type_label;
+use crate::rust_types::{native_path_label, native_type_label};
 
 pub(super) fn project_trait(
     doc: &Crate,
@@ -18,6 +18,7 @@ pub(super) fn project_trait(
     path: &str,
     gaps: &mut Vec<Gap>,
 ) -> Result<Owner, String> {
+    report_trait_recipes(doc, converter, trait_, path, gaps);
     let mut declarations = vec![(id, trait_)];
     let mut seen = BTreeSet::from([id]);
     collect_supertraits(doc, trait_, path, gaps, &mut declarations, &mut seen)?;
@@ -146,6 +147,11 @@ pub(super) fn report_concrete_trait_impl(
     path: &str,
     gaps: &mut Vec<Gap>,
 ) {
+    if !traits::is_explicit_impl(implementation)
+        || !traits::has_nominal_self(implementation, &doc.index)
+    {
+        return;
+    }
     let Some(trait_) = &implementation.trait_ else {
         return;
     };
@@ -160,6 +166,19 @@ pub(super) fn report_concrete_trait_impl(
         path,
         format!("trait implementation {} is not represented", trait_.path),
     );
+    if let Some(equations) =
+        TraitEquations::of(implementation).filter(TraitEquations::requires_native_selection)
+    {
+        let name = native_path_label(doc, trait_);
+        let owner = native_type_label(doc, equations.written_owner());
+        gap(
+            gaps,
+            path,
+            format!(
+                "conditional trait implementation `{name}` for `{owner}` requires native selection"
+            ),
+        );
+    }
     let Some(declaration) = traits::declaration(&doc.index, trait_.id) else {
         return;
     };
@@ -202,9 +221,28 @@ fn report_trait_impl_gaps(doc: &Crate, trait_: &Trait, path: &str, gaps: &mut Ve
                 ),
             );
         }
-        let ItemEnum::Impl(implementation) = &item.inner else {
-            continue;
-        };
+    }
+}
+
+fn report_trait_recipes(
+    doc: &Crate,
+    converter: &Converter<'_>,
+    trait_: &Trait,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) {
+    for implementation in
+        trait_
+            .implementations
+            .iter()
+            .filter_map(|id| match &doc.index.get(id)?.inner {
+                ItemEnum::Impl(implementation) => Some(implementation),
+                _ => None,
+            })
+    {
+        if let Some(reason) = converter.callable_blanket_gap(implementation, trait_) {
+            gap(gaps, path, reason);
+        }
         let Some(equations) = TraitEquations::of(implementation) else {
             continue;
         };

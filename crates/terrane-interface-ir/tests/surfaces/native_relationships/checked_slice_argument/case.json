@@ -4,5 +4,8 @@
   ],
   "contract": "sum expects a shared native slice of i32 elements. The call boundary must select i32 for every element including rejecting overflow, and an empty slice is valid without guessing its element type.",
   "model": "unrepresented",
-  "gap": "The IR can name int32 but cannot require a contiguous &[i32] input with checked width conversion from the caller’s integer collection."
+  "gap": "The IR can name int32 but cannot require a contiguous &[i32] input with checked width conversion from the caller’s integer collection.",
+  "omissions": {
+    "sum": "borrowed Rust slice view of `i32` cannot be represented"
+  }
 }

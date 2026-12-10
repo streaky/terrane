@@ -4,5 +4,8 @@
   ],
   "contract": "CopyProbe can be copied without invoking its separately implemented, observable Clone. The native clone counter distinguishes source reuse via Copy from a Clone call.",
   "model": "unrepresented",
-  "gap": "The model has no native Copy and Clone capability distinction for the same visible owner."
+  "gap": "The model has no native Copy and Clone capability distinction for the same visible owner.",
+  "partial_declarations": {
+    "CopyProbe": ["trait implementation Copy is not represented", "trait implementation Clone is not represented"]
+  }
 }

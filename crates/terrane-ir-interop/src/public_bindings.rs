@@ -1,11 +1,11 @@
 //! Public Rust binding identity, callable admission and expression-macro contracts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Display};
 
 use rustdoc_types::{
-    Attribute, Crate, FunctionSignature, Id, Item, ItemEnum, ItemKind, ItemSummary, Type,
-    TypeAlias, Use, Visibility,
+    Attribute, Crate, FunctionSignature, GenericArg, GenericArgs, GenericParamDef, Id, Item,
+    ItemEnum, ItemKind, ItemSummary, Path, Type, TypeAlias, Use, Visibility,
 };
 
 use crate::binders::TypeParameter;
@@ -110,6 +110,116 @@ pub fn bind_alias_declaration<V>(
         parameters: names,
         defaults,
     })
+}
+
+/// Apply the document's type slots in order. Explicit arguments are evaluated
+/// in the caller's scope; defaults can refer to already bound alias slots.
+///
+/// # Errors
+/// Returns an error for a missing required slot or when the producer cannot
+/// project the selected argument or default.
+pub fn bind_alias_application<'a, V: Clone>(
+    parameters: &[GenericParamDef],
+    mut arguments: impl Iterator<Item = &'a Type>,
+    caller: &BTreeMap<String, V>,
+    mut project: impl FnMut(&Type, &BTreeMap<String, V>) -> Result<V, String>,
+) -> Result<BTreeMap<String, V>, String> {
+    let mut bindings = caller.clone();
+    for parameter in parameters.iter().filter_map(TypeParameter::from_parameter) {
+        let value = if let Some(argument) = arguments.next() {
+            project(argument, caller)?
+        } else if let Some(default) = parameter.default {
+            project(default, &bindings)?
+        } else {
+            return Err(format!(
+                "type alias parameter `{}` has no argument or default",
+                parameter.name
+            ));
+        };
+        bindings.insert(parameter.name.to_owned(), value);
+    }
+    Ok(bindings)
+}
+
+/// Follow aliases by document-local identity, not by the spelling `Result`.
+/// The producer binds the application in its own type system.
+///
+/// # Errors
+/// Returns an error for a recursive alias, an unavailable definition, or a
+/// binding rejected by the producer.
+pub fn expand_output_alias<'a, V>(
+    mut output: &'a Type,
+    index: &'a HashMap<Id, Item, impl std::hash::BuildHasher>,
+    paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
+    mut bindings: V,
+    mut bind: impl FnMut(&Path, &TypeAlias, &V) -> Result<V, String>,
+) -> Result<(&'a Type, V), String> {
+    let mut visited = BTreeSet::new();
+    while let Type::ResolvedPath(path) = output {
+        let Some(Item {
+            inner: ItemEnum::TypeAlias(alias),
+            ..
+        }) = index.get(&path.id)
+        else {
+            if let Some(summary) = paths.get(&path.id)
+                && summary.kind == ItemKind::TypeAlias
+                && crate::standard::ReturnContainer::from_path(
+                    summary.path.iter().map(String::as_str),
+                )
+                .is_none()
+            {
+                return Err(format!(
+                    "output type alias `{}` has no available unambiguous definition in its defining Rustdoc document",
+                    summary.path.join("::")
+                ));
+            }
+            break;
+        };
+        if !visited.insert(path.id) {
+            return Err("recursive Rust type alias in projected output".to_owned());
+        }
+        bindings = bind(path, alias, &bindings)?;
+        output = &alias.type_;
+    }
+    Ok((output, bindings))
+}
+
+/// The native conversion declaration, distinct from an inherent `from` member.
+pub struct NativeFrom;
+
+impl NativeFrom {
+    pub const MEMBER: &str = "from";
+    pub const TRAIT: &str = "::core::convert::From";
+
+    /// Offer a use-site-checked fallback only for a closed nominal owner with
+    /// no member already occupying the conversion name.
+    #[must_use]
+    pub fn offers_checked_fallback<'a>(
+        closed_owner: bool,
+        mut members: impl Iterator<Item = &'a str>,
+    ) -> bool {
+        closed_owner && !members.any(|name| name == Self::MEMBER)
+    }
+
+    /// Identify the source of a documented standard `From` implementation.
+    #[must_use]
+    pub fn argument<'a>(trait_: &'a Path, summary: &ItemSummary) -> Option<&'a Type> {
+        if !summary
+            .path
+            .iter()
+            .flat_map(|part| part.split("::"))
+            .eq(["core", "convert", "From"])
+        {
+            return None;
+        }
+        let Some(GenericArgs::AngleBracketed { args, .. }) = trait_.args.as_deref() else {
+            return None;
+        };
+        match args.as_slice() {
+            [GenericArg::Type(source)] => Some(source),
+            _ => None,
+        }
+    }
 }
 
 /// The call bridge can invoke a fixed signature regardless of its declared ABI.

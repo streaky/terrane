@@ -4,5 +4,10 @@
   ],
   "contract": "The same State parameter relates a handler to its consuming MethodRouter<State,Error> receiver and to the result of registered. A destination MethodRouter<String> cannot instantiate the handler against unit state.",
   "model": "unrepresented",
-  "gap": "No selected handler recipe relates its State to both the applied receiver and the defaulted error slot in the returned owner."
+  "gap": "No selected handler recipe relates its State to both the applied receiver and the defaulted error slot in the returned owner.",
+  "omissions": {
+    "AsyncHandler": "FnOnce(i64) -> Fut + Clone + Send + Sync + 'static where Fut: Future<Output = Output> + Send + 'static",
+    "MethodRouter": "default or synthetic Rust generic `State`",
+    "registered": "Rust type `Default` has no projected declaration"
+  }
 }

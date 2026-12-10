@@ -4,5 +4,6 @@
   ],
   "contract": "Record::echo_after_yield borrows both the native receiver and a separately supplied &str through async completion, returning an owned String. The record’s public String, Vec<u8>, and Vec<String> fields also retain their original storage when passed to native read calls.",
   "model": "unrepresented",
+  "opaque_fields": {"Record": ["data", "text", "texts"]},
   "gap": "The IR cannot express the native public field storage, or the retained native str argument borrow independently of the sibling shared receiver borrow."
 }

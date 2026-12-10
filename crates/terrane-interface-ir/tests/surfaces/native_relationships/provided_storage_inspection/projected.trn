@@ -1,0 +1,5 @@
+namespace surface
+
+public interface Inspect
+    public function marker bool;
+    public function inspect_text bool; left ref string, right ref string

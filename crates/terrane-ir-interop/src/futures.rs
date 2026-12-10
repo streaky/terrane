@@ -249,3 +249,77 @@ fn type_arguments(path: &Path) -> impl DoubleEndedIterator<Item = &Type> {
         _ => None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustdoc_types::{
+        Abi, AssocItemConstraint, FunctionHeader, FunctionSignature, Generics, ItemKind,
+        TraitBoundModifier,
+    };
+
+    #[test]
+    fn opaque_future_factory_retains_completion_type() {
+        let output = Type::Primitive("i64".into());
+        let future_trait = Id(1);
+        let mut paths = HashMap::from([(
+            future_trait,
+            ItemSummary {
+                crate_id: 1,
+                path: ["core", "future", "future", "Future"]
+                    .map(str::to_owned)
+                    .into(),
+                kind: ItemKind::Trait,
+            },
+        )]);
+        let index = HashMap::new();
+        let factory = Function {
+            sig: FunctionSignature {
+                inputs: vec![],
+                output: Some(Type::ImplTrait(vec![GenericBound::TraitBound {
+                    trait_: Path {
+                        path: "FutureAlias".into(),
+                        id: future_trait,
+                        args: Some(Box::new(GenericArgs::AngleBracketed {
+                            args: vec![],
+                            constraints: vec![AssocItemConstraint {
+                                name: "Output".into(),
+                                args: None,
+                                binding: AssocItemConstraintKind::Equality(Term::Type(
+                                    output.clone(),
+                                )),
+                            }],
+                        })),
+                    },
+                    generic_params: vec![],
+                    modifier: TraitBoundModifier::None,
+                }])),
+                is_c_variadic: false,
+            },
+            generics: Generics {
+                params: vec![],
+                where_predicates: vec![],
+            },
+            header: FunctionHeader {
+                is_const: false,
+                is_unsafe: false,
+                is_async: false,
+                abi: Abi::Rust,
+            },
+            has_body: true,
+            default_unstable: None,
+        };
+
+        let boundary = Boundary::classify(&factory, &index, &paths);
+        assert!(!boundary.declared_async);
+        assert!(boundary.awaits_completion());
+        assert!(matches!(boundary.awaitable, Some(Awaitable::Opaque(found)) if *found == output));
+        assert_eq!(
+            boundary.awaitable.unwrap().interface_gap(),
+            "opaque Rust Future return has no lossless interface representation",
+        );
+
+        paths.get_mut(&future_trait).unwrap().path[0] = "application".into();
+        assert!(!Boundary::classify(&factory, &index, &paths).awaits_completion());
+    }
+}

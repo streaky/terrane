@@ -4,5 +4,8 @@
   ],
   "contract": "same_generic borrows two values of one inferred T, both through the same AsRef<str> obligation; observing borrowed text allocation identity must not be replaced by owned conversion or two independent generic instantiations.",
   "model": "unrepresented",
-  "gap": "The IR cannot record the native AsRef<str> obligation while preserving both argument loans and their common generic selection."
+  "gap": "The IR cannot record the native AsRef<str> obligation while preserving both argument loans and their common generic selection.",
+  "omissions": {
+    "same_generic": "Rust type `AsRef` has no projected declaration"
+  }
 }

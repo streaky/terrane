@@ -1,10 +1,11 @@
 pub(super) use terrane_ir_interop::bounds::anonymous_argument as impl_trait_bounds;
+use terrane_ir_interop::traits::declared_impls_of;
 use terrane_ir_interop::variants::{Scalar, boundary_conversions};
 
 use super::enum_payload::projected_extraction;
 use super::{
-    HashMap, Id, Impl, Item, ItemEnum, ItemSummary, ProjectedBoundaryCapabilities,
-    ProjectedEnumPayloadConversion, Receiver, RustdocPath, Type,
+    HashMap, Id, Item, ItemSummary, ProjectedBoundaryCapabilities, ProjectedEnumPayloadConversion,
+    Receiver, RustdocPath, Type,
 };
 pub(super) fn descriptive_rust_identity(identity: &str) -> String {
     let mut words = identity
@@ -58,22 +59,9 @@ pub(super) fn implements_trait(
     paths: &HashMap<Id, ItemSummary>,
     expected: &str,
 ) -> bool {
-    impls.iter().any(|id| {
-        let Some(Item {
-            inner:
-                ItemEnum::Impl(Impl {
-                    trait_: Some(trait_),
-                    ..
-                }),
-            ..
-        }) = index.get(id)
-        else {
-            return false;
-        };
-        paths
-            .get(&trait_.id)
-            .is_some_and(|summary| summary.path.join("::") == expected)
-    })
+    declared_impls_of(impls, index, paths, expected)
+        .next()
+        .is_some()
 }
 
 pub(super) use terrane_ir_interop::protocols::normalize_shared_owner_path;

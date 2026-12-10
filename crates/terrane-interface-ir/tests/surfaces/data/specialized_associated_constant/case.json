@@ -4,5 +4,9 @@
   ],
   "contract": "DefaultOwner::CODE reads a native u32 constant on the default application DefaultOwner<String>; the declaration must not make CODE available on arbitrary applications.",
   "model": "unrepresented",
-  "gap": "The model lacks a constant value member and the default/specialized owner selection that controls where the member exists."
+  "gap": "The model lacks a constant value member and the default/specialized owner selection that controls where the member exists.",
+  "omissions": {
+    "DefaultOwner": "default or synthetic Rust generic `T`",
+    "DefaultOwner::CODE": "unsupported public associated Rust constant `<DefaultOwner<String>>::CODE` of native type `u32`"
+  }
 }

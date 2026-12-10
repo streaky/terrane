@@ -138,36 +138,27 @@ fn weak_capabilities(rust_path: &str) -> Option<bool> {
     let syn::Type::Path(path) = syn::parse_str::<syn::Type>(rust_path).ok()? else {
         return None;
     };
-    let owner = &path.path;
-    if owner.segments.len() != 3
-        || !(owner.segments[0].ident == "std" || owner.segments[0].ident == "alloc")
-        || owner.segments[1].ident != "sync"
-        || owner.segments[2].ident != "Weak"
-    {
-        return None;
-    }
-    let syn::PathArguments::AngleBracketed(arguments) = &owner.segments[2].arguments else {
+    let syn::PathArguments::AngleBracketed(arguments) = &path.path.segments.last()?.arguments
+    else {
         return None;
     };
     let syn::GenericArgument::Type(syn::Type::TraitObject(dynamic)) = arguments.args.first()?
     else {
         return None;
     };
-    let has_marker = |marker: &str| {
+    Some(terrane_ir_interop::protocols::weak_is_thread_safe(|path| {
         dynamic.bounds.iter().any(|bound| {
             let syn::TypeParamBound::Trait(bound) = bound else {
                 return false;
             };
             let segments = &bound.path.segments;
-            segments.len() == 3
-                && (segments[0].ident == "std" || segments[0].ident == "core")
-                && segments[1].ident == "marker"
-                && segments[2].ident == marker
+            segments.len() == path.len()
+                && segments
+                    .iter()
+                    .zip(path)
+                    .all(|(segment, name)| segment.ident == name)
         })
-    };
-    Some(terrane_ir_interop::protocols::weak_is_thread_safe(
-        has_marker,
-    ))
+    }))
 }
 
 pub(super) fn result_retains_view(ty: &ProjectedType) -> bool {

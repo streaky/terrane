@@ -4,5 +4,13 @@
   ],
   "contract": "filename consumes options into Self and selects a Path-compatible argument. The ConnectOptions trait provides the shared connection method as a Send future tied to that options borrow; the trait’s associated Connection identifies the owned success result.",
   "model": "unrepresented",
-  "gap": "The native Path conversion bound, lifetime on the trait-returned opaque Send future, and concrete equation for its associated Connection output are not expressible together."
+  "gap": "The native Path conversion bound, lifetime on the trait-returned opaque Send future, and concrete equation for its associated Connection output are not expressible together.",
+  "omissions": {
+    "Options::filename": "synthetic Rust generic `impl AsRef<Path>`",
+    "ConnectOptions::connect": "opaque Rust Future return has no lossless interface representation",
+    "Connection::filename": "Rust type `Path` has no projected declaration"
+  },
+  "partial_declarations": {
+    "ConnectOptions::Connection": ["associated type equation `Options::Connection = Connection` is not represented"]
+  }
 }

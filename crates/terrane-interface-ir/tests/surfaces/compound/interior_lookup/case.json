@@ -4,5 +4,8 @@
   ],
   "contract": "Extensions.get selects T: Any + Send + Sync and lends Option<&T> to its receiver; a caller can inspect the selected Entry without cloning it or explicitly clone it while the lender is live.",
   "model": "unrepresented",
-  "gap": "The model needs the generic admission predicates and the nested optional result lender without promising an owned Entry."
+  "gap": "The model needs the generic admission predicates and the nested optional result lender without promising an owned Entry.",
+  "omissions": {
+    "Extensions::get": "Rust type `Any` has no projected declaration"
+  }
 }

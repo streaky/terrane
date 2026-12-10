@@ -4,5 +4,8 @@
   ],
   "contract": "dispatch moves the distinct owned String and bool inputs to one shared invocation of a transferred, Send + Sync + static callback, and takes its owned String result.",
   "model": "unrepresented",
-  "gap": "There is no native callable bound that retains multiple positional arguments with independent native types and an owned result."
+  "gap": "There is no native callable bound that retains multiple positional arguments with independent native types and an owned result.",
+  "omissions": {
+    "dispatch": "Fn(String, bool) -> String + Send + Sync + 'static"
+  }
 }

@@ -4,5 +4,12 @@
   ],
   "contract": "Like the SQLite query in the caller, async execute and fetch_one take a by-value E instantiated as &mut Connection. Their executor, query, and argument regions must outlive the operation, and the shared database choice determines distinct fallible QueryResult and Row outputs.",
   "model": "unrepresented",
-  "gap": "The IR lacks the async operation outlives obligations, reference-owner executor impl, and associated equality selection for the separate Row and QueryResult slots."
+  "gap": "The IR lacks the async operation outlives obligations, reference-owner executor impl, and associated equality selection for the separate Row and QueryResult slots.",
+  "omissions": {
+    "Database": "supertrait `core::marker::Sized` does not resolve to a trait",
+    "Database::QueryResult": "associated type equation `Store::QueryResult = StoreResult` is not represented",
+    "Database::Row": "associated type equation `Store::Row = StoreRow` is not represented",
+    "Executor": "unrepresentable lifetime parameter `'c`",
+    "Executor::Database": "mut Connection::Database = Store` is not represented"
+  }
 }

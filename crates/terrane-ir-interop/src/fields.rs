@@ -9,6 +9,7 @@ use rustdoc_types::{
 };
 
 use crate::scalar::Primitive;
+use crate::traits::declared_impls_of;
 use crate::{
     collections::{Collection, Order, Payload, require_homogeneous_tuple},
     views::type_contains_lifetime_argument,
@@ -247,22 +248,10 @@ pub fn native_field_capabilities(
         Some(ItemEnum::Enum(owner)) => owner.impls.as_slice(),
         _ => &[],
     };
-    let implements = |expected: &str| {
-        impls.iter().any(|id| {
-            let Some(ItemEnum::Impl(implementation)) = index.get(id).map(|item| &item.inner) else {
-                return false;
-            };
-            implementation
-                .trait_
-                .as_ref()
-                .and_then(|trait_| paths.get(&trait_.id))
-                .is_some_and(|item| {
-                    item.path
-                        .iter()
-                        .map(String::as_str)
-                        .eq(expected.split("::"))
-                })
-        })
+    let implements = |expected| {
+        declared_impls_of(impls, index, paths, expected)
+            .next()
+            .is_some()
     };
     NativeFieldCapabilities {
         copyable: known_copy || implements("core::marker::Copy"),

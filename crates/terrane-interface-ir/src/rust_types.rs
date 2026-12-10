@@ -17,6 +17,7 @@ use terrane_ir_interop::loans::{
     ErasedInputLoans, Loan, Reference, ReferenceTarget, contains_reference,
 };
 use terrane_ir_interop::public_bindings::{StaticInput, require_fixed_arity};
+use terrane_ir_interop::receiver::{NativeReceiver, classify, split_self};
 use terrane_ir_interop::scalar::Primitive;
 use terrane_ir_interop::standard::{StandardOwner, TypeArguments};
 use terrane_ir_interop::traits;
@@ -24,6 +25,7 @@ use terrane_ir_interop::traits;
 use crate::{Function, Generic, Param, Receiver, Type, valid_ident};
 
 mod callbacks;
+mod result_aliases;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Native {
@@ -94,21 +96,23 @@ impl<'a> Converter<'a> {
         require_fixed_arity(&function.sig)?;
 
         let scope = Some(&function.generics);
-        let generics = self.project_generics(&function.generics, true)?;
-        let mut inputs = function.sig.inputs.as_slice();
-        let mut loans = ErasedInputLoans::default();
-        let mut receiver = if in_owner {
-            Receiver::Static
+        let inputs = function.sig.inputs.as_slice();
+        let (self_type, inputs) = if in_owner {
+            split_self(inputs)
         } else {
-            Receiver::Free
+            (None, inputs)
         };
-        if in_owner
-            && let Some(((name, ty), rest)) = inputs.split_first()
-            && name == "self"
+        if self_type.is_some()
+            && bounds::receiver_predicates(&function.generics)
+                .next()
+                .is_some()
         {
-            inputs = rest;
-            use terrane_ir_interop::receiver::{NativeReceiver, classify};
-            receiver = match classify(ty, &self.document.paths) {
+            return Err("receiver Self predicate has no interface representation".to_owned());
+        }
+        let generics = self.project_generics(&function.generics, true)?;
+        let mut loans = ErasedInputLoans::default();
+        let receiver = match self_type {
+            Some(ty) => match classify(ty, &self.document.paths) {
                 Some(NativeReceiver::Consuming) => Receiver::Consuming,
                 Some(NativeReceiver::Borrowed { lifetime, mutable }) => {
                     loans.record(Loan { lifetime, mutable }, true, scope)?;
@@ -122,8 +126,10 @@ impl<'a> Converter<'a> {
                     return Err("boxed self receiver has no interface representation".to_owned());
                 }
                 None => return Err("unsupported typed Rust receiver".to_owned()),
-            };
-        }
+            },
+            None if in_owner => Receiver::Static,
+            None => Receiver::Free,
+        };
 
         let boundary = Boundary::classify(function, &self.document.index, &self.document.paths);
         if !boundary.declared_async
@@ -170,20 +176,30 @@ impl<'a> Converter<'a> {
             });
         }
 
-        let mut output = function.sig.output.as_ref();
-        let mut throws = None;
-        if let Some(rust::Type::ResolvedPath(path)) = output
-            && self.native(path) == Some(Native::Result)
-        {
-            let (success, error) = interface_parts(path_args(path.args.as_deref())?)?;
-            output = Some(success);
-            throws = Some(self.convert(error, scope, &mut Borrows::Forbidden)?);
-        }
-        let result = match output {
-            None => None,
-            Some(ty) if is_unit(ty) => None,
-            Some(ty) => Some(self.convert_result(ty, scope, loans.lender())?),
-        };
+        let output = function.sig.output.as_ref();
+        let (result, throws) =
+            if let Some(alias) = output.and_then(|ty| self.project_result_alias(ty, scope)) {
+                let (result, error) = alias?;
+                (result, Some(error))
+            } else {
+                let (output, throws) = if let Some(rust::Type::ResolvedPath(path)) = output
+                    && self.native(path) == Some(Native::Result)
+                {
+                    let (success, error) = interface_parts(path_args(path.args.as_deref())?)?;
+                    (
+                        Some(success),
+                        Some(self.convert(error, scope, &mut Borrows::Forbidden)?),
+                    )
+                } else {
+                    (output, None)
+                };
+                let result = match output {
+                    None => None,
+                    Some(ty) if is_unit(ty) => None,
+                    Some(ty) => Some(self.convert_result(ty, scope, loans.lender())?),
+                };
+                (result, throws)
+            };
         Ok(Function {
             receiver,
             generics,
@@ -340,39 +356,49 @@ impl<'a> Converter<'a> {
             let (call_trait, invocation) = dynamic
                 .traits
                 .iter()
-                .find_map(|poly| Some((&poly.trait_, self.call_trait(&poly.trait_)?)))?;
+                .find_map(|poly| Some((poly, self.call_trait(&poly.trait_)?)))?;
+            if let Err(reason) = traits::require_owned_object_lifetime(dynamic) {
+                return Some(format!("Rust trait object cannot be represented: {reason}"));
+            }
             if !carrier.permits(invocation) {
                 return Some(format!(
                     "Rust `Arc<dyn {}>` callback requires an exclusive owning carrier",
                     invocation.trait_name()
                 ));
             }
-            let has_marker = |name| {
-                dynamic.traits.iter().any(|poly| {
-                    self.native_summary(&poly.trait_).is_some_and(|summary| {
-                        summary.kind == ItemKind::Trait
-                            && callback::is_marker_trait(
-                                summary.path.iter().map(String::as_str),
-                                name,
-                            )
-                    })
-                })
-            };
-            let send = if has_marker("Send") { " + Send" } else { "" };
-            let sync = if has_marker("Sync") { " + Sync" } else { "" };
+            let capture = callback::object_capture(dynamic, &self.document.index, |path| {
+                self.capture_marker(path)
+            });
+            let send = if capture.send { " + Send" } else { "" };
+            let sync = if capture.sync { " + Sync" } else { "" };
             let optional = if optional { "optional " } else { "" };
-            let loans = if callback::signature(call_trait)
-                .is_some_and(|(inputs, _)| inputs.iter().any(callback::is_direct_borrow))
-            {
-                " with borrowed invocation inputs"
-            } else {
-                ""
-            };
-            return Some(format!(
+            let shape = callback::CallShape::new(
+                &call_trait.trait_,
+                &call_trait.generic_params,
+                invocation,
+            );
+            let loans =
+                if shape.is_some_and(|shape| shape.borrowed_inputs(true).any(|borrow| borrow)) {
+                    " with borrowed invocation inputs"
+                } else {
+                    ""
+                };
+            let mut reason = format!(
                 "Rust {optional}`{}<dyn {}{send}{sync}>` callback carrier{loans} has no lossless interface representation",
                 carrier.name(),
                 invocation.trait_name()
-            ));
+            );
+            if let Some(shape) = shape {
+                reason.push_str(": ");
+                reason.push_str(&self.describe_call(shape, None, callback::Capture::default()));
+                if let Some(output) = shape.output
+                    && let Some(rejection) = callback::owning_result_syntax_gap(output)
+                {
+                    reason.push_str("; ");
+                    reason.push_str(rejection);
+                }
+            }
+            return Some(reason);
         }
     }
 
@@ -387,12 +413,23 @@ impl<'a> Converter<'a> {
                 self.generic_rename(name).unwrap_or(name).clone(),
             )),
             rust::Type::Primitive(name) => named_primitive(name, Primitive::exact_spelling),
+            rust::Type::ResolvedPath(_)
+                if matches!(borrows, Borrows::Output(_))
+                    && terrane_ir_interop::views::LifetimeOutput::classify(ty, &self.document.paths)
+                        == terrane_ir_interop::views::LifetimeOutput::BorrowedOrOwned =>
+            {
+                Err("native Cow result can retain a loan in its borrowed arm; it has no lossless interface representation".to_owned())
+            }
             rust::Type::ResolvedPath(path) => self.resolved(path, scope, borrows),
             rust::Type::BorrowedRef { .. } => {
                 let reference = Reference::direct(ty).expect("direct reference");
                 borrows.record(reference.loan, scope)?;
                 let target = match reference.target_kind() {
-                    ReferenceTarget::Text if !reference.loan.mutable => named("string"),
+                    ReferenceTarget::Text | ReferenceTarget::Other
+                        if reference.is_shared_text_after_aliases(|path| self.plain_alias_target(path)) =>
+                    {
+                        named("string")
+                    }
                     ReferenceTarget::Bytes if !reference.loan.mutable => {
                         return Err("borrowed Rust byte ranges cannot be represented".to_owned());
                     }
@@ -478,6 +515,22 @@ impl<'a> Converter<'a> {
         let mut shape = carrier.map_or_else(String::new, |carrier| format!("{}<", carrier.name()));
         shape.push_str("dyn ");
         shape.push_str(&principal);
+        let arguments = binders::path_type_arguments(object.principal)
+            .map(|ty| native_type_label(self.document, ty))
+            .chain(
+                associated::constraints(object.principal.args.as_deref())
+                    .iter()
+                    .filter(|constraint| constraint.args.is_none())
+                    .filter_map(|constraint| {
+                        native_constraint_label(self.document, constraint).ok()
+                    }),
+            )
+            .collect::<Vec<_>>();
+        if !arguments.is_empty() {
+            shape.push('<');
+            shape.push_str(&arguments.join(", "));
+            shape.push('>');
+        }
         for auto in &object.auto_traits {
             shape.push_str(" + ");
             shape.push_str(auto.rsplit("::").next().unwrap_or(auto));
@@ -488,6 +541,32 @@ impl<'a> Converter<'a> {
         format!("Rust trait object `{shape}` has no lossless interface representation")
     }
 
+    fn borrowed_sum_gap(&self, sum: &rust::Type) -> Option<String> {
+        use terrane_ir_interop::variants::{
+            borrowed_selector_names, borrowed_slice_variants, slice_selector_element,
+        };
+        let mut variants = borrowed_slice_variants(sum, &self.document.index)?.peekable();
+        variants.peek()?;
+        let names = borrowed_selector_names(
+            variants
+                .filter(|variant| {
+                    slice_selector_element(
+                        variant.element,
+                        &self.document.index,
+                        &self.document.paths,
+                    )
+                })
+                .map(|variant| variant.name),
+        );
+        let mut reason =
+            "optional borrowed Rust enum has no lossless interface representation".to_owned();
+        if !names.is_empty() {
+            reason.push_str("; native selector candidates: ");
+            reason.push_str(&names.join(", "));
+        }
+        Some(reason)
+    }
+
     fn resolved<'r>(
         &self,
         path: &'r Path,
@@ -496,12 +575,11 @@ impl<'a> Converter<'a> {
     ) -> Result<Type, String> {
         if let [constraint, ..] = associated::constraints(path.args.as_deref())
             && constraint.args.is_none()
-            && let Some(ty) = associated::equality_type(constraint)
+            && associated::equality_type(constraint).is_some()
+            && let Ok(equality) = native_constraint_label(self.document, constraint)
         {
             return Err(format!(
-                "associated type equality `{} = {}` cannot be represented",
-                constraint.name,
-                native_type_label(self.document, ty)
+                "associated type equality `{equality}` cannot be represented"
             ));
         }
         let args = path_args(path.args.as_deref())?;
@@ -539,6 +617,9 @@ impl<'a> Converter<'a> {
                 let element = TypeArguments::Exact(args).optional_value().ok_or_else(|| {
                     format!("`{}` requires exactly one Rust type argument", path.path)
                 })?;
+                if let Some(reason) = self.borrowed_sum_gap(element) {
+                    return Err(reason);
+                }
                 let element = self.convert(element, scope, borrows)?;
                 if matches!(element, Type::Optional(_)) {
                     return Err("nested Option distinguishes two absence states that Terrane cannot express".to_owned());
@@ -551,16 +632,23 @@ impl<'a> Converter<'a> {
             _ => {}
         }
 
-        let name = self
-            .names
-            .get(&path.id)
-            .ok_or_else(|| format!("Rust type `{}` has no projected declaration", path.path))?;
+        let name = self.names.get(&path.id).ok_or_else(|| {
+            let mut reason = format!("Rust type `{}` has no projected declaration", path.path);
+            if let Some(owner) = self.native_summary(path) {
+                use std::fmt::Write as _;
+                let canonical = owner.path.join("::");
+                let canonical =
+                    terrane_ir_interop::standard::network_owner(&canonical).unwrap_or(&canonical);
+                write!(reason, " (defining owner `{canonical}`)").expect("writing cannot fail");
+            }
+            reason
+        })?;
         if args.is_empty() {
             return Ok(named(name));
         }
         let mut arguments = Vec::with_capacity(args.len());
-        for arg in args {
-            let GenericArg::Type(ty) = arg else {
+        for arg in binders::positional_types(args) {
+            let Some(ty) = arg else {
                 return Err(format!(
                     "lifetime, const, or inferred arguments of `{}` cannot be represented",
                     path.path
@@ -733,44 +821,58 @@ impl<'a> Converter<'a> {
     }
 }
 
+fn native_constraint_label(
+    document: &rust::Crate,
+    constraint: &rust::AssocItemConstraint,
+) -> Result<String, String> {
+    associated::render_constraint(
+        constraint,
+        "",
+        |ty| Ok(native_type_label(document, ty)),
+        |bound| {
+            terrane_ir_interop::bounds::render_native_bound(bound, &[], &[], |path| {
+                Ok(native_path_label(document, path))
+            })
+        },
+    )
+}
+
+pub(crate) fn native_path_label(document: &rust::Crate, path: &Path) -> String {
+    let name = document
+        .paths
+        .get(&path.id)
+        .and_then(|summary| summary.path.last())
+        .unwrap_or(&path.path);
+    let Ok(args) = path_args(path.args.as_deref()) else {
+        return name.clone();
+    };
+    if args.is_empty() {
+        return name.clone();
+    }
+    let args = args
+        .iter()
+        .map(|arg| match arg {
+            GenericArg::Type(ty) => native_type_label(document, ty),
+            GenericArg::Lifetime(lifetime) => lifetime.clone(),
+            _ => "_".to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{name}<{args}>")
+}
+
 // Diagnostic spelling only: this never admits a Rust type into the interface.
 pub(crate) fn native_type_label(document: &rust::Crate, ty: &rust::Type) -> String {
-    let path_name = |path: &Path| {
-        document
-            .paths
-            .get(&path.id)
-            .and_then(|summary| summary.path.last())
-            .unwrap_or(&path.path)
-            .clone()
-    };
     if let Some(reference) = associated::Reference::of(ty) {
         let base = native_type_label(document, reference.base);
-        return match reference.trait_ {
-            Some(trait_) => format!("<{base} as {}>::{}", path_name(trait_), reference.name),
-            None => format!("{base}::{}", reference.name),
-        };
+        let trait_path = reference
+            .trait_
+            .map(|path| native_path_label(document, path));
+        return reference.render(&base, trait_path.as_deref());
     }
     match ty {
         rust::Type::Generic(name) | rust::Type::Primitive(name) => name.clone(),
-        rust::Type::ResolvedPath(path) => {
-            let name = path_name(path);
-            let Ok(args) = path_args(path.args.as_deref()) else {
-                return name;
-            };
-            if args.is_empty() {
-                return name;
-            }
-            let args = args
-                .iter()
-                .map(|arg| match arg {
-                    GenericArg::Type(ty) => native_type_label(document, ty),
-                    GenericArg::Lifetime(lifetime) => lifetime.clone(),
-                    _ => "_".to_owned(),
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("{name}<{args}>")
-        }
+        rust::Type::ResolvedPath(path) => native_path_label(document, path),
         rust::Type::BorrowedRef {
             lifetime,
             is_mutable,
@@ -799,10 +901,15 @@ fn named_primitive(
     name: &str,
     spelling: impl FnOnce(Primitive) -> Option<&'static str>,
 ) -> Result<Type, String> {
-    Primitive::classify(name)
-        .and_then(spelling)
-        .map(named)
-        .ok_or_else(|| format!("Rust primitive `{name}` has no faithful Terrane type"))
+    let primitive = Primitive::classify(name);
+    primitive.and_then(spelling).map(named).ok_or_else(|| {
+        let provenance = if primitive == Some(Primitive::PointerInteger) {
+            "; native width depends on the target pointer size"
+        } else {
+            ""
+        };
+        format!("Rust primitive `{name}` has no faithful Terrane type{provenance}")
+    })
 }
 
 fn result_only_scalar(ty: &rust::Type) -> Option<&'static str> {

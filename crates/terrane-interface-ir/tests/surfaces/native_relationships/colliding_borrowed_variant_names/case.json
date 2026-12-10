@@ -4,5 +4,12 @@
   ],
   "contract": "PointRecords::collision returns an optional single-parameter enum whose native HttpValue, HTTPValue, and HttpValueVariant3 IDs remain distinct although every arm lends the same type of PublicPoint slice from the receiver.",
   "model": "unrepresented",
-  "gap": "The IR has no applied enum with variant identities and per-arm native slice loans, including variants with colliding projected spellings."
+  "gap": "The IR has no applied enum with variant identities and per-arm native slice loans, including variants with colliding projected spellings.",
+  "omissions": {
+    "PointChoice": "closed Rust enum with owner generics",
+    "PointChoice::HTTPValue": "cannot bind a single positional variant field to the owner generic `T`",
+    "PointChoice::HttpValue": "cannot bind a single positional variant field to the owner generic `T`",
+    "PointChoice::HttpValueVariant3": "cannot bind a single positional variant field to the owner generic `T`",
+    "PointRecords::collision": "native selector candidates: select_text_value, select_http_value, select_http_value_variant4, select_http_value_variant3"
+  }
 }

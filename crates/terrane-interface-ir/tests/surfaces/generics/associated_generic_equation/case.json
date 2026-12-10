@@ -4,5 +4,8 @@
   ],
   "contract": "For every T, the Request implementation for Echo<T> sets Response = EchoReply<T>; dispatch with Echo<String> keeps String in the response.",
   "model": "unrepresented",
-  "gap": "No generic associated binding equation from the applied receiver Echo<T> to the applied result EchoReply<T>."
+  "gap": "No generic associated binding equation from the applied receiver Echo<T> to the applied result EchoReply<T>.",
+  "partial_declarations": {
+    "Request::Response": ["associated type equation `Echo<T>::Response = EchoReply<T>` is not represented"]
+  }
 }

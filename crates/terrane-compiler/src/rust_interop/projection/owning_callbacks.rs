@@ -1,6 +1,6 @@
 //! Compose proven callable recipes with native owning trait-object carriers.
 //! The carrier owns the adapter, never the invocation's borrowed event input.
-use terrane_ir_interop::callback::{self, CaptureMarker, OwningCarrier as NativeCarrier};
+use terrane_ir_interop::callback::{self, OwningCarrier as NativeCarrier};
 
 use super::{BTreeMap, GenericBound, HashMap, Id, Item, ItemSummary, OwningCarrier, ProjectedType};
 
@@ -11,13 +11,7 @@ pub(super) fn project_owned_callback(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
 ) -> Result<Option<ProjectedType>, String> {
-    if dynamic
-        .lifetime
-        .as_deref()
-        .is_some_and(|name| !callback::is_static(name))
-    {
-        return Err("borrowed trait objects cannot cross an owning projected boundary".to_owned());
-    }
+    terrane_ir_interop::traits::require_owned_object_lifetime(dynamic)?;
     let bounds = dynamic
         .traits
         .iter()
@@ -77,26 +71,11 @@ pub(super) fn project_owned_callback(
     *retained = true;
     // A marker on the object or on the principal trait remains an independent
     // capture requirement. Blanket implementation requirements are already kept.
-    for poly in &dynamic.traits {
-        let principal = &poly.trait_;
-        let inherited = index
-            .get(&principal.id)
-            .and_then(|item| match &item.inner {
-                rustdoc_types::ItemEnum::Trait(declaration) => Some(declaration.bounds.as_slice()),
-                _ => None,
-            })
-            .unwrap_or_default();
-        match super::callable::capture_marker(principal, paths) {
-            Some(CaptureMarker::Send) => *send = true,
-            Some(CaptureMarker::Sync) => *sync = true,
-            _ => {}
-        }
-        let capture = callback::capture(inherited, |path| {
-            super::callable::capture_marker(path, paths)
-        });
-        *send |= capture.send;
-        *sync |= capture.sync;
-    }
+    let capture = callback::object_capture(dynamic, index, |path| {
+        super::callable::capture_marker(path, paths)
+    });
+    *send |= capture.send;
+    *sync |= capture.sync;
     *parameter_borrows = parameter_rust_types
         .iter()
         .map(|ty| ty.trim_start().starts_with('&'))

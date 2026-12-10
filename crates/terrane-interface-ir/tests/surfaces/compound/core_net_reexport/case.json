@@ -6,8 +6,8 @@
   "model": "unrepresented",
   "gap": "No public alias identity and no enum declaration to connect the payload with the canonical owner.",
   "omissions": {
-    "Ipv4Addr": "external Rust re-export is not projected",
-    "IpAddr": "external Rust re-export is not projected",
-    "is_loopback": "Rust type `IpAddr` has no projected declaration"
+    "Ipv4Addr": "binding for `std::net::Ipv4Addr`",
+    "IpAddr": "binding for `std::net::IpAddr`",
+    "is_loopback": "defining owner `std::net::IpAddr`"
   }
 }

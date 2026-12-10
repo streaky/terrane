@@ -4,5 +4,9 @@
   ],
   "contract": "LineBuilder::pause consumes and then returns the same LineBuilder<'_> after suspension; reusing the returned view must preserve its loan of the original prefix until finish.",
   "model": "unrepresented",
+  "omissions": {
+    "LineBuilder": "unrepresentable lifetime parameter `'a`",
+    "line": "lifetime, const, or inferred arguments of `LineBuilder` cannot be represented"
+  },
   "gap": "An ordinary consuming async method cannot convey that Self carries a lender’s region through the future and into its output."
 }

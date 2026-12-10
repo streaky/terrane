@@ -4,5 +4,12 @@
   ],
   "contract": "A synchronous terminal takes E by value but can infer E = &mut Connection from its lifetime-applied executor bound. fetch_outlives adds a shorter executor region; OwnerQuery::fetch requires the matching reference impl for every connection lifetime. By contrast, advance and observed borrow generic T directly and outlives moves T with a nonstatic region bound.",
   "model": "unrepresented",
-  "gap": "The IR cannot apply the trait to a lifetime, equate its database to the owner parameter, or express the higher-ranked reference-owner predicate and executor outlives constraints."
+  "gap": "The IR cannot apply the trait to a lifetime, equate its database to the owner parameter, or express the higher-ranked reference-owner predicate and executor outlives constraints.",
+  "omissions": {
+    "Executor": "unrepresentable lifetime parameter `'connection`",
+    "Executor::Database": "mut Connection::Database = Database` is not represented",
+    "OwnerQuery::fetch": "unsupported inherent impl constraints: unrepresentable Rust where predicate",
+    "Query::fetch": "associated type equality `Database = Database` cannot be represented",
+    "Query::fetch_outlives": "unrepresentable lifetime parameter `'connection`"
+  }
 }

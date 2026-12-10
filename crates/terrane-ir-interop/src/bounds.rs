@@ -219,6 +219,15 @@ pub fn render_parameter_bounds(
     Ok(rendered)
 }
 
+/// Keep a member's predicates on Self separate from the bounds of type
+/// parameters appearing in the predicate's trait arguments.
+pub fn receiver_predicates(
+    generics: &Generics,
+) -> impl Iterator<Item = (&[GenericParamDef], &GenericBound)> {
+    parameter_bounds("Self", &[], generics)
+        .flat_map(|(local, bounds)| bounds.iter().map(move |bound| (local, bound)))
+}
+
 /// Flat interface bounds must not erase modifiers or local quantifiers.
 ///
 /// # Errors

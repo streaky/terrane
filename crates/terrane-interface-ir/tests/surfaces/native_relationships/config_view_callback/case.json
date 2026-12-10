@@ -7,7 +7,8 @@
   "gap": "The callback bound must express FnOnce and use the surrounding function’s same lifetime for both its Config argument and View result, not quantify a fresh invocation lifetime.",
   "omissions": {
     "View": "unrepresentable lifetime parameter",
-    "query": "lifetime, const, or inferred arguments of `View`"
+    "query": "lifetime, const, or inferred arguments of `View`",
+    "render": "FnOnce(&'a Config) -> View<'a> (invocation-scoped result)"
   },
   "opaque_fields": {
     "Config": ["sql"]

@@ -4,5 +4,9 @@
   ],
   "contract": "An applied native HeaderMap exposes shared len and exclusive reserve and clear. reserve independently takes a target-width usize input, so the caller must narrow the argument appropriately before taking the mutable receiver.",
   "model": "represented",
-  "gap": "The interface uses int for native usize counts, but the converter cannot project pointer-sized input or output primitives."
+  "gap": "The interface uses int for native usize counts, but the converter cannot project pointer-sized input or output primitives.",
+  "omissions": {
+    "HeaderMap::len": "Rust primitive `usize` has no faithful Terrane type",
+    "HeaderMap::reserve": "Rust primitive `usize` has no faithful Terrane type"
+  }
 }

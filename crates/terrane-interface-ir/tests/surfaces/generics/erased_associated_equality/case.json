@@ -4,5 +4,8 @@
   ],
   "contract": "erased_total owns a dynamically dispatched Box<dyn Sequence<Item = i64>>; its erased implementation varies, but Item remains exactly i64.",
   "model": "unrepresented",
-  "gap": "No boxed trait-object type with a retained associated equality, distinct from either concrete generic dispatch or an unbound trait object."
+  "gap": "No boxed trait-object type with a retained associated equality, distinct from either concrete generic dispatch or an unbound trait object.",
+  "omissions": {
+    "erased_total": "Box<dyn erased_associated_equality::Sequence<Item = i64>>"
+  }
 }

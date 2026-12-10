@@ -4,5 +4,11 @@
   ],
   "contract": "retain_adjustable moves a concrete T: Adjustable + static into an erased AdjustableOwner, which dispatches later adjust calls against the same mutable object.",
   "model": "unrepresented",
-  "gap": "A generic bound alone cannot express capture lifetime or retention and dispatch through the returned erased owner."
+  "gap": "A generic bound alone cannot express capture lifetime or retention and dispatch through the returned erased owner.",
+  "omissions": {
+    "retain_adjustable": "nonplain Rust trait bound"
+  },
+  "partial_declarations": {
+    "Adjustable": ["native trait obligation `core::marker::Send`", "native trait obligation `core::marker::Sync`"]
+  }
 }

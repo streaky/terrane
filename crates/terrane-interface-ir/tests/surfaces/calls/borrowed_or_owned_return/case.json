@@ -4,5 +4,8 @@
   ],
   "contract": "TypedRecord::metadata selects Cow::Borrowed from the receiver or Cow::Owned for independently created metadata; borrowed reads do not clone MetadataText.",
   "model": "unrepresented",
-  "gap": "The artifact lacks a native ownership sum with one receiver-lent arm and one independently owned arm."
+  "gap": "The artifact lacks a native ownership sum with one receiver-lent arm and one independently owned arm.",
+  "omissions": {
+    "TypedRecord::metadata": "native Cow result can retain a loan in its borrowed arm"
+  }
 }

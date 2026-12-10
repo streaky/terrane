@@ -1,10 +1,15 @@
 //! Rust callback crossing rules, independent of source and interface types.
+use std::collections::HashMap;
+use std::hash::BuildHasher;
+
 use rustdoc_types::{
-    GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind, Generics, Path, Type,
+    DynTrait, GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind, Generics, Id, Impl,
+    Item, ItemEnum, Path, Trait, Type, WherePredicate,
 };
 
 use crate::binders::{self, TypeParameter};
 use crate::futures::FutureBound;
+use crate::loans::contains_reference;
 use crate::views::type_contains_lifetime_argument;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,6 +116,15 @@ impl Capture {
     }
 }
 
+/// A written loan cannot be represented as an owned callback result. Absence
+/// of a written loan does not prove ownership after alias or type substitution.
+#[must_use]
+pub fn owning_result_syntax_gap(ty: &Type) -> Option<&'static str> {
+    (contains_reference(ty) || type_contains_lifetime_argument(ty)).then_some(
+        "owning callbacks require owned results; borrowed results need an invocation-bound result adapter",
+    )
+}
+
 /// Bounds on the callable environment are independent of its invocation and
 /// of any returned future. A declaration-local outlives bound retains captures.
 #[must_use]
@@ -134,6 +148,32 @@ pub fn capture<'a>(
         }
     }
     capture
+}
+
+/// Auto traits written on a stored callback object or inherited directly from
+/// a principal are requirements on the stored adapter, not its invocation.
+#[must_use]
+pub fn object_capture(
+    object: &DynTrait,
+    index: &HashMap<Id, Item, impl BuildHasher>,
+    resolve: impl Fn(&Path) -> Option<CaptureMarker>,
+) -> Capture {
+    let mut result = Capture::default();
+    for poly in &object.traits {
+        let principal = &poly.trait_;
+        match resolve(principal) {
+            Some(CaptureMarker::Send) => result.send = true,
+            Some(CaptureMarker::Sync) => result.sync = true,
+            _ => {}
+        }
+        if let Some(ItemEnum::Trait(declaration)) = index.get(&principal.id).map(|item| &item.inner)
+        {
+            let inherited = capture(&declaration.bounds, &resolve);
+            result.send |= inherited.send;
+            result.sync |= inherited.sync;
+        }
+    }
+    result
 }
 
 #[derive(Clone, Copy)]
@@ -288,6 +328,101 @@ pub fn blanket_shape<'a>(
     CallShape::new(path, binders, invocation)
 }
 
+/// An impl with a generic self binder, before resolving its call trait. The
+/// impl's applied trait head is a declaration, not a selected recipe.
+pub struct Blanket<'a> {
+    implementation: &'a Impl,
+    self_parameter: TypeParameter<'a>,
+}
+
+impl<'a> Blanket<'a> {
+    #[must_use]
+    pub fn of(implementation: &'a Impl) -> Option<Self> {
+        let Type::Generic(name) = &implementation.for_ else {
+            return None;
+        };
+        implementation.trait_.as_ref()?;
+        let self_parameter =
+            binders::type_parameters(&implementation.generics).find(|param| param.name == name)?;
+        Some(Self {
+            implementation,
+            self_parameter,
+        })
+    }
+
+    pub fn bounds(&self) -> impl Iterator<Item = &'a GenericBound> {
+        self.bound_groups().flat_map(|(_, bounds)| bounds)
+    }
+
+    #[must_use]
+    pub fn has_call_trait(&self, resolve: impl Fn(&Path) -> Option<Invocation>) -> bool {
+        first_bound_in(self.bounds(), resolve).is_some()
+    }
+
+    fn bound_groups(&self) -> impl Iterator<Item = (&'a [GenericParamDef], &'a [GenericBound])> {
+        binders::parameter_bounds(
+            self.self_parameter.name,
+            self.self_parameter.bounds,
+            &self.implementation.generics,
+        )
+    }
+
+    /// The owning adapter can synthesize the call trait and these capture
+    /// requirements, but cannot forward arbitrary additional obligations.
+    #[must_use]
+    pub fn supports_owning(
+        &self,
+        invocation: impl Fn(&Path) -> Option<Invocation>,
+        marker: impl Fn(&Path) -> bool,
+    ) -> bool {
+        let name = self.self_parameter.name;
+        let generics = &self.implementation.generics;
+        self.bound_groups().all(|(local, bounds)| {
+            local.is_empty()
+                && bounds.iter().all(|bound| match bound {
+                    GenericBound::TraitBound { trait_, .. } => {
+                        invocation(trait_).is_some() || marker(trait_)
+                    }
+                    GenericBound::Outlives(lifetime) => lifetime == "'static",
+                    GenericBound::Use(_) => false,
+                })
+        }) && generics.params.iter().all(|parameter| {
+            parameter.name == name
+                || match &parameter.kind {
+                    GenericParamDefKind::Type { bounds, .. } => bounds.is_empty(),
+                    GenericParamDefKind::Lifetime { outlives } => outlives.is_empty(),
+                    GenericParamDefKind::Const { .. } => false,
+                }
+        }) && generics.where_predicates.iter().all(|predicate| {
+            matches!(predicate, WherePredicate::BoundPredicate { type_: Type::Generic(subject), .. }
+                if subject == name)
+        })
+    }
+}
+
+/// Owning callable adaptation supplies one required method, with no
+/// declaration-level supertraits except the two supported auto traits.
+#[must_use]
+pub fn supported_trait_shape(
+    declaration: &Trait,
+    index: &HashMap<Id, Item, impl BuildHasher>,
+    resolve: impl Fn(&Path) -> Option<CaptureMarker>,
+) -> bool {
+    !declaration.is_auto
+        && declaration.bounds.iter().all(|bound| {
+            crate::bounds::trait_bound(bound).is_some_and(|(trait_, parameters)| {
+                parameters.is_empty()
+                    && matches!(
+                        resolve(trait_),
+                        Some(CaptureMarker::Send | CaptureMarker::Sync)
+                    )
+            })
+        })
+        && matches!(declaration.items.as_slice(), [id]
+            if matches!(index.get(id).map(|item| &item.inner),
+                Some(ItemEnum::Function(function)) if !function.has_body))
+}
+
 /// Capture markers are recognized by their native identity, independently of
 /// the invocation mode and ownership of the callable.
 #[must_use]
@@ -383,5 +518,43 @@ mod tests {
         ] {
             assert_eq!(OwningCarrier::from_path(path.split("::")), None);
         }
+    }
+
+    #[test]
+    fn stored_object_lifetime_is_not_an_input_loan() {
+        let object = DynTrait {
+            traits: vec![rustdoc_types::PolyTrait {
+                trait_: Path {
+                    path: "FnMut".to_owned(),
+                    id: Id(1),
+                    args: Some(Box::new(GenericArgs::Parenthesized {
+                        inputs: vec![Type::BorrowedRef {
+                            lifetime: Some("'call".to_owned()),
+                            is_mutable: true,
+                            type_: Box::new(Type::Primitive("i64".to_owned())),
+                        }],
+                        output: None,
+                    })),
+                },
+                generic_params: Vec::new(),
+            }],
+            lifetime: None,
+        };
+        let bound = &object.traits[0];
+        let shape = CallShape::new(&bound.trait_, &bound.generic_params, Invocation::Mutable)
+            .expect("parenthesized callable");
+        assert_eq!(shape.borrowed_inputs(true).collect::<Vec<_>>(), [true]);
+        assert_eq!(
+            crate::traits::require_owned_object_lifetime(&object),
+            Ok(())
+        );
+        let nonstatic = DynTrait {
+            lifetime: Some("'env".to_owned()),
+            ..object
+        };
+        assert_eq!(
+            crate::traits::require_owned_object_lifetime(&nonstatic).unwrap_err(),
+            "borrowed trait objects cannot cross an owning projected boundary"
+        );
     }
 }

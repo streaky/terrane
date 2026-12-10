@@ -4,5 +4,9 @@
   ],
   "contract": "query borrows a native str argument into an owned View handle; when the argument is a field, the lender is that field, not a sibling field or a detached owned copy.",
   "model": "unrepresented",
+  "omissions": {
+    "View": "unrepresentable lifetime parameter `'a`",
+    "query": "lifetime, const, or inferred arguments of `View` cannot be represented"
+  },
   "gap": "Returning an opaque View cannot express that its lifetime is applied from the str argument even though the return itself is not a ref."
 }

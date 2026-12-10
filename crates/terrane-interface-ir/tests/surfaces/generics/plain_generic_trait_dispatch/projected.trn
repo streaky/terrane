@@ -1,0 +1,8 @@
+namespace surface
+
+public interface Renderable
+    public function render string; label string
+
+public class Widget
+
+public function render_many of (T implements Renderable) uint64; values list of T

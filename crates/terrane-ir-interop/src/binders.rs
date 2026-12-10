@@ -140,16 +140,59 @@ pub fn bind_application<'a, D, V, E>(
     Ok(bindings)
 }
 
+/// Fill the defaulted suffix of a nominal application. A missing required
+/// slot ends the prefix; selecting that slot is not part of declaration
+/// projection. Defaults see explicit and previously defaulted owner slots.
+///
+/// # Errors
+/// Returns the producer's error if a default cannot be projected.
+pub fn extend_application_defaults<V: Clone, E>(
+    declaration: &Generics,
+    arguments: &mut Vec<V>,
+    outer: &BTreeMap<String, V>,
+    mut project: impl FnMut(&Type, &BTreeMap<String, V>) -> Result<V, E>,
+) -> Result<(), E> {
+    let slots = type_parameters(declaration);
+    let mut defaults = type_parameters(declaration)
+        .skip(arguments.len())
+        .map_while(|parameter| Some((parameter.name, parameter.default?)))
+        .peekable();
+    if defaults.peek().is_none() {
+        return Ok(());
+    }
+    let mut selected = outer.clone();
+    selected.extend(
+        slots
+            .zip(arguments.iter())
+            .map(|(slot, argument)| (slot.name.to_owned(), argument.clone())),
+    );
+    while let Some((name, default)) = defaults.next() {
+        let argument = project(default, &selected)?;
+        if defaults.peek().is_some() {
+            selected.insert(name.to_owned(), argument.clone());
+        }
+        arguments.push(argument);
+    }
+    Ok(())
+}
+
+/// Read the type in each positional argument without confusing a lifetime,
+/// const, or inferred argument with a type. A lifetime-aware consumer can
+/// select the type entries; a type-only format must reject missing entries.
+pub fn positional_types(args: &[GenericArg]) -> impl ExactSizeIterator<Item = Option<&Type>> {
+    args.iter().map(|argument| match argument {
+        GenericArg::Type(ty) => Some(ty),
+        _ => None,
+    })
+}
+
 /// Read only the type slots of a Rustdoc application, preserving their order.
 pub fn path_type_arguments(path: &Path) -> impl Iterator<Item = &Type> {
     let args = match path.args.as_deref() {
         Some(GenericArgs::AngleBracketed { args, .. }) => args.as_slice(),
         _ => &[],
     };
-    args.iter().filter_map(|argument| match argument {
-        GenericArg::Type(ty) => Some(ty),
-        _ => None,
-    })
+    positional_types(args).flatten()
 }
 
 /// Relate an impl binder to an owner slot by position, not by matching their
@@ -380,6 +423,42 @@ mod tests {
                 BTreeMap::from([("T".into(), expected), ("U".into(), expected)])
             );
         }
+    }
+
+    #[test]
+    fn nominal_defaults_keep_applied_slots_in_order() {
+        let ty = |name: &str, default| GenericParamDef {
+            name: name.into(),
+            kind: GenericParamDefKind::Type {
+                bounds: Vec::new(),
+                default,
+                is_synthetic: false,
+            },
+        };
+        let declaration = Generics {
+            params: vec![
+                ty("T", None),
+                ty("U", Some(Type::Generic("T".into()))),
+                ty("V", Some(Type::Generic("U".into()))),
+            ],
+            where_predicates: Vec::new(),
+        };
+        let project = |default: &Type, selected: &BTreeMap<String, &'static str>| match default {
+            Type::Generic(name) => selected.get(name).copied().ok_or("unbound default"),
+            _ => Err("expected a dependent default"),
+        };
+        let outer = BTreeMap::from([("T".into(), "outer")]);
+        let mut explicit = vec!["u8", "bool"];
+        extend_application_defaults(&declaration, &mut explicit, &outer, project).unwrap();
+        assert_eq!(explicit, ["u8", "bool", "bool"]);
+
+        let mut prefix = vec!["u8"];
+        extend_application_defaults(&declaration, &mut prefix, &outer, project).unwrap();
+        assert_eq!(prefix, ["u8", "u8", "u8"]);
+
+        let mut unsupplied = Vec::new();
+        extend_application_defaults(&declaration, &mut unsupplied, &outer, project).unwrap();
+        assert_eq!(unsupplied, Vec::<&str>::new());
     }
 
     #[test]

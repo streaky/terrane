@@ -4,5 +4,8 @@
   ],
   "contract": "child_count returns a native usize whose nonnegative count is a Terrane int; the native integer is target-sized, not unconditionally uint64.",
   "model": "represented",
-  "gap": "The caller can express the resulting int, but the Rust converter rejects the native usize primitive and cannot record its pointer-width provenance."
+  "gap": "The caller can express the resulting int, but the Rust converter rejects the native usize primitive and cannot record its pointer-width provenance.",
+  "omissions": {
+    "child_count": "Rust primitive `usize` has no faithful Terrane type; native width depends on the target pointer size"
+  }
 }

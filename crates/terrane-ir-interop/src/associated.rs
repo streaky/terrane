@@ -124,6 +124,35 @@ pub fn equality_type(constraint: &AssocItemConstraint) -> Option<&Type> {
     }
 }
 
+/// Render a native associated constraint without selecting the implementation
+/// or deciding whether the consumer can represent it.
+///
+/// # Errors
+/// Propagates a failure to render the RHS type or a bound.
+pub fn render_constraint<E>(
+    constraint: &AssocItemConstraint,
+    argument_suffix: &str,
+    render_type: impl FnOnce(&Type) -> Result<String, E>,
+    render_bound: impl FnMut(&GenericBound) -> Result<String, E>,
+) -> Result<String, E> {
+    let name = &constraint.name;
+    match &constraint.binding {
+        AssocItemConstraintKind::Equality(Term::Type(ty)) => {
+            Ok(format!("{name}{argument_suffix} = {}", render_type(ty)?))
+        }
+        AssocItemConstraintKind::Equality(Term::Constant(constant)) => {
+            Ok(format!("{name}{argument_suffix} = {}", constant.expr))
+        }
+        AssocItemConstraintKind::Constraint(bounds) => {
+            let bounds = bounds
+                .iter()
+                .map(render_bound)
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(format!("{name}{argument_suffix}: {}", bounds.join(" + ")))
+        }
+    }
+}
+
 /// Apply the compiler's one-slot binding rule, projecting the first equality
 /// before inspecting the second so the first error keeps its precedence.
 ///
@@ -174,6 +203,16 @@ impl<'a> Reference<'a> {
             trait_: trait_.as_ref(),
             has_arguments: args.is_some(),
         })
+    }
+
+    /// Keep the defining trait of a native qualified path when present.
+    #[must_use]
+    pub fn render(&self, base: &str, trait_path: Option<&str>) -> String {
+        let name = self.name;
+        match trait_path {
+            Some(trait_path) => format!("<{base} as {trait_path}>::{name}"),
+            None => format!("{base}::{name}"),
+        }
     }
 }
 

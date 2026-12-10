@@ -4,5 +4,10 @@
   ],
   "contract": "OrdinalRow::cell selects usize for I: Ordinal<Self> and can either lend a nominal View from the receiver or fail with an I/O error.",
   "model": "unrepresented",
-  "gap": "The model cannot express native-width generic selection and the lifetime application of the nominal success loan within a fallible return."
+  "gap": "The model cannot express native-width generic selection and the lifetime application of the nominal success loan within a fallible return.",
+  "omissions": {
+    "Ordinal::index": "Rust primitive `usize` has no faithful Terrane type; native width depends on the target pointer size",
+    "OrdinalRow::cell": "Rust type `std::io::Error` has no projected declaration",
+    "View": "unrepresentable lifetime parameter `'a`"
+  }
 }

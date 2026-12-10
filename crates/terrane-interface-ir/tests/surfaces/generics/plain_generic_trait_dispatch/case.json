@@ -4,5 +4,6 @@
   ],
   "contract": "render_many is admissible for Vec<Widget> because Widget implements the same Renderable trait used to constrain the vector element.",
   "model": "represented",
-  "gap": "The local generic bound is projected, but the Widget implementation relation is omitted."
+  "gap": "The local generic bound is projected, but the Widget implementation relation is omitted.",
+  "partial_declarations": {"Widget": ["trait implementation Renderable is not represented"]}
 }

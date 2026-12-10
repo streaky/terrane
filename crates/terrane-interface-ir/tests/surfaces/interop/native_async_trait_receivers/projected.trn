@@ -1,0 +1,6 @@
+namespace surface
+
+public interface AsyncEntry
+    public consuming async function consuming int64;
+    public mutable async function mutable int64;
+    public async function shared int64;

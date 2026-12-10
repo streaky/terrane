@@ -1,0 +1,6 @@
+namespace surface
+
+public interface Handler
+    public function handle bool; value int64
+
+public function use_handler of (H implements Handler) bool; handler H

@@ -32,6 +32,42 @@ impl LifetimeInput {
     }
 }
 
+/// A nominal result with an applied lifetime is retained as a scoped owner,
+/// not converted to an ordinary value. Native `Cow` is such a result even when
+/// some runtime values occupy its independently owned arm.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LifetimeOutput {
+    Ordinary,
+    ScopedOwner,
+    BorrowedOrOwned,
+}
+
+impl LifetimeOutput {
+    #[must_use]
+    pub fn classify(ty: &Type, paths: &HashMap<Id, ItemSummary, impl BuildHasher>) -> Self {
+        if !type_contains_lifetime_argument(ty) {
+            return Self::Ordinary;
+        }
+        if let Type::ResolvedPath(path) = ty
+            && paths.get(&path.id).is_some_and(|summary| {
+                let mut segments = summary.path.iter().map(String::as_str);
+                summary.kind == rustdoc_types::ItemKind::Enum
+                    && matches!(segments.next(), Some("alloc" | "std"))
+                    && segments.eq(["borrow", "Cow"])
+            })
+        {
+            Self::BorrowedOrOwned
+        } else {
+            Self::ScopedOwner
+        }
+    }
+
+    #[must_use]
+    pub fn needs_scope(self) -> bool {
+        self != Self::Ordinary
+    }
+}
+
 /// A nominal owner's lifetime slots in declaration order.
 pub fn lifetime_parameters(parameters: &[GenericParamDef]) -> impl Iterator<Item = &str> {
     parameters.iter().filter_map(|parameter| {

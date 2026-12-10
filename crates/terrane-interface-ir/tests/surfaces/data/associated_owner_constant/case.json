@@ -6,7 +6,7 @@
   "model": "unrepresented",
   "gap": "The interface has no associated constant item recording native value identity and its owner-typed value.",
   "omissions": {
-    "Value::BASE": "unsupported public associated Rust constant"
+    "Value::BASE": "unsupported public associated Rust constant `Value::BASE` of native type `Value`"
   },
   "opaque_fields": {
     "Value": ["amount"]

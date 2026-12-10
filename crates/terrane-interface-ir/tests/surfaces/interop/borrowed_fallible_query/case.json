@@ -2,5 +2,9 @@
   "evidence": ["run/rust-dependency-chain-only"],
   "contract": "lookup_scalar owns its key and borrows only the database into its query result. Consuming bind preserves that loan in its replacement query. The consuming fetch_one future still borrows the database while pending, and its typed scalar result no longer borrows it.",
   "model": "unrepresented",
+  "omissions": {
+    "ScalarLookup": "unrepresentable lifetime parameter `'q`",
+    "lookup_scalar": "lifetime, const, or inferred arguments of `ScalarLookup` cannot be represented"
+  },
   "gap": "A lifetime-bearing nominal result needs a loan from a particular factory input, propagation through a consuming Self result, and retention by a consuming terminal future without lending to its output."
 }

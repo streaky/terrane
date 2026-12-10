@@ -3,15 +3,13 @@ use terrane_ir_interop::bounds;
 pub(super) use terrane_ir_interop::bounds::trait_bound as trait_bound_name;
 use terrane_ir_interop::callback::{self, CaptureMarker, DirectResult, Invocation};
 use terrane_ir_interop::futures::future_bound;
-use terrane_ir_interop::loans::contains_reference;
-use terrane_ir_interop::views::type_contains_lifetime_argument;
 
 use super::{
-    BTreeMap, BTreeSet, Function, GenericArg, GenericArgs, GenericBound, GenericParamDef,
-    GenericParamDefKind, Generics, HashMap, Id, InvocationMode, Item, ItemEnum, ItemSummary,
-    ProjectedDestinationParameter, ProjectedDestinationResult, ProjectedType, RustdocPath, Type,
-    WherePredicate, immediate_generic_input, project_invocation_scoped_type, project_type,
-    projectable_interface_bound, render_resolved_path, render_rust_type, resolved_path_name,
+    BTreeMap, BTreeSet, Function, GenericBound, GenericParamDef, GenericParamDefKind, Generics,
+    HashMap, Id, InvocationMode, Item, ItemEnum, ItemSummary, ProjectedDestinationParameter,
+    ProjectedDestinationResult, ProjectedType, RustdocPath, Type, immediate_generic_input,
+    project_invocation_scoped_type, project_type, projectable_interface_bound,
+    render_resolved_path, render_rust_type, resolved_path_name,
 };
 fn native_invocation_mode(
     path: &RustdocPath,
@@ -106,8 +104,8 @@ fn validate_owning_result(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
 ) -> Result<(), String> {
-    if contains_reference(ty) || type_contains_lifetime_argument(ty) {
-        return Err("owning callbacks require owned results; borrowed results need an invocation-bound result adapter".to_owned());
+    if let Some(reason) = callback::owning_result_syntax_gap(ty) {
+        return Err(reason.to_owned());
     }
     match ty {
         Type::ResolvedPath(path) => {
@@ -156,17 +154,13 @@ pub(super) fn validate_owning_trait_arguments(
 ) -> Result<(), String> {
     // Source type substitution erases native references. Do not let a borrowed
     // argument (including an alias) silently become an owned callback result.
-    for principal in &dynamic.traits {
-        let Some(GenericArgs::AngleBracketed { args, .. }) = principal.trait_.args.as_deref()
-        else {
-            continue;
-        };
-        for argument in args {
-            if let GenericArg::Type(argument) = argument {
-                validate_owning_result(argument, index, paths, known)
-                    .map_err(|reason| format!("owning callback type argument: {reason}"))?;
-            }
-        }
+    for argument in dynamic
+        .traits
+        .iter()
+        .flat_map(|principal| binders::path_type_arguments(&principal.trait_))
+    {
+        validate_owning_result(argument, index, paths, known)
+            .map_err(|reason| format!("owning callback type argument: {reason}"))?;
     }
     Ok(())
 }
@@ -379,21 +373,7 @@ pub(super) fn has_supported_callable_trait_shape(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
 ) -> bool {
-    !declaration.is_auto
-        && declaration.bounds.iter().all(|bound| {
-            trait_bound_name(bound).is_some_and(|(trait_, parameters)| {
-                parameters.is_empty()
-                    && (is_builtin_marker_trait(trait_, paths, "Send")
-                        || is_builtin_marker_trait(trait_, paths, "Sync"))
-            })
-        })
-        && declaration.items.len() == 1
-        && declaration.items.first().is_some_and(|item_id| {
-            matches!(
-                index.get(item_id).map(|item| &item.inner),
-                Some(ItemEnum::Function(function)) if !function.has_body
-            )
-        })
+    callback::supported_trait_shape(declaration, index, |path| capture_marker(path, paths))
 }
 fn has_callable_blanket(
     declaration: &rustdoc_types::Trait,
@@ -408,23 +388,9 @@ fn has_callable_blanket(
         else {
             return false;
         };
-        let Type::Generic(self_name) = &implementation.for_ else {
-            return false;
-        };
-        implementation
-            .generics
-            .params
-            .iter()
-            .find(|candidate| candidate.name == *self_name)
-            .is_some_and(|self_parameter| {
-                generic_bounds_from_generics(self_parameter, &implementation.generics)
-                    .iter()
-                    .any(|candidate| {
-                        trait_bound_name(candidate).is_some_and(|(trait_, _)| {
-                            builtin_callable_mode(trait_, paths).is_some()
-                        })
-                    })
-            })
+        callback::Blanket::of(implementation).is_some_and(|blanket| {
+            blanket.has_call_trait(|path| native_invocation_mode(path, paths))
+        })
     })
 }
 pub(super) fn project_callable_adapter_generic(
@@ -523,39 +489,6 @@ pub(super) fn render_generic_bound(
         render_resolved_path(trait_, index, paths, generics)
     })
 }
-fn owning_blanket_obligations_supported(
-    implementation: &rustdoc_types::Impl,
-    self_name: &str,
-    self_bounds: &[GenericBound],
-    paths: &HashMap<Id, ItemSummary>,
-) -> bool {
-    self_bounds.iter().all(|bound| match bound {
-        GenericBound::TraitBound { trait_, .. } => {
-            builtin_callable_mode(trait_, paths).is_some()
-                || is_builtin_clone(trait_, paths)
-                || ["Send", "Sync", "Sized"]
-                    .iter()
-                    .any(|name| is_builtin_marker_trait(trait_, paths, name))
-        }
-        GenericBound::Outlives(lifetime) => lifetime == "'static",
-        GenericBound::Use(_) => false,
-    }) && implementation.generics.params.iter().all(|parameter| {
-        parameter.name == self_name
-            || match &parameter.kind {
-                GenericParamDefKind::Type { bounds, .. } => bounds.is_empty(),
-                GenericParamDefKind::Lifetime { outlives } => outlives.is_empty(),
-                GenericParamDefKind::Const { .. } => false,
-            }
-    }) && implementation
-        .generics
-        .where_predicates
-        .iter()
-        .all(|predicate| {
-            matches!(predicate, WherePredicate::BoundPredicate { type_: Type::Generic(name), .. }
-            if name == self_name)
-        })
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "callable blanket recipe selection keeps candidate unification and proof metadata together"
@@ -656,9 +589,9 @@ pub(super) fn project_callable_adapter_bounds(
             else {
                 continue;
             };
-            let Type::Generic(self_name) = &implementation.for_ else {
+            if !matches!(&implementation.for_, Type::Generic(_)) {
                 continue;
-            };
+            }
             let Some(implemented_trait) = &implementation.trait_ else {
                 continue;
             };
@@ -697,30 +630,26 @@ pub(super) fn project_callable_adapter_bounds(
                     implementation_types.insert(name.clone(), projected);
                 }
             }
-            let Some(self_parameter) = implementation
-                .generics
-                .params
-                .iter()
-                .find(|candidate| candidate.name == *self_name)
-            else {
+            let Some(blanket) = callback::Blanket::of(implementation) else {
                 continue;
             };
-            let self_bounds =
-                generic_bounds_from_generics(self_parameter, &implementation.generics);
             if owning_carrier
-                && !owning_blanket_obligations_supported(
-                    implementation,
-                    self_name,
-                    &self_bounds,
-                    paths,
+                && !blanket.supports_owning(
+                    |path| native_invocation_mode(path, paths),
+                    |path| {
+                        is_builtin_clone(path, paths)
+                            || ["Send", "Sync", "Sized"]
+                                .iter()
+                                .any(|name| is_builtin_marker_trait(path, paths, name))
+                    },
                 )
             {
                 unsupported_owning_blanket = true;
                 continue;
             }
-            let capture = callback::capture(&self_bounds, |path| capture_marker(path, paths));
+            let capture = callback::capture(blanket.bounds(), |path| capture_marker(path, paths));
             let Some(shape) = callback::blanket_shape(
-                &self_bounds,
+                blanket.bounds(),
                 |path| native_invocation_mode(path, paths),
                 capture,
             ) else {

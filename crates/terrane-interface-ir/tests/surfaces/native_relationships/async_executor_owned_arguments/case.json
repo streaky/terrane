@@ -4,5 +4,13 @@
   ],
   "contract": "query_with owns SqlToken and A, admits A through IntoArguments for the selected store and lifetime, and retains A through persistent(self). Async execute takes E = &mut Connection by value and resolves directly to DB::QueryResult without a Result wrapper.",
   "model": "unrepresented",
-  "gap": "The IR cannot preserve a lifetime-applied IntoArguments obligation, an executor equality with the query owner’s database, or the executor implementation on the borrowed connection type."
+  "gap": "The IR cannot preserve a lifetime-applied IntoArguments obligation, an executor equality with the query owner’s database, or the executor implementation on the borrowed connection type.",
+  "omissions": {
+    "Executor": "associated type `Database` has unrepresentable bounds",
+    "Executor::Database": "mut Connection::Database = Store` is not represented",
+    "query_with": "lifetime, const, or inferred arguments of `IntoArguments` cannot be represented"
+  },
+  "partial_declarations": {
+    "Database::QueryResult": ["associated type equation `Store::QueryResult = StoreResult` is not represented"]
+  }
 }

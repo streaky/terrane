@@ -4,5 +4,9 @@
   ],
   "contract": "render_unsafe itself is safe. A matching closure acquires UnsafeView for every input lifetime through the actual unsafe blanket impl; the result cannot outlive that invocation.",
   "model": "unrepresented",
-  "gap": "Ordinary trait names cannot express an unsafe implementation relationship plus a higher-ranked, invocation-lent result."
+  "gap": "Ordinary trait names cannot express an unsafe implementation relationship plus a higher-ranked, invocation-lent result.",
+  "omissions": {
+    "UnsafeView": "native unsafe callable blanket for `UnsafeView<'view>` is not represented: Fn(&'view String) -> ScopedView<'view>",
+    "render_unsafe": "default or synthetic Rust generic `impl for<'view> UnsafeView<'view>`"
+  }
 }

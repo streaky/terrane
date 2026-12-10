@@ -3,6 +3,17 @@
 use rustdoc_types::{GenericArg, GenericArgs, Id, ItemSummary, Type};
 use std::collections::HashMap;
 
+/// Rustdoc lists an explicit `self` before ordinary parameters. In an
+/// associated declaration its absence means a static function, even when
+/// `Self` occurs in an ordinary parameter or the return type.
+#[must_use]
+pub fn split_self(inputs: &[(String, Type)]) -> (Option<&Type>, &[(String, Type)]) {
+    match inputs.split_first() {
+        Some(((name, ty), parameters)) if name == "self" => (Some(ty), parameters),
+        _ => (None, inputs),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NativeReceiver<'a> {
     Consuming,

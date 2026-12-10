@@ -1,6 +1,7 @@
 use super::functions::project_function_inner;
 use super::*;
 use terrane_ir_interop::binders::{self, TypeParameter};
+use terrane_ir_interop::constants::projected_name;
 use terrane_ir_interop::fields::{
     FieldInteger, constructor_signature, record_has_lifetime, require_complete_struct_fields,
     struct_field_slots,
@@ -124,7 +125,7 @@ fn owned_field_is_directly_constructible(ty: &ProjectedType) -> bool {
 
 fn projected_field_name(rust_name: &str) -> String {
     let unescaped = rust_name.trim_end_matches('_');
-    let projected = projected_constant_name(unescaped);
+    let projected = projected_name(unescaped);
     if crate::syntax::is_keyword(unescaped) {
         format!("native-{projected}")
     } else {
@@ -369,18 +370,6 @@ pub(super) fn extern_rust_path(dependency: &RustDependency, path: &str) -> Strin
         .join("::")
 }
 
-pub(super) fn projected_constant_name(name: &str) -> String {
-    name.split('_')
-        .map(|segment| {
-            if segment.chars().all(|character| character.is_ascii_digit()) {
-                format!("n{segment}")
-            } else {
-                segment.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("-")
-}
 pub(super) fn project_rust_constant_expression(expression: &str) -> Option<String> {
     fn translate(expression: &syn::Expr) -> Option<String> {
         match expression {

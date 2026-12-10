@@ -4,5 +4,12 @@
   ],
   "contract": "Row::try_get selects T from the destination and I from the column argument. T must implement both Decode for the receiver borrow and NativeType for this row\u2019s associated Database; not every T may be requested.",
   "model": "unrepresented",
-  "gap": "A generic result node does not carry the two conjoined predicates, receiver lender, selected row database and column-index substitution."
+  "gap": "A generic result node does not carry the two conjoined predicates, receiver lender, selected row database and column-index substitution.",
+  "partial_declarations": {
+    "Row": ["selected default of `row_decode_destination::RowAccess::try_get` is not represented"]
+  },
+  "omissions": {
+    "RowAccess": "trait has a non-trait supertrait",
+    "RowAccess::Database": "associated type equation `Row::Database = Store` is not represented"
+  }
 }

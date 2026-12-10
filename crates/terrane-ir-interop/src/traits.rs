@@ -216,6 +216,59 @@ pub fn implementation_trait<'a>(
         .filter(|summary| !summary.path.is_empty())
 }
 
+/// Negative and synthesized impls can be capability evidence, but cannot
+/// contribute ordinary callable members.
+#[must_use]
+pub const fn is_explicit_impl(implementation: &Impl) -> bool {
+    !implementation.is_negative && !implementation.is_synthetic
+}
+
+/// Method declarations can attach through references or transparent aliases
+/// to a nominal Self, or start from a symbolic Self that native selection will
+/// resolve later. A non-nominal Self found via a trait argument is not an
+/// operation on that argument's owner.
+#[must_use]
+pub fn has_nominal_self(
+    implementation: &Impl,
+    index: &HashMap<Id, Item, impl BuildHasher>,
+) -> bool {
+    let mut ty = &implementation.for_;
+    loop {
+        match ty {
+            Type::BorrowedRef { type_, .. } => ty = type_,
+            Type::ResolvedPath(path) => match index.get(&path.id).map(|item| &item.inner) {
+                Some(ItemEnum::TypeAlias(alias)) => ty = &alias.type_,
+                _ => return true,
+            },
+            Type::Generic(_) | Type::QualifiedPath { .. } => return true,
+            _ => return false,
+        }
+    }
+}
+
+/// Rustdoc lists impl records by trait identity, not the leaf name or the
+/// source spelling. Observation here does not prove applicability to an
+/// owner application, and may include synthetic auto-trait evidence.
+pub fn declared_impls_of<'a>(
+    impls: &'a [Id],
+    index: &'a HashMap<Id, Item, impl BuildHasher>,
+    paths: &'a HashMap<Id, ItemSummary, impl BuildHasher>,
+    expected: &'a str,
+) -> impl Iterator<Item = &'a Impl> + 'a {
+    impls.iter().filter_map(move |id| {
+        let ItemEnum::Impl(implementation) = &index.get(id)?.inner else {
+            return None;
+        };
+        let identity = implementation_trait(implementation.trait_.as_ref()?, paths)?;
+        identity
+            .path
+            .iter()
+            .map(String::as_str)
+            .eq(expected.split("::"))
+            .then_some(implementation)
+    })
+}
+
 /// Only an explicitly defined, concrete, local trait impl may extend a
 /// nominal owner in a different document.
 #[must_use]
@@ -228,8 +281,7 @@ pub fn local_trait_for_foreign_owner<'a>(
         return None;
     };
     if item.crate_id != local_crate
-        || implementation.is_negative
-        || implementation.is_synthetic
+        || !is_explicit_impl(implementation)
         || implementation.blanket_impl.is_some()
     {
         return None;
@@ -252,6 +304,22 @@ pub struct Object<'a> {
     pub auto_traits: Vec<String>,
 }
 
+/// A stored trait object's explicit outlives bound belongs to the declared
+/// object, independently of loans made to its methods or callbacks.
+///
+/// # Errors
+/// Rejects a non-static object lifetime at an owning boundary.
+pub fn require_owned_object_lifetime(object: &DynTrait) -> Result<(), String> {
+    if object
+        .lifetime
+        .as_deref()
+        .is_some_and(|lifetime| !crate::callback::is_static(lifetime))
+    {
+        return Err("borrowed trait objects cannot cross an owning projected boundary".to_owned());
+    }
+    Ok(())
+}
+
 /// Native identity only. Producer-specific signature and exact associated
 /// binding validation follows principal selection. Callback carriers use their
 /// separate invocation policy before reaching this path.
@@ -264,13 +332,7 @@ pub fn object<'a>(
     index: &'a HashMap<Id, Item, impl BuildHasher>,
     paths: &HashMap<Id, ItemSummary, impl BuildHasher>,
 ) -> Result<Object<'a>, String> {
-    if object
-        .lifetime
-        .as_deref()
-        .is_some_and(|lifetime| !matches!(lifetime, "'static" | "static"))
-    {
-        return Err("borrowed trait objects cannot cross an owning projected boundary".to_owned());
-    }
+    require_owned_object_lifetime(object)?;
     let mut principal = None;
     let mut multiple = false;
     let mut auto_traits = Vec::new();

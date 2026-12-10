@@ -4,5 +4,10 @@
   ],
   "contract": "Each call of the reusable Fn receives a new non-Clone owned WebSocket and returns a Send future with unit output. Message::Close is a single positional Option<CloseFrame> (not a named optional field).",
   "model": "unrepresented",
-  "gap": "An unannotated generic callback type cannot express transfer of the non-Clone owner into this future, and there is no sum-payload declaration."
+  "gap": "An unannotated generic callback type cannot express transfer of the non-Clone owner into this future, and there is no sum-payload declaration.",
+  "omissions": {
+    "exercise": "Fn(WebSocket) -> Fut + Send where Fut: Future<Output = ()> + Send",
+    "Message": "interface model cannot represent a closed Rust enum",
+    "Message::Close": "interface model cannot represent an optional single positional payload"
+  }
 }

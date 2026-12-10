@@ -1,0 +1,6 @@
+namespace surface
+
+public interface Adjustable
+    public mutable function adjust int64; delta int64
+
+public function adjust_value of (T implements Adjustable) int64; value mutable ref T, delta int64

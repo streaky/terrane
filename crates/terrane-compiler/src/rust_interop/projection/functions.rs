@@ -1,12 +1,14 @@
 //! Admits projected Rust function signatures and invocation-scoped results.
+use terrane_ir_interop::bounds::{receiver_predicates, render_native_bound};
 use terrane_ir_interop::errors::{
     OPAQUE_ERROR, Placement, compiler_container, native_error_identity,
 };
 use terrane_ir_interop::futures::{Awaitable, Boundary, ConcreteFuture};
 use terrane_ir_interop::loans::{Reference, contains_reference, require_projected_result_lender};
 use terrane_ir_interop::public_bindings::require_fixed_arity;
+use terrane_ir_interop::receiver::split_self;
 use terrane_ir_interop::standard::ReturnContainer;
-use terrane_ir_interop::views::LifetimeInput;
+use terrane_ir_interop::views::{LifetimeInput, LifetimeOutput};
 
 use super::borrowed_graph::{input_loan, shared_text_reference};
 use super::expand_output_alias;
@@ -333,18 +335,26 @@ pub(super) fn project_function_inner(
             .map_err(|reason| format!("generic selection: {reason}"))?
     };
     require_projected_result_lender(&function.sig)?;
-    let mut receiver = None;
-    let mut receiver_lifetime = None;
+    let (self_type, inputs) = split_self(&function.sig.inputs);
+    let (receiver, receiver_lifetime) = if let Some(ty) = self_type {
+        let (lifetime, _) = input_loan(
+            ty,
+            Reference::direct(ty),
+            index,
+            paths,
+            &generic_types,
+            "self",
+        )?;
+        (Some(receiver_kind(ty, paths)?), lifetime)
+    } else {
+        (None, None)
+    };
     let mut parameters: Vec<ProjectedParameter> = Vec::new();
-    for (parameter_index, (name, ty)) in function.sig.inputs.iter().enumerate() {
+    for (parameter_index, (name, ty)) in inputs.iter().enumerate() {
+        let parameter_index = parameter_index + usize::from(self_type.is_some());
         let reference = Reference::direct(ty);
         let (borrow_lifetime, static_str_reference) =
             input_loan(ty, reference, index, paths, &generic_types, name)?;
-        if name == "self" {
-            receiver = Some(receiver_kind(ty, paths)?);
-            receiver_lifetime = borrow_lifetime;
-            continue;
-        }
         if reference.is_none() && contains_reference(ty) {
             return Err("nested borrowed parameter cannot cross a projected boundary".to_owned());
         }
@@ -703,11 +713,12 @@ pub(super) fn project_function_inner(
         if type_contains_borrowed_ref_after_aliases(ty, index, paths, generics)? {
             return project_borrowed_graph_type(ty, index, paths, generics);
         }
-        if allow_lifetime_output && type_contains_lifetime_argument(ty) {
+        let lifetime = LifetimeOutput::classify(ty, paths);
+        if allow_lifetime_output && lifetime.needs_scope() {
             project_invocation_scoped_type(ty, index, paths, generics)
         } else {
             let projected = project_type(ty, index, paths, generics)?;
-            if type_contains_lifetime_argument(ty) {
+            if lifetime.needs_scope() {
                 return Err(
                     "lifetime-bearing native output requires a scoped owner/lender representation"
                         .to_owned(),
@@ -931,31 +942,26 @@ pub(super) fn project_function_inner(
         }
     )
     .then_some(ChainRole::Root);
-    let receiver_bounds = if receiver.is_some() {
-        let receiver_parameter = rustdoc_types::GenericParamDef {
-            name: "Self".to_owned(),
-            kind: GenericParamDefKind::Type {
-                bounds: Vec::new(),
-                default: None,
-                is_synthetic: false,
-            },
-        };
-        render_generic_bounds(&receiver_parameter, function, index, paths, &generic_types)?
-            .into_iter()
-            .filter(|bound| {
-                generic_parameters.iter().any(|parameter| {
-                    parameter.input_selected
-                        && bound
-                            .split(|character: char| {
-                                !character.is_ascii_alphanumeric() && character != '_'
-                            })
-                            .any(|token| token == parameter.name)
-                })
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let mut receiver_bounds = Vec::new();
+    if receiver.is_some() {
+        for (local, bound) in receiver_predicates(&function.generics) {
+            let bound = render_native_bound(bound, &function.generics.params, local, |trait_| {
+                super::render_resolved_path(trait_, index, paths, &generic_types)
+            })?;
+            if generic_parameters.iter().any(|parameter| {
+                parameter.input_selected
+                    && bound
+                        .split(|character: char| {
+                            !character.is_ascii_alphanumeric() && character != '_'
+                        })
+                        .any(|token| token == parameter.name)
+            }) {
+                receiver_bounds.push(bound);
+            }
+        }
+        receiver_bounds.sort_unstable();
+        receiver_bounds.dedup();
+    }
     Ok(ProjectedFunction {
         receiver_bounds,
         operation_owner_generics: Vec::new(),

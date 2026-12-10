@@ -1,9 +1,9 @@
-use rustdoc_types::{GenericBound, Generics, ItemKind, Path, Type};
+use rustdoc_types::{GenericBound, Generics, Impl, ItemKind, Path, Trait, Type};
 use terrane_ir_interop::binders::{self, TypeParameter};
 use terrane_ir_interop::callback::{self, CallShape, Capture, CaptureMarker, DirectResult};
 use terrane_ir_interop::futures::future_bound;
 
-use super::{Converter, native_type_label};
+use super::{Converter, native_path_label, native_type_label};
 
 impl Converter<'_> {
     pub(super) fn capture_marker(&self, path: &Path) -> Option<CaptureMarker> {
@@ -36,7 +36,47 @@ impl Converter<'_> {
         Some(format!("{reason}: {shape}"))
     }
 
-    fn describe_call(
+    pub(crate) fn callable_blanket_gap(
+        &self,
+        implementation: &Impl,
+        declaration: &Trait,
+    ) -> Option<String> {
+        let blanket = callback::Blanket::of(implementation)?;
+        let trait_ = implementation.trait_.as_ref()?;
+        let invocation = |path: &Path| self.call_trait(path);
+        let shape = callback::direct_shape(&trait_.path, blanket.bounds(), invocation).ok()??;
+        let capture = self.capture(blanket.bounds());
+        let recipe = self.describe_call(shape, Some(&implementation.generics), capture);
+        let extra = if !callback::supported_trait_shape(declaration, &self.document.index, |path| {
+            self.capture_marker(path)
+        }) {
+            " (principal exceeds the owning adapter trait shape)"
+        } else if !blanket.supports_owning(invocation, |path| {
+            self.capture_marker(path).is_some()
+                || self.native_summary(path).is_some_and(|summary| {
+                    summary.kind == ItemKind::Trait
+                        && callback::is_marker_trait(
+                            summary.path.iter().map(String::as_str),
+                            "Sized",
+                        )
+                })
+        }) {
+            " (additional owning adapter obligations)"
+        } else {
+            ""
+        };
+        let head = native_path_label(self.document, trait_);
+        let safety = if declaration.is_unsafe || implementation.is_unsafe {
+            "unsafe "
+        } else {
+            ""
+        };
+        Some(format!(
+            "native {safety}callable blanket for `{head}` is not represented: {recipe}{extra}"
+        ))
+    }
+
+    pub(super) fn describe_call(
         &self,
         shape: CallShape<'_>,
         scope: Option<&Generics>,

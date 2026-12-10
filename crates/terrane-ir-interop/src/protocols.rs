@@ -236,6 +236,10 @@ pub fn admits_weak_pointee(
 /// Weak is cloneable regardless of thread markers. Either explicit marker on
 /// its own is insufficient for Send and Sync of the handle.
 #[must_use]
-pub fn weak_is_thread_safe(mut has_marker: impl FnMut(&str) -> bool) -> bool {
-    has_marker("Send") && has_marker("Sync")
+pub fn weak_is_thread_safe(mut has_marker_path: impl FnMut([&str; 3]) -> bool) -> bool {
+    ["Send", "Sync"].into_iter().all(|marker| {
+        ["core", "std"]
+            .into_iter()
+            .any(|root| has_marker_path([root, "marker", marker]))
+    })
 }

@@ -4,5 +4,11 @@
   ],
   "contract": "make_nested returns Opaque<Opaque<bool>> whose successive consuming into_value operations reveal Opaque<bool> then bool. Omitting T selects String only where Rust applies the default.",
   "model": "unrepresented",
-  "gap": "The two applied owners are representable but their shared declaration cannot express the default without losing genericity."
+  "gap": "The two applied owners are representable but their shared declaration cannot express the default without losing genericity.",
+  "omissions": {
+    "Opaque": "default or synthetic Rust generic `T`",
+    "make_flag": "references type /surface/Opaque which could not be projected",
+    "make_nested": "references type /surface/Opaque which could not be projected",
+    "make_text": "references type /surface/Opaque which could not be projected"
+  }
 }

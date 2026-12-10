@@ -2,5 +2,7 @@
   "evidence": ["run/selected-native-auto-traits"],
   "contract": "A Worker implementor containing an Opaque field must satisfy Send and Sync. Opaque with its String default has both capabilities and matches make_text's Opaque<String> result. Other applications do not automatically have both capabilities.",
   "model": "unrepresented",
-  "gap": "The model cannot carry structural native auto-trait capabilities on the selected type application through to checks on a containing implementor of a native interface."
+  "gap": "The model cannot carry structural native auto-trait capabilities on the selected type application through to checks on a containing implementor of a native interface.",
+  "omissions": {"Opaque": "default or synthetic Rust generic `T`"},
+  "partial_declarations": {"Worker": ["::Send` is not represented", "::Sync` is not represented"]}
 }

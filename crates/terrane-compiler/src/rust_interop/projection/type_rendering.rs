@@ -1,8 +1,9 @@
 use super::{
-    AssocItemConstraintKind, BTreeMap, Digest, GenericArg, GenericArgs, Generics, HashMap, Id,
-    Item, ItemEnum, ItemSummary, ProjectedType, RustdocPath, Sha256, Term, Type,
-    descriptive_rust_identity, project_dyn_interface, render_generic_bound, resolved_path_name,
+    BTreeMap, Digest, GenericArg, GenericArgs, Generics, HashMap, Id, Item, ItemEnum, ItemSummary,
+    ProjectedType, RustdocPath, Sha256, Type, descriptive_rust_identity, project_dyn_interface,
+    render_generic_bound, resolved_path_name,
 };
+use terrane_ir_interop::associated::{self, Reference};
 pub(super) fn nominal_generics(item: Option<&Item>) -> Option<&Generics> {
     match &item?.inner {
         ItemEnum::Struct(item) => Some(&item.generics),
@@ -57,6 +58,9 @@ fn render_generic_arguments(
 }
 
 pub(super) fn canonicalize_rust_path(path: &str) -> String {
+    if let Some(owner) = terrane_ir_interop::standard::network_owner(path) {
+        return owner.to_owned();
+    }
     let mut canonical = match path {
         "core::io::error::Error" | "core::io::Error" | "std::io::error::Error" => {
             "std::io::Error".to_owned()
@@ -75,12 +79,6 @@ pub(super) fn canonicalize_rust_path(path: &str) -> String {
         "core::str::traits::FromStr" | "std::str::traits::FromStr" => {
             "std::str::FromStr".to_owned()
         }
-        "core::net::socket_addr::SocketAddr" | "core::net::SocketAddr" => {
-            "std::net::SocketAddr".to_owned()
-        }
-        "core::net::ip_addr::IpAddr" | "core::net::IpAddr" => "std::net::IpAddr".to_owned(),
-        "core::net::ip_addr::Ipv4Addr" | "core::net::Ipv4Addr" => "std::net::Ipv4Addr".to_owned(),
-        "core::net::ip_addr::Ipv6Addr" | "core::net::Ipv6Addr" => "std::net::Ipv6Addr".to_owned(),
         "std::sync::poison::mutex::Mutex" => "std::sync::Mutex".to_owned(),
         "std::sync::poison::mutex::MutexGuard" => "std::sync::MutexGuard".to_owned(),
         "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock".to_owned(),
@@ -125,22 +123,12 @@ pub(super) fn render_resolved_path(
                     .map(|arguments| render_generic_arguments(arguments, index, paths, generics))
                     .transpose()?
                     .unwrap_or_default();
-                let binding = match &constraint.binding {
-                    AssocItemConstraintKind::Equality(Term::Type(ty)) => {
-                        format!(" = {}", render_rust_type(ty, index, paths, generics)?)
-                    }
-                    AssocItemConstraintKind::Equality(Term::Constant(constant)) => {
-                        format!(" = {}", constant.expr)
-                    }
-                    AssocItemConstraintKind::Constraint(bounds) => {
-                        let bounds = bounds
-                            .iter()
-                            .map(|bound| render_generic_bound(bound, &[], index, paths, generics))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        format!(": {}", bounds.join(" + "))
-                    }
-                };
-                rendered.push(format!("{}{arguments}{binding}", constraint.name));
+                rendered.push(associated::render_constraint(
+                    constraint,
+                    &arguments,
+                    |ty| render_rust_type(ty, index, paths, generics),
+                    |bound| render_generic_bound(bound, &[], index, paths, generics),
+                )?);
             }
             Ok(format!("{base}<{}>", rendered.join(", ")))
         }
@@ -219,41 +207,33 @@ pub(super) fn render_rust_type(
             Ok(projected.rust_type())
         }
         Type::ImplTrait(_) => Ok("_".to_owned()),
-        Type::QualifiedPath {
-            name,
-            args,
-            self_type,
-            ..
-        } if args.is_none()
-            && generics.contains_key("__terrane_external_associated_bounds")
-            && matches!(self_type.as_ref(), Type::Generic(self_) if self_ == "Self") =>
-        {
-            generics
-                .get(&format!("Self::{name}"))
-                .map(ProjectedType::rust_type)
-                .ok_or_else(|| format!("unresolved associated type `Self::{name}`"))
-        }
-        Type::QualifiedPath {
-            name,
-            args,
-            self_type,
-            trait_,
-        } if args.is_none()
-            && matches!(self_type.as_ref(), Type::Generic(owner) if generics.contains_key(owner)) =>
-        {
-            let Type::Generic(owner) = self_type.as_ref() else {
-                unreachable!("qualified generic owner was matched above");
+        Type::QualifiedPath { .. } => {
+            let reference = Reference::of(ty).expect("associated reference");
+            let Type::Generic(owner) = reference.base else {
+                return Err("generic argument has no stable Rust type spelling".to_owned());
             };
+            if reference.has_arguments {
+                return Err("generic argument has no stable Rust type spelling".to_owned());
+            }
+            let name = reference.name;
+            if owner == "Self" && generics.contains_key("__terrane_external_associated_bounds") {
+                return generics
+                    .get(&format!("Self::{name}"))
+                    .map(ProjectedType::rust_type)
+                    .ok_or_else(|| format!("unresolved associated type `Self::{name}`"));
+            }
+            if !generics.contains_key(owner) {
+                return Err("generic argument has no stable Rust type spelling".to_owned());
+            }
             if let Some(associated) = generics.get(&format!("{owner}::{name}")) {
                 return Ok(associated.rust_type());
             }
-            let concrete = render_rust_type(self_type, index, paths, generics)?;
-            if let Some(trait_) = trait_ {
-                let owner_trait = render_resolved_path(trait_, index, paths, generics)?;
-                Ok(format!("<{concrete} as {owner_trait}>::{name}"))
-            } else {
-                Ok(format!("{concrete}::{name}"))
-            }
+            let concrete = render_rust_type(reference.base, index, paths, generics)?;
+            let trait_path = reference
+                .trait_
+                .map(|path| render_resolved_path(path, index, paths, generics))
+                .transpose()?;
+            Ok(reference.render(&concrete, trait_path.as_deref()))
         }
         _ => Err("generic argument has no stable Rust type spelling".to_owned()),
     }

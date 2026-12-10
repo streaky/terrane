@@ -8,6 +8,8 @@ use rustdoc_types::{
     Visibility, WherePredicate,
 };
 use terrane_ir_interop::associated;
+use terrane_ir_interop::constants::{AssociatedConstant, projected_name};
+use terrane_ir_interop::traits::{has_nominal_self, is_explicit_impl};
 use terrane_ir_interop::views::{
     BorrowedIteratorItem, borrowed_iterator_items, rebind_owner_lifetime_arguments,
     type_contains_lifetime_argument,
@@ -19,9 +21,8 @@ use super::{
     ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedType, Receiver,
     RustDependency, SourceConstantCache, aliases, callable, canonicalize_rust_path, data,
     dependency_namespace, implementation_trait_path, project_function_with_generics,
-    project_rust_constant_expression, project_type, projected_constant_name, render_resolved_path,
-    render_rust_type, rewrite_rust_bound_root, rust_lifetimes, source_constant_expression,
-    type_arguments,
+    project_rust_constant_expression, project_type, render_resolved_path, render_rust_type,
+    rewrite_rust_bound_root, rust_lifetimes, source_constant_expression,
 };
 
 pub(super) type ProjectedMethods = (
@@ -802,20 +803,6 @@ pub(crate) fn instantiate_receiver_result_lifetimes(
     Ok(())
 }
 
-fn impl_has_nominal_owner<'a>(mut ty: &'a Type, index: &'a HashMap<Id, Item>) -> bool {
-    loop {
-        match ty {
-            Type::BorrowedRef { type_, .. } => ty = type_,
-            Type::ResolvedPath(path) => match index.get(&path.id).map(|item| &item.inner) {
-                Some(ItemEnum::TypeAlias(alias)) => ty = &alias.type_,
-                _ => return true,
-            },
-            Type::Generic(_) | Type::QualifiedPath { .. } => return true,
-            _ => return false,
-        }
-    }
-}
-
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -846,7 +833,7 @@ pub(super) fn project_methods(
         else {
             continue;
         };
-        if implementation.is_negative || implementation.is_synthetic {
+        if !is_explicit_impl(implementation) {
             continue;
         }
         // Rustdoc can list an impl because the nominal type is a trait argument,
@@ -855,7 +842,7 @@ pub(super) fn project_methods(
         if matches!(
             owner_generics.get("Self"),
             Some(ProjectedType::Foreign { .. })
-        ) && !impl_has_nominal_owner(&implementation.for_, index)
+        ) && !has_nominal_self(implementation, index)
         {
             let reason = format!(
                 "implementation's non-nominal Self cannot supply members of projected owner `{owner_rust_path}`"
@@ -947,41 +934,34 @@ pub(super) fn project_methods(
             let Some(name) = item.name.as_deref() else {
                 continue;
             };
-            if let ItemEnum::AssocConst { type_, value, .. } = &item.inner {
-                if !inherent {
-                    continue;
-                }
-                match project_type(type_, index, paths, &implementation_generics) {
-                    Ok(ty) => {
-                        let source_expression = value
-                            .as_deref()
-                            .filter(|value| *value != "_")
-                            .map(str::to_owned)
-                            .or_else(|| {
-                                source_constant_expression(
-                                    item,
-                                    &native_owner,
-                                    name,
-                                    source_constants,
-                                )
+            if matches!(item.inner, ItemEnum::AssocConst { .. }) {
+                if let Some(constant) = AssociatedConstant::of(implementation, item) {
+                    match project_type(constant.value_type, index, paths, &implementation_generics)
+                    {
+                        Ok(ty) => {
+                            let source_expression =
+                                constant.initializer().map(str::to_owned).or_else(|| {
+                                    source_constant_expression(
+                                        item,
+                                        &native_owner,
+                                        constant.name,
+                                        source_constants,
+                                    )
+                                });
+                            let terrane_value = source_expression
+                                .as_deref()
+                                .and_then(project_rust_constant_expression);
+                            constants.push(ProjectedConstant {
+                                name: projected_name(constant.name),
+                                rust_name: constant.name.to_owned(),
+                                rust_path: constant.native_access(&native_owner),
+                                ty,
+                                source_expression,
+                                terrane_value,
                             });
-                        let terrane_value = source_expression
-                            .as_deref()
-                            .and_then(project_rust_constant_expression);
-                        constants.push(ProjectedConstant {
-                            name: projected_constant_name(name),
-                            rust_name: name.to_owned(),
-                            rust_path: if native_owner.contains('<') {
-                                format!("<{native_owner}>::{name}")
-                            } else {
-                                format!("{native_owner}::{name}")
-                            },
-                            ty,
-                            source_expression,
-                            terrane_value,
-                        });
+                        }
+                        Err(reason) => declined.push((name.to_owned(), reason)),
                     }
-                    Err(reason) => declined.push((name.to_owned(), reason)),
                 }
                 continue;
             }
@@ -1672,21 +1652,15 @@ pub(super) fn alias_type_substitutions(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<BTreeMap<String, ProjectedType>, String> {
-    alias_type_substitutions_with_borrowed_output(ty, parameters, index, paths, generics, false)
-}
-
-fn output_alias_type_substitutions(
-    ty: &Type,
-    parameters: &[GenericParamDef],
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    generics: &BTreeMap<String, ProjectedType>,
-) -> Result<BTreeMap<String, ProjectedType>, String> {
-    alias_type_substitutions_with_borrowed_output(ty, parameters, index, paths, generics, true)
+    let path = match ty {
+        Type::ResolvedPath(path) => Some(path),
+        _ => None,
+    };
+    alias_type_substitutions_with_borrowed_output(path, parameters, index, paths, generics, false)
 }
 
 fn alias_type_substitutions_with_borrowed_output(
-    ty: &Type,
+    path: Option<&rustdoc_types::Path>,
     parameters: &[GenericParamDef],
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
@@ -1707,74 +1681,43 @@ fn alias_type_substitutions_with_borrowed_output(
             project_type(ty, index, paths, substitutions)
         }
     };
-    let arguments = type_arguments(ty);
-    let mut substitutions = generics.clone();
-    for (position, parameter) in parameters
-        .iter()
-        .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-        .enumerate()
-    {
-        let projected = if let Some(argument) = arguments.get(position) {
-            project_alias_type(argument, generics)?
-        } else if let GenericParamDefKind::Type {
-            default: Some(default),
-            ..
-        } = &parameter.kind
-        {
-            project_alias_type(default, &substitutions)?
-        } else {
-            return Err(format!(
-                "type alias parameter `{}` has no argument or default",
-                parameter.name
-            ));
-        };
-        substitutions.insert(parameter.name.clone(), projected);
-    }
-    Ok(substitutions)
+    terrane_ir_interop::public_bindings::bind_alias_application(
+        parameters,
+        path.into_iter()
+            .flat_map(terrane_ir_interop::binders::path_type_arguments),
+        generics,
+        project_alias_type,
+    )
 }
 
 pub(super) fn expand_output_alias(
-    mut output: Type,
+    output: Type,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
-    mut generics: BTreeMap<String, ProjectedType>,
+    generics: BTreeMap<String, ProjectedType>,
 ) -> Result<(Type, BTreeMap<String, ProjectedType>), String> {
-    let mut visited = BTreeSet::new();
-    loop {
-        let Type::ResolvedPath(path) = &output else {
-            return Ok((output, generics));
-        };
-        if !visited.insert(path.id) {
-            return Err("recursive Rust type alias in projected output".to_owned());
-        }
-        let Some(Item {
-            inner: ItemEnum::TypeAlias(alias),
-            ..
-        }) = index.get(&path.id)
-        else {
-            if let Some(summary) = paths.get(&path.id)
-                && summary.kind == rustdoc_types::ItemKind::TypeAlias
-                && terrane_ir_interop::standard::ReturnContainer::from_path(
-                    summary.path.iter().map(String::as_str),
-                )
-                .is_none()
-            {
-                return Err(format!(
-                    "output type alias `{}` has no available unambiguous definition in its defining Rustdoc document",
-                    summary.path.join("::")
-                ));
-            }
-            return Ok((output, generics));
-        };
-        generics = output_alias_type_substitutions(
-            &output,
-            &alias.generics.params,
-            index,
-            paths,
-            &generics,
-        )?;
-        output = alias.type_.clone();
-    }
+    let (expanded, generics) = terrane_ir_interop::public_bindings::expand_output_alias(
+        &output,
+        index,
+        paths,
+        generics,
+        |path, alias, bindings| {
+            alias_type_substitutions_with_borrowed_output(
+                Some(path),
+                &alias.generics.params,
+                index,
+                paths,
+                bindings,
+                true,
+            )
+        },
+    )?;
+    let output = if std::ptr::eq(expanded, &output) {
+        output
+    } else {
+        expanded.clone()
+    };
+    Ok((output, generics))
 }
 #[cfg(test)]
 mod tests;

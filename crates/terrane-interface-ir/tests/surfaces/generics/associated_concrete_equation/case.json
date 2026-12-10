@@ -4,5 +4,8 @@
   ],
   "contract": "Request for Alpha fixes Response = AlphaReply; generic execute called with owned Alpha returns AlphaReply rather than an abstract Response.",
   "model": "unrepresented",
-  "gap": "A slot declaration or named implements edge cannot bind Request::Response to AlphaReply for this implementation."
+  "gap": "A slot declaration or named implements edge cannot bind Request::Response to AlphaReply for this implementation.",
+  "partial_declarations": {
+    "Request::Response": ["associated type equation `Alpha::Response = AlphaReply` is not represented"]
+  }
 }

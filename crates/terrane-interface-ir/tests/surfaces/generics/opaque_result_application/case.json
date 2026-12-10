@@ -4,5 +4,10 @@
   ],
   "contract": "make returns Wrapper<impl Value<Output = u32>> with one Rust-selected hidden type; callers can pass the owner to consume or resolve its value member without naming Hidden.",
   "model": "unrepresented",
-  "gap": "No opaque result type identity and retained bound/equality inside an applied owner; a free generic T would wrongly let the caller select it."
+  "gap": "No opaque result type identity and retained bound/equality inside an applied owner; a free generic T would wrongly let the caller select it.",
+  "omissions": {
+    "Wrapper::value": "unsupported inherent impl constraints: associated type equality `Output = u32`",
+    "consume": "associated type equality `Output = u32` cannot be represented",
+    "make": "opaque Rust impl Trait cannot be represented"
+  }
 }

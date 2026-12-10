@@ -1,0 +1,4 @@
+namespace surface
+
+public class HeaderMap of (T)
+    public mutable function clear;
