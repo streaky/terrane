@@ -103,9 +103,29 @@ fn preserves_precedence_of_references_options_and_associated_projections() {
 fn rejects_semantics_the_interface_cannot_carry() {
     for (source, location, diagnostic) in [
         (
-            "function f;\n    return none",
+            "interface I\n    function f;\n        return none",
+            "line 4, column 9:",
+            "interface methods do not support source bodies",
+        ),
+        (
+            "function f;\n    first;\n  second;",
+            "line 4, column 3:",
+            "invalid function body dedent",
+        ),
+        (
+            "class C\n    function f;\n        return\n      function g;",
+            "line 5, column 7:",
+            "invalid function body dedent",
+        ),
+        (
+            "class C\n    associated type Item\n        return",
+            "line 4, column 9:",
+            "members must align",
+        ),
+        (
+            "function f;\n    return\u{2028}hidden",
             "line 3, column 5:",
-            "executable bodies",
+            "must use LF line breaks",
         ),
         ("private function f;", "line 2, column 1:", "only public"),
         (
@@ -145,6 +165,100 @@ fn rejects_semantics_the_interface_cannot_carry() {
             "{err}"
         );
     }
+}
+
+#[test]
+fn reads_opaque_bodies_after_complete_signatures() {
+    let ir = read_terrane(concat!(
+        "namespace sample\r\n",
+        "function run string; (\r\n",
+        "    value string,\r\n",
+        "        flag bool\r\n",
+        "        )\r\n",
+        "    \r\n",
+        "      \u{a0}\r\n",
+        "    if flag\r\n",
+        "        return '/* // #'\r\n",
+        "\r\n",
+        "    /* @[doc;\r\n",
+        "       still a comment */\r\n",
+        "    return value  \r\n",
+        "    \r\n",
+        "\r\n",
+        "@[doc; Next declaration]\r\n",
+        "function setup;\r\n",
+        "class Counter\r\n",
+        "\tmutable function advance int;\r\n",
+        "\t\t# increment\r\n",
+        "\t\treturn 1\r\n",
+        "\t@[doc; Peer method]\r\n",
+        "\tstatic function make;\r\n",
+        "namespace other\r\n",
+        "function existing;",
+    ))
+    .unwrap();
+
+    let declarations = &ir.namespaces["sample"].declarations;
+    let Kind::Function(run) = &declarations["run"].kind else {
+        panic!("expected a function")
+    };
+    let Kind::Function(setup) = &declarations["setup"].kind else {
+        panic!("expected a function")
+    };
+    let Kind::Class(counter) = &declarations["Counter"].kind else {
+        panic!("expected a class")
+    };
+    assert_eq!(
+        run.body.as_deref(),
+        Some(
+            "\n  \u{a0}\nif flag\n    return '/* // #'\n\n/* @[doc;\n   still a comment */\nreturn value  "
+        )
+    );
+    assert_eq!(run.params[1].name, "flag");
+    assert_eq!(
+        declarations["setup"].docs.as_deref(),
+        Some("Next declaration")
+    );
+    assert_eq!(setup.body, None);
+    assert_eq!(
+        counter.methods["advance"].function.body.as_deref(),
+        Some("# increment\nreturn 1")
+    );
+    assert_eq!(counter.methods["make"].docs.as_deref(), Some("Peer method"));
+    assert_eq!(counter.methods["make"].function.body, None);
+    assert!(ir.namespaces["other"].declarations.contains_key("existing"));
+
+    let rendered = render_terrane(&ir).unwrap();
+    assert!(rendered.contains(
+        "    public mutable function advance int;\n        # increment\n        return 1\n    @[doc; Peer method]"
+    ));
+    assert_eq!(read_terrane(&rendered).unwrap(), ir);
+}
+
+#[test]
+fn indented_body_text_is_not_parsed_as_a_declaration() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "function f;\n",
+        "    @[doc;\n",
+        "    namespace hidden\n",
+        "    function hidden;\n",
+        "function g;\n",
+    ))
+    .unwrap();
+    let declarations = &ir.namespaces["ns"].declarations;
+    let Kind::Function(f) = &declarations["f"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        f.body.as_deref(),
+        Some("@[doc;\nnamespace hidden\nfunction hidden;")
+    );
+    let rendered = render_terrane(&ir).unwrap();
+    assert!(
+        rendered.contains("\n    namespace hidden\n    function hidden;\n\npublic function g;")
+    );
+    assert_eq!(read_terrane(&rendered).unwrap(), ir);
 }
 
 #[test]

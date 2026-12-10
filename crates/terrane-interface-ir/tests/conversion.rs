@@ -111,3 +111,20 @@ fn unknown_wire_contracts_are_not_silently_accepted() {
         read_artifact(r#"{"format":"terrane-interface/1","interface":{"namespaces":{}}}"#).is_err()
     );
 }
+
+#[test]
+fn handwritten_source_bodies_survive_both_codecs() {
+    let ir = read_artifact(include_str!("fixtures/source-bodies.ir.yaml")).unwrap();
+    let text = render_terrane(&ir).unwrap();
+    assert!(text.contains("        return 40 + 2\n"), "{text}");
+    assert!(
+        text.contains("    answer int = Answer::value;\n    print; answer\n"),
+        "{text}"
+    );
+    let recovered = read_terrane(&text).unwrap();
+    assert_eq!(ir, recovered);
+    assert_eq!(
+        read_artifact(&write_artifact(&recovered).unwrap()).unwrap(),
+        ir
+    );
+}

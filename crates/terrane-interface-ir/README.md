@@ -45,8 +45,22 @@ namespaces:
 
 The reader treats scalars as text first. Only an `async` field interprets `true` or `false` as a boolean. Omit `docs` for absent documentation; `docs: ""` is present but empty and `docs: "null"` is literally the word *null*. There is no wire null. The writer quotes ambiguous text and keys and preserves documentation’s trailing newlines. The reader rejects duplicate keys, unknown contract fields, explicit tags, anchors, aliases, merge keys, and multiple documents. Consumers should compare decoded interfaces, not alternate YAML layouts.
 
+## Optional source bodies
+
+A Terrane-authored function or class method can carry a `body` string. Write ordinary Terrane source relative to the signature; `to-terrane` supplies the enclosing indentation. Omit the field for a declaration without an implementation. Rustdoc projection never invents a body.
+
+Exact IR equality includes the body string. When comparing only the public contract, call `Interface::strip_bodies()` on the comparison inputs. Interface methods remain declarations, without default implementations.
+
+```yaml
+body: |-
+  answer int = Answer::value;
+  print; answer
+```
+
+Try the [runnable YAML example](tests/fixtures/source-bodies.ir.yaml): `target/debug/terrane-interface-ir to-terrane crates/terrane-interface-ir/tests/fixtures/source-bodies.ir.yaml > /tmp/source-bodies.trn`, then `terrane run /tmp/source-bodies.trn`. Conversion only transports text; it does not parse body expressions, validate types, or execute source. Review it before running it, as with any source file.
+
 ## Boundaries
 
 - Rust input is **an already resolved crate’s Rustdoc JSON** in the workspace-supported format, not an arbitrary Cargo source tree. `from-rustdoc FILE NAMESPACE` places that surface in the specified Terrane namespace. When something cannot be represented, the CLI reports native paths and reasons on stderr. By default it fails without publishing a partial artifact. `--allow-gaps` explicitly opts into writing the representable subset. A single document cannot supply definitions for every external re-export.
-- Terrane input and output are **interface text**: namespaces, imports, documented bodyless signatures, classes and interfaces, including associated slot references such as `R.Value`. This is not a second parser for executable Terrane programs. Not every Terrane or Rust declaration is supported. Unsupported semantics should be reported rather than weakened (for example, losing which receiver a result borrows, or discarding an implementation predicate).
+- Terrane input and output describe namespaces, imports, functions, classes and interfaces, including associated slot references such as `R.Value`. Optional bodies are source strings, not a second executable-language AST. Not every Terrane or Rust declaration is supported. Unsupported semantics should be reported rather than weakened (for example, losing which receiver a result borrows, or discarding an implementation predicate).
 - Nothing in this crate establishes that a projected declaration has a valid native calling convention or implementation for a particular call. Rust implementation links, package-specific resolvers, and replacing the compiler’s projection path are separate decisions. The experiment’s test is in `tests/conversion.rs`; run `cargo test -p terrane-interface-ir`.

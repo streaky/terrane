@@ -100,7 +100,7 @@ fn owner_into(out: &mut String, kind: &str, name: &str, owner: &Owner) -> Result
     if !owner.implements.is_empty() {
         if kind != "class" {
             return Err(
-                "interface inheritance is not supported by bodyless Terrane text".to_owned(),
+                "interface inheritance is not supported by Terrane interface text".to_owned(),
             );
         }
         out.push_str(" implements ");
@@ -119,6 +119,9 @@ fn owner_into(out: &mut String, kind: &str, name: &str, owner: &Owner) -> Result
     }
     for (name, method) in &owner.methods {
         let result = (|| {
+            if kind != "class" && method.function.body.is_some() {
+                return Err("interface methods do not support source bodies".to_owned());
+            }
             docs_into(out, "    ", method.docs.as_deref())?;
             function_into(out, "    ", name, &method.function)
         })();
@@ -181,6 +184,15 @@ fn function_into(
         type_into(out, &param.ty, Binding::Union)?;
     }
     out.push('\n');
+    if let Some(body) = &function.body {
+        crate::validate_body(body)?;
+        for line in body.split('\n') {
+            out.push_str(indent);
+            out.push_str("    ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
     Ok(())
 }
 

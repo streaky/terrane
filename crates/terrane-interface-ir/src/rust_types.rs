@@ -134,6 +134,7 @@ impl<'a> Converter<'a> {
             result,
             throws,
             is_async: header.is_async,
+            body: None,
         })
     }
 

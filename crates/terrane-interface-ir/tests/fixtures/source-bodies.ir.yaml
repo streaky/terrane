@@ -1,0 +1,19 @@
+format: terrane-interface/2
+namespaces:
+  source-bodies:
+    declarations:
+      Answer:
+        kind: class
+        methods:
+          value:
+            receiver: static
+            returns: int
+            body: |-
+              # Keep the calculation as Terrane, not an expression tree.
+              return 40 + 2
+      main:
+        kind: function
+        receiver: free
+        body: |-
+          answer int = Answer::value;
+          print; answer

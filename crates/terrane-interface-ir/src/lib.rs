@@ -1,5 +1,5 @@
-//! A source-independent Terrane interface. Rust-only projection gaps are separate
-//! from the interface: a Terrane documentation reader need not interpret them.
+//! A Terrane interface with optional source bodies. Rust-only projection gaps are
+//! separate from the interface: a Terrane documentation reader need not interpret them.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +17,27 @@ pub use terrane::{read_terrane, render_terrane};
 #[serde(deny_unknown_fields)]
 pub struct Interface {
     pub namespaces: BTreeMap<String, Namespace>,
+}
+
+impl Interface {
+    /// Remove optional source bodies from all functions and methods in place.
+    ///
+    /// Call this on both interfaces before comparing their contracts. Ordinary
+    /// equality includes source bodies.
+    pub fn strip_bodies(&mut self) {
+        for namespace in self.namespaces.values_mut() {
+            for declaration in namespace.declarations.values_mut() {
+                match &mut declaration.kind {
+                    Kind::Function(function) => function.body = None,
+                    Kind::Class(owner) | Kind::Interface(owner) => {
+                        for method in owner.methods.values_mut() {
+                            method.function.body = None;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +88,11 @@ pub struct Function {
     pub result: Option<Type>,
     pub throws: Option<Type>,
     pub is_async: bool,
+    /// Source for a top-level function or class method, indented relative to its
+    /// first nonblank line. Lines are separated by LF, with no terminal LF.
+    /// `None` is signature-only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,3 +161,24 @@ pub fn read_artifact(input: &str) -> Result<Interface, String> {
 }
 
 pub(crate) use terrane::identifier as valid_ident;
+
+pub(crate) fn has_non_lf_line_breaks(text: &str) -> bool {
+    text.contains(['\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'])
+}
+
+pub(crate) fn validate_body(body: &str) -> Result<(), String> {
+    if has_non_lf_line_breaks(body) {
+        return Err("source body must use LF line breaks".into());
+    }
+    if body.ends_with('\n') {
+        return Err("source body must not end with LF".into());
+    }
+    let first = body
+        .split('\n')
+        .find(|line| !line.trim().is_empty())
+        .ok_or_else(|| "source body must not be empty or whitespace-only".to_owned())?;
+    if first.starts_with([' ', '\t']) {
+        return Err("source body's first nonblank line must be unindented".into());
+    }
+    Ok(())
+}

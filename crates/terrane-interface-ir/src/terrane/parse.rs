@@ -5,25 +5,35 @@ use crate::{
     Type,
 };
 
-use super::lex::{self, Kind as TokenKind, Location, Token};
+use super::lex::{Kind as TokenKind, Lexer, Location, Token};
 use super::{
     MAX_TYPE_DEPTH, absolute_name, declaration_name, function_name, identifier, namespace_path,
     type_name,
 };
 
 pub(super) fn parse(input: &str) -> Result<Interface, String> {
-    Parser {
-        tokens: lex::lex(input)?,
+    let mut parser = Parser {
+        lexer: Lexer::new(input),
+        tokens: Vec::new(),
         pos: 0,
         wrapped: false,
-    }
-    .interface()
+    };
+    parser.next_line()?;
+    parser.interface()
 }
 
 struct Parser<'a> {
+    lexer: Lexer<'a>,
     tokens: Vec<Token<'a>>,
     pos: usize,
     wrapped: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum FunctionScope {
+    Free,
+    Class,
+    Interface,
 }
 
 struct ParsedType {
@@ -97,26 +107,37 @@ impl<'a> Parser<'a> {
         Ok(word)
     }
 
-    fn skip_lines(&mut self) {
+    fn next_line(&mut self) -> Result<(), String> {
+        self.pos = 0;
+        self.lexer.read_line(&mut self.tokens)
+    }
+
+    fn skip_lines(&mut self) -> Result<(), String> {
         while self.newline() {
-            self.pos += 1;
+            self.next_line()?;
         }
+        Ok(())
     }
 
-    fn wrap(&mut self) {
+    fn wrap(&mut self) -> Result<(), String> {
         if self.wrapped {
-            self.skip_lines();
+            self.skip_lines()?;
         }
+        Ok(())
     }
 
-    fn end_line(&mut self, context: &str) -> Result<(), String> {
+    fn expect_end_line(&self, context: &str) -> Result<(), String> {
         if !self.newline() {
             return Err(self.at().error(format_args!(
                 "unsupported or unexpected content after {context}"
             )));
         }
-        self.pos += 1;
         Ok(())
+    }
+
+    fn end_line(&mut self, context: &str) -> Result<(), String> {
+        self.expect_end_line(context)?;
+        self.next_line()
     }
 
     fn docs(&mut self) -> Result<Option<String>, String> {
@@ -129,7 +150,7 @@ impl<'a> Parser<'a> {
         else {
             unreachable!()
         };
-        self.pos += 2; // A documentation token occupies the complete logical line.
+        self.next_line()?; // A documentation token occupies the complete logical line.
         if self.newline() || self.eof() || self.token().indent != indent {
             return Err(at.error(
                 "documentation must immediately precede a declaration at the same indentation",
@@ -144,11 +165,13 @@ impl<'a> Parser<'a> {
     fn interface(mut self) -> Result<Interface, String> {
         let mut ir = Interface::default();
         let mut namespace = None;
-        self.skip_lines();
+        self.skip_lines()?;
         while !self.eof() {
             let at = self.at();
             if !self.token().indent.is_empty() {
-                return Err(at.error("unexpected indentation: executable bodies are not supported"));
+                return Err(
+                    at.error("unexpected indentation outside a declaration or function body")
+                );
             }
             let docs = self.docs()?;
             if self.eat("namespace") {
@@ -183,7 +206,7 @@ impl<'a> Parser<'a> {
                         let (name, owner) = self.owner(false)?;
                         (name, Kind::Interface(owner))
                     } else {
-                        let (name, function) = self.function(false)?;
+                        let (name, function) = self.function(FunctionScope::Free)?;
                         (name, Kind::Function(function))
                     };
                     if scope
@@ -195,7 +218,7 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            self.skip_lines();
+            self.skip_lines()?;
         }
         Ok(ir)
     }
@@ -237,7 +260,7 @@ impl<'a> Parser<'a> {
         self.expect("import")?;
         let grouped = self.newline();
         let indent = if grouped {
-            self.skip_lines();
+            self.skip_lines()?;
             let indent = self.token().indent;
             if indent.is_empty() {
                 return Err(self.at().error("expected an indented import list"));
@@ -271,7 +294,7 @@ impl<'a> Parser<'a> {
                 return self.end_line("import list");
             }
             if grouped {
-                self.skip_lines();
+                self.skip_lines()?;
             }
         }
     }
@@ -299,12 +322,17 @@ impl<'a> Parser<'a> {
             }
         }
         self.end_line("class or interface header")?;
-        self.skip_lines();
+        self.skip_lines()?;
         let indent = self.token().indent;
+        let scope = if class {
+            FunctionScope::Class
+        } else {
+            FunctionScope::Interface
+        };
         while !self.eof() && !self.token().indent.is_empty() {
             let at = self.at();
             if self.token().indent != indent {
-                return Err(at.error("unexpected indentation: members must align and executable bodies are not supported"));
+                return Err(at.error("unexpected indentation: members must align"));
             }
             let docs = self.docs()?;
             self.visibility()?;
@@ -321,7 +349,7 @@ impl<'a> Parser<'a> {
                     return Err(at.error(format_args!("duplicate associated type `{name}`")));
                 }
             } else {
-                let (name, function) = self.function(true)?;
+                let (name, function) = self.function(scope)?;
                 if owner
                     .methods
                     .insert(name.to_owned(), Method { docs, function })
@@ -330,7 +358,7 @@ impl<'a> Parser<'a> {
                     return Err(at.error(format_args!("duplicate method `{name}`")));
                 }
             }
-            self.skip_lines();
+            self.skip_lines()?;
         }
         Ok((name, owner))
     }
@@ -364,8 +392,10 @@ impl<'a> Parser<'a> {
         Ok(generics)
     }
 
-    fn function(&mut self, member: bool) -> Result<(&'a str, Function), String> {
+    fn function(&mut self, scope: FunctionScope) -> Result<(&'a str, Function), String> {
         let at = self.at();
+        let indent = self.token().indent;
+        let member = scope != FunctionScope::Free;
         let receiver = if self.eat("static") {
             Receiver::Static
         } else if self.eat("mutable") {
@@ -382,9 +412,9 @@ impl<'a> Parser<'a> {
         }
         let is_async = self.eat("async");
         if !self.eat("function") {
-            return Err(self.at().error(
-                "expected a bodyless public function, class, interface, or selective import",
-            ));
+            return Err(self
+                .at()
+                .error("expected a public function, class, interface, or selective import"));
         }
         let name = self.name(function_name, "a function name")?;
         let generics = self.generics()?;
@@ -400,7 +430,9 @@ impl<'a> Parser<'a> {
         };
         self.expect(";")?;
         let params = self.params()?;
-        self.end_line("function signature")?;
+        self.expect_end_line("function signature")?;
+        let body = self.lexer.body(indent, scope != FunctionScope::Interface)?;
+        self.next_line()?;
         Ok((
             name,
             Function {
@@ -410,6 +442,7 @@ impl<'a> Parser<'a> {
                 result,
                 throws,
                 is_async,
+                body,
             },
         ))
     }
@@ -418,7 +451,7 @@ impl<'a> Parser<'a> {
         let mut params = Vec::new();
         let mut names = BTreeSet::new();
         self.wrapped = self.eat("(");
-        self.wrap();
+        self.wrap()?;
         if !(self.newline() || self.wrapped && self.text() == Some(")")) {
             loop {
                 let at = self.at();
@@ -444,7 +477,7 @@ impl<'a> Parser<'a> {
                 if !self.eat(",") {
                     break;
                 }
-                self.wrap();
+                self.wrap()?;
             }
         }
         if self.wrapped {
@@ -456,13 +489,13 @@ impl<'a> Parser<'a> {
 
     fn ty(&mut self, depth: usize) -> Result<ParsedType, String> {
         let left = self.prefix_type(depth)?;
-        self.wrap();
+        self.wrap()?;
         if !self.eat("|") {
             return Ok(left);
         }
         let at = self.at();
         let right = self.prefix_type(depth)?;
-        self.wrap();
+        self.wrap()?;
         if self.text() == Some("|") {
             return Err(self
                 .at()
@@ -477,7 +510,7 @@ impl<'a> Parser<'a> {
     }
 
     fn prefix_type(&mut self, depth: usize) -> Result<ParsedType, String> {
-        self.wrap();
+        self.wrap()?;
         let at = self.at();
         // Grouping also recurses but does not add depth to the IR. Keep a
         // separate stack limit for source with arbitrarily redundant grouping.
@@ -511,7 +544,7 @@ impl<'a> Parser<'a> {
                 self.name(type_name, "a supported type expression")?
                     .to_owned()
             };
-            self.wrap();
+            self.wrap()?;
             if self.eat("of") {
                 self.application(name, depth + 1)?
             } else {
@@ -521,18 +554,18 @@ impl<'a> Parser<'a> {
                 }
             }
         };
-        self.wrap();
+        self.wrap()?;
         while self.eat(".") {
             let at = self.at();
             let name = self.name(declaration_name, "an associated type name after `.`")?;
             ty = ty.wrap(at, |inner| Type::Associated(inner, name.to_owned()))?;
-            self.wrap();
+            self.wrap()?;
         }
         Ok(ty)
     }
 
     fn application(&mut self, name: String, depth: usize) -> Result<ParsedType, String> {
-        self.wrap();
+        self.wrap()?;
         let grouped = self.eat("(");
         // The source grammar also permits these legacy ungrouped binary constructors.
         let ungrouped_arity = if matches!(name.as_str(), "map" | "unordered-map" | "entry") {

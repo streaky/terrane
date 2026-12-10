@@ -1,3 +1,8 @@
+use std::{
+    iter::{Enumerate, Peekable},
+    str::Lines,
+};
+
 use super::{DOC, identifier_end};
 
 #[derive(Clone, Copy)]
@@ -94,20 +99,94 @@ fn documentation<'a>(
     Err(at.error("multiline documentation is missing its closing `]`"))
 }
 
-pub(super) fn lex(input: &str) -> Result<Vec<Token<'_>>, String> {
-    let mut tokens = Vec::new();
-    let mut lines = input.lines().enumerate();
-    let mut last_line = 0;
-    let mut comment: Option<Location> = None;
-    while let Some((index, line)) = lines.next() {
+pub(super) struct Lexer<'a> {
+    lines: Peekable<Enumerate<Lines<'a>>>,
+    last_line: usize,
+    comment: Option<Location>,
+}
+
+impl<'a> Lexer<'a> {
+    pub fn new(input: &'a str) -> Self {
+        Self {
+            lines: input.lines().enumerate().peekable(),
+            last_line: 0,
+            comment: None,
+        }
+    }
+
+    // Inspect raw lines only after the parser has consumed a complete signature.
+    // Declaration tokenization must never interpret docs or comments in a body.
+    pub fn body(&mut self, header: &str, allowed: bool) -> Result<Option<String>, String> {
+        if self.comment.is_some() {
+            return Ok(None);
+        }
+        let Some((index, first)) = self.lines.clone().find(|(_, line)| !blank(line)) else {
+            return Ok(None);
+        };
+        let base = indent(first);
+        if base == header || !base.starts_with(header) {
+            return Ok(None);
+        }
+        let at = location(index, base.len());
+        if !allowed {
+            return Err(at.error("interface methods do not support source bodies"));
+        }
+        let mut text = String::new();
+        let mut content_end = 0;
+        let mut started = false;
+        while let Some(&(index, line)) = self.lines.peek() {
+            let prefix = indent(line);
+            let blank = blank(line);
+            let stripped = line.strip_prefix(base);
+            let relative = match stripped {
+                Some(relative) => relative,
+                None if blank => line,
+                None if header.starts_with(prefix) => break,
+                None => {
+                    return Err(location(index, prefix.len()).error("invalid function body dedent"));
+                }
+            };
+            if started || stripped.is_some() {
+                if started {
+                    text.push('\n');
+                }
+                started = true;
+                text.push_str(relative);
+                // An unprefixed trailing blank line separates declarations.
+                // Keep explicitly indented whitespace only if it adds content.
+                if !blank || (stripped.is_some() && !relative.is_empty()) {
+                    content_end = text.len();
+                }
+            }
+            self.lines.next();
+            self.last_line = index + 1;
+        }
+        text.truncate(content_end);
+        crate::validate_body(&text).map_err(|error| at.error(error))?;
+        Ok(Some(text))
+    }
+
+    pub fn read_line(&mut self, tokens: &mut Vec<Token<'a>>) -> Result<(), String> {
+        tokens.clear();
+        let Some((index, line)) = self.lines.next() else {
+            if let Some(at) = self.comment {
+                return Err(at.error("unterminated block comment"));
+            }
+            tokens.push(Token {
+                kind: Kind::Eof,
+                at: location(self.last_line, 0),
+                indent: "",
+            });
+            return Ok(());
+        };
         let indent = indent(line);
         let mut offset = indent.len();
         let mut end = location(index, line.len());
-        if comment.is_none()
+        if self.comment.is_none()
             && let Some(suffix) = line[offset..].strip_prefix(DOC)
         {
             let at = location(index, offset);
-            let (text, doc_end) = documentation(suffix, indent, at, &mut lines)?;
+            let (text, doc_end) = documentation(suffix, indent, at, &mut self.lines)?;
             tokens.push(Token {
                 kind: Kind::Doc(text),
                 at,
@@ -117,10 +196,10 @@ pub(super) fn lex(input: &str) -> Result<Vec<Token<'_>>, String> {
         } else {
             while offset < line.len() {
                 let rest = &line[offset..];
-                if comment.is_some() {
+                if self.comment.is_some() {
                     let Some(close) = rest.find("*/") else { break };
                     offset += close + 2;
-                    comment = None;
+                    self.comment = None;
                     continue;
                 }
                 if rest.starts_with([' ', '\t']) {
@@ -132,7 +211,7 @@ pub(super) fn lex(input: &str) -> Result<Vec<Token<'_>>, String> {
                 }
                 let at = location(index, offset);
                 if rest.starts_with("/*") {
-                    comment = Some(at);
+                    self.comment = Some(at);
                     offset += 2;
                     continue;
                 }
@@ -159,15 +238,11 @@ pub(super) fn lex(input: &str) -> Result<Vec<Token<'_>>, String> {
             at: end,
             indent,
         });
-        last_line = end.line;
+        self.last_line = end.line;
+        Ok(())
     }
-    if let Some(at) = comment {
-        return Err(at.error("unterminated block comment"));
-    }
-    tokens.push(Token {
-        kind: Kind::Eof,
-        at: location(last_line, 0),
-        indent: "",
-    });
-    Ok(tokens)
+}
+
+fn blank(line: &str) -> bool {
+    line.trim().is_empty() && !crate::has_non_lf_line_breaks(line)
 }

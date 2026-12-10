@@ -1,6 +1,6 @@
 use crate::{
     Declaration, Function, Generic, Interface, Kind, Method, Namespace, Owner, Param, Receiver,
-    Type,
+    Type, validate_body,
 };
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,8 +34,8 @@ fn encode_namespace(namespace: &Namespace) -> Result<Value> {
 
 fn encode_declaration(declaration: &Declaration) -> Result<Value> {
     let (kind, mut fields) = match &declaration.kind {
-        Kind::Class(owner) => ("class", encode_owner(owner)?),
-        Kind::Interface(owner) => ("interface", encode_owner(owner)?),
+        Kind::Class(owner) => ("class", encode_owner(owner, false)?),
+        Kind::Interface(owner) => ("interface", encode_owner(owner, true)?),
         Kind::Function(function) => ("function", encode_function(function)?),
     };
     fields.insert("kind".into(), kind.into());
@@ -43,7 +43,7 @@ fn encode_declaration(declaration: &Declaration) -> Result<Value> {
     Ok(Value::Object(fields))
 }
 
-fn encode_owner(owner: &Owner) -> Result<Fields> {
+fn encode_owner(owner: &Owner, is_interface: bool) -> Result<Fields> {
     Ok(fields([
         ("implements", nonempty_seq(&owner.implements, encode_type)?),
         ("generics", nonempty_seq(&owner.generics, encode_generic)?),
@@ -54,12 +54,20 @@ fn encode_owner(owner: &Owner) -> Result<Fields> {
         (
             "methods",
             nonempty_map(&owner.methods, |method| {
+                validate_method_body(&method.function, is_interface)?;
                 let mut fields = encode_function(&method.function)?;
                 insert_docs(&mut fields, &method.docs);
                 Ok(Value::Object(fields))
             })?,
         ),
     ]))
+}
+
+fn validate_method_body(function: &Function, is_interface: bool) -> Result<()> {
+    if is_interface && function.body.is_some() {
+        return Err("body: interface methods do not support source bodies".into());
+    }
+    Ok(())
 }
 
 fn encode_function(function: &Function) -> Result<Fields> {
@@ -94,6 +102,14 @@ fn encode_function(function: &Function) -> Result<Fields> {
             function.throws.as_ref().map(encode_type).transpose()?,
         ),
         ("async", function.is_async.then_some(Value::Bool(true))),
+        (
+            "body",
+            function
+                .body
+                .as_deref()
+                .map(|body| at("body", validate_body(body)).map(|()| body.into()))
+                .transpose()?,
+        ),
     ]))
 }
 
@@ -216,8 +232,8 @@ fn decode_declaration(node: Value) -> Result<Declaration> {
     let kind = fields.required("kind", string)?;
     let docs = fields.optional("docs", string)?;
     let kind = match kind.as_str() {
-        "class" => Kind::Class(decode_owner(&mut fields)?),
-        "interface" => Kind::Interface(decode_owner(&mut fields)?),
+        "class" => Kind::Class(decode_owner(&mut fields, false)?),
+        "interface" => Kind::Interface(decode_owner(&mut fields, true)?),
         "function" => Kind::Function(decode_function(&mut fields)?),
         _ => {
             return Err(format!(
@@ -228,7 +244,7 @@ fn decode_declaration(node: Value) -> Result<Declaration> {
     fields.finish(Declaration { docs, kind })
 }
 
-fn decode_owner(fields: &mut Object) -> Result<Owner> {
+fn decode_owner(fields: &mut Object, is_interface: bool) -> Result<Owner> {
     Ok(Owner {
         implements: fields.default("implements", |node| decode_seq(node, decode_type))?,
         generics: fields.default("generics", |node| decode_seq(node, decode_generic))?,
@@ -238,6 +254,7 @@ fn decode_owner(fields: &mut Object) -> Result<Owner> {
                 let mut fields = Object::new(node)?;
                 let docs = fields.optional("docs", string)?;
                 let function = decode_function(&mut fields)?;
+                validate_method_body(&function, is_interface)?;
                 fields.finish(Method { docs, function })
             })
         })?,
@@ -282,6 +299,14 @@ fn decode_function(fields: &mut Object) -> Result<Function> {
             "true" => Ok(true),
             "false" => Ok(false),
             value => Err(format!("expected true or false, got {value:?}")),
+        })?,
+        body: fields.optional("body", |node| {
+            let mut body = string(node)?;
+            if body.ends_with('\n') {
+                body.pop();
+            }
+            validate_body(&body)?;
+            Ok(body)
         })?,
     })
 }
@@ -420,4 +445,117 @@ fn decode_seq<T>(node: Value, decode: impl Fn(Value) -> Result<T>) -> Result<Vec
         .enumerate()
         .map(|(i, node)| at(i, decode(node)))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{read_artifact, write_artifact, yaml_parse};
+
+    #[test]
+    fn exact_equality_includes_bodies_but_contract_comparison_does_not() {
+        let source = r"
+format: terrane-interface/2
+namespaces:
+  example:
+    declarations:
+      pick:
+        kind: function
+        receiver: free
+        body: return 1
+      Owner:
+        kind: class
+        methods:
+          pick:
+            receiver: shared
+            body: return 1
+";
+        let mut left = read_artifact(source).unwrap();
+        let mut right = read_artifact(&source.replace("return 1", "return 2")).unwrap();
+        assert_ne!(left, right);
+        left.strip_bodies();
+        right.strip_bodies();
+        assert_eq!(left, right);
+    }
+
+    #[test]
+    fn body_yaml_normalizes_one_terminal_lf_and_preserves_interior_lines() {
+        let source = r"
+format: terrane-interface/2
+namespaces:
+  example:
+    declarations:
+      run:
+        kind: function
+        receiver: free
+        body: |
+          if ready:
+              run()
+
+          return
+";
+        let ir = read_artifact(source).unwrap();
+        let Kind::Function(function) = &ir.namespaces["example"].declarations["run"].kind else {
+            panic!("expected a function");
+        };
+        assert_eq!(
+            function.body.as_deref(),
+            Some("if ready:\n    run()\n\nreturn")
+        );
+        assert_eq!(read_artifact(&write_artifact(&ir).unwrap()).unwrap(), ir);
+    }
+
+    #[test]
+    fn interface_method_bodies_are_rejected_at_both_artifact_boundaries() {
+        let source = r"
+format: terrane-interface/2
+namespaces:
+  example:
+    declarations:
+      Contract:
+        kind: interface
+        methods:
+          run:
+            receiver: shared
+";
+        let bad = format!("{source}            body: return\n");
+        let expected = "interface methods do not support source bodies";
+        let error = read_artifact(&bad).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+
+        let mut ir = read_artifact(source).unwrap();
+        let declaration = ir
+            .namespaces
+            .get_mut("example")
+            .unwrap()
+            .declarations
+            .get_mut("Contract")
+            .unwrap();
+        let Kind::Interface(owner) = &mut declaration.kind else {
+            panic!("expected an interface");
+        };
+        owner.methods.get_mut("run").unwrap().function.body = Some("return".into());
+        let error = write_artifact(&ir).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+
+    #[test]
+    fn malformed_yaml_bodies_are_rejected() {
+        for (body, expected) in [
+            ("\"\"", "empty or whitespace-only"),
+            ("\" \\n\\t\"", "empty or whitespace-only"),
+            ("\"return\\r\\nmore\"", "use LF"),
+            ("\"return\\n\\n\"", "must not end with LF"),
+            ("|+\n  return\n", "must not end with LF"),
+            ("\"\\treturn\"", "must be unindented"),
+            ("[return]", "expected a scalar string"),
+        ] {
+            let value = yaml_parse::parse(&format!("receiver: free\nbody: {body}\n")).unwrap();
+            let error = decode_function(&mut Object::new(value).unwrap()).unwrap_err();
+            assert!(
+                error.starts_with("body:") && error.contains(expected),
+                "{error}"
+            );
+        }
+    }
 }

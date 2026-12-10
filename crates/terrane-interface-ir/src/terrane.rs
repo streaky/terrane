@@ -1,4 +1,4 @@
-//! Bodyless Terrane declaration text. The interface-only spellings are absolute
+//! Terrane declarations and optional opaque function bodies. Interface-only
 //! nominal paths (`/some/namespace/Name`), associated projections (`Owner.Item`),
 //! and unbound associated slots on classes. No compiler or name lookup is needed.
 
@@ -10,7 +10,7 @@ mod tests;
 
 use crate::Interface;
 
-/// Read one or more namespace sections of bodyless public Terrane declarations.
+/// Read namespace sections of public Terrane declarations and their optional bodies.
 /// Unsupported source constructs are reported with their line and column.
 pub fn read_terrane(input: &str) -> Result<Interface, String> {
     parse::parse(input)
