@@ -1,6 +1,6 @@
 # A checked-out connection is an owned lease
 
-[Expected declarations](pool-connection.trn). Public `sqlx::pool::PoolConnection` is re-exported by [`sqlx_core::pool`](https://docs.rs/crate/sqlx-core/0.9.0/source/src/pool/mod.rs); the definition, inherent methods and destructor are in [`pool/connection.rs`](https://docs.rs/crate/sqlx-core/0.9.0/source/src/pool/connection.rs). Preserve `DB` from the originating `Pool<DB>`. Do not replace the lease with a raw connection: pool accounting and destruction are part of the value’s meaning.
+[Expected declarations](../expected.trn). Public `sqlx::pool::PoolConnection` is re-exported by [`sqlx_core::pool`](https://docs.rs/crate/sqlx-core/0.9.0/source/src/pool/mod.rs); the definition, inherent methods and destructor are in [`pool/connection.rs`](https://docs.rs/crate/sqlx-core/0.9.0/source/src/pool/connection.rs). Preserve `DB` from the originating `Pool<DB>`. Do not replace the lease with a raw connection: pool accounting and destruction are part of the value’s meaning.
 
 - **Expose `close_on_drop(&mut self)`** as a mutable, non-consuming operation. It changes what dropping *this* lease will do; it does not itself await a close or consume the handle.
 - **Expose `close(self)`** as consuming and asynchronous. Its success value is empty and the error is `sqlx::Error`; the pool retains its permit for the duration of native close. This is not `Pool::close`. A second close on the same lease must be rejected at the second use, not reported at runtime.

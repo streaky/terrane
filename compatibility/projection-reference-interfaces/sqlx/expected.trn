@@ -1,0 +1,112 @@
+# Handwritten reference interface. Not a Terrane compilation unit.
+
+namespace projection/expected/sqlx
+
+from /core/errors import throwable
+from /projection/expected/sqlx/error import DatabaseError
+from /projection/expected/sqlx/pool import PoolConnection
+from /projection/expected/sqlx/query import Query
+
+# Partial native interface; see notes/query-result.md.
+public interface Database
+    associated type Connection
+    associated type Arguments
+    associated type Row
+    associated type QueryResult
+
+public class Error implements throwable
+    public function as_database_error (ref DatabaseError)|none;
+
+public class Pool of (DB implements Database)
+    public static async function connect Pool of DB throws Error; url ref string
+    public static function connect_lazy Pool of DB throws Error; url ref string
+    public function size uint32;
+    public function num_idle int;
+    public function is_closed bool;
+    public function try_acquire (PoolConnection of DB)|none;
+    public async function acquire PoolConnection of DB throws Error;
+    public async function begin Transaction of DB throws Error;
+    public async function try_begin (Transaction of DB)|none throws Error;
+    # Immediate await only; see the native shutdown timing in notes/pool.md.
+    public async function close;
+
+# Native bound only. The Database equality and the two result modes are specified in notes/row.md.
+public interface Row
+    associated type Database
+    function try_get of (T) T throws Error; index string
+
+# Opaque native Transaction<'c, DB>; notes/transaction.md specifies the lifetime.
+public class Transaction of (DB implements Database)
+    public consuming async function commit throws Error;
+    public consuming async function rollback throws Error;
+
+# DB.Arguments denotes a native associated type; see notes/query.md for obligations.
+public function query of (DB implements Database, S implements SqlSafeStr) Query of (DB, DB.Arguments); sql S
+
+namespace projection/expected/sqlx/Transaction
+
+from /projection/expected/sqlx import Database, Transaction
+
+# Native AsMut implementation; the result borrows the receiver.
+public function as_mut of (DB implements Database) mutable ref DB.Connection; tx mutable ref (Transaction of DB)
+
+namespace projection/expected/sqlx/error
+
+# Borrowed native trait-object view. Not an invitation to implement the trait.
+public interface DatabaseError
+    function is_unique_violation bool;
+    function is_foreign_key_violation bool;
+    function is_check_violation bool;
+
+namespace projection/expected/sqlx/mysql
+
+# Opaque native result; see notes/query-result.md.
+public class MySqlQueryResult
+    # Shared receiver (&self).
+    public function rows_affected uint64;
+
+namespace projection/expected/sqlx/pool
+
+from /projection/expected/sqlx import Database, Error, Pool
+
+public class PoolConnection of (DB implements Database)
+    public mutable function close_on_drop;
+    public consuming async function close throws Error;
+
+public class PoolOptions of (DB implements Database)
+    public static function new PoolOptions of DB;
+    public consuming function max_connections PoolOptions of DB; max uint32
+    public consuming function min_connections PoolOptions of DB; min uint32
+    public function get_max_connections uint32;
+    public function get_min_connections uint32;
+    public consuming async function connect Pool of DB throws Error; url ref string
+    public consuming function connect_lazy Pool of DB throws Error; url ref string
+
+namespace projection/expected/sqlx/postgres
+
+# Opaque native result; see notes/query-result.md.
+public class PgQueryResult
+    # Shared receiver (&self).
+    public function rows_affected uint64;
+
+namespace projection/expected/sqlx/query
+
+from /projection/expected/sqlx import Database, Error
+
+# DB.Arguments, DB.Row and DB.QueryResult denote native associated types.
+# notes/query.md supplies the lifetime, receiver-specialization, and trait obligations.
+# Opaque native resource, with an additional native statement lifetime.
+public class Query of (DB implements Database, A)
+    # Available only when A is DB.Arguments.
+    public consuming function bind of (T) Query of (DB, A); value T
+    public consuming async function execute of (E) DB.QueryResult throws Error; executor E
+    public consuming async function fetch_one of (E) DB.Row throws Error; executor E
+    public consuming async function fetch_optional of (E) DB.Row|none throws Error; executor E
+    public consuming async function fetch_all of (E) list of DB.Row throws Error; executor E
+
+namespace projection/expected/sqlx/sqlite
+
+# Opaque native result; see notes/query-result.md.
+public class SqliteQueryResult
+    # Shared receiver (&self).
+    public function rows_affected uint64;

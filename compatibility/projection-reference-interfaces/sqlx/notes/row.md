@@ -1,6 +1,6 @@
 # Checked row reads
 
-[Row declaration](row.trn). This slice reviews named text reads on the three enabled drivers, not every way to index, inspect, or decode a row. Source references below are to the 0.9.0 packages.
+[Row declaration](../expected.trn). This slice reviews named text reads on the three enabled drivers, not every way to index, inspect, or decode a row. Source references below are to the 0.9.0 packages.
 
 ## Expose
 

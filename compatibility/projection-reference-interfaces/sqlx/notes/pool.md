@@ -1,6 +1,6 @@
 # Pool lifecycle and checkout
 
-[Expected declarations](pool.trn). Public route `sqlx::Pool` → `sqlx_core::pool::Pool<DB>` ([re-export](https://docs.rs/crate/sqlx/0.9.0/source/src/lib.rs), [inherent methods](https://docs.rs/crate/sqlx-core/0.9.0/source/src/pool/mod.rs)). Each member here maps to the inherent Rust method of the same name, not a method on the `Acquire` trait. `Database` denotes the native bound, not permission to supply an arbitrary Terrane lookalike. The pool is a native handle; copying a handle, where allowed, shares the pool rather than duplicating its connections.
+[Expected declarations](../expected.trn). Public route `sqlx::Pool` → `sqlx_core::pool::Pool<DB>` ([re-export](https://docs.rs/crate/sqlx/0.9.0/source/src/lib.rs), [inherent methods](https://docs.rs/crate/sqlx-core/0.9.0/source/src/pool/mod.rs)). Each member here maps to the inherent Rust method of the same name, not a method on the `Acquire` trait. `Database` denotes the native bound, not permission to supply an arbitrary Terrane lookalike. The pool is a native handle; copying a handle, where allowed, shares the pool rather than duplicating its connections.
 
 | Native selection | Expected Terrane behavior |
 |---|---|

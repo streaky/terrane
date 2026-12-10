@@ -1,6 +1,6 @@
 # Shared prepared query: create, bind, execute and fetch
 
-This slice applies to the pinned SQLx 0.9.0 configuration. [query.trn](query.trn) describes one shared surface, not one wrapper or overload per driver. Associated projections (`DB.Arguments`, `DB.Row`, `DB.QueryResult`) and the native constraints below are semantic notation, not claims about accepted source syntax. `S` names Rust's anonymous `impl SqlSafeStr` input; it does not add an explicit native type argument. These are design expectations, not observed projection results.
+This slice applies to the pinned SQLx 0.9.0 configuration. [expected.trn](../expected.trn) describes one shared surface, not one wrapper or overload per driver. Associated projections (`DB.Arguments`, `DB.Row`, `DB.QueryResult`) and the native constraints below are semantic notation, not claims about accepted source syntax. `S` names Rust's anonymous `impl SqlSafeStr` input; it does not add an explicit native type argument. These are design expectations, not observed projection results.
 
 ## Expose: native identities and contracts
 

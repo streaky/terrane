@@ -1,6 +1,6 @@
 # A transaction owns its completion
 
-[Expected declarations](transaction.trn) describe the single public `/deps/sqlx::Transaction` identity, re-exported by `sqlx/src/lib.rs:35`. The definition is `sqlx_core::transaction::Transaction<'c, DB>` with `DB: Database` (`sqlx-core/src/transaction.rs:86–92`). `Transaction of DB` leaves the connection lifetime implicit in interface notation, not erased in the native type. There is no distinct transaction type per driver or per owning mode.
+[Expected declarations](../expected.trn) describe the single public `/deps/sqlx::Transaction` identity, re-exported by `sqlx/src/lib.rs:35`. The definition is `sqlx_core::transaction::Transaction<'c, DB>` with `DB: Database` (`sqlx-core/src/transaction.rs:86–92`). `Transaction of DB` leaves the connection lifetime implicit in interface notation, not erased in the native type. There is no distinct transaction type per driver or per owning mode.
 
 ## Expose: pool-owned begin, consuming completion
 

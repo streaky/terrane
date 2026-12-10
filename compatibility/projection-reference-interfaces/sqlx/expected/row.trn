@@ -1,6 +1,0 @@
-namespace projection/expected/sqlx
-
-# Native bound only. The Database equality and the two result modes are specified in row.md.
-public interface Row
-    associated type Database
-    function try_get of (T) T throws Error; index string
