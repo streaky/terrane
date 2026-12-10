@@ -4,5 +4,8 @@
   ],
   "contract": "On CloneBox<uint8>, copied.value is a read of the public CloneBox<T>::value field with T substituted by u8; the caller sees uint8, not an open type or getter.",
   "model": "unrepresented",
-  "gap": "The artifact does not carry a field type tied to the enclosing owner binder."
+  "gap": "The artifact does not carry a field type tied to the enclosing owner binder.",
+  "omissions": {
+    "CloneBox::value": "native name `value` of owner type parameter `T`"
+  }
 }

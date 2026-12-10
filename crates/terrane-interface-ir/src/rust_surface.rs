@@ -1,21 +1,34 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{
-    Attribute, Crate, Enum, Id, Impl, Item, ItemEnum, Module, Struct, StructKind, Trait,
-    Type as RustType, Use, Visibility,
+    Attribute, Crate, Enum, Id, Impl, Item, ItemEnum, Module, Struct, StructKind, Type as RustType,
+    Use, Visibility,
 };
 use terrane_ir_interop::{
-    associated::{self, SlotError, TraitEquations},
     binders,
-    fields::{FieldInteger, optional_descriptor_payload, struct_field_slots},
+    fields::{can_construct_record, struct_field_slots},
+    public_bindings::{
+        ExpressionMacro, alias_parameters, expands_descendants, external_target,
+        is_doc_hidden as is_hidden, is_documented_public as public, is_module, prefers_public_path,
+    },
     standard::StandardOwner,
+    traits::{InterfaceMethod, Member},
     variants::{self, Layout, Scalar},
+    views::{
+        BorrowedIteratorItem, borrowed_iterator_items, implements_unconditionally_copy,
+        lifetime_parameters,
+    },
 };
 
-use crate::rust_types::{Converter, native_type_label};
+use crate::rust_types::Converter;
 use crate::{
     Declaration, Function, Gap, Generic, Kind, Method, Owner, Projection, Type, valid_ident,
 };
+
+mod descriptor_fields;
+mod rust_traits;
+use rust_traits::project_trait;
+pub(crate) mod protocols;
 
 /// Project the documented public paths of one crate into a Terrane interface.
 /// Names are resolved by Rustdoc identity, not by the spelling in a signature.
@@ -48,15 +61,19 @@ pub fn project_rustdoc(doc: &Crate, namespace: &str) -> Result<Projection, Strin
     exports.walk(root, namespace, true, &mut BTreeSet::new());
 
     // A second class/interface declaration would invent a second nominal identity.
-    // Prefer the definition's public path to a re-export; break ties by path.
-    let mut canonical = BTreeMap::new();
+    // Prefer the definition's public path to a re-export; break ties by native path preference.
+    let mut canonical = BTreeMap::<Id, (bool, &str)>::new();
     for (path, export) in &exports.items {
         if matches!(&export.item.inner, ItemEnum::Struct(_) | ItemEnum::Trait(_)) {
-            let rank = (!export.direct, path.as_str());
+            let rank = (export.direct, path.as_str());
             canonical
                 .entry(export.item.id)
                 .and_modify(|current| {
-                    if rank < *current {
+                    let (current_direct, current_path) = *current;
+                    if (export.direct && !current_direct)
+                        || (export.direct == current_direct
+                            && prefers_public_path(current_path, path, "/"))
+                    {
                         *current = rank;
                     }
                 })
@@ -103,6 +120,16 @@ pub fn project_rustdoc(doc: &Crate, namespace: &str) -> Result<Projection, Strin
                 report_enum_gaps(doc, export.item, enumeration, path, exports.gaps);
                 continue;
             }
+            ItemEnum::TypeAlias(alias) => Err(alias_parameters(alias)
+                .flatten()
+                .find(|parameter| parameter.default.is_some())
+                .map_or_else(
+                    || "unsupported public Rust type alias".to_owned(),
+                    |parameter| format!(
+                        "public Rust type alias default for `{}` has no interface representation",
+                        parameter.name
+                    ),
+                )),
             _ => Err(format!(
                 "unsupported public Rust {}",
                 item_kind(export.item)
@@ -126,6 +153,7 @@ pub fn project_rustdoc(doc: &Crate, namespace: &str) -> Result<Projection, Strin
             Err(reason) => gap(exports.gaps, path, reason),
         }
     }
+    protocols::project_deref_receivers(doc, &names, &mut projection.interface);
     remove_unavailable_dependencies(&mut projection);
     localize_type_paths(&mut projection);
     projection
@@ -287,19 +315,49 @@ impl<'a> Surface<'a, '_> {
                     &path,
                     "Rust export name has no Terrane identifier representation",
                 );
-            } else if exports.len() > 1 {
+                continue;
+            }
+            let mut module = None;
+            let mut declaration = None;
+            let mut module_collision = false;
+            let mut declaration_collision = false;
+            let mut type_declaration = false;
+            for mut export in exports.into_values() {
+                export.direct &= direct;
+                if let Some(macro_) = ExpressionMacro::declaration(export.item) {
+                    gap(
+                        self.gaps,
+                        &format!("/{}/{name}", macro_.namespace(namespace)),
+                        macro_.interface_gap(),
+                    );
+                } else if is_module(export.item) {
+                    module_collision |= module.replace(export).is_some();
+                } else {
+                    type_declaration |= rust_namespace(self.doc, export.item) & 0b001 != 0;
+                    declaration_collision |= declaration.replace(export).is_some();
+                }
+            }
+            // A module and a value use different Terrane maps. Native type-slot
+            // ambiguity still suppresses the competing module and declaration.
+            let native_collision = module.is_some() && type_declaration;
+            if module_collision || declaration_collision || native_collision {
                 gap(
                     self.gaps,
                     &path,
                     "multiple Rust exports collide at this Terrane name",
                 );
-            } else if let Some(mut export) = exports.into_values().next() {
-                export.direct &= direct;
-                if matches!(&export.item.inner, ItemEnum::Module(_)) {
-                    self.walk(export.item, &path[1..], export.direct, parents);
-                } else {
-                    self.items.insert(path, export);
-                }
+            }
+            if !module_collision
+                && !native_collision
+                && let Some(export) = module
+            {
+                self.walk(export.item, &path[1..], export.direct, parents);
+            }
+            if !declaration_collision
+                && !native_collision
+                && let Some(export) = declaration
+            {
+                self.items.insert(path, export);
             }
         }
         parents.remove(&item.id);
@@ -343,6 +401,22 @@ impl<'a> Surface<'a, '_> {
                     Err(_) => 0b111, // The unknown binding must not be replaced with a glob guess.
                 };
                 if !public(child) {
+                    continue;
+                }
+                if let Some(target) = self.external_target(import) {
+                    if let Some(macro_) = ExpressionMacro::reexport(self.doc, import) {
+                        gap(
+                            self.gaps,
+                            &format!("/{}/{}", macro_.namespace(namespace), import.name),
+                            macro_.interface_gap(),
+                        );
+                    } else {
+                        gap(
+                            self.gaps,
+                            &format!("/{namespace}/{}", import.name),
+                            external_gap(import, target),
+                        );
+                    }
                     continue;
                 }
                 match resolved {
@@ -400,8 +474,16 @@ impl<'a> Surface<'a, '_> {
         }
         let mut candidates = Exports::new();
         for import in glob {
+            if let Some(target) = self.external_target(import) {
+                gap(
+                    self.gaps,
+                    &format!("/{namespace}/*"),
+                    external_gap(import, target),
+                );
+                continue;
+            }
             let target = match self.resolve_import(import) {
-                Ok(target) if matches!(&target.inner, ItemEnum::Module(_)) => target,
+                Ok(target) if is_module(target) => target,
                 result => {
                     let reason = result
                         .err()
@@ -443,6 +525,10 @@ impl<'a> Surface<'a, '_> {
         direct
     }
 
+    fn external_target(&self, import: &Use) -> Option<&'a rustdoc_types::ItemSummary> {
+        external_target(self.doc, self.crate_id, import.id?)
+    }
+
     fn resolve_import(&self, import: &Use) -> Result<&'a Item, &'static str> {
         let mut id = import.id.ok_or("re-export does not identify a Rust item")?;
         let mut visited = BTreeSet::new();
@@ -450,12 +536,7 @@ impl<'a> Surface<'a, '_> {
             if !visited.insert(id) {
                 return Err("recursive Rust re-export chain");
             }
-            if self
-                .doc
-                .paths
-                .get(&id)
-                .is_some_and(|summary| summary.crate_id != self.crate_id)
-            {
+            if external_target(self.doc, self.crate_id, id).is_some() {
                 return Err("external Rust re-export is not projected");
             }
             let target = self
@@ -495,16 +576,15 @@ fn add_export<'a>(exports: &mut Exports<'a>, name: &str, export: Export<'a>) {
 
 fn rust_namespace(doc: &Crate, item: &Item) -> u8 {
     // An accessible tuple/unit struct constructor also occupies the value namespace.
-    let constructible = |item: &Item| !item.attrs.contains(&Attribute::NonExhaustive);
     match &item.inner {
         ItemEnum::Struct(Struct {
             kind: StructKind::Unit,
             ..
-        }) if constructible(item) => 0b011,
+        }) if can_construct_record(&item.attrs) => 0b011,
         ItemEnum::Struct(Struct {
             kind: kind @ StructKind::Tuple(_),
             ..
-        }) if constructible(item)
+        }) if can_construct_record(&item.attrs)
             && struct_field_slots(kind).all(|slot| {
                 slot.id
                     .and_then(|id| doc.index.get(&id))
@@ -519,14 +599,16 @@ fn rust_namespace(doc: &Crate, item: &Item) -> u8 {
     }
 }
 
-fn is_hidden(item: &Item) -> bool {
-    item.attrs
-        .iter()
-        .any(|attr| matches!(attr, Attribute::Other(text) if text == "#[doc(hidden)]"))
-}
-
-fn public(item: &Item) -> bool {
-    matches!(item.visibility, Visibility::Public) && !is_hidden(item)
+fn external_gap(import: &Use, target: &rustdoc_types::ItemSummary) -> String {
+    let canonical = target.path.join("::");
+    let mode = if expands_descendants(import, target) {
+        "descendants of"
+    } else {
+        "binding for"
+    };
+    format!(
+        "external Rust re-export is not projected: {mode} `{canonical}` (defining document required)"
+    )
 }
 
 fn item_kind(item: &Item) -> &'static str {
@@ -569,91 +651,26 @@ fn project_function(
     converter.function(function, in_owner)
 }
 
-fn report_struct_field_gaps(
-    doc: &Crate,
-    converter: &Converter<'_>,
-    structure: &Struct,
-    path: &str,
-    gaps: &mut Vec<Gap>,
-) {
-    use std::fmt::Write as _;
-
-    let mut has_public_fields = false;
-    for slot in struct_field_slots(&structure.kind) {
-        let Some(id) = slot.id else { continue };
-        let Some(field) = doc.index.get(&id) else {
-            has_public_fields = true;
-            gap(gaps, path, "struct field is missing from the Rustdoc index");
-            continue;
-        };
-        if !public(field) {
-            continue;
-        }
-        has_public_fields = true;
-        let (Some(native), ItemEnum::StructField(ty)) = (&field.name, &field.inner) else {
-            gap(
-                gaps,
-                path,
-                "struct field has no native declaration identity",
-            );
-            continue;
-        };
-        let ordinal_name = slot.ordinal_name();
-        let key = ordinal_name.as_deref().unwrap_or(native);
-        let mut reason = match slot.ordinal {
-            Some(ordinal) => format!("public field at native tuple index {ordinal}"),
-            None => format!("public field with native name `{native}`"),
-        };
-        if let RustType::Primitive(name) = ty {
-            match FieldInteger::classify(name) {
-                Some(FieldInteger::FixedWidth(spelling)) => {
-                    write!(reason, " of native type `{name}` ({spelling})").unwrap();
-                }
-                Some(FieldInteger::TargetSized) => {
-                    write!(reason, " of target-sized native type `{name}`").unwrap();
-                }
-                None => {}
+fn unrepresentable_native_view(doc: &Crate, id: Id, structure: &Struct) -> Option<&'static str> {
+    lifetime_parameters(&structure.generics.params).next()?;
+    if let Some((_, item)) = borrowed_iterator_items(structure, &doc.index, &doc.paths).next() {
+        return Some(match item {
+            BorrowedIteratorItem::Single(_) => {
+                "lifetime-bearing Rust iterator with a shared borrowed Item has no interface representation"
             }
-        } else if let Some(name) = optional_target_sized_field(doc, field, ty) {
-            write!(
-                reason,
-                " with optional target-sized native `{name}` payload"
-            )
-            .unwrap();
-        } else if let Some(shape) = converter.collection_shape(ty) {
-            write!(reason, " with native shape {shape}").unwrap();
-        }
-        reason.push_str(" is omitted from the opaque class");
-        gaps.push(Gap {
-            path: format!("{path}::{key}"),
-            reason,
+            BorrowedIteratorItem::Pair(_) => {
+                "lifetime-bearing Rust iterator with a pair of shared references as Item has no interface representation"
+            }
         });
     }
-    if has_public_fields {
-        gap(
-            gaps,
-            path,
-            "public fields are omitted from the opaque class",
-        );
-    }
-}
-
-fn optional_target_sized_field<'a>(doc: &Crate, field: &Item, ty: &'a RustType) -> Option<&'a str> {
-    let RustType::ResolvedPath(path) = ty else {
-        return None;
-    };
-    let summary = doc.paths.get(&path.id)?;
-    if summary.crate_id == field.crate_id
-        || summary.kind != rustdoc_types::ItemKind::Enum
-        || StandardOwner::from_path(summary.path.iter().map(String::as_str))
-            != Some(StandardOwner::Option)
-    {
-        return None;
-    }
-    let RustType::Primitive(native) = optional_descriptor_payload(path.args.as_deref())? else {
-        return None;
-    };
-    (FieldInteger::classify(native) == Some(FieldInteger::TargetSized)).then_some(native.as_str())
+    implements_unconditionally_copy(
+        &structure.impls,
+        &doc.index,
+        &doc.paths,
+        id,
+        &structure.generics.params,
+    )
+    .then_some("lifetime-bearing Copy view has no interface representation")
 }
 
 fn project_struct<'a>(
@@ -665,9 +682,11 @@ fn project_struct<'a>(
     gaps: &mut Vec<Gap>,
 ) -> Result<Owner, String> {
     let converter = converter.with_owner(id);
-    report_struct_field_gaps(doc, &converter, structure, path, gaps);
+    descriptor_fields::report(doc, &converter, structure, path, gaps);
     let mut owner = Owner {
-        generics: converter.generics(&structure.generics)?,
+        generics: converter.generics(&structure.generics).map_err(|reason| {
+            unrepresentable_native_view(doc, id, structure).map_or(reason, str::to_owned)
+        })?,
         ..Owner::default()
     };
     let mut methods = BTreeMap::new();
@@ -684,14 +703,8 @@ fn project_struct<'a>(
         if implementation.is_synthetic || implementation.blanket_impl.is_some() {
             continue;
         }
-        if let Some(trait_) = &implementation.trait_ {
-            if doc.paths.contains_key(&trait_.id) && doc.index.get(&trait_.id).is_none_or(public) {
-                gap(
-                    gaps,
-                    path,
-                    format!("trait implementation {} is not represented", trait_.path),
-                );
-            }
+        if implementation.trait_.is_some() {
+            rust_traits::report_concrete_trait_impl(doc, implementation, path, gaps);
             continue;
         }
         let origin =
@@ -722,12 +735,15 @@ fn project_struct<'a>(
                 continue;
             }
             match &origin {
-                Ok(origin) => insert_method(&mut methods, name, member, Some(*origin)),
+                Ok(origin) => {
+                    insert_method(&mut methods, name, member, MethodScope::Inherent(*origin));
+                }
                 Err(reason) => gap(gaps, &member_path(path, name), reason.clone()),
             }
         }
     }
     owner.methods = project_methods(&converter, methods, &origins, &owner, path, gaps);
+    protocols::report_endpoint_adaptations(&owner, path, gaps);
     Ok(owner)
 }
 
@@ -746,113 +762,6 @@ fn impl_parameters(
         |generics| converter.interface_parameters(generics, false),
         rename_parameters,
     )
-}
-
-fn project_trait(
-    doc: &Crate,
-    converter: &Converter<'_>,
-    id: Id,
-    trait_: &Trait,
-    path: &str,
-    gaps: &mut Vec<Gap>,
-) -> Result<Owner, String> {
-    if trait_.is_auto || trait_.is_unsafe {
-        return Err("auto and unsafe traits have no interface representation".into());
-    }
-    let converter = converter.with_owner(id);
-    let mut owner = Owner {
-        generics: converter.generics(&trait_.generics)?,
-        ..Owner::default()
-    };
-    let mut methods = BTreeMap::new();
-    for member_id in &trait_.items {
-        let Some(member) = member_item(doc, member_id, path, gaps) else {
-            continue;
-        };
-        if !matches!(member.visibility, Visibility::Default | Visibility::Public)
-            || is_hidden(member)
-        {
-            continue;
-        }
-        let Some(name) = valid_member_name(member, path, gaps) else {
-            continue;
-        };
-        if let Some(slot) = associated::slot(&member.inner) {
-            match slot {
-                Ok([]) => owner.associated.insert(name.to_owned()),
-                Ok(_) => {
-                    return Err(format!(
-                        "associated type `{name}` has unrepresentable bounds"
-                    ));
-                }
-                Err(SlotError::Generic) => {
-                    return Err(format!(
-                        "generic associated type `{name}` cannot be represented"
-                    ));
-                }
-                Err(SlotError::Default) => {
-                    return Err(format!(
-                        "associated type `{name}` has an unrepresentable default"
-                    ));
-                }
-            };
-            continue;
-        }
-        match &member.inner {
-            ItemEnum::Function(function) => {
-                if function.has_body {
-                    gap(
-                        gaps,
-                        &member_path(path, name),
-                        "default implementation is not represented by the method signature",
-                    );
-                }
-                insert_method(&mut methods, name, member, None);
-            }
-            _ => gap(
-                gaps,
-                &member_path(path, name),
-                format!("unsupported trait-associated Rust {}", item_kind(member)),
-            ),
-        }
-    }
-    if !trait_.bounds.is_empty() {
-        return Err("trait supertype bounds have no interface representation".into());
-    }
-    report_associated_equations(doc, trait_, path, gaps);
-    owner.methods = project_methods(&converter, methods, &[], &owner, path, gaps);
-    Ok(owner)
-}
-
-fn report_associated_equations(doc: &Crate, trait_: &Trait, path: &str, gaps: &mut Vec<Gap>) {
-    for id in &trait_.implementations {
-        let Some(ItemEnum::Impl(implementation)) = doc.index.get(id).map(|item| &item.inner) else {
-            continue;
-        };
-        let Some(equations) = TraitEquations::of(implementation) else {
-            continue;
-        };
-        let mut bindings = equations.bindings(&doc.index).peekable();
-        if bindings.peek().is_none() {
-            continue;
-        }
-        let owner = native_type_label(doc, equations.written_owner());
-        let condition = if equations.requires_native_selection() {
-            " (requires native selection)"
-        } else {
-            ""
-        };
-        for (name, ty) in bindings {
-            let rhs = native_type_label(doc, ty);
-            gap(
-                gaps,
-                &member_path(path, name),
-                format!(
-                    "associated type equation `{owner}::{name} = {rhs}`{condition} is not represented"
-                ),
-            );
-        }
-    }
 }
 
 fn member_item<'a>(doc: &'a Crate, id: &Id, path: &str, gaps: &mut Vec<Gap>) -> Option<&'a Item> {
@@ -894,18 +803,24 @@ struct ImplOrigin<'a> {
     renames: BTreeMap<String, String>,
 }
 
-type Methods<'a> = BTreeMap<&'a str, BTreeMap<Id, (&'a Item, Option<usize>)>>;
+#[derive(Clone, Copy)]
+enum MethodScope {
+    Inherent(usize),
+    Trait(Id),
+}
+
+type Methods<'a> = BTreeMap<&'a str, BTreeMap<Id, (&'a Item, MethodScope)>>;
 
 fn insert_method<'a>(
     methods: &mut Methods<'a>,
     name: &'a str,
     member: &'a Item,
-    origin: Option<usize>,
+    scope: MethodScope,
 ) {
     methods
         .entry(name)
         .or_default()
-        .insert(member.id, (member, origin));
+        .insert(member.id, (member, scope));
 }
 
 fn project_methods<'a>(
@@ -926,17 +841,24 @@ fn project_methods<'a>(
             );
             continue;
         }
-        let (item, origin) = entries.into_values().next().expect("one method candidate");
-        let origin = origin.map(|index| &origins[index]);
-        let scoped;
-        let converter = if let Some(origin) = origin {
-            scoped = converter.with_impl_generics(origin.generics);
-            &scoped
-        } else {
-            converter
-        };
-        let ItemEnum::Function(method) = &item.inner else {
+        let (item, scope) = entries.into_values().next().expect("one method candidate");
+        let Member::Method(method) = Member::of(item) else {
             unreachable!("method candidates are functions");
+        };
+        let (converter, origin, provided) = match scope {
+            MethodScope::Inherent(index) => {
+                let origin = &origins[index];
+                (
+                    converter.with_impl_generics(origin.generics),
+                    Some(origin),
+                    false,
+                )
+            }
+            MethodScope::Trait(declaring) => (
+                converter.with_owner(declaring),
+                None,
+                InterfaceMethod::of(method).is_provided(),
+            ),
         };
         let renames = method_parameter_renames(&method.generics, owner, origin);
         let converter = converter.with_generic_renames(&renames);
@@ -945,6 +867,13 @@ fn project_methods<'a>(
             Ok(ir)
         }) {
             Ok(function) => {
+                if provided {
+                    gap(
+                        gaps,
+                        &member_path(path, name),
+                        "default implementation is not represented by the method signature",
+                    );
+                }
                 methods.insert(
                     name.to_owned(),
                     Method {
@@ -1467,5 +1396,88 @@ mod tests {
         );
         assert_eq!(projected.gaps.len(), 1);
         assert_eq!(projected.gaps[0].path, "/api/Handle::only_u32");
+    }
+
+    #[test]
+    fn inherited_result_uses_declaring_trait_slot() {
+        let base = Path {
+            path: "Base".into(),
+            id: Id(1),
+            args: None,
+        };
+        let trait_ = |items, bounds| {
+            ItemEnum::Trait(rustdoc_types::Trait {
+                is_auto: false,
+                is_unsafe: false,
+                is_dyn_compatible: false,
+                items,
+                generics: generics(None),
+                bounds,
+                implementations: Vec::new(),
+            })
+        };
+        let mut get = function(Some(RustType::QualifiedPath {
+            name: "Output".into(),
+            args: None,
+            self_type: Box::new(RustType::Generic("Self".into())),
+            trait_: Some(base.clone()),
+        }));
+        let ItemEnum::Function(method) = &mut get else {
+            unreachable!()
+        };
+        method
+            .sig
+            .inputs
+            .push(("self".into(), RustType::Generic("Self".into())));
+        let mut doc = document([
+            module(0, "native", Visibility::Public, &[1, 2]),
+            public_item(1, "Base", trait_(vec![Id(3), Id(4)], Vec::new())),
+            public_item(
+                2,
+                "Derived",
+                trait_(
+                    Vec::new(),
+                    vec![rustdoc_types::GenericBound::TraitBound {
+                        trait_: base,
+                        generic_params: Vec::new(),
+                        modifier: rustdoc_types::TraitBoundModifier::None,
+                    }],
+                ),
+            ),
+            item(3, "get", Visibility::Default, get),
+            item(
+                4,
+                "Output",
+                Visibility::Default,
+                ItemEnum::AssocType {
+                    generics: generics(None),
+                    bounds: Vec::new(),
+                    type_: None,
+                    default_unstable: None,
+                },
+            ),
+        ]);
+        doc.paths.insert(
+            Id(1),
+            rustdoc_types::ItemSummary {
+                crate_id: 0,
+                path: vec!["native".into(), "Base".into()],
+                kind: rustdoc_types::ItemKind::Trait,
+            },
+        );
+        let projected = project_rustdoc(&doc, "api").unwrap();
+        let Kind::Interface(derived) =
+            &projected.interface.namespaces["api"].declarations["Derived"].kind
+        else {
+            panic!("expected Derived interface")
+        };
+        assert_eq!(derived.associated, BTreeSet::from(["Output".into()]));
+        assert_eq!(
+            derived.methods["get"].function.result,
+            Some(Type::Associated(
+                Box::new(Type::Named("Self".into())),
+                "Output".into()
+            ))
+        );
     }
 }

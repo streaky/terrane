@@ -4,5 +4,9 @@
   ],
   "contract": "A Terrane Child implementor supplies Child::child and inherited Middle::middle, and child_total can also call the provided Base::base through the two supertrait edges.",
   "model": "unrepresented",
-  "gap": "No authored interface inheritance spelling preserving the native supertrait chain and the origin of inherited required and provided operations."
+  "gap": "No authored interface inheritance spelling preserving the native supertrait chain and the origin of inherited required and provided operations.",
+  "partial_declarations": {
+    "Child": ["native supertrait edge to `linear_trait_inheritance::Middle`", "native supertrait edge to `linear_trait_inheritance::Base`"],
+    "Child::base": ["default implementation is not represented"]
+  }
 }

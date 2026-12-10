@@ -23,3 +23,9 @@ pub fn same_token(left: &WeakListener<Event>, right: &WeakListener<Event>) -> bo
     Weak::ptr_eq(left, right)
 }
 pub fn token_alive(token: &WeakListener<Event>) -> bool { token.upgrade().is_some() }
+
+pub trait LocalListener {
+    fn on_event(&self, event: &Event);
+}
+pub type LocalToken = Weak<dyn LocalListener + Send>;
+pub fn clone_local_token(token: &LocalToken) -> LocalToken { token.clone() }

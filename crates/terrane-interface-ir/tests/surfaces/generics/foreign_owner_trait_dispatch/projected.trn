@@ -1,0 +1,4 @@
+namespace surface
+
+public interface Doubled
+    public function doubled int64;

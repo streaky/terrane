@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use rustdoc_types::{Crate as RustdocCrate, Id, ItemKind};
 use serde::Deserialize;
 use serde_json::Value;
+use terrane_ir_interop::public_bindings::{prefers_public_path, reexport_path};
 use terrane_ir_interop::standard::{ReturnContainer, StandardOwner};
 
 use super::{
@@ -535,13 +536,10 @@ fn rustdoc_fingerprint(
     Ok(hash.finish_hex())
 }
 pub(super) fn prefer_alias(current: &mut String, candidate: &str) {
-    let mut paths = BTreeMap::from([(Id(0), current.clone())]);
-    terrane_rust_analysis::prefer_public_path(&mut paths, Id(0), candidate.to_owned());
-    current.clone_from(
-        paths
-            .get(&Id(0))
-            .expect("the seeded public path remains present"),
-    );
+    if prefers_public_path(current, candidate, "::") {
+        current.clear();
+        current.push_str(candidate);
+    }
 }
 fn record_canonical_alias(
     paths: &mut BTreeMap<String, String>,
@@ -1041,17 +1039,9 @@ pub(super) fn external_reexport_rustdocs(
                             }
                         }
                         for (canonical_prefix, public_prefix) in prefixes.into_iter().flatten() {
-                            let suffix = if owner_path == canonical_prefix {
-                                Some("")
-                            } else {
-                                owner_path.strip_prefix(&format!("{canonical_prefix}::"))
-                            };
-                            if let Some(suffix) = suffix {
-                                let public_path = if suffix.is_empty() {
-                                    public_prefix.clone()
-                                } else {
-                                    format!("{public_prefix}::{suffix}")
-                                };
+                            if let Some(public_path) =
+                                reexport_path(owner_path, canonical_prefix, public_prefix)
+                            {
                                 record_canonical_alias(
                                     &mut canonical_public_paths,
                                     &canonical_path,

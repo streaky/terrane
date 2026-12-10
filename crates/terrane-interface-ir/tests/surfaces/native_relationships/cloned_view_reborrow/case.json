@@ -4,5 +4,9 @@
   ],
   "contract": "RecordHandle::view loans a Clone RecordView. Cloning preserves the view’s original loan, while nested(&self) lends a RecordView tied to the borrow of the particular view used as receiver.",
   "model": "unrepresented",
+  "omissions": {
+    "RecordHandle::view": "lifetime, const, or inferred arguments of `RecordView`",
+    "RecordView": "unrepresentable lifetime parameter `'a`"
+  },
   "gap": "Nominal Self and ref results cannot distinguish the original loan retained by Clone from the newly shortened receiver loan carried by nested’s result."
 }

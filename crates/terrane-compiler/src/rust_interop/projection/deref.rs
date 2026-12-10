@@ -4,28 +4,29 @@
 use super::*;
 use quote::ToTokens;
 
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum Access {
-    Shared = 1 << 0,
-    Mutable = 1 << 1,
-    MoveTarget = 1 << 2,
-    BoxedTarget = 1 << 3,
-    CloneOwner = 1 << 4,
-}
+use terrane_ir_interop::protocols::{DerefAccess, DerefCapability, ReceiverMode, deref_targets};
 
-#[derive(Clone, Copy, Default)]
-struct AccessCapabilities(u8);
-
-impl AccessCapabilities {
-    fn insert_if(&mut self, condition: bool, capability: Access) {
-        if condition {
-            self.0 |= capability as u8;
+impl From<Receiver> for ReceiverMode {
+    fn from(receiver: Receiver) -> Self {
+        match receiver {
+            Receiver::Borrow => Self::Shared,
+            Receiver::MutableBorrow => Self::Mutable,
+            Receiver::Move => Self::Owned,
+            Receiver::BoxedMove => Self::Boxed,
+            Receiver::DerefMove(depth) => Self::DerefMove(depth),
         }
     }
+}
 
-    fn contains(self, capability: Access) -> bool {
-        self.0 & capability as u8 != 0
+impl From<ReceiverMode> for Receiver {
+    fn from(receiver: ReceiverMode) -> Self {
+        match receiver {
+            ReceiverMode::Shared => Self::Borrow,
+            ReceiverMode::Mutable => Self::MutableBorrow,
+            ReceiverMode::Owned => Self::Move,
+            ReceiverMode::Boxed => Self::BoxedMove,
+            ReceiverMode::DerefMove(depth) => Self::DerefMove(depth),
+        }
     }
 }
 
@@ -122,35 +123,9 @@ fn target_from_document(
             else {
                 continue;
             };
-            let Some(trait_) = &implementation.trait_ else {
-                continue;
-            };
-            let canonical_trait = document
-                .paths
-                .get(&trait_.id)
-                .map(|summary| summary.path.join("::"));
-            if !matches!(
-                canonical_trait.as_deref(),
-                Some("core::ops::deref::Deref" | "core::ops::Deref" | "std::ops::Deref")
-            ) {
-                continue;
-            }
-            for member in &implementation.items {
-                let Some(Item {
-                    name: Some(name),
-                    inner:
-                        ItemEnum::AssocType {
-                            type_: Some(target),
-                            ..
-                        },
-                    ..
-                }) = document.index.get(member)
-                else {
-                    continue;
-                };
-                if name == "Target"
-                    && let Ok(target) =
-                        project_type(target, &document.index, &document.paths, &generics)
+            for target in deref_targets(document, implementation) {
+                if let Ok(target) =
+                    project_type(target, &document.index, &document.paths, &generics)
                 {
                     targets.push(target);
                 }
@@ -312,7 +287,7 @@ fn prove_receiver_access(
     workspace: &Path,
     identity: &str,
     sandbox: Containment,
-) -> Result<BTreeMap<(String, String), AccessCapabilities>, ProjectionError> {
+) -> Result<BTreeMap<(String, String), DerefAccess>, ProjectionError> {
     let mut questions = Vec::new();
     let mut calls = Vec::new();
     for ((owner_key, target_key), (owner, target)) in pairs {
@@ -368,28 +343,24 @@ fn prove_receiver_access(
             owner_rust.as_str(),
             format!("core::ops::Deref<Target = {}>", target.rust_type()).as_str(),
         ));
-        if !shared {
-            continue;
+        if let Some(capabilities) =
+            DerefAccess::from_evidence(shared, |capability| match capability {
+                DerefCapability::Mutable => {
+                    yes.contains(&(owner_rust.as_str(), "core::ops::DerefMut"))
+                }
+                DerefCapability::MoveTarget => {
+                    move_yes.contains(format!("receiver-move:{owner_key}:{target_key}").as_str())
+                }
+                DerefCapability::BoxedTarget => {
+                    move_yes.contains(format!("receiver-boxed:{owner_key}:{target_key}").as_str())
+                }
+                DerefCapability::CloneOwner => {
+                    yes.contains(&(owner_rust.as_str(), "core::clone::Clone"))
+                }
+            })
+        {
+            access.insert((owner_key.clone(), target_key.clone()), capabilities);
         }
-        let mut capabilities = AccessCapabilities::default();
-        capabilities.insert_if(shared, Access::Shared);
-        capabilities.insert_if(
-            yes.contains(&(owner_rust.as_str(), "core::ops::DerefMut")),
-            Access::Mutable,
-        );
-        capabilities.insert_if(
-            yes.contains(&(owner_rust.as_str(), "core::clone::Clone")),
-            Access::CloneOwner,
-        );
-        capabilities.insert_if(
-            move_yes.contains(format!("receiver-move:{owner_key}:{target_key}").as_str()),
-            Access::MoveTarget,
-        );
-        capabilities.insert_if(
-            move_yes.contains(format!("receiver-boxed:{owner_key}:{target_key}").as_str()),
-            Access::BoxedTarget,
-        );
-        access.insert((owner_key.clone(), target_key.clone()), capabilities);
     }
     Ok(access)
 }
@@ -398,35 +369,26 @@ fn forwarded_receiver_methods(
     owner: &ProjectedType,
     target: &ProjectedType,
     target_methods: &[ProjectedFunction],
-    capabilities: AccessCapabilities,
+    capabilities: DerefAccess,
 ) -> Vec<ProjectedFunction> {
-    let mut methods = if capabilities.contains(Access::CloneOwner) {
+    let clone_owner = capabilities.supports(DerefCapability::CloneOwner);
+    let mut methods = if clone_owner {
         vec![owner_clone(owner)]
     } else {
         Vec::new()
     };
     for method in target_methods {
-        if method.name == "clone" && capabilities.contains(Access::CloneOwner) {
+        if method.name == "clone" && clone_owner {
             continue;
         }
-        let receiver = match method.receiver {
-            Some(Receiver::Borrow) if capabilities.contains(Access::Shared) => Receiver::Borrow,
-            Some(Receiver::MutableBorrow) if capabilities.contains(Access::Mutable) => {
-                Receiver::MutableBorrow
-            }
-            Some(Receiver::Move) if capabilities.contains(Access::MoveTarget) => {
-                Receiver::DerefMove(1)
-            }
-            Some(Receiver::DerefMove(depth)) if capabilities.contains(Access::MoveTarget) => {
-                Receiver::DerefMove(depth + 1)
-            }
-            Some(Receiver::BoxedMove) if capabilities.contains(Access::BoxedTarget) => {
-                Receiver::Move
-            }
-            _ => continue,
+        let Some(receiver) = method
+            .receiver
+            .and_then(|receiver| capabilities.forward(receiver.into()))
+        else {
+            continue;
         };
         let mut method = method.clone();
-        method.receiver = Some(receiver);
+        method.receiver = Some(receiver.into());
         if method.native_path.is_none() {
             method.native_path = Some(format!("<{}>::{}", target.rust_type(), method.name));
         }
@@ -476,7 +438,7 @@ fn copy_forwarded_methods_to_native_aliases(
 fn apply_receiver_methods(
     dependencies: &mut [ProjectedDependency],
     pairs: &BTreeMap<(String, String), (ProjectedType, ProjectedType)>,
-    access: &BTreeMap<(String, String), AccessCapabilities>,
+    access: &BTreeMap<(String, String), DerefAccess>,
     namespaces: &BTreeMap<String, String>,
     native_views: &BTreeMap<String, String>,
 ) {
@@ -557,7 +519,7 @@ fn apply_receiver_methods(
                         native_view_type: native_views.get(owner_key).cloned(),
                         enum_payload: None,
                         displayable: false,
-                        cloneable: capabilities.contains(Access::CloneOwner),
+                        cloneable: capabilities.supports(DerefCapability::CloneOwner),
                         copyable: false,
                         send: false,
                         sync: false,

@@ -8,6 +8,10 @@ use rustdoc_types::{
     Visibility, WherePredicate,
 };
 use terrane_ir_interop::associated;
+use terrane_ir_interop::views::{
+    BorrowedIteratorItem, borrowed_iterator_items, rebind_owner_lifetime_arguments,
+    type_contains_lifetime_argument,
+};
 
 use super::borrowed_graph::{iterator_collect, iterator_find_map, iterator_fold};
 use super::{
@@ -200,9 +204,7 @@ fn project_method_function(
         Err(reason) => {
             let lifetime_bearing_output = function.sig.output.as_ref().is_some_and(|output| {
                 expand_output_alias(output.clone(), index, paths, generics.clone()).is_ok_and(
-                    |(effective_output, _)| {
-                        callable::type_contains_lifetime_argument(&effective_output)
-                    },
+                    |(effective_output, _)| type_contains_lifetime_argument(&effective_output),
                 )
             });
             if allow_lifetime_output || !lifetime_bearing_output {
@@ -920,22 +922,11 @@ pub(super) fn project_methods(
                 ..
             }) = index.get(&trait_reference.id)
         {
-            for method_name in &implementation.provided_trait_methods {
-                if implementation.items.iter().any(|id| {
-                    index
-                        .get(id)
-                        .is_some_and(|item| item.name.as_deref() == Some(method_name))
-                }) {
-                    continue;
-                }
-                let Some((method_id, _)) = trait_declaration.items.iter().find_map(|method_id| {
-                    let item = index.get(method_id)?;
-                    (item.name.as_deref() == Some(method_name)
-                        && matches!(&item.inner, ItemEnum::Function(function) if function.has_body))
-                    .then_some((*method_id, item))
-                }) else {
-                    continue;
-                };
+            for method_id in terrane_ir_interop::traits::provided_methods(
+                implementation,
+                trait_declaration,
+                index,
+            ) {
                 if !implementation.items.contains(&method_id) && !method_ids.contains(&method_id) {
                     method_ids.push(method_id);
                 }
@@ -1495,25 +1486,7 @@ fn canonical_scoped_owner(
         return None;
     }
     let mut canonical_output = output.clone();
-    if let Type::ResolvedPath(path) = &mut canonical_output
-        && let Some(rustdoc_types::GenericArgs::AngleBracketed { args, .. }) =
-            path.args.as_deref_mut()
-    {
-        let declared = generics.params.iter().filter_map(|parameter| {
-            matches!(parameter.kind, GenericParamDefKind::Lifetime { .. })
-                .then_some(&parameter.name)
-        });
-        for (argument, declared) in args
-            .iter_mut()
-            .filter_map(|argument| match argument {
-                rustdoc_types::GenericArg::Lifetime(lifetime) => Some(lifetime),
-                _ => None,
-            })
-            .zip(declared)
-        {
-            argument.clone_from(declared);
-        }
-    }
+    rebind_owner_lifetime_arguments(&mut canonical_output, &generics.params);
     let mut owner = scoped_self.clone();
     if let ProjectedType::InvocationScoped {
         rust_type,
@@ -1630,10 +1603,6 @@ fn project_chain_owner_methods(
     Some((methods, cloneable, expression_only))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "keep iterator associated-type proof and terminal registration together"
-)]
 fn project_borrowed_iterator_terminals(
     structure: &rustdoc_types::Struct,
     owner_generics: &BTreeMap<String, ProjectedType>,
@@ -1642,125 +1611,45 @@ fn project_borrowed_iterator_terminals(
     paths: &HashMap<Id, ItemSummary>,
     methods: &mut Vec<ProjectedFunction>,
 ) {
-    for id in &structure.impls {
-        let Some(Item {
-            inner: ItemEnum::Impl(implementation),
-            ..
-        }) = index.get(id)
-        else {
-            continue;
-        };
-        let Some((trait_path, _)) = implementation
-            .trait_
-            .as_ref()
-            .and_then(|trait_| implementation_trait_path(trait_, paths))
-        else {
-            continue;
-        };
-        if trait_path != "core::iter::traits::iterator::Iterator" {
-            continue;
-        }
-        let mut binders = BTreeSet::new();
-        let whole_family =
-            matches!(&implementation.for_, Type::ResolvedPath(_))
-                && type_arguments(&implementation.for_).into_iter().all(
-                    |argument| matches!(argument, Type::Generic(name) if binders.insert(name)),
-                )
-                && implementation
-                    .generics
-                    .params
-                    .iter()
-                    .all(|parameter| match &parameter.kind {
-                        GenericParamDefKind::Lifetime { .. } => true,
-                        GenericParamDefKind::Type { bounds, .. } => bounds
-                            .iter()
-                            .all(|bound| matches!(bound, rustdoc_types::GenericBound::Outlives(_))),
-                        GenericParamDefKind::Const { .. } => false,
-                    })
-                && implementation.generics.where_predicates.iter().all(
-                    |predicate| match predicate {
-                        WherePredicate::LifetimePredicate { .. } => true,
-                        WherePredicate::BoundPredicate { bounds, .. } => bounds
-                            .iter()
-                            .all(|bound| matches!(bound, rustdoc_types::GenericBound::Outlives(_))),
-                        WherePredicate::EqPredicate { .. } => false,
-                    },
-                );
-        if !whole_family {
-            continue;
-        }
-        let Some((_, item_type)) =
-            associated::bindings(&implementation.items, index).find(|(name, _)| *name == "Item")
-        else {
-            continue;
-        };
-        let implementation_generics =
+    let native_owner = scoped_self.rust_type();
+    for (implementation, item) in borrowed_iterator_items(structure, index, paths) {
+        let generics =
             aliases::implementation_owner_generics(implementation, index, owner_generics);
-        let native_owner = scoped_self.rust_type();
-        let (item, pair) = match item_type {
-            Type::BorrowedRef {
-                type_,
-                is_mutable: false,
-                ..
-            } => {
-                let Ok(item) = project_type(type_, index, paths, &implementation_generics) else {
+        let project_item = |reference: terrane_ir_interop::loans::Reference<'_>| {
+            project_type(reference.target, index, paths, &generics)
+                .ok()
+                .filter(|item| {
+                    matches!(
+                        item,
+                        ProjectedType::Foreign { .. } | ProjectedType::Generic(_)
+                    )
+                })
+        };
+        let item = match item {
+            BorrowedIteratorItem::Single(reference) => {
+                let Some(item) = project_item(reference) else {
                     continue;
                 };
-                (item, false)
+                if !methods.iter().any(|method| method.name == "find_map") {
+                    methods.push(iterator_find_map(item.clone(), &native_owner));
+                }
+                for (name, filter) in [("map_collect", false), ("filter_map_collect", true)] {
+                    if !methods.iter().any(|method| method.name == name) {
+                        methods.push(iterator_collect(item.clone(), &native_owner, filter));
+                    }
+                }
+                item
             }
-            Type::Tuple(items) if items.len() == 2 => {
-                let [
-                    Type::BorrowedRef {
-                        type_: first,
-                        is_mutable: false,
-                        ..
-                    },
-                    Type::BorrowedRef {
-                        type_: second,
-                        is_mutable: false,
-                        ..
-                    },
-                ] = items.as_slice()
+            BorrowedIteratorItem::Pair([first, second]) => {
+                let (Some(first), Some(second)) = (project_item(first), project_item(second))
                 else {
                     continue;
                 };
-                let (Ok(first), Ok(second)) = (
-                    project_type(first, index, paths, &implementation_generics),
-                    project_type(second, index, paths, &implementation_generics),
-                ) else {
-                    continue;
-                };
-                if [&first, &second].into_iter().any(|field| {
-                    !matches!(
-                        field,
-                        ProjectedType::Foreign { .. } | ProjectedType::Generic(_)
-                    )
-                }) {
-                    continue;
-                }
-                (ProjectedType::Tuple(vec![first, second]), true)
+                ProjectedType::Tuple(vec![first, second])
             }
-            _ => continue,
         };
-        if pair {
-            if !methods.iter().any(|method| method.name == "fold") {
-                methods.push(iterator_fold(item, &native_owner));
-            }
-        } else if matches!(
-            item,
-            ProjectedType::Foreign { .. } | ProjectedType::Generic(_)
-        ) {
-            if !methods.iter().any(|method| method.name == "find_map") {
-                methods.push(iterator_find_map(item.clone(), &native_owner));
-            }
-            for (name, filter) in [("map_collect", false), ("filter_map_collect", true)] {
-                if !methods.iter().any(|method| method.name == name) {
-                    methods.push(iterator_collect(item.clone(), &native_owner, filter));
-                }
-            }
-            if !methods.iter().any(|method| method.name == "fold") {
-                methods.push(iterator_fold(item, &native_owner));
-            }
+        if !methods.iter().any(|method| method.name == "fold") {
+            methods.push(iterator_fold(item, &native_owner));
         }
     }
 }

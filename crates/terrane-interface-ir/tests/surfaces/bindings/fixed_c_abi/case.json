@@ -3,6 +3,5 @@
     "run/c-variadic-fixed-arity-sibling"
   ],
   "contract": "The fixed-arity fixed_value sibling has an ordinary int32 \u2192 int32 caller signature. This does not make a variadic declaration callable.",
-  "model": "represented",
-  "gap": "An ordinary function faithfully describes the safe caller contract but the producer declines non-Rust ABIs."
+  "model": "represented"
 }

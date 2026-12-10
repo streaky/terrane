@@ -8,6 +8,8 @@ use rustdoc_types::{
 };
 use terrane_ir_interop::associated::TraitEquations;
 use terrane_ir_interop::binders::TypeParameter;
+use terrane_ir_interop::fields::{can_construct_record, record_has_lifetime};
+use terrane_ir_interop::public_bindings::ExpressionMacro;
 use terrane_ir_interop::variants::{self, Layout};
 
 use super::types::project_type_template;
@@ -678,14 +680,8 @@ pub(super) fn project_rustdoc(
                             continue;
                         }
                     };
-                let has_lifetime = structure.generics.params.iter().any(|parameter| {
-                    matches!(parameter.kind, GenericParamDefKind::Lifetime { .. })
-                });
-                let field_projection = if item
-                    .attrs
-                    .iter()
-                    .any(|attribute| matches!(attribute, rustdoc_types::Attribute::NonExhaustive))
-                {
+                let has_lifetime = record_has_lifetime(structure);
+                let field_projection = if !can_construct_record(&item.attrs) {
                     Err("non-exhaustive struct cannot be constructed outside its crate".to_owned())
                 } else {
                     project_struct_fields(structure, index, paths, &owner_generics)
@@ -746,10 +742,7 @@ pub(super) fn project_rustdoc(
                     .values()
                     .any(|ty| matches!(ty, ProjectedType::Generic(_)))
                 {
-                    if item
-                        .attrs
-                        .contains(&rustdoc_types::Attribute::NonExhaustive)
-                    {
+                    if !can_construct_record(&item.attrs) {
                         declined.push(DeclinedItem {
                             rust_path: rust_path.clone(),
                             reason: "non-exhaustive native structs cannot be constructed outside their defining crate".to_owned(),
@@ -1263,11 +1256,13 @@ pub(super) fn project_rustdoc(
                         .map(ProjectedKind::Interface)
                 }
             }
-            ItemEnum::Macro(_) => {
-                namespace.push_str("/macros");
-                Ok(ProjectedKind::Macro(project_macro(&name)))
-            }
-            _ => Err("item kind has no Terrane projection".to_owned()),
+            _ => ExpressionMacro::declaration(item).map_or_else(
+                || Err("item kind has no Terrane projection".to_owned()),
+                |macro_| {
+                    namespace = macro_.namespace(&namespace);
+                    Ok(ProjectedKind::Macro(project_macro(&name)))
+                },
+            ),
         };
         match projected {
             Ok(kind) => {

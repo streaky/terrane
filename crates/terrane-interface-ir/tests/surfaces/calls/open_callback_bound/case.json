@@ -4,5 +4,8 @@
   ],
   "contract": "open_callback ties one generic T to the value argument, Fn input, Fn result, and outer return without requiring static or any auto-trait on the captures.",
   "model": "unrepresented",
-  "gap": "The callable’s input/output type equations and open capture bound cannot be represented as a named interface bound."
+  "gap": "The callable’s input/output type equations and open capture bound cannot be represented as a named interface bound.",
+  "omissions": {
+    "open_callback": "Fn(T) -> T"
+  }
 }

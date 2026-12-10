@@ -4,5 +4,17 @@
   ],
   "contract": "Descriptor includes nested optional tuples, owned path and duration, a vector of borrowed OsStr, borrowed strings, and a borrowed string slice. borrow_name takes its result from the receiver loan. UniqueDescriptor has a non-Clone ticket even though its text is borrowed.",
   "model": "unrepresented",
-  "gap": "The record cannot carry recursive native ownership/lender facts for individual fields. The compiler, not the interface, proves evaluation order and drop timing."
+  "gap": "The record cannot carry recursive native ownership/lender facts for individual fields. The compiler, not the interface, proves evaluation order and drop timing.",
+  "omissions": {
+    "Descriptor": "unrepresentable lifetime parameter `'a`",
+    "Descriptor::nested": "optional Rust tuple of arity 2 (optional native type `u32` (uint32) payload, optional native type `u32` (uint32) payload) payload",
+    "Descriptor::path": "native type `PathBuf` with Clone backing",
+    "Descriptor::timeout": "native type `Duration` with Copy backing",
+    "Descriptor::labels": "optional unordered HashMap from native type `String` to native type `String` payload",
+    "Descriptor::args": "Vec list of `'a` native `OsStr` loan",
+    "Descriptor::names": "Vec list of `'a` native `str` loan",
+    "UniqueDescriptor": "unrepresentable lifetime parameter `'a`",
+    "UniqueDescriptor::ticket": "native type `Ticket` without Clone or Copy backing",
+    "UniqueDescriptor::text": "`'a` native `str` loan"
+  }
 }

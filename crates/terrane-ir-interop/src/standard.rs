@@ -89,14 +89,6 @@ pub enum TypeArguments<'a> {
     TypeEntries(Option<&'a GenericArgs>),
 }
 
-/// A fallible return has a separate success payload and error. The payload may
-/// itself be optional; that does not make the error conditional on presence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResultParts<'a> {
-    pub success: &'a Type,
-    pub error: Option<&'a Type>,
-}
-
 impl<'a> TypeArguments<'a> {
     /// Select the value carried by `Some`, leaving absence distinct.
     #[must_use]
@@ -107,30 +99,9 @@ impl<'a> TypeArguments<'a> {
             Self::Exact(_) => None,
         }
     }
-
-    /// Split `Result` without recursively interpreting its success or error.
-    #[must_use]
-    pub fn result_parts(self) -> Option<ResultParts<'a>> {
-        match self {
-            Self::Exact([GenericArg::Type(success), GenericArg::Type(error)]) => {
-                Some(ResultParts {
-                    success,
-                    error: Some(error),
-                })
-            }
-            Self::TypeEntries(args) => {
-                let mut types = type_entries(args);
-                Some(ResultParts {
-                    success: types.next()?,
-                    error: types.next(),
-                })
-            }
-            Self::Exact(_) => None,
-        }
-    }
 }
 
-fn type_entries(args: Option<&GenericArgs>) -> impl Iterator<Item = &Type> {
+pub(crate) fn type_entries(args: Option<&GenericArgs>) -> impl Iterator<Item = &Type> {
     let args = match args {
         Some(GenericArgs::AngleBracketed { args, .. }) => args.as_slice(),
         _ => &[],
@@ -226,11 +197,8 @@ mod tests {
             Some(&fallible)
         );
         assert_eq!(
-            TypeArguments::Exact(&fallible_optional).result_parts(),
-            Some(ResultParts {
-                success: &optional,
-                error: Some(&error),
-            }),
+            crate::errors::interface_parts(&fallible_optional).unwrap(),
+            (&optional, &error),
         );
     }
 
@@ -238,17 +206,19 @@ mod tests {
     fn an_implicit_error_is_only_available_to_legacy_alias_projection() {
         let success = Type::Primitive("bool".into());
         let args = vec![GenericArg::Type(success.clone())];
-        assert_eq!(TypeArguments::Exact(&args).result_parts(), None);
+        assert!(crate::errors::interface_parts(&args).is_err());
         let args = GenericArgs::AngleBracketed {
             args,
             constraints: Vec::new(),
         };
         assert_eq!(
-            TypeArguments::TypeEntries(Some(&args)).result_parts(),
-            Some(ResultParts {
+            crate::errors::Placement::Direct
+                .compiler_parts(TypeArguments::TypeEntries(Some(&args)))
+                .unwrap(),
+            crate::errors::ResultParts {
                 success: &success,
                 error: None,
-            }),
+            },
         );
     }
 }

@@ -4,5 +4,8 @@
   ],
   "contract": "launch consumes a boxed Application and requires a Send+Sync+static Render environment; each independently borrowed title string can produce only a label scoped to that invocation.",
   "model": "unrepresented",
-  "gap": "The environment transfer bound and the per-invocation output region are independent lifetimes, not a single static callback result."
+  "gap": "The environment transfer bound and the per-invocation output region are independent lifetimes, not a single static callback result.",
+  "omissions": {
+    "launch": "for<'a> Fn(&'a String) -> BorrowedLabel<'a> + Send + Sync + 'static (invocation-scoped result)"
+  }
 }

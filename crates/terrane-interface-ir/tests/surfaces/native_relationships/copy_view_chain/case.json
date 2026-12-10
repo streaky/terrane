@@ -4,5 +4,9 @@
   ],
   "contract": "CopyView::bind takes the Copy receiver by value and returns the same lender-bound Self; rebinding the view after the fluent call does not move or detach the lender.",
   "model": "unrepresented",
+  "omissions": {
+    "CopyView": "lifetime-bearing Copy view",
+    "Holder::copy_view": "lifetime, const, or inferred arguments of `CopyView`"
+  },
   "gap": "A consuming method returning Self does not express eligibility to copy the receiver, or the retained lifetime of Self."
 }

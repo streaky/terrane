@@ -4,5 +4,8 @@
   ],
   "contract": "Locks::locked returns MutexGuard<'_, Record>; mutation reaches its Record, while dropping the guard releases the lock without consuming Locks. A non-owning ref would lose the guard’s release behavior.",
   "model": "unrepresented",
-  "gap": "The owned guard retains a receiver-tied lifetime, a mutable dereference target, and a native drop/release action not described by ref or mutable ref."
+  "gap": "The owned guard retains a receiver-tied lifetime, a mutable dereference target, and a native drop/release action not described by ref or mutable ref.",
+  "omissions": {
+    "Locks::locked": "native MutexGuard guard retains its loan and release on drop; mutable dereference cannot replace the guard owner"
+  }
 }

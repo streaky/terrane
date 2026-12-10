@@ -107,21 +107,35 @@ fn assert_baseline(
             continue;
         }
         assert_gap(actual, target, reason, context);
-        if let Some((owner, member)) = target.split_once("::") {
-            if spec.omissions.contains_key(owner) {
+        let (namespace, name) = target.rsplit_once('/').unwrap_or(("", target));
+        let namespace = if namespace.is_empty() {
+            None
+        } else {
+            Some(format!("surface/{namespace}"))
+        };
+        let target_scope = actual
+            .interface
+            .namespaces
+            .get(namespace.as_deref().unwrap_or("surface"));
+        if let Some((owner, member)) = name.split_once("::") {
+            let owner_path = target.split_once("::").expect("qualified member").0;
+            if spec.omissions.contains_key(owner_path) {
                 // The separate owner omission checks that the declaration and
                 // import are both absent; no synthetic owner should survive.
                 continue;
             }
-            let Some(Kind::Class(owner) | Kind::Interface(owner)) =
-                scope.declarations.get(owner).map(|decl| &decl.kind)
+            let Some(Kind::Class(owner) | Kind::Interface(owner)) = target_scope
+                .and_then(|scope| scope.declarations.get(owner))
+                .map(|decl| &decl.kind)
             else {
                 panic!("{context}: the enclosing owner of {target} must survive");
             };
             assert_no_member(owner, member, context);
         } else {
             assert!(
-                !scope.declarations.contains_key(target) && !scope.imports.contains_key(target),
+                target_scope.is_none_or(|scope| {
+                    !scope.declarations.contains_key(name) && !scope.imports.contains_key(name)
+                }),
                 "{context}: unsupported declaration {target} was projected"
             );
         }

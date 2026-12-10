@@ -1,26 +1,35 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{
-    self as rust, Abi, Attribute, GenericArg, GenericArgs, GenericBound, Generics, Id, ItemEnum,
-    ItemKind, Path, TraitBoundModifier, Visibility,
+    self as rust, Attribute, GenericArg, GenericArgs, GenericBound, Generics, Id, ItemEnum,
+    ItemKind, Path, Visibility,
 };
 use terrane_ir_interop::associated;
 use terrane_ir_interop::binders::{self, InterfaceParameter};
+use terrane_ir_interop::bounds;
 use terrane_ir_interop::callback::{self, Invocation, OwningCarrier};
 use terrane_ir_interop::collections::{Collection, Payload, tuple_description};
+use terrane_ir_interop::errors::{
+    INTERFACE_RESULT_VALUE_GAP, interface_parts, is_interface_result,
+};
 use terrane_ir_interop::futures::Boundary;
-use terrane_ir_interop::loans::{ErasedInputLoans, Loan, Reference, contains_reference};
+use terrane_ir_interop::loans::{
+    ErasedInputLoans, Loan, Reference, ReferenceTarget, contains_reference,
+};
+use terrane_ir_interop::public_bindings::{StaticInput, require_fixed_arity};
 use terrane_ir_interop::scalar::Primitive;
-use terrane_ir_interop::standard::{ResultParts, StandardOwner, TypeArguments};
+use terrane_ir_interop::standard::{StandardOwner, TypeArguments};
+use terrane_ir_interop::traits;
 
 use crate::{Function, Generic, Param, Receiver, Type, valid_ident};
+
+mod callbacks;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Native {
     Option,
     Result,
     String,
-    Sized,
 }
 
 pub(crate) struct Converter<'a> {
@@ -82,9 +91,7 @@ impl<'a> Converter<'a> {
         if header.is_const {
             return Err("const functions have no interface representation".to_owned());
         }
-        if function.sig.is_c_variadic || header.abi != Abi::Rust {
-            return Err("non-Rust ABI or variadic function".to_owned());
-        }
+        require_fixed_arity(&function.sig)?;
 
         let scope = Some(&function.generics);
         let generics = self.project_generics(&function.generics, true)?;
@@ -136,7 +143,26 @@ impl<'a> Converter<'a> {
                     "parameter `{name}` is not a representable binding name"
                 ));
             }
-            let direct = Reference::direct(ty).is_some();
+            let reference = Reference::direct(ty);
+            if let Some(reference) = reference.or_else(|| match ty {
+                rust::Type::ResolvedPath(path) => Reference::direct(self.plain_alias_target(path)?),
+                _ => None,
+            }) {
+                match StaticInput::classify(reference, |path| self.plain_alias_target(path)) {
+                    StaticInput::Ordinary => {}
+                    StaticInput::TextLiteral => {
+                        return Err(format!(
+                            "parameter `{name}` requires a static text literal, not an ordinary text loan"
+                        ));
+                    }
+                    StaticInput::UnsupportedReference => {
+                        return Err(format!(
+                            "parameter `{name}` requires a static reference, not an ordinary loan"
+                        ));
+                    }
+                }
+            }
+            let direct = reference.is_some();
             let ty = self.convert(ty, scope, &mut Borrows::Input(&mut loans, direct))?;
             params.push(Param {
                 name: name.clone(),
@@ -149,14 +175,7 @@ impl<'a> Converter<'a> {
         if let Some(rust::Type::ResolvedPath(path)) = output
             && self.native(path) == Some(Native::Result)
         {
-            let args = path_args(path.args.as_deref())?;
-            let Some(ResultParts {
-                success,
-                error: Some(error),
-            }) = TypeArguments::Exact(args).result_parts()
-            else {
-                return Err("Rust Result requires success and error type arguments".to_owned());
-            };
+            let (success, error) = interface_parts(path_args(path.args.as_deref())?)?;
             output = Some(success);
             throws = Some(self.convert(error, scope, &mut Borrows::Forbidden)?);
         }
@@ -231,7 +250,7 @@ impl<'a> Converter<'a> {
             generics,
             callable,
             |bounds| self.project_bounds(bounds, Some(generics)),
-            |bounds| self.callback_bound_gap(bounds),
+            |bounds| self.callback_bound_gap(bounds, Some(generics)),
         )
     }
 
@@ -240,24 +259,13 @@ impl<'a> Converter<'a> {
         bounds: &[GenericBound],
         scope: Option<&Generics>,
     ) -> Result<Vec<Type>, String> {
-        if let Some(reason) = self.callback_bound_gap(bounds) {
+        if let Some(reason) = self.callback_bound_gap(bounds, scope) {
             return Err(reason);
         }
         let mut projected = Vec::new();
         for bound in bounds {
-            let GenericBound::TraitBound {
-                trait_,
-                generic_params,
-                modifier: TraitBoundModifier::None,
-            } = bound
-            else {
-                return Err("nonplain Rust trait bound cannot be represented".to_owned());
-            };
-            if !generic_params.is_empty() {
-                return Err("higher-ranked Rust trait bound cannot be represented".to_owned());
-            }
-            // All admitted generic values are sized, as Rust type parameters are by default.
-            if self.native(trait_) == Some(Native::Sized) && trait_.args.is_none() {
+            let trait_ = bounds::plain_interface_bound(bound)?;
+            if bounds::implicit_sized(trait_, self.native_summary(trait_)) {
                 continue;
             }
             let bound = self.resolved(trait_, scope, &mut Borrows::Forbidden)?;
@@ -274,14 +282,6 @@ impl<'a> Converter<'a> {
             return None;
         }
         Invocation::from_path(summary.path.iter().map(String::as_str))
-    }
-
-    fn callback_bound_gap(&self, bounds: &[GenericBound]) -> Option<String> {
-        let (_, _, invocation) = callback::first_bound(bounds, |path| self.call_trait(path))?;
-        Some(format!(
-            "Rust `{}` callback bound has no lossless interface representation",
-            invocation.trait_name()
-        ))
     }
 
     fn plain_alias_target(&self, path: &Path) -> Option<&'a rust::Type> {
@@ -391,12 +391,18 @@ impl<'a> Converter<'a> {
             rust::Type::BorrowedRef { .. } => {
                 let reference = Reference::direct(ty).expect("direct reference");
                 borrows.record(reference.loan, scope)?;
-                let target = if reference.is_shared_text() {
-                    named("string")
-                } else if reference.shared_slice().is_some() {
-                    return Err("borrowed Rust slice views cannot be represented".to_owned());
-                } else {
-                    self.convert(reference.target, scope, borrows)?
+                let target = match reference.target_kind() {
+                    ReferenceTarget::Text if !reference.loan.mutable => named("string"),
+                    ReferenceTarget::Bytes if !reference.loan.mutable => {
+                        return Err("borrowed Rust byte ranges cannot be represented".to_owned());
+                    }
+                    ReferenceTarget::Slice(element) if !reference.loan.mutable => {
+                        return Err(format!(
+                            "borrowed Rust slice view of `{}` cannot be represented",
+                            native_type_label(self.document, element)
+                        ));
+                    }
+                    _ => self.convert(reference.target, scope, borrows)?,
                 };
                 let target = Box::new(target);
                 Ok(if reference.loan.mutable {
@@ -439,7 +445,7 @@ impl<'a> Converter<'a> {
                 }
                 Ok(Type::Associated(Box::new(named(base)), name.to_owned()))
             }
-            rust::Type::DynTrait(_) => Err("Rust trait objects cannot be represented".to_owned()),
+            rust::Type::DynTrait(dynamic) => Err(self.trait_object_gap(dynamic, None)),
             rust::Type::FunctionPointer(_) => {
                 Err("Rust function pointers cannot be represented".to_owned())
             }
@@ -451,13 +457,35 @@ impl<'a> Converter<'a> {
             rust::Type::Array { .. } => Err("Rust fixed arrays cannot be represented".to_owned()),
             rust::Type::Pat { .. } => Err("Rust pattern types cannot be represented".to_owned()),
             rust::Type::ImplTrait(bounds) => Err(self
-                .callback_bound_gap(bounds)
+                .callback_bound_gap(bounds, scope)
                 .unwrap_or_else(|| "opaque Rust impl Trait cannot be represented".to_owned())),
             rust::Type::Infer => Err("inferred Rust type cannot be represented".to_owned()),
             rust::Type::RawPointer { .. } => {
                 Err("Rust raw pointers cannot be represented".to_owned())
             }
         }
+    }
+
+    fn trait_object_gap(&self, dynamic: &rust::DynTrait, carrier: Option<OwningCarrier>) -> String {
+        let object = match traits::object(dynamic, &self.document.index, &self.document.paths) {
+            Ok(object) => object,
+            Err(reason) => return format!("Rust trait object cannot be represented: {reason}"),
+        };
+        let principal = self.document.paths.get(&object.principal.id).map_or_else(
+            || object.principal.path.clone(),
+            |summary| summary.path.join("::"),
+        );
+        let mut shape = carrier.map_or_else(String::new, |carrier| format!("{}<", carrier.name()));
+        shape.push_str("dyn ");
+        shape.push_str(&principal);
+        for auto in &object.auto_traits {
+            shape.push_str(" + ");
+            shape.push_str(auto.rsplit("::").next().unwrap_or(auto));
+        }
+        if carrier.is_some() {
+            shape.push('>');
+        }
+        format!("Rust trait object `{shape}` has no lossless interface representation")
     }
 
     fn resolved<'r>(
@@ -478,6 +506,16 @@ impl<'a> Converter<'a> {
         }
         let args = path_args(path.args.as_deref())?;
         if let Some(reason) = self.owning_callback_gap(path) {
+            return Err(reason);
+        }
+        if let [GenericArg::Type(rust::Type::DynTrait(dynamic))] = args
+            && let Some(summary) = self.native_summary(path)
+            && summary.kind == ItemKind::Struct
+            && let Some(carrier) = OwningCarrier::from_path(summary.path.iter().map(String::as_str))
+        {
+            return Err(self.trait_object_gap(dynamic, Some(carrier)));
+        }
+        if let Some(reason) = crate::rust_surface::protocols::native_type_gap(self.document, path) {
             return Err(reason);
         }
         if let Some(collection) = self.native_collection(path) {
@@ -508,9 +546,7 @@ impl<'a> Converter<'a> {
                 return Ok(Type::Optional(Box::new(element)));
             }
             Some(Native::Result) => {
-                return Err(
-                    "Rust Result is only representable as a direct function return".to_owned(),
-                );
+                return Err(INTERFACE_RESULT_VALUE_GAP.to_owned());
             }
             _ => {}
         }
@@ -657,20 +693,15 @@ impl<'a> Converter<'a> {
 
     fn native(&self, path: &Path) -> Option<Native> {
         let summary = self.native_summary(path)?;
+        if is_interface_result(summary) {
+            return Some(Native::Result);
+        }
         match (
             StandardOwner::from_path(summary.path.iter().map(String::as_str)),
             summary.kind,
         ) {
-            (Some(StandardOwner::Option), ItemKind::Enum) => return Some(Native::Option),
-            (Some(StandardOwner::Result), ItemKind::Enum) => return Some(Native::Result),
-            (Some(StandardOwner::String), ItemKind::Struct) => return Some(Native::String),
-            _ => {}
-        }
-        let [root, module, name] = summary.path.as_slice() else {
-            return None;
-        };
-        match (root.as_str(), module.as_str(), name.as_str(), summary.kind) {
-            ("core" | "std", "marker", "Sized", ItemKind::Trait) => Some(Native::Sized),
+            (Some(StandardOwner::Option), ItemKind::Enum) => Some(Native::Option),
+            (Some(StandardOwner::String), ItemKind::Struct) => Some(Native::String),
             _ => None,
         }
     }
@@ -824,7 +855,7 @@ impl<'a> Borrows<'_, 'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust::GenericParamDefKind;
+    use rust::{Abi, GenericParamDefKind, TraitBoundModifier};
 
     fn document() -> rust::Crate {
         rust::Crate {
@@ -862,6 +893,27 @@ mod tests {
             has_body: true,
             default_unstable: None,
         }
+    }
+
+    #[test]
+    fn fixed_c_abi_does_not_admit_a_variadic_tail() {
+        let doc = document();
+        let names = BTreeMap::new();
+        let converter = Converter::new(&doc, &names);
+        let i32_type = rust::Type::Primitive("i32".into());
+        let mut native = callable(vec![("value".into(), i32_type.clone())], i32_type);
+        native.header.abi = Abi::C { unwind: false };
+        let fixed = converter.function(&native, false).unwrap();
+        assert_eq!(fixed.params[0].ty, Type::Named("int32".into()));
+        assert_eq!(fixed.result, Some(Type::Named("int32".into())));
+
+        native.sig.is_c_variadic = true;
+        assert!(
+            converter
+                .function(&native, false)
+                .unwrap_err()
+                .contains("variadic")
+        );
     }
 
     fn path(id: Id, name: &str, arguments: Vec<rust::Type>) -> rust::Type {
@@ -1005,13 +1057,15 @@ mod tests {
         );
         assert_eq!(projected.throws, Some(named("uint32")));
 
-        let nested = callable(Vec::new(), optional(result(text)));
-        assert!(
-            converter
-                .function(&nested, false)
-                .unwrap_err()
-                .contains("only representable as a direct function return")
-        );
+        for nested in [optional(result(text.clone())), result(result(text))] {
+            let nested = callable(Vec::new(), nested);
+            assert!(
+                converter
+                    .function(&nested, false)
+                    .unwrap_err()
+                    .contains("only representable as a direct function return")
+            );
+        }
     }
 
     #[test]

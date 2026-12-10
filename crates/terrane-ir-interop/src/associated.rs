@@ -92,7 +92,7 @@ impl<'a> TraitEquations<'a> {
 
 pub fn bindings<'a>(
     items: &'a [Id],
-    index: &'a HashMap<Id, Item>,
+    index: &'a HashMap<Id, Item, impl std::hash::BuildHasher>,
 ) -> impl Iterator<Item = (&'a str, &'a Type)> {
     items.iter().filter_map(|id| {
         let item = index.get(id)?;

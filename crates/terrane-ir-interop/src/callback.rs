@@ -1,6 +1,11 @@
-//! Recognition of Rust call traits and their owning carriers. Recognition is
-//! separate from the ability to represent, adapt, or invoke the callback.
-use rustdoc_types::{GenericArgs, GenericBound, GenericParamDef, Path, Type};
+//! Rust callback crossing rules, independent of source and interface types.
+use rustdoc_types::{
+    GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind, Generics, Path, Type,
+};
+
+use crate::binders::{self, TypeParameter};
+use crate::futures::FutureBound;
+use crate::views::type_contains_lifetime_argument;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Invocation {
@@ -48,7 +53,15 @@ pub fn first_bound(
     bounds: &[GenericBound],
     resolve: impl Fn(&Path) -> Option<Invocation>,
 ) -> Option<(&Path, &[GenericParamDef], Invocation)> {
-    bounds.iter().find_map(|bound| {
+    first_bound_in(bounds, resolve)
+}
+
+#[must_use]
+fn first_bound_in<'a>(
+    bounds: impl IntoIterator<Item = &'a GenericBound>,
+    resolve: impl Fn(&Path) -> Option<Invocation>,
+) -> Option<(&'a Path, &'a [GenericParamDef], Invocation)> {
+    bounds.into_iter().find_map(|bound| {
         let GenericBound::TraitBound {
             trait_,
             generic_params,
@@ -74,6 +87,205 @@ pub fn signature(path: &Path) -> Option<(&[Type], Option<&Type>)> {
 #[must_use]
 pub const fn is_direct_borrow(ty: &Type) -> bool {
     matches!(ty, Type::BorrowedRef { .. })
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Capture {
+    pub clone: bool,
+    pub send: bool,
+    pub sync: bool,
+    lifetime: CaptureLifetime,
+}
+
+#[derive(Clone, Copy, Default)]
+enum CaptureLifetime {
+    #[default]
+    Unconstrained,
+    Static,
+}
+
+impl Capture {
+    #[must_use]
+    pub const fn requires_static(self) -> bool {
+        matches!(self.lifetime, CaptureLifetime::Static)
+    }
+}
+
+/// Bounds on the callable environment are independent of its invocation and
+/// of any returned future. A declaration-local outlives bound retains captures.
+#[must_use]
+pub fn capture<'a>(
+    bounds: impl IntoIterator<Item = &'a GenericBound>,
+    resolve: impl Fn(&Path) -> Option<CaptureMarker>,
+) -> Capture {
+    let mut capture = Capture::default();
+    for bound in bounds {
+        match bound {
+            GenericBound::TraitBound { trait_, .. } => match resolve(trait_) {
+                Some(CaptureMarker::Clone) => capture.clone = true,
+                Some(CaptureMarker::Send) => capture.send = true,
+                Some(CaptureMarker::Sync) => capture.sync = true,
+                _ => {}
+            },
+            GenericBound::Outlives(name) if is_static(name) => {
+                capture.lifetime = CaptureLifetime::Static;
+            }
+            _ => {}
+        }
+    }
+    capture
+}
+
+#[derive(Clone, Copy)]
+pub enum CaptureMarker {
+    Clone,
+    Send,
+    Sync,
+}
+
+impl CaptureMarker {
+    #[must_use]
+    pub fn from_path<'a>(segments: impl IntoIterator<Item = &'a str>) -> Option<Self> {
+        let mut parts = segments.into_iter();
+        match (parts.next(), parts.next(), parts.next(), parts.next()) {
+            (Some("core"), Some("clone"), Some("Clone"), None) => Some(Self::Clone),
+            (Some("core"), Some("marker"), Some("Send"), None) => Some(Self::Send),
+            (Some("core"), Some("marker"), Some("Sync"), None) => Some(Self::Sync),
+            _ => None,
+        }
+    }
+}
+
+#[must_use]
+pub fn is_static(lifetime: &str) -> bool {
+    matches!(lifetime, "'static" | "static")
+}
+
+/// The native call signature before source types or adapters are selected.
+#[derive(Clone, Copy)]
+pub struct CallShape<'a> {
+    pub invocation: Invocation,
+    pub binders: &'a [GenericParamDef],
+    pub inputs: &'a [Type],
+    pub output: Option<&'a Type>,
+}
+
+impl<'a> CallShape<'a> {
+    #[must_use]
+    pub fn new(
+        path: &'a Path,
+        binders: &'a [GenericParamDef],
+        invocation: Invocation,
+    ) -> Option<Self> {
+        let (inputs, output) = signature(path)?;
+        Some(Self {
+            invocation,
+            binders,
+            inputs,
+            output,
+        })
+    }
+
+    pub fn borrowed_inputs(self, preserve_loans: bool) -> impl Iterator<Item = bool> + 'a {
+        self.inputs
+            .iter()
+            .map(move |input| preserve_loans && is_direct_borrow(input))
+    }
+
+    #[must_use]
+    pub fn direct_result(self) -> DirectResult<'a> {
+        match self.output {
+            Some(ty) if type_contains_lifetime_argument(ty) => DirectResult::Scoped(ty),
+            Some(Type::Generic(name)) => DirectResult::Binder(name),
+            _ => DirectResult::Ordinary,
+        }
+    }
+}
+
+pub enum DirectResult<'a> {
+    Scoped(&'a Type),
+    Binder(&'a str),
+    Ordinary,
+}
+
+/// Select the first resolved native call bound and its invocation signature.
+///
+/// # Errors
+/// Returns an error for higher-ranked type or const parameters, or if the
+/// selected bound has no concrete parenthesized call signature.
+pub fn direct_shape<'a>(
+    name: &str,
+    bounds: impl IntoIterator<Item = &'a GenericBound>,
+    resolve: impl Fn(&Path) -> Option<Invocation>,
+) -> Result<Option<CallShape<'a>>, String> {
+    let Some((trait_, binders, invocation)) = first_bound_in(bounds, resolve) else {
+        return Ok(None);
+    };
+    if binders
+        .iter()
+        .any(|parameter| !matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }))
+    {
+        return Err(format!(
+            "callback generic `{name}` uses higher-ranked type or const parameters"
+        ));
+    }
+    CallShape::new(trait_, binders, invocation)
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "callback generic `{name}` bound `{}` has no concrete call signature",
+                trait_.path
+            )
+        })
+}
+
+/// The callable's result binder and the eventual completion are different slots.
+/// Search inline then where bounds on that exact binder, not any Future in scope.
+///
+/// # Errors
+/// Returns an error for a higher-ranked `Future` bound or a `Future` bound
+/// with no argument list.
+pub fn future_completion<'a>(
+    name: &str,
+    generics: &'a Generics,
+    future_bound: impl Fn(&'a GenericBound) -> Option<FutureBound<'a>>,
+) -> Result<Option<&'a Type>, &'static str> {
+    let Some(parameter) = generics
+        .params
+        .iter()
+        .find(|parameter| parameter.name == name)
+    else {
+        return Ok(None);
+    };
+    let inline = TypeParameter::from_parameter(parameter).map_or(&[][..], |ty| ty.bounds);
+    match binders::parameter_bounds(&parameter.name, inline, generics)
+        .flat_map(|(_, bounds)| bounds)
+        .find_map(future_bound)
+    {
+        None => Ok(None),
+        Some(FutureBound::HigherRanked) => Err("higher-ranked callback future is not projectable"),
+        Some(FutureBound::MissingArguments) => Err("callback future has no concrete Output type"),
+        Some(FutureBound::Output(output)) => Ok(output),
+    }
+}
+
+/// The compiler admits a first-order callable blanket. Higher-ranked native
+/// receiver/application binders are a separate obligation on the principal trait.
+#[must_use]
+pub fn blanket_shape<'a>(
+    bounds: impl IntoIterator<Item = &'a GenericBound>,
+    resolve: impl Fn(&Path) -> Option<Invocation>,
+    capture: Capture,
+) -> Option<CallShape<'a>> {
+    let (path, binders, mut invocation) = first_bound_in(bounds, resolve)?;
+    if !binders.is_empty() {
+        return None;
+    }
+    // A consuming operation with native Clone can invoke a fresh copy.
+    if invocation == Invocation::Consuming && capture.clone {
+        invocation = Invocation::Shared;
+    }
+    CallShape::new(path, binders, invocation)
 }
 
 /// Capture markers are recognized by their native identity, independently of

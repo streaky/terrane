@@ -4,5 +4,16 @@
   ],
   "contract": "Descriptor has required and optional string/slice loans with a shared region; passing it by value to consume does not own its referents. A BorrowedSizes record has an independently nullable signed native width.",
   "model": "unrepresented",
-  "gap": "The model lacks lifetime-parameterized field graphs and optional slice/native-width places."
+  "gap": "The model lacks lifetime-parameterized field graphs and optional slice/native-width places.",
+  "omissions": {
+    "Descriptor": "unrepresentable lifetime parameter `'a`",
+    "Descriptor::label": "`'a` native `str` loan",
+    "Descriptor::note": "optional `'a` native `str` loan payload",
+    "Descriptor::values": "`'a` native slice loan of native type `String`",
+    "Descriptor::extra": "optional `'a` native slice loan of native type `String` payload",
+    "Descriptor::offset": "native type `u32` (uint32)",
+    "BorrowedSizes": "unrepresentable lifetime parameter `'a`",
+    "BorrowedSizes::count": "target-sized native type `usize`",
+    "BorrowedSizes::delta": "optional target-sized native `isize` payload"
+  }
 }

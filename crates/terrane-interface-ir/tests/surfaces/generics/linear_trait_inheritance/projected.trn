@@ -1,0 +1,15 @@
+namespace surface
+
+public interface Base
+    public function base int64;
+
+public interface Middle
+    public function base int64;
+    public function middle int64;
+
+public interface Child
+    public function base int64;
+    public function child int64;
+    public function middle int64;
+
+public function child_total of (T implements Child) int64; value T

@@ -1,0 +1,8 @@
+namespace surface
+
+public class QueueSink
+    public consuming function close string throws SinkError;
+    public mutable function flush int64 throws SinkError;
+    public mutable async function send bool throws SinkError; value string
+
+public class SinkError

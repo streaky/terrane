@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
-use rustdoc_types::{
-    Crate as RustdocCrate, GenericBound, GenericParamDefKind, Id, Item, ItemEnum, ItemSummary,
-};
+use rustdoc_types::{Crate as RustdocCrate, GenericParamDefKind, Id, Item, ItemEnum, ItemSummary};
 use terrane_ir_interop::associated::{self, SlotError};
 use terrane_ir_interop::loans::contains_reference;
+use terrane_ir_interop::traits::{
+    self, Capability, InterfaceMethod, Member, MethodSource, Supertrait,
+};
 
 use super::{
     DeclinedItem, ProjectedAssociatedType, ProjectedDependency, ProjectedInterface,
@@ -48,28 +49,12 @@ fn project_interface_inner(
     let mut declined_methods = Vec::new();
     let mut associated_type = None;
     let mut supertraits = Vec::new();
-    for bound in &declaration.bounds {
-        let GenericBound::TraitBound { trait_, .. } = bound else {
-            return Err("trait has a non-trait supertrait".to_owned());
-        };
-        let path = paths
-            .get(&trait_.id)
-            .map(|summary| summary.path.join("::"))
-            .ok_or_else(|| "trait has an unresolved supertrait".to_owned())?;
-        match path.as_str() {
-            "core::marker::Send" | "std::marker::Send" => send = true,
-            "core::marker::Sync" | "std::marker::Sync" => sync = true,
-            "core::ops::Drop" | "core::ops::drop::Drop" | "std::ops::Drop" => {
-                requires_drop = true;
-            }
-            _ => {
-                let Some(Item {
-                    inner: ItemEnum::Trait(supertrait),
-                    ..
-                }) = index.get(&trait_.id)
-                else {
-                    return Err(format!("supertrait `{path}` does not resolve to a trait"));
-                };
+    for supertrait in traits::supertraits(declaration, index, paths) {
+        match supertrait? {
+            Supertrait::Capability(Capability::Send, _) => send = true,
+            Supertrait::Capability(Capability::Sync, _) => sync = true,
+            Supertrait::Capability(Capability::Drop, _) => requires_drop = true,
+            Supertrait::Declaration(trait_, supertrait) => {
                 let supertrait_rust_path =
                     render_resolved_path(trait_, index, paths, &BTreeMap::new())?;
                 let projected =
@@ -119,15 +104,16 @@ fn project_interface_inner(
             }
         }
     }
-    for id in &declaration.items {
-        let Some(item) = index.get(id) else {
+    for item in traits::members(declaration, index) {
+        let Some(item) = item else {
             return Err("trait member is missing from rustdoc".to_owned());
         };
         let name = item
             .name
             .as_deref()
             .ok_or_else(|| "trait has an unnamed member".to_owned())?;
-        if let Some(slot) = associated::slot(&item.inner) {
+        let member = Member::of(item);
+        if let Member::Associated(slot) = member {
             if associated_type.is_some() {
                 return Err("trait closure contains more than one associated type".to_owned());
             }
@@ -147,33 +133,30 @@ fn project_interface_inner(
             });
             continue;
         }
-        let function = match &item.inner {
-            ItemEnum::Function(function) => function,
-            _ => return Err(format!("trait member `{name}` is not a receiver method")),
+        let Member::Method(function) = member else {
+            return Err(format!("trait member `{name}` is not a receiver method"));
         };
-        let provided = function.has_body;
+        let method = InterfaceMethod::of(function);
+        let provided = method.is_provided();
         let member_path = format!("trait::{name}");
-        if provided && !function.generics.where_predicates.is_empty() {
+        let decline = match method {
+            InterfaceMethod::ProvidedWithWherePredicates => {
+                Some("provided method has unsupported where predicates")
+            }
+            InterfaceMethod::ProvidedAssociatedFunction => {
+                Some("provided associated function is not a receiver method")
+            }
+            InterfaceMethod::RequiredAssociatedFunction => {
+                return Err(format!("trait member `{name}` is an associated function"));
+            }
+            InterfaceMethod::Required | InterfaceMethod::Provided => None,
+        };
+        if let Some(reason) = decline {
             declined_methods.push(DeclinedItem {
                 rust_path: member_path,
-                reason: "provided method has unsupported where predicates".to_owned(),
+                reason: reason.to_owned(),
             });
             continue;
-        }
-        if function
-            .sig
-            .inputs
-            .first()
-            .is_none_or(|(name, _)| name != "self")
-        {
-            if provided {
-                declined_methods.push(DeclinedItem {
-                    rust_path: member_path,
-                    reason: "provided associated function is not a receiver method".to_owned(),
-                });
-                continue;
-            }
-            return Err(format!("trait member `{name}` is an associated function"));
         }
         let supplied = associated_type.as_ref().map_or_default(|associated| {
             BTreeMap::from([(
@@ -606,12 +589,7 @@ fn defining_traits(
     let mut traits = BTreeMap::new();
     for (dependency_index, (_, document, public_paths)) in rustdocs.iter().enumerate() {
         for (id, summary) in &document.paths {
-            if summary.crate_id != 0
-                || !document
-                    .index
-                    .get(id)
-                    .is_some_and(|item| matches!(item.inner, ItemEnum::Trait(_)))
-            {
+            if summary.crate_id != 0 || traits::declaration(&document.index, *id).is_none() {
                 continue;
             }
             let source = summary.path.join("::");
@@ -674,19 +652,9 @@ pub(super) fn project_external_provided_trait_methods(
             else {
                 continue;
             };
-            let explicit_method_names = implementation
-                .items
-                .iter()
-                .filter_map(|id| document.index.get(id))
-                .filter_map(|item| {
-                    matches!(item.inner, ItemEnum::Function(_))
-                        .then(|| item.name.clone())
-                        .flatten()
-                })
-                .collect::<BTreeSet<_>>();
-            if explicit_method_names.is_empty()
-                && (!include_defaults || implementation.provided_trait_methods.is_empty())
-            {
+            let method_candidates =
+                traits::impl_method_sources(implementation, &document.index, include_defaults);
+            if method_candidates.is_empty() {
                 continue;
             }
             let (_, trait_document, trait_public_paths) = &rustdocs[trait_dependency_index];
@@ -816,15 +784,8 @@ pub(super) fn project_external_provided_trait_methods(
                     }
                     (paths, public_paths)
                 });
-            let mut method_candidates = implementation
-                .provided_trait_methods
-                .iter()
-                .filter(|_| include_defaults)
-                .cloned()
-                .collect::<BTreeSet<_>>();
-            method_candidates.extend(explicit_method_names.iter().cloned());
-            for method_name in method_candidates {
-                let is_explicit = explicit_method_names.contains(&method_name);
+            for (method_name, source) in method_candidates {
+                let is_explicit = source == MethodSource::Explicit;
                 let method_rust_path =
                     format!("<{owner_rust_path} as {public_trait_path}>::{method_name}");
                 if is_explicit
@@ -851,12 +812,7 @@ pub(super) fn project_external_provided_trait_methods(
                     inner: ItemEnum::Function(function),
                     docs,
                     ..
-                }) = trait_declaration.items.iter().find_map(|method_id| {
-                    trait_document
-                        .index
-                        .get(method_id)
-                        .filter(|method| method.name.as_deref() == Some(method_name.as_str()))
-                })
+                }) = traits::named_member(trait_declaration, &trait_document.index, method_name)
                 else {
                     if !is_explicit {
                         declined.push(DeclinedItem {
@@ -886,7 +842,7 @@ pub(super) fn project_external_provided_trait_methods(
                     &trait_document.index,
                     trait_paths,
                     trait_signature_public_paths,
-                    Some(&method_name),
+                    Some(method_name),
                     &supplied,
                     false,
                 ) {
@@ -925,7 +881,7 @@ pub(super) fn project_external_provided_trait_methods(
                     fallback_namespace: trait_fallback_namespace(&namespace, &trait_path),
                     item: ProjectedItem {
                         namespace: namespace.clone(),
-                        name: method_name.clone(),
+                        name: method_name.to_owned(),
                         rust_path: method_rust_path.clone(),
                         docs: Some(trait_operation_docs(&method_rust_path, docs.as_deref())),
                         kind: ProjectedKind::Function(method),

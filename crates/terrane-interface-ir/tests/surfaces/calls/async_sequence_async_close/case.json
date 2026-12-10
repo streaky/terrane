@@ -4,5 +4,8 @@
   ],
   "contract": "TokioSequence::next yields owned i64 steps, distinguishes end from SequenceError, and holds a mutable borrow across pending; asynchronous close consumes the sequence and yields bool.",
   "model": "unrepresented",
-  "gap": "The step and resource roles and consuming async terminal operation are not described by individual ordinary method signatures."
+  "gap": "The step and resource roles and consuming async terminal operation are not described by individual ordinary method signatures.",
+  "partial_declarations": {
+    "TokioSequence::next": ["native async iteration step facade is not preserved"]
+  }
 }

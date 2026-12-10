@@ -4,5 +4,9 @@
   ],
   "contract": "Records::pairs returns a RecordPairs iterator whose Iterator::Item is (&MetadataText, &MetadataText); fold passes the accumulator and both borrowed tuple components without taking the Records entries.",
   "model": "unrepresented",
+  "omissions": {
+    "RecordPairs": "iterator with a pair of shared references as Item",
+    "Records::pairs": "lifetime, const, or inferred arguments of `RecordPairs`"
+  },
   "gap": "The tuple-valued item equation, shared per-component loan origins, and the native tuple-to-fold-callback crossing are missing."
 }

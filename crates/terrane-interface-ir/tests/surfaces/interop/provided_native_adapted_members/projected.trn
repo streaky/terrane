@@ -1,0 +1,7 @@
+namespace surface
+
+public interface Renderable
+    public function borrowed string; label ref string
+    public function render string; label string
+
+public function render_value of (T implements Renderable) string; value ref T, label string

@@ -4,5 +4,8 @@
   ],
   "contract": "QueueSink::send owns a String and turns native bool success into accepted/closed; its synchronous flush and consuming close instead preserve native i64 and String results.",
   "model": "unrepresented",
-  "gap": "The IR cannot connect asynchronous send-outcome shaping to an exclusive sink resource while retaining the unrelated synchronous flush and close outputs."
+  "gap": "The IR cannot connect asynchronous send-outcome shaping to an exclusive sink resource while retaining the unrelated synchronous flush and close outputs.",
+  "partial_declarations": {
+    "QueueSink::send": ["native async sink outcome facade is not preserved"]
+  }
 }

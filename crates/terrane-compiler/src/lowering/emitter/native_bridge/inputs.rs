@@ -1,4 +1,6 @@
 //! Stage source operands in evaluation order, adapting them to the selected native ABI.
+use terrane_ir_interop::public_bindings::ExpressionMacro;
+
 use super::InvocationSite;
 use crate::{
     lowering::{
@@ -50,7 +52,7 @@ impl Emitter<'_> {
                     )
                 })
                 .collect::<Vec<_>>();
-            return format!("{path}!({})", values.join(", "));
+            return ExpressionMacro.invoke(&path, &values).to_string();
         }
         let parameter =
             crate::semantics::macro_argument(self.package, self.unit, node, 0, joint_native_graph)
@@ -78,10 +80,8 @@ impl Emitter<'_> {
                 return value;
             }
             let value = self.native_receiver_expression(operand, parameter.mutable_borrow);
-            return format!(
-                "&{}({value})",
-                if parameter.mutable_borrow { "mut " } else { "" }
-            );
+            return ExpressionMacro
+                .borrowed_operand(format_args!("({value})"), parameter.mutable_borrow);
         }
         let value = self.expression(node);
         projected_argument_expression(&value, &parameter.ty, self.package)

@@ -1,4 +1,5 @@
-use terrane_ir_interop::binders::{self, TypeParameter};
+use terrane_ir_interop::binders;
+use terrane_ir_interop::public_bindings::{AliasBinders, bind_alias_declaration};
 
 use super::{
     BTreeMap, DeclinedItem, GenericParamDefKind, HashMap, Id, Item, ItemEnum, ProjectedDependency,
@@ -738,37 +739,16 @@ pub(super) fn implementation_owner_generics(
     generics
 }
 
-struct AliasGenerics {
-    bindings: BTreeMap<String, ProjectedType>,
-    parameters: Vec<String>,
-    defaults: Vec<Option<ProjectedType>>,
-}
-
 fn alias_generics(
     alias: &rustdoc_types::TypeAlias,
     index: &super::HashMap<super::Id, super::Item>,
     paths: &super::HashMap<super::Id, super::ItemSummary>,
-) -> Option<AliasGenerics> {
-    let mut bindings = BTreeMap::new();
-    let mut parameters = Vec::new();
-    let mut defaults = Vec::new();
-    for parameter in &alias.generics.params {
-        let parameter = TypeParameter::from_parameter(parameter)?;
-        let projected_default = parameter
-            .default
-            .map(|default| project_type(default, index, paths, &bindings))
-            .transpose()
-            .ok()?;
-        let name = parameter.name.to_owned();
-        bindings.insert(name.clone(), ProjectedType::Generic(name.clone()));
-        parameters.push(name);
-        defaults.push(projected_default);
-    }
-    Some(AliasGenerics {
-        bindings,
-        parameters,
-        defaults,
-    })
+) -> Option<AliasBinders<ProjectedType>> {
+    bind_alias_declaration(
+        alias,
+        |name| ProjectedType::Generic(name.to_owned()),
+        |default, bindings| project_type(default, index, paths, bindings).ok(),
+    )
 }
 
 #[cfg(test)]

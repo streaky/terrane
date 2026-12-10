@@ -4,5 +4,6 @@
   ],
   "contract": "Holder<A>::with_owner<U> accepts the owner parameter A and returns a separately selected U, only if native U: From<A>; Holder<u8>::with_owner::<u16> is admitted.",
   "model": "unrepresented",
-  "gap": "The applied trait shape exists, but no public bound binding captures the native core::convert::From relation and its exact selected conversion implementation."
+  "gap": "The applied trait shape exists, but no public bound binding captures the native core::convert::From relation and its exact selected conversion implementation.",
+  "omissions": {"Holder::with_owner": "Rust type `From` has no projected declaration"}
 }

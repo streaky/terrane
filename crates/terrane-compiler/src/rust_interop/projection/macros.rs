@@ -1,3 +1,5 @@
+use terrane_ir_interop::public_bindings::ExpressionMacro;
+
 use super::{
     BTreeSet, Id, Item, ItemEnum, ProjectedDestinationParameter, ProjectedDestinationResult,
     ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedParameter, ProjectedType,
@@ -84,22 +86,14 @@ pub(super) fn macro_reexports(
                         path.pop();
                     }
                 }
-                ItemEnum::Use(import)
-                    if !import.is_glob
-                        && import.id.is_some_and(|target| {
-                            document
-                                .index
-                                .get(&target)
-                                .is_some_and(|item| matches!(item.inner, ItemEnum::Macro(_)))
-                                || document.paths.get(&target).is_some_and(|summary| {
-                                    summary.kind == rustdoc_types::ItemKind::Macro
-                                })
-                        }) =>
-                {
+                ItemEnum::Use(import) => {
+                    let Some(macro_) = ExpressionMacro::reexport(document, import) else {
+                        continue;
+                    };
                     let mut export = path.clone();
                     export.push(import.name.clone());
                     items.push(ProjectedItem {
-                        namespace: format!("{}/macros", dependency_namespace(dependency, path)),
+                        namespace: macro_.namespace(&dependency_namespace(dependency, path)),
                         name: import.name.clone(),
                         rust_path: extern_rust_path(dependency, &export.join("::")),
                         docs: item.docs.clone(),

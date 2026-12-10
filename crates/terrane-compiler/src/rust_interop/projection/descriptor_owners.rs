@@ -1,7 +1,24 @@
 //! Publish opaque native backing owners as real importable nominal declarations.
 //! A source-only placeholder cannot carry binding, native identity or capability
 //! proofs. Descriptor fields and closed weak handles share this publication path.
-use super::{BTreeMap, ProjectedBoundaryCapabilities, ProjectedItem, ProjectedKind, ProjectedType};
+use super::{
+    BTreeMap, HashMap, Id, Item, ItemSummary, ProjectedBoundaryCapabilities,
+    ProjectedFieldConversion, ProjectedItem, ProjectedKind, ProjectedType,
+};
+use terrane_ir_interop::fields::native_field_capabilities;
+
+pub(super) fn owned_field_conversion(
+    canonical: &str,
+    id: Id,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+) -> ProjectedFieldConversion {
+    let capabilities = native_field_capabilities(canonical, id, index, paths);
+    ProjectedFieldConversion::OwnedNative {
+        cloneable: capabilities.cloneable,
+        copyable: capabilities.copyable,
+    }
+}
 
 pub(super) fn add_backing_owners(items: &mut Vec<ProjectedItem>, namespace: &str) {
     let mut referenced = BTreeMap::new();
@@ -109,7 +126,9 @@ fn collect_signature_types(kind: &ProjectedKind, foreign: &mut BTreeMap<String, 
 // Send and Sync on its pointee. The admission recipe preserves those exact
 // dyn bounds rather than inferring them from a callback's invocation mode.
 fn is_weak_path(rust_path: &str) -> bool {
-    rust_path.starts_with("std::sync::Weak<") || rust_path.starts_with("alloc::sync::Weak<")
+    rust_path
+        .split_once('<')
+        .is_some_and(|(owner, _)| terrane_ir_interop::protocols::is_sync_weak(owner))
 }
 
 fn weak_capabilities(rust_path: &str) -> Option<bool> {
@@ -146,7 +165,9 @@ fn weak_capabilities(rust_path: &str) -> Option<bool> {
                 && segments[2].ident == marker
         })
     };
-    Some(has_marker("Send") && has_marker("Sync"))
+    Some(terrane_ir_interop::protocols::weak_is_thread_safe(
+        has_marker,
+    ))
 }
 
 pub(super) fn result_retains_view(ty: &ProjectedType) -> bool {

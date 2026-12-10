@@ -182,19 +182,18 @@ impl Emitter<'_> {
 }
 
 pub(super) fn macro_invocation(name: &str, values: &[String], result: &ProjectedType) -> String {
-    let mut result_type = result.rust_type();
-    if let ProjectedType::InvocationScoped { lifetimes, .. } = result {
-        for lifetime in lifetimes {
-            result_type = result_type.replace(lifetime, "'_");
-        }
-    }
+    let invocation = terrane_ir_interop::public_bindings::ExpressionMacro.invoke(name, values);
     if matches!(result, ProjectedType::Generic(_)) {
-        format!("{name}!({})", values.join(", "))
+        invocation.to_string()
     } else {
+        let mut result_type = result.rust_type();
+        if let ProjectedType::InvocationScoped { lifetimes, .. } = result {
+            for lifetime in lifetimes {
+                result_type = result_type.replace(lifetime, "'_");
+            }
+        }
         format!(
-            "{{ let __terrane_macro_result: {} = core::convert::Into::into({name}!({})); __terrane_macro_result }}",
-            result_type,
-            values.join(", ")
+            "{{ let __terrane_macro_result: {result_type} = core::convert::Into::into({invocation}); __terrane_macro_result }}"
         )
     }
 }

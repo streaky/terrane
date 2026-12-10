@@ -5,5 +5,6 @@
   ],
   "contract": "A result-only T for default_value is selected by the written destination and must satisfy core::default::Default; it does not default T independently of that destination.",
   "model": "unrepresented",
-  "gap": "Generic return T is expressible, but no projected interface binding preserves the native Default proof required to admit the call."
+  "gap": "Generic return T is expressible, but no projected interface binding preserves the native Default proof required to admit the call.",
+  "omissions": {"default_value": "Rust type `Default` has no projected declaration"}
 }

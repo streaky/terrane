@@ -1,4 +1,5 @@
 use terrane_ir_interop::loans::Reference;
+use terrane_ir_interop::public_bindings::StaticInput;
 
 use super::{
     BTreeMap, BTreeSet, ChainRole, DeclinedItem, HashMap, Id, InvocationMode, Item, ItemEnum,
@@ -40,15 +41,18 @@ pub(super) fn input_loan(
     let Some(reference) = reference else {
         return Ok((None, false));
     };
-    let static_text = reference.loan.is_static();
-    if static_text && !shared_text_reference(reference, index) {
+    let static_input = StaticInput::classify(reference, |path| match &index.get(&path.id)?.inner {
+        ItemEnum::TypeAlias(alias) => Some(&alias.type_),
+        _ => None,
+    });
+    if static_input == StaticInput::UnsupportedReference {
         return Err(format!(
             "parameter `{name}` requires a static reference; Terrane arguments cannot guarantee a static lifetime"
         ));
     }
     Ok((
         Some(reference.loan.projected_lifetime().to_owned()),
-        static_text,
+        static_input == StaticInput::TextLiteral,
     ))
 }
 

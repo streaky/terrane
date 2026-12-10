@@ -4,5 +4,6 @@
   ],
   "contract": "make::<Marker> returns Cell<Marker> only if the chosen Rust T satisfies both Default and Copy; satisfying either alone does not admit this member.",
   "model": "unrepresented",
-  "gap": "Authored interface text cannot express a conjunction of bounds on one generic parameter; these native requirements must not be collapsed to one bound."
+  "gap": "Authored interface text cannot express a conjunction of bounds on one generic parameter; these native requirements must not be collapsed to one bound.",
+  "omissions": {"make": "Rust type `Default` has no projected declaration"}
 }

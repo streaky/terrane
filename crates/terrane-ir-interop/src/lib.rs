@@ -4,15 +4,21 @@
 
 pub mod associated;
 pub mod binders;
+pub mod bounds;
 pub mod callback;
 pub mod collections;
+pub mod errors;
 pub mod fields;
 pub mod futures;
 pub mod loans;
+pub mod protocols;
+pub mod public_bindings;
 pub mod receiver;
 pub mod scalar;
 pub mod standard;
+pub mod traits;
 pub mod variants;
+pub mod views;
 
 /// Caller-visible storage for a standard `Vec` after element substitution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

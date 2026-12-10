@@ -4,5 +4,8 @@
   ],
   "contract": "An async fallible factory yields an owned text sequence. Its exclusive async next returns an owned text item, end, or a typed failure; a separate async close consumes the sequence.",
   "model": "represented",
-  "gap": "The converter does not retain the native Error and Display implementations on SequenceError."
+  "gap": "The converter retains raw native signatures but cannot express the iteration-step facade or the native Error and Display implementations on SequenceError.",
+  "partial_declarations": {
+    "TextSequence::next": ["native async iteration step facade is not preserved"]
+  }
 }

@@ -2,7 +2,8 @@ use super::functions::project_function_inner;
 use super::*;
 use terrane_ir_interop::binders::{self, TypeParameter};
 use terrane_ir_interop::fields::{
-    FieldInteger, require_complete_struct_fields, struct_field_slots,
+    FieldInteger, constructor_signature, record_has_lifetime, require_complete_struct_fields,
+    struct_field_slots,
 };
 #[path = "descriptor_fields.rs"]
 mod descriptor_fields;
@@ -142,11 +143,7 @@ pub(super) fn project_struct_fields(
         return Ok((Vec::new(), false));
     }
     let slots = struct_field_slots(&structure.kind);
-    let borrowed_view = structure
-        .generics
-        .params
-        .iter()
-        .any(|parameter| matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }));
+    let borrowed_view = record_has_lifetime(structure);
     let mut projected = Vec::with_capacity(slots.size_hint().0);
     for slot in slots {
         let field_id = slot.id.expect("complete native struct field slots");
@@ -190,47 +187,13 @@ pub(super) fn project_struct_constructor(
     public_paths: &BTreeMap<Id, String>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<ProjectedFunction, String> {
-    if fields.is_empty() {
-        return Err("native generic constructor requires public payload fields".to_owned());
-    }
-    let inputs = fields
-        .iter()
-        .map(|field| {
-            struct_field_slots(&structure.kind)
-                .filter_map(|slot| index.get(&slot.id?))
-                .find_map(|item| {
-                    if item.name.as_deref() != Some(&field.rust_name) {
-                        return None;
-                    }
-                    let ItemEnum::StructField(ty) = &item.inner else {
-                        return None;
-                    };
-                    Some((field.name.clone(), ty.clone()))
-                })
-                .ok_or_else(|| {
-                    format!(
-                        "native constructor field `{}` has no declaration",
-                        field.name
-                    )
-                })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let function = Function {
-        sig: rustdoc_types::FunctionSignature {
-            inputs,
-            output: Some(Type::Generic("Self".to_owned())),
-            is_c_variadic: false,
-        },
-        generics: structure.generics.clone(),
-        header: rustdoc_types::FunctionHeader {
-            is_const: false,
-            is_unsafe: false,
-            is_async: false,
-            abi: rustdoc_types::Abi::Rust,
-        },
-        has_body: false,
-        default_unstable: None,
-    };
+    let function = constructor_signature(
+        structure,
+        fields
+            .iter()
+            .map(|field| (field.name.as_str(), field.rust_name.as_str())),
+        index,
+    )?;
     project_function_inner(
         &function,
         index,

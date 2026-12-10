@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use terrane_ir_interop::errors::{OPAQUE_ERROR, is_standard_error_owner, public_error_override};
 
 use super::cargo_workspace::{is_crates_io_lock_source, resolved_package_versions};
 use super::{
@@ -309,9 +310,7 @@ fn unsupported_projected_error<'a>(
     displayable: &BTreeSet<String>,
 ) -> Option<&'a str> {
     function.error.as_deref().filter(|error| {
-        let generic_fallback = error == &"Error"
-            || rust_path_owner(error)
-                .is_some_and(|owner| matches!(owner, "std" | "core" | "alloc"));
+        let generic_fallback = error == &OPAQUE_ERROR || is_standard_error_owner(error);
         !generic_fallback
             && (!projected_error_types.contains(*error) || !displayable.contains(*error))
     })
@@ -440,25 +439,19 @@ pub(super) fn canonicalize_projected_type_names(
         {
             canonicalize_projected_type_name(ty, &names);
         }
-        if let Some(error) = &mut function.error {
-            if let Some(canonical) = error_paths.get(error) {
-                if public_error_types.contains(canonical.as_str()) {
-                    error.clone_from(canonical);
-                } else {
-                    "Error".clone_into(error);
-                }
-            } else {
-                let represented = names.contains_key(error);
-                if represented && !public_error_types.contains(error.as_str())
-                    || !represented
-                        && rust_path_owner(error)
-                            .is_some_and(|owner| !owner_is_reachable(owner, &declared))
-                {
-                    // Nameable signature-only values do not prove a public error export.
-                    // Keep their opaque error channel independent of inferred source names.
-                    "Error".clone_into(error);
-                }
-            }
+        if let Some(error) = &mut function.error
+            && let Some(identity) = public_error_override(
+                error,
+                error_paths.get(error).map(String::as_str),
+                names.contains_key(error),
+                |identity| public_error_types.contains(identity),
+                |identity| {
+                    rust_path_owner(identity)
+                        .is_some_and(|owner| !owner_is_reachable(owner, &declared))
+                },
+            )
+        {
+            identity.clone_into(error);
         }
     };
     for item in projected

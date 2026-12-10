@@ -4,5 +4,5 @@
   ],
   "contract": "A RecordHandle has a shared value method and a mutable set method reached through its Record target. Expose neither a consuming dereference nor a conversion into an owned Record.",
   "model": "represented",
-  "gap": "The declaration model can describe both visible methods; the producer does not discover the forwarded members. How to invoke them is not part of this test."
+  "other_impls": ["RecordHandle: Deref", "RecordHandle: DerefMut"]
 }

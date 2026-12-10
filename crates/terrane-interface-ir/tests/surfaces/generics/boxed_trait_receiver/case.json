@@ -4,5 +4,9 @@
   ],
   "contract": "A Terrane implementation of BoxedCounter::read can supply a shared method, while read_boxed uses the native receiver self: Box<Self> and consumes its erased boxed input. This conformance caller invokes the free function from a Rust body.",
   "model": "unrepresented",
-  "gap": "No distinct typed Box<Self> receiver mode, including the adapter from the Terrane method to the native boxed receiver."
+  "gap": "No distinct typed Box<Self> receiver mode, including the adapter from the Terrane method to the native boxed receiver.",
+  "omissions": {
+    "BoxedCounter::read": "boxed self receiver",
+    "read_boxed": "Box<dyn boxed_trait_receiver::BoxedCounter>"
+  }
 }

@@ -1,8 +1,9 @@
 //! Projects Rust types and borrowed/invocation-scoped type shapes.
 use terrane_ir_interop::associated;
+use terrane_ir_interop::bounds;
 use terrane_ir_interop::callback::OwningCarrier as NativeCarrier;
 use terrane_ir_interop::collections::{Collection, Payload, require_homogeneous_tuple};
-use terrane_ir_interop::loans::Reference;
+use terrane_ir_interop::loans::{Reference, ReferenceTarget, try_contains_reference};
 use terrane_ir_interop::scalar::Primitive;
 use terrane_ir_interop::standard::{ReturnContainer, StandardOwner, TypeArguments};
 
@@ -11,8 +12,7 @@ use super::{
     Item, ItemEnum, ItemSummary, OwningCarrier, ProjectedAssociatedBinding, ProjectedType,
     RustdocPath, Type, alias_type_substitutions, instantiated_nominal_name, nominal_generics,
     project_interface, render_generic_bound, render_resolved_path, render_rust_type,
-    resolved_path_name, rust_lifetimes, rust_path_owner, trait_bound_name,
-    type_contains_lifetime_argument,
+    resolved_path_name, rust_lifetimes, trait_bound_name, type_contains_lifetime_argument,
 };
 
 pub(super) fn projectable_interface_bound<'a>(
@@ -20,27 +20,7 @@ pub(super) fn projectable_interface_bound<'a>(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
 ) -> Result<&'a RustdocPath, String> {
-    let candidates = bounds
-        .iter()
-        .filter_map(|bound| {
-            let (trait_, generic_params) = trait_bound_name(bound)?;
-            if !generic_params.is_empty() {
-                return Some(Err(
-                    "higher-ranked interface bound is not projectable".to_owned()
-                ));
-            }
-            let auto = paths
-                .get(&trait_.id)
-                .map(|summary| summary.path.join("::"))
-                .is_some_and(|path| {
-                    matches!(path.as_str(), "core::marker::Send" | "core::marker::Sync")
-                });
-            if auto { None } else { Some(Ok(trait_)) }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let [trait_] = candidates.as_slice() else {
-        return Err("generic input requires one projectable interface bound".to_owned());
-    };
+    let trait_ = bounds::interface_principal(bounds, paths)?;
     let Some(Item {
         inner: ItemEnum::Trait(declaration),
         ..
@@ -112,50 +92,7 @@ pub(super) fn structural_impl_trait_input(
     bounds: &[GenericBound],
     paths: &HashMap<Id, ItemSummary>,
 ) -> Option<ProjectedType> {
-    let mut candidates = bounds.iter().filter_map(|bound| {
-        let (trait_, generic_params) = trait_bound_name(bound)?;
-        if !generic_params.is_empty() {
-            return None;
-        }
-        let trait_path = paths
-            .get(&trait_.id)
-            .map_or_else(|| trait_.path.clone(), |summary| summary.path.join("::"));
-        (!matches!(
-            trait_path.as_str(),
-            "core::marker::Send" | "core::marker::Sync"
-        ))
-        .then_some((trait_path, trait_))
-    });
-    let (trait_path, trait_) = candidates.next()?;
-    if candidates.next().is_some()
-        || !matches!(
-            trait_path.as_str(),
-            "core::convert::AsRef" | "std::convert::AsRef"
-        )
-    {
-        return None;
-    }
-    let GenericArgs::AngleBracketed { args, constraints } = trait_.args.as_deref()? else {
-        return None;
-    };
-    if !constraints.is_empty() {
-        return None;
-    }
-    let [GenericArg::Type(target)] = args.as_slice() else {
-        return None;
-    };
-    match target {
-        Type::Primitive(name) if name == "str" => Some(ProjectedType::String),
-        Type::ResolvedPath(path)
-            if paths
-                .get(&path.id)
-                .map_or_else(|| path.path.clone(), |summary| summary.path.join("::"))
-                == "std::path::Path" =>
-        {
-            Some(ProjectedType::String)
-        }
-        _ => None,
-    }
+    bounds::structural_text_argument(bounds, paths).then_some(ProjectedType::String)
 }
 
 pub(super) fn project_borrowed_graph_type(
@@ -328,18 +265,8 @@ fn optional_slice_sum(
             } else {
                 field
             };
-            let Type::BorrowedRef {
-                is_mutable: false,
-                type_,
-                ..
-            } = field
-            else {
-                return None;
-            };
-            let Type::Slice(element) = type_.as_ref() else {
-                return None;
-            };
-            let Type::ResolvedPath(element_path) = element.as_ref() else {
+            let element = Reference::direct(field)?.shared_slice()?;
+            let Type::ResolvedPath(element_path) = element else {
                 return None;
             };
             let ItemEnum::Struct(element_struct) = &index.get(&element_path.id)?.inner else {
@@ -413,13 +340,18 @@ fn project_borrowed_graph_value(
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<ProjectedType, String> {
     match ty {
-        Type::BorrowedRef { type_, .. } => match type_.as_ref() {
-            Type::Primitive(name) if name == "str" => Ok(ProjectedType::BorrowedString),
-            Type::Slice(element) if matches!(element.as_ref(), Type::Primitive(name) if name == "u8") => {
-                Ok(ProjectedType::BorrowedBytes)
+        Type::BorrowedRef { .. } => {
+            match Reference::direct(ty)
+                .expect("direct reference")
+                .target_kind()
+            {
+                ReferenceTarget::Text => Ok(ProjectedType::BorrowedString),
+                ReferenceTarget::Bytes => Ok(ProjectedType::BorrowedBytes),
+                ReferenceTarget::Slice(_) | ReferenceTarget::Other => {
+                    project_type(ty, index, paths, generics)
+                }
             }
-            _ => project_type(ty, index, paths, generics),
-        },
+        }
         Type::ResolvedPath(path)
             if index
                 .get(&path.id)
@@ -889,36 +821,18 @@ pub(super) fn project_dyn_interface(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<ProjectedType, String> {
-    if dynamic
-        .lifetime
-        .as_deref()
-        .is_some_and(|lifetime| lifetime != "'static" && lifetime != "static")
-    {
-        return Err("borrowed trait objects cannot cross an owning projected boundary".to_owned());
-    }
-    let bounds = dynamic
-        .traits
-        .iter()
-        .map(|poly| GenericBound::TraitBound {
-            trait_: poly.trait_.clone(),
-            generic_params: poly.generic_params.clone(),
-            modifier: rustdoc_types::TraitBoundModifier::None,
-        })
-        .collect::<Vec<_>>();
-    let trait_ = projectable_interface_bound(&bounds, index, paths)?;
+    let object = terrane_ir_interop::traits::object(dynamic, index, paths)?;
+    let trait_ = object.principal;
+    // The principal must itself be projectable before validating the particular
+    // associated binding and canonical path on this object type.
+    project_interface(object.declaration, index, paths, &trait_.path)
+        .map_err(|_| "generic input bound is not a projectable interface".to_owned())?;
     let mut base_trait = trait_.clone();
     let principal_rust_path = render_resolved_path(trait_, index, paths, generics)?;
     base_trait.args = None;
     let trait_path = render_resolved_path(&base_trait, index, paths, generics)?;
     let associated_type = project_associated_binding(trait_, index, paths, generics)?;
-    let Some(Item {
-        inner: ItemEnum::Trait(declaration),
-        ..
-    }) = index.get(&trait_.id)
-    else {
-        return Err("trait object principal does not resolve to a trait".to_owned());
-    };
-    let projected_interface = project_interface(declaration, index, paths, &trait_path)?;
+    let projected_interface = project_interface(object.declaration, index, paths, &trait_path)?;
     match (
         projected_interface.associated_type.as_ref(),
         associated_type.as_ref(),
@@ -944,23 +858,7 @@ pub(super) fn project_dyn_interface(
         }
         (None, None) => {}
     }
-    let mut auto_traits = dynamic
-        .traits
-        .iter()
-        .filter_map(|poly| {
-            let canonical = paths.get(&poly.trait_.id)?.path.join("::");
-            matches!(
-                canonical.as_str(),
-                "core::marker::Send"
-                    | "std::marker::Send"
-                    | "core::marker::Sync"
-                    | "std::marker::Sync"
-            )
-            .then(|| canonical)
-        })
-        .collect::<Vec<_>>();
-    auto_traits.sort();
-    auto_traits.dedup();
+    let auto_traits = object.auto_traits;
     let dynamic_bounds = std::iter::once(principal_rust_path.as_str())
         .chain(auto_traits.iter().map(String::as_str))
         .collect::<Vec<_>>()
@@ -1133,7 +1031,9 @@ fn project_weak_handle(
     generics: &BTreeMap<String, ProjectedType>,
     alias_identity: bool,
 ) -> Result<Option<ProjectedType>, String> {
-    if !matches!(resolved, "alloc::sync::Weak" | "std::sync::Weak") {
+    use terrane_ir_interop::protocols::{admits_weak_pointee, is_sync_weak};
+
+    if !is_sync_weak(resolved) {
         return Ok(None);
     }
     let [pointee] = arguments else {
@@ -1144,15 +1044,14 @@ fn project_weak_handle(
     let Type::DynTrait(dynamic) = expanded else {
         return Ok(None);
     };
-    if (!alias_identity
-        && substitutions
-            .values()
-            .any(|value| matches!(value, ProjectedType::Generic(_))))
-        || dynamic
-            .lifetime
-            .as_deref()
-            .is_some_and(|lifetime| lifetime != "'static")
-    {
+    if !admits_weak_pointee(
+        alias_identity,
+        !alias_identity
+            && substitutions
+                .values()
+                .any(|value| matches!(value, ProjectedType::Generic(_))),
+        dynamic.lifetime.as_deref(),
+    ) {
         return Ok(None);
     }
     let bounds = dynamic
@@ -1402,56 +1301,6 @@ pub(super) fn immediate_generic_input(ty: &Type, generic: &str) -> bool {
     }
 }
 
-fn resolved_error_name(ty: &Type, paths: &HashMap<Id, ItemSummary>) -> Option<String> {
-    let Type::ResolvedPath(path) = ty else {
-        return None;
-    };
-    let resolved = resolved_path_name(path, paths);
-    // The ID-linked Rustdoc path is authoritative over a module-relative spelling
-    // retained in an expanded Result alias.
-    if paths
-        .get(&path.id)
-        .is_some_and(|summary| summary.path.len() > 1)
-    {
-        return Some(resolved);
-    }
-    let written = path.path.replace("crate::", "");
-    Some(
-        [resolved, written]
-            .into_iter()
-            .max_by_key(|candidate| candidate.matches("::").count())
-            .expect("two error type spellings are available"),
-    )
-}
-
-pub(super) fn projected_error_name(
-    error: &Type,
-    result: &Type,
-    paths: &HashMap<Id, ItemSummary>,
-) -> Option<String> {
-    let error = resolved_error_name(error, paths)?;
-    if rust_path_owner(&error).is_some() {
-        return Some(error);
-    }
-    let Type::ResolvedPath(result) = result else {
-        return Some(error);
-    };
-    let resolved = resolved_path_name(result, paths);
-    let written = result.path.replace("crate::", "");
-    let alias = [resolved, written]
-        .into_iter()
-        .max_by_key(|candidate| candidate.matches("::").count())
-        .expect("two result type spellings are available");
-    let Some(owner) = alias.strip_suffix("::Result") else {
-        return Some(error);
-    };
-    if StandardOwner::from_path(alias.split("::")) == Some(StandardOwner::Result) {
-        Some(error)
-    } else {
-        Some(format!("{owner}::Error"))
-    }
-}
-
 pub(super) fn type_contains_borrowed_ref_after_aliases(
     ty: &Type,
     index: &HashMap<Id, Item>,
@@ -1468,7 +1317,7 @@ fn type_contains_borrowed_ref_alias_inner(
     generics: &BTreeMap<String, ProjectedType>,
     active_aliases: &mut BTreeSet<Id>,
 ) -> Result<bool, String> {
-    match ty {
+    try_contains_reference(ty, &mut |ty| match ty {
         Type::ResolvedPath(path)
             if index
                 .get(&path.id)
@@ -1489,59 +1338,15 @@ fn type_contains_borrowed_ref_alias_inner(
                 Err(reason) => Err(reason),
             };
             active_aliases.remove(&path.id);
-            result
+            result.map(Some)
         }
-        Type::ResolvedPath(_) => {
-            for argument in type_arguments(ty) {
-                if type_contains_borrowed_ref_alias_inner(
-                    argument,
-                    index,
-                    paths,
-                    generics,
-                    active_aliases,
-                )? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-        Type::BorrowedRef { .. } => Ok(true),
-        Type::Tuple(items) => {
-            for item in items {
-                if type_contains_borrowed_ref_alias_inner(
-                    item,
-                    index,
-                    paths,
-                    generics,
-                    active_aliases,
-                )? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-        Type::Slice(item)
-        | Type::Array { type_: item, .. }
-        | Type::Pat { type_: item, .. }
-        | Type::RawPointer { type_: item, .. } => {
-            type_contains_borrowed_ref_alias_inner(item, index, paths, generics, active_aliases)
-        }
-        Type::QualifiedPath { self_type, .. } => type_contains_borrowed_ref_alias_inner(
-            self_type,
-            index,
-            paths,
-            generics,
-            active_aliases,
-        ),
-        Type::Generic(name) => Ok(generics
-            .get(name)
-            .is_some_and(ProjectedType::contains_borrowed_result)),
-        Type::FunctionPointer(_)
-        | Type::DynTrait(_)
-        | Type::Primitive(_)
-        | Type::ImplTrait(_)
-        | Type::Infer => Ok(false),
-    }
+        Type::Generic(name) => Ok(Some(
+            generics
+                .get(name)
+                .is_some_and(ProjectedType::contains_borrowed_result),
+        )),
+        _ => Ok(None),
+    })
 }
 
 pub(super) fn type_arguments(ty: &Type) -> Vec<&Type> {
@@ -1589,7 +1394,13 @@ mod tests {
                 },
             )]);
             assert_eq!(
-                resolved_error_name(&error, &paths),
+                terrane_ir_interop::errors::native_error_identity(
+                    &error,
+                    &error,
+                    Some(&error),
+                    &paths,
+                    |path| resolved_path_name(path, &paths),
+                ),
                 Some(format!("{owner}::Error")),
             );
         }

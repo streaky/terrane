@@ -212,9 +212,7 @@ pub fn interface_parameters<B: PartialEq>(
         }
     }
     for predicate in &generics.where_predicates {
-        let Some((name, bounds, [])) = parameter_predicate(predicate) else {
-            return Err("unrepresentable Rust where predicate".into());
-        };
+        let (name, bounds) = crate::bounds::plain_interface_predicate(predicate)?;
         let Some(parameter) = projected
             .iter_mut()
             .find(|parameter| parameter.name == name)

@@ -100,8 +100,8 @@ use callable::{
     GenericMonomorphisations, generic_bounds, generic_monomorphisations,
     project_callable_adapter_bounds, render_generic_bound, render_generic_bounds,
     resolved_path_type_arguments, rust_bound_roots, rust_lifetimes, trait_bound_name,
-    type_contains_lifetime_argument,
 };
+use terrane_ir_interop::views::{implements_unconditionally_copy, type_contains_lifetime_argument};
 #[path = "projection/deref.rs"]
 mod deref;
 #[path = "projection/descriptor_owners.rs"]
@@ -123,7 +123,6 @@ use dependency_owners::{
     projected_bound_dependencies, recursive_owner_dependencies,
     resolve_cross_dependency_boundary_conversions, rewrite_projected_function_root,
     rewrite_projected_owner_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
-    rust_path_owner,
 };
 use enum_payload::{project_enum_payload, project_multi_enum_payload};
 use functions::{project_function, project_function_with_generics, promote_async_endpoint_methods};
@@ -149,8 +148,7 @@ use reexports::{
 };
 use rustdoc_support::{
     descriptive_rust_identity, impl_trait_bounds, implementation_trait_path, implements_trait,
-    implements_unconditionally_copy, project_boundary_capabilities, receiver_kind,
-    resolved_path_name,
+    project_boundary_capabilities, receiver_kind, resolved_path_name,
 };
 use source_rendering::{
     append_required_nominal_units, collect_foreign_function, collect_source_foreign,
@@ -169,7 +167,7 @@ use type_rendering::{
 use types::{
     immediate_generic_input, project_associated_binding, project_borrowed_graph_type,
     project_dyn_interface, project_invocation_scoped_type, project_type,
-    projectable_interface_bound, projected_error_name, type_arguments,
+    projectable_interface_bound, type_arguments,
 };
 
 const PROJECTION_SCHEMA: &str = "396";

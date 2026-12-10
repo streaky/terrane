@@ -6,7 +6,8 @@ use rustdoc_types::{
     GenericParamDefKind, Generics, Id, Item, ItemEnum, ItemKind, ItemSummary, Path as RustdocPath,
     Term, Type, WherePredicate,
 };
-use terrane_ir_interop::standard::{ReturnContainer, StandardOwner};
+use terrane_ir_interop::errors::is_return_container_alias;
+use terrane_ir_interop::standard::StandardOwner;
 
 use super::{Containment, ProjectionError, ReexportRustdoc, RustDependency, RustdocCrate};
 
@@ -98,7 +99,7 @@ pub(super) fn extend_public_aliases(
         for (native, public) in &provider.canonical_public_paths {
             // Signature-only source names are not actual Rust facade exports.
             let public = provider.rust_path_aliases.get(public).unwrap_or(public);
-            if ReturnContainer::from_path(native.split("::")).is_none()
+            if !is_return_container_alias(native)
                 && let std::collections::btree_map::Entry::Vacant(entry) =
                     canonical[provider.dependency_index].entry(native.clone())
             {

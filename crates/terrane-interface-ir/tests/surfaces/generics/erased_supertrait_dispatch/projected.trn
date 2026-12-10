@@ -1,0 +1,8 @@
+namespace surface
+
+public interface Middle
+    public function middle int64;
+
+public interface Child
+    public function child int64;
+    public function middle int64;

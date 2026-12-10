@@ -1,12 +1,12 @@
-//! Project owned source backing and exact reconstruction recipes together.
+//! Materialize shared native descriptor recipes as compiler backing types.
 use super::{
-    BTreeMap, HashMap, Id, Item, ItemEnum, ItemSummary, ProjectedFieldConversion, ProjectedType,
-    Type, canonicalize_rust_path, implements_trait, project_type, resolved_path_name,
-    type_contains_lifetime_argument,
+    BTreeMap, HashMap, Id, Item, ItemSummary, ProjectedFieldConversion, ProjectedType, Type,
+    canonicalize_rust_path, descriptor_owners, project_type, resolved_path_name,
 };
 use ProjectedFieldConversion as Conversion;
-use terrane_ir_interop::collections::{Collection, Order, Payload, require_homogeneous_tuple};
-use terrane_ir_interop::fields::optional_descriptor_payload;
+use terrane_ir_interop::fields::{
+    DescriptorNode, DescriptorOwner, DescriptorProjection, FieldScalar, project_descriptor,
+};
 
 pub(super) fn project_field(
     ty: &Type,
@@ -14,158 +14,128 @@ pub(super) fn project_field(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<(ProjectedType, ProjectedFieldConversion), String> {
-    match ty {
-        Type::BorrowedRef {
-            is_mutable: true, ..
-        } => Err("mutable borrowed fields have no owned descriptor conversion".to_owned()),
-        Type::BorrowedRef {
-            lifetime, type_, ..
-        } => {
-            if lifetime
-                .as_deref()
-                .is_some_and(|lifetime| lifetime.trim_start_matches('\'') == "static")
-            {
-                return Err(
-                    "static borrowed fields cannot be reconstructed from local backing storage"
-                        .to_owned(),
-                );
+    project_descriptor(
+        ty,
+        &CompilerDescriptor {
+            index,
+            paths,
+            generics,
+        },
+    )
+}
+
+struct CompilerDescriptor<'a> {
+    index: &'a HashMap<Id, Item>,
+    paths: &'a HashMap<Id, ItemSummary>,
+    generics: &'a BTreeMap<String, ProjectedType>,
+}
+
+impl<'native> DescriptorProjection<'native> for CompilerDescriptor<'_> {
+    type Value = (ProjectedType, Conversion);
+    type Owner = String;
+
+    fn owner(&self, path: &rustdoc_types::Path) -> (DescriptorOwner, Self::Owner) {
+        let resolved = resolved_path_name(path, self.paths);
+        let canonical = canonicalize_rust_path(&resolved);
+        let owner = if resolved == "std::ffi::os_str::OsStr" {
+            DescriptorOwner::OsStr
+        } else {
+            DescriptorOwner::compiler(&canonical)
+        };
+        (owner, canonical)
+    }
+
+    fn project(
+        &self,
+        native: &'native Type,
+        node: DescriptorNode<Self::Value, Self::Owner>,
+    ) -> Result<Self::Value, String> {
+        use ProjectedType as Backing;
+        Ok(match node {
+            DescriptorNode::Leaf(canonical) => {
+                let scalar = match native {
+                    Type::Primitive(name) => scalar_backing(name),
+                    _ => None,
+                };
+                let projected = match scalar {
+                    Some(projected) => projected,
+                    None => project_type(native, self.index, self.paths, self.generics)?,
+                };
+                let conversion = match (native, canonical) {
+                    (Type::ResolvedPath(path), Some(canonical))
+                        if matches!(projected, Backing::Foreign { .. }) =>
+                    {
+                        descriptor_owners::owned_field_conversion(
+                            &canonical, path.id, self.index, self.paths,
+                        )
+                    }
+                    _ => Conversion::Identity,
+                };
+                (projected, conversion)
             }
-            match type_.as_ref() {
-                Type::Primitive(name) if name == "str" => {
-                    Ok((ProjectedType::String, Conversion::StringBorrow))
-                }
-                Type::ResolvedPath(path)
-                    if canonicalize_rust_path(&resolved_path_name(path, paths))
-                        == "std::ffi::OsStr"
-                        || resolved_path_name(path, paths) == "std::ffi::os_str::OsStr" =>
-                {
-                    Ok((ProjectedType::String, Conversion::OsStrBorrow))
-                }
-                Type::Slice(item)
-                    if !type_contains_lifetime_argument(item)
-                        && !matches!(item.as_ref(), Type::BorrowedRef { .. }) =>
-                {
-                    let (item, _) = project_field(item, index, paths, generics)?;
-                    Ok((
-                        ProjectedType::Sequence {
-                            rust_path: format!("Vec<{}>", item.rust_type()),
-                            item: Box::new(item),
-                        },
-                        Conversion::SliceBorrow,
-                    ))
-                }
-                _ => Err("borrowed field has no stable owned backing conversion".to_owned()),
+            DescriptorNode::StringBorrow => (Backing::String, Conversion::StringBorrow),
+            DescriptorNode::OsStrBorrow => (Backing::String, Conversion::OsStrBorrow),
+            DescriptorNode::SliceBorrow((item, _)) => (sequence(item), Conversion::SliceBorrow),
+            DescriptorNode::Tuple(items) => {
+                let (items, recipes) = items.into_iter().unzip();
+                (Backing::Tuple(items), Conversion::Tuple(recipes))
             }
-        }
-        Type::Tuple(items) if !items.is_empty() => {
-            let fields = items
-                .iter()
-                .map(|item| project_field(item, index, paths, generics))
-                .collect::<Result<Vec<_>, _>>()?;
-            require_homogeneous_tuple(fields.iter().map(|(ty, _)| ty))?;
-            let (items, recipes) = fields.into_iter().unzip();
-            Ok((ProjectedType::Tuple(items), Conversion::Tuple(recipes)))
-        }
-        Type::ResolvedPath(_) => project_nominal_field(ty, index, paths, generics),
-        _ if !type_contains_lifetime_argument(ty) => Ok((
-            project_type(ty, index, paths, generics)?,
-            Conversion::Identity,
-        )),
-        _ => Err("field has no recursive owned conversion".to_owned()),
+            DescriptorNode::Optional((item, recipe)) => (
+                Backing::Optional(Box::new(item)),
+                Conversion::Optional(Box::new(recipe)),
+            ),
+            DescriptorNode::Sequence((item, recipe)) => {
+                (sequence(item), Conversion::Sequence(Box::new(recipe)))
+            }
+            DescriptorNode::Mapping {
+                key: (key, key_recipe),
+                value: (value, value_recipe),
+                order,
+            } => {
+                let ordered = order.is_ordered();
+                let container = if ordered { "BTreeMap" } else { "HashMap" };
+                (
+                    Backing::Mapping {
+                        rust_path: format!(
+                            "std::collections::{container}<{}, {}>",
+                            key.rust_type(),
+                            value.rust_type()
+                        ),
+                        key: Box::new(key),
+                        value: Box::new(value),
+                        ordered,
+                    },
+                    Conversion::Mapping {
+                        key: Box::new(key_recipe),
+                        value: Box::new(value_recipe),
+                    },
+                )
+            }
+        })
+    }
+
+    fn backing_equal(&self, left: &Self::Value, right: &Self::Value) -> bool {
+        left.0 == right.0
+    }
+
+    fn is_optional_or_unit(&self, value: &Self::Value) -> bool {
+        matches!(value.0, ProjectedType::Optional(_) | ProjectedType::None)
     }
 }
 
-fn project_nominal_field(
-    ty: &Type,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    generics: &BTreeMap<String, ProjectedType>,
-) -> Result<(ProjectedType, ProjectedFieldConversion), String> {
-    let Type::ResolvedPath(path) = ty else {
-        unreachable!("nominal field")
-    };
-    let canonical = canonicalize_rust_path(&resolved_path_name(path, paths));
-    let container = canonical.rsplit("::").next().unwrap_or(&canonical);
-    if container == "Option"
-        && let Some(inner) = optional_descriptor_payload(path.args.as_deref())
-    {
-        let (item, recipe) = project_field(inner, index, paths, generics)?;
-        if matches!(item, ProjectedType::Optional(_) | ProjectedType::None) {
-            return Err(
-                "nested optional carriers have no distinct Terrane value representation".to_owned(),
-            );
-        }
-        return Ok((
-            ProjectedType::Optional(Box::new(item)),
-            Conversion::Optional(Box::new(recipe)),
-        ));
+fn sequence(item: ProjectedType) -> ProjectedType {
+    ProjectedType::Sequence {
+        rust_path: format!("Vec<{}>", item.rust_type()),
+        item: Box::new(item),
     }
-    // Keep the descriptor's historical leaf-name admission local to this path.
-    let collection = match container {
-        "Vec" => Some(Collection::Vec),
-        "HashMap" => Some(Collection::Map(Order::Unordered)),
-        "BTreeMap" => Some(Collection::Map(Order::Ordered)),
-        _ => None,
-    };
-    match collection.and_then(|family| family.descriptor_payload(path.args.as_deref())) {
-        Some(Payload::List(inner)) => {
-            let (item, recipe) = project_field(inner, index, paths, generics)?;
-            Ok((
-                ProjectedType::Sequence {
-                    rust_path: format!("Vec<{}>", item.rust_type()),
-                    item: Box::new(item),
-                },
-                Conversion::Sequence(Box::new(recipe)),
-            ))
-        }
-        Some(Payload::Map(key, value, order)) => {
-            let (key, key_recipe) = project_field(key, index, paths, generics)?;
-            let (value, value_recipe) = project_field(value, index, paths, generics)?;
-            Ok((
-                ProjectedType::Mapping {
-                    rust_path: format!(
-                        "std::collections::{container}<{}, {}>",
-                        key.rust_type(),
-                        value.rust_type()
-                    ),
-                    key: Box::new(key),
-                    value: Box::new(value),
-                    ordered: order.is_ordered(),
-                },
-                Conversion::Mapping {
-                    key: Box::new(key_recipe),
-                    value: Box::new(value_recipe),
-                },
-            ))
-        }
-        _ if !type_contains_lifetime_argument(ty) => {
-            let projected = project_type(ty, index, paths, generics)?;
-            let conversion = if matches!(projected, ProjectedType::Foreign { .. }) {
-                // These standard-library value contracts remain known even
-                // when rustdoc only includes an external type summary.
-                let known_copy =
-                    canonical == "core::time::Duration" || canonical == "std::time::Duration";
-                let known_clone = known_copy
-                    || matches!(
-                        canonical.as_str(),
-                        "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::os_str::OsString"
-                    );
-                let implementations = match index.get(&path.id).map(|item| &item.inner) {
-                    Some(ItemEnum::Struct(item)) => item.impls.as_slice(),
-                    Some(ItemEnum::Enum(item)) => item.impls.as_slice(),
-                    _ => &[],
-                };
-                Conversion::OwnedNative {
-                    copyable: known_copy
-                        || implements_trait(implementations, index, paths, "core::marker::Copy"),
-                    cloneable: known_clone
-                        || implements_trait(implementations, index, paths, "core::clone::Clone"),
-                }
-            } else {
-                Conversion::Identity
-            };
-            Ok((projected, conversion))
-        }
-        _ => Err("lifetime-bearing native field has no recursive owned conversion".to_owned()),
-    }
+}
+
+fn scalar_backing(name: &str) -> Option<ProjectedType> {
+    Some(match FieldScalar::classify(name)? {
+        FieldScalar::Integer(_) => ProjectedType::RustInt(name.to_owned()),
+        FieldScalar::Signed64 => ProjectedType::Int,
+        FieldScalar::UnicodeScalar => ProjectedType::Char,
+        FieldScalar::Float32 => ProjectedType::Float32,
+        FieldScalar::Float64 => ProjectedType::Float,
+    })
 }

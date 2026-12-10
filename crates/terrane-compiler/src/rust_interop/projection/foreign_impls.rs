@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustdoc_types::{Id, ItemEnum, Type};
+use rustdoc_types::{Id, ItemEnum};
+use terrane_ir_interop::traits::local_trait_for_foreign_owner;
 
 use super::dependency_owners::rewrite_rust_bound_root_in_place;
 use super::{
@@ -99,39 +100,14 @@ pub(super) fn project_foreign_owner_impls(
             .index
             .iter()
             .filter_map(|(id, item)| {
-                let ItemEnum::Impl(implementation) = &item.inner else {
-                    return None;
-                };
-                (item.crate_id == 0
-                    && implementation.trait_.is_some()
-                    && !implementation.is_negative
-                    && !implementation.is_synthetic
-                    && implementation.blanket_impl.is_none())
-                .then_some((id, implementation))
+                let (implementation, owner) =
+                    local_trait_for_foreign_owner(item, &document.paths, 0)?;
+                Some((id, implementation, owner))
             })
             .collect::<Vec<_>>();
-        implementations.sort_by_key(|(id, _)| id.0);
+        implementations.sort_by_key(|(id, _, _)| id.0);
         let mut source_constants = SourceConstantCache::default();
-        for (id, implementation) in implementations {
-            let (Type::ResolvedPath(owner_path), Some(trait_path)) =
-                (&implementation.for_, &implementation.trait_)
-            else {
-                continue;
-            };
-            let Some(summary) = document
-                .paths
-                .get(&owner_path.id)
-                .filter(|summary| summary.crate_id != 0)
-            else {
-                continue;
-            };
-            if document
-                .paths
-                .get(&trait_path.id)
-                .is_none_or(|summary| summary.crate_id != 0)
-            {
-                continue;
-            }
+        for (id, implementation, summary) in implementations {
             let source = summary.path.join("::");
             let identity = canonical_owner(aliases.get(&source).unwrap_or(&source));
             let Some(matches) = owners.get(&identity) else {

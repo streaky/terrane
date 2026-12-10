@@ -6,5 +6,9 @@
   ],
   "contract": "Both methods consume a non-Copy native View, but chain transfers its lender to the returned Self while into_size observes an owned integer and does not transfer the lender.",
   "model": "unrepresented",
+  "omissions": {
+    "Holder::view": "lifetime, const, or inferred arguments of `View`",
+    "View": "unrepresentable lifetime parameter `'a`"
+  },
   "gap": "The IR can express consuming receivers, Self, and scalar results, but cannot distinguish a lender retained by a lifetime-applied result from a lender released by the owned observation."
 }

@@ -4,5 +4,9 @@
   ],
   "contract": "Locks::read and Locks::write return distinct RwLockReadGuard and RwLockWriteGuard tied to the same lock: the read guard permits shared observation, the write guard permits native mutation, and dropping either restores lock availability.",
   "model": "unrepresented",
-  "gap": "Distinct read/write guard owner families need lifetime, dereference capability, and release facts; neither is an ordinary Record reference."
+  "gap": "Distinct read/write guard owner families need lifetime, dereference capability, and release facts; neither is an ordinary Record reference.",
+  "omissions": {
+    "Locks::read": "native RwLockReadGuard guard retains its loan and release on drop; shared-only dereference cannot replace the guard owner",
+    "Locks::write": "native RwLockWriteGuard guard retains its loan and release on drop; mutable dereference cannot replace the guard owner"
+  }
 }

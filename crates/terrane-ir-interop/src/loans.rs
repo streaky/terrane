@@ -1,5 +1,6 @@
 //! Native reference views and the lifetime evidence carried by callable signatures.
 use std::collections::BTreeSet;
+use std::convert::Infallible;
 
 use rustdoc_types::{
     FunctionSignature, GenericArg, GenericArgs, GenericParamDefKind, Generics, Type,
@@ -37,6 +38,32 @@ impl<'a> Loan<'a> {
     }
 }
 
+/// The native referent, independent of the loan's mutability. In particular,
+/// `[u8]` is a byte range, not a sequence conversion at a borrowed output.
+#[derive(Clone, Copy)]
+pub enum ReferenceTarget<'a> {
+    Text,
+    Bytes,
+    Slice(&'a Type),
+    Other,
+}
+
+impl<'a> ReferenceTarget<'a> {
+    fn classify(ty: &'a Type) -> Self {
+        match ty {
+            Type::Primitive(name) if name == "str" => Self::Text,
+            Type::Slice(element) => {
+                if matches!(element.as_ref(), Type::Primitive(name) if name == "u8") {
+                    Self::Bytes
+                } else {
+                    Self::Slice(element)
+                }
+            }
+            _ => Self::Other,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Reference<'a> {
     pub loan: Loan<'a>,
@@ -64,16 +91,16 @@ impl<'a> Reference<'a> {
     }
 
     #[must_use]
+    pub fn target_kind(self) -> ReferenceTarget<'a> {
+        ReferenceTarget::classify(self.target)
+    }
+
+    #[must_use]
     pub fn shared_slice(self) -> Option<&'a Type> {
         match self.target {
             Type::Slice(element) if !self.loan.mutable => Some(element),
             _ => None,
         }
-    }
-
-    #[must_use]
-    pub fn is_shared_text(self) -> bool {
-        self.is_shared_text_after_aliases(|_| None)
     }
 
     /// `&str` and `&String` are different native inputs even if both expose text.
@@ -96,27 +123,61 @@ impl<'a> Reference<'a> {
 }
 
 /// Detect escaping structural references without treating references in a
-/// separate callable type as outer signature loans. Resolve aliases separately.
+/// separate callable type as outer signature loans.
 #[must_use]
 pub fn contains_reference(ty: &Type) -> bool {
+    match try_contains_reference(ty, &mut |_| Ok::<_, Infallible>(None)) {
+        Ok(contains) => contains,
+        Err(never) => match never {},
+    }
+}
+
+/// Like [`contains_reference`], with a caller-supplied view of alias paths and
+/// generic substitutions. An unresolved path is traversed structurally.
+///
+/// # Errors
+///
+/// Returns the first error from `resolve`.
+pub fn try_contains_reference<E>(
+    ty: &Type,
+    resolve: &mut impl FnMut(&Type) -> Result<Option<bool>, E>,
+) -> Result<bool, E> {
     match ty {
-        Type::BorrowedRef { .. } => true,
+        Type::BorrowedRef { .. } => Ok(true),
         Type::ResolvedPath(path) => {
-            matches!(path.args.as_deref(), Some(GenericArgs::AngleBracketed { args, .. })
-                if args.iter().any(|arg| matches!(arg, GenericArg::Type(ty) if contains_reference(ty))))
+            if let Some(contains) = resolve(ty)? {
+                return Ok(contains);
+            }
+            if let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() {
+                for arg in args {
+                    if let GenericArg::Type(ty) = arg
+                        && try_contains_reference(ty, resolve)?
+                    {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
         }
-        Type::Tuple(items) => items.iter().any(contains_reference),
+        Type::Tuple(items) => {
+            for item in items {
+                if try_contains_reference(item, resolve)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
         Type::Slice(item)
         | Type::Array { type_: item, .. }
         | Type::Pat { type_: item, .. }
-        | Type::RawPointer { type_: item, .. } => contains_reference(item),
-        Type::QualifiedPath { self_type, .. } => contains_reference(self_type),
+        | Type::RawPointer { type_: item, .. } => try_contains_reference(item, resolve),
+        Type::QualifiedPath { self_type, .. } => try_contains_reference(self_type, resolve),
+        Type::Generic(_) => Ok(resolve(ty)?.unwrap_or(false)),
         Type::FunctionPointer(_)
         | Type::DynTrait(_)
-        | Type::Generic(_)
         | Type::Primitive(_)
         | Type::ImplTrait(_)
-        | Type::Infer => false,
+        | Type::Infer => Ok(false),
     }
 }
 

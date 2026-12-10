@@ -3,6 +3,5 @@
     "run/projected-namespace-value-collision"
   ],
   "contract": "The function launch and the namespace launch/nested coexist at different declaration paths.",
-  "model": "represented",
-  "gap": "The producer drops the function and namespace when their public names coincide."
+  "model": "represented"
 }

@@ -1,6 +1,6 @@
 //! Compose proven callable recipes with native owning trait-object carriers.
 //! The carrier owns the adapter, never the invocation's borrowed event input.
-use terrane_ir_interop::callback::OwningCarrier as NativeCarrier;
+use terrane_ir_interop::callback::{self, CaptureMarker, OwningCarrier as NativeCarrier};
 
 use super::{BTreeMap, GenericBound, HashMap, Id, Item, ItemSummary, OwningCarrier, ProjectedType};
 
@@ -14,7 +14,7 @@ pub(super) fn project_owned_callback(
     if dynamic
         .lifetime
         .as_deref()
-        .is_some_and(|name| name != "'static" && name != "static")
+        .is_some_and(|name| !callback::is_static(name))
     {
         return Err("borrowed trait objects cannot cross an owning projected boundary".to_owned());
     }
@@ -86,18 +86,16 @@ pub(super) fn project_owned_callback(
                 _ => None,
             })
             .unwrap_or_default();
-        for bound in std::iter::once(GenericBound::TraitBound {
-            trait_: principal.clone(),
-            generic_params: Vec::new(),
-            modifier: rustdoc_types::TraitBoundModifier::None,
-        })
-        .chain(inherited.iter().cloned())
-        {
-            if let Some((trait_, _)) = super::trait_bound_name(&bound) {
-                *send |= super::callable::is_builtin_marker_trait(trait_, paths, "Send");
-                *sync |= super::callable::is_builtin_marker_trait(trait_, paths, "Sync");
-            }
+        match super::callable::capture_marker(principal, paths) {
+            Some(CaptureMarker::Send) => *send = true,
+            Some(CaptureMarker::Sync) => *sync = true,
+            _ => {}
         }
+        let capture = callback::capture(inherited, |path| {
+            super::callable::capture_marker(path, paths)
+        });
+        *send |= capture.send;
+        *sync |= capture.sync;
     }
     *parameter_borrows = parameter_rust_types
         .iter()

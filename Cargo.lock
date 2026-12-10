@@ -2347,6 +2347,7 @@ dependencies = [
  "serde_json",
  "serde_stacker",
  "sha2",
+ "terrane-ir-interop",
  "toml",
 ]
 

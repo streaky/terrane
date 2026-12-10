@@ -4,5 +4,8 @@
   ],
   "contract": "apply_async_concurrently clones an owned Fn environment satisfying Clone + Send + Sync + static, invokes the two environments with separate values, and drives both Send futures to their i64 results.",
   "model": "unrepresented",
-  "gap": "There is no native callable environment capability set or independent future Output/transfer capability to describe the accepted cloned async callback."
+  "gap": "There is no native callable environment capability set or independent future Output/transfer capability to describe the accepted cloned async callback.",
+  "omissions": {
+    "apply_async_concurrently": "Fn(i64) -> Fut + Clone + Send + Sync + 'static where Fut: Future<Output = i64> + Send + 'static"
+  }
 }
