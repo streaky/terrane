@@ -1,0 +1,10 @@
+namespace surface
+
+public class Executor
+    public static function send of (C implements Request) C.Response throws Failure; command C
+
+public class Failure
+
+public interface Request
+    associated type Response
+    public consuming function execute Self.Response throws Failure;

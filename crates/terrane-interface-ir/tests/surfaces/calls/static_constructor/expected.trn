@@ -1,0 +1,4 @@
+namespace surface
+
+public class Request
+    public static function new Self; value int64

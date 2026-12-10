@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-destination-results"
+  ],
+  "contract": "Row::decoded borrows the receiver but returns an owned T selected by the caller destination (binding, argument, field write or return), subject to for<'row> T: From<&'row str>.",
+  "model": "unrepresented",
+  "gap": "No higher-ranked From predicate over borrowed native str; a bare output T loses the admissibility proof."
+}

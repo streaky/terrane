@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-deferred-executor"
+  ],
+  "contract": "Like the SQLite query in the caller, async execute and fetch_one take a by-value E instantiated as &mut Connection. Their executor, query, and argument regions must outlive the operation, and the shared database choice determines distinct fallible QueryResult and Row outputs.",
+  "model": "unrepresented",
+  "gap": "The IR lacks the async operation outlives obligations, reference-owner executor impl, and associated equality selection for the separate Row and QueryResult slots."
+}

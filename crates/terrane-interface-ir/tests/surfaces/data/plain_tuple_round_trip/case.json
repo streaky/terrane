@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-opaque-native-generics"
+  ],
+  "contract": "pair returns a Rust (bool, bool) which pair_code accepts without reboxing; native component position and order must survive the return-to-argument crossing.",
+  "model": "unrepresented",
+  "gap": "Structural tuples and ordered component types are not represented."
+}

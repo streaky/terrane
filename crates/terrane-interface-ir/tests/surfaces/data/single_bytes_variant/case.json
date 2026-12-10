@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-payload-enum"
+  ],
+  "contract": "Event::Binary accepts bytes for its single native Vec<u8> payload, and into-Binary yields optional bytes rather than a list of uint8 on the matching case.",
+  "model": "unrepresented",
+  "gap": "The model lacks single positional variant payloads; the Vec<u8> bridge separately needs to recognize bytes."
+}

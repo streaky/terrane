@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "Renderable::decorated is callable on an interface value and inherits the Rust default body; Terrane implementors need only implement the required render.",
+  "model": "unrepresented",
+  "gap": "Interface methods have no provided status or link to the native default implementation; declaring decorated as required changes the implementation obligation."
+}

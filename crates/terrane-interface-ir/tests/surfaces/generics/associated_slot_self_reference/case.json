@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "The defining Request interface declares Response and its consuming execute returns Self::Response or native Failure; this is the slot, not any implementation equation.",
+  "model": "represented"
+}

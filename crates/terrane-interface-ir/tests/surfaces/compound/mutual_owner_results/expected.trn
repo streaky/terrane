@@ -1,0 +1,10 @@
+namespace surface
+
+namespace surface/left
+public class Left
+    public static function new Self;
+    public function poison /surface/right/Right;
+    public function value uint32;
+namespace surface/right
+public class Right
+    public function poison /surface/left/Left;

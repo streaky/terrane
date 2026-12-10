@@ -1,0 +1,5 @@
+namespace surface
+
+public class Error
+public class Native
+    public async function inspect int64 throws Error;

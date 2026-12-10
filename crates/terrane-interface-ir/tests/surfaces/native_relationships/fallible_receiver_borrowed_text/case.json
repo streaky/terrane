@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-scoped-text"
+  ],
+  "contract": "TargetParts::text directly lends native text from the receiver; checked_text lends it only on success and produces a distinct I/O failure. Reading either successful result into owned storage ends its native loan.",
+  "model": "unrepresented",
+  "gap": "The IR cannot distinguish receiver-lent native str from ref to an owned string, or specify materialization of the borrowed success independently of the error boundary."
+}

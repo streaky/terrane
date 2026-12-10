@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "read_alias_later is a synchronous factory: expanding Text = str in its input must preserve the loan carried by BorrowedLater and producing an owned String only on completion.",
+  "model": "unrepresented",
+  "gap": "The IR cannot carry an input lifetime through a transparent alias to the concrete Future owner and its Output."
+}

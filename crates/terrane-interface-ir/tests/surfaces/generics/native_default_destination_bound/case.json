@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/projected-destination-results",
+    "run/projected-concrete-trait-operations"
+  ],
+  "contract": "A result-only T for default_value is selected by the written destination and must satisfy core::default::Default; it does not default T independently of that destination.",
+  "model": "unrepresented",
+  "gap": "Generic return T is expressible, but no projected interface binding preserves the native Default proof required to admit the call."
+}

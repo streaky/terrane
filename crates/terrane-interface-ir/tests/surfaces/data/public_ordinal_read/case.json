@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-generic-root-closure"
+  ],
+  "contract": "Payload.n0 is a read of the public native tuple-struct field Payload.0 with type i32; it is neither a getter nor an unnamed structural tuple.",
+  "model": "unrepresented",
+  "gap": "The model has no public ordinal field retaining both the projected n0 name and native zero-based field index."
+}

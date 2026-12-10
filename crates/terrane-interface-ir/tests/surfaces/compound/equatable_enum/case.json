@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "After testing an optional Mode for presence, it can be compared for equality or inequality with Mode::First or Mode::Last. This is enum equality, not integer discriminant exposure.",
+  "model": "unrepresented",
+  "gap": "Neither enum cases nor their equality capability are represented by an opaque class."
+}

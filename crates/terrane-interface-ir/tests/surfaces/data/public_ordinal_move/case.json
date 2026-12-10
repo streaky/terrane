@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-native-nonclone-field-disjoint-rebind"
+  ],
+  "contract": "A caller can move each of Payload.n0 and Payload.n1 once out of the same native value (different Vec<NonClone> slots); replacing Payload restores both slots.",
+  "model": "unrepresented",
+  "gap": "Nominal owners do not record projected ordinal places and their independent owned, non-clone payloads for move checking."
+}

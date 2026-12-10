@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-callable-blanket-recipe"
+  ],
+  "contract": "The same State parameter relates a handler to its consuming MethodRouter<State,Error> receiver and to the result of registered. A destination MethodRouter<String> cannot instantiate the handler against unit state.",
+  "model": "unrepresented",
+  "gap": "No selected handler recipe relates its State to both the applied receiver and the defaulted error slot in the returned owner."
+}

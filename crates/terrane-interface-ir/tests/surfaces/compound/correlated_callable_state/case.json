@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-callable-blanket-recipe"
+  ],
+  "contract": "compose selects State and Message across two independent initializers and one consuming reducer that must take (State, Message) and return the same State.",
+  "model": "unrepresented",
+  "gap": "The three callable recipes cannot carry these shared binder and consumption constraints."
+}

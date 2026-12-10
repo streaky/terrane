@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/native-scoped-text"
+  ],
+  "contract": "RequestTarget::parts returns Option<&TargetParts>; Some loans the original entry from the sole &RequestTarget lender, while None means no parts.",
+  "model": "represented"
+}

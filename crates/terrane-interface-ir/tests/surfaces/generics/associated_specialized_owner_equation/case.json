@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "Request for Batch<Vec<T>> assigns Response = T (String for batch()), without advertising Request on an arbitrary Batch<T>.",
+  "model": "unrepresented",
+  "gap": "No implementation head for a nested applied receiver or associated equation scoped to that specialization."
+}

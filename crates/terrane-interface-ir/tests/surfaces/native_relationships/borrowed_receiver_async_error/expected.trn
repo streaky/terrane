@@ -1,0 +1,7 @@
+namespace surface
+
+public class Builder
+    public async function reject throws Rejection;
+    public async function reject_value uint8 throws Rejection;
+
+public class Rejection

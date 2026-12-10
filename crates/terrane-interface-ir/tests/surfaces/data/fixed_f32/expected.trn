@@ -1,0 +1,5 @@
+namespace surface
+
+public class Vector2
+    public static function new Self; x float32, y float32
+    public function length float32;

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-payload-enum"
+  ],
+  "contract": "Event::Ping is a native unit-case constructor with no argument; variant-name reports Ping without exposing a discriminant integer or inventing a payload.",
+  "model": "unrepresented",
+  "gap": "The model does not represent enum variants, unit-case construction or variant identity."
+}

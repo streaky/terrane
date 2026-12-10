@@ -1,0 +1,6 @@
+{
+  "evidence": ["run/rust-dependency-callbacks"],
+  "contract": "consume_drop takes an owned static DropAware implementor, reads its label, and drops it. Eligibility requires implementing Rust's canonical Drop supertrait, not merely providing the label method.",
+  "model": "unrepresented",
+  "gap": "Ordinary interface inheritance does not capture the canonical Rust Drop obligation and its realization by a Terrane consuming destructor."
+}

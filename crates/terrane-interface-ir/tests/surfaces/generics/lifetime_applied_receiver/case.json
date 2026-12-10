@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-generic-copy-scoped-receiver"
+  ],
+  "contract": "Holder::generic_copy returns GenericView<'_, i64> tied to the Holder loan, and the selected view permits repeated size calls.",
+  "model": "unrepresented",
+  "gap": "An applied owner cannot carry a native lifetime argument borrowed from the original receiver or its scoped continuation contract."
+}

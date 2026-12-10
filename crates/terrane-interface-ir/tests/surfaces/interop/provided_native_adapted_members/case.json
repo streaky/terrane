@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "Renderable implementors provide only render, but callers may invoke the native defaults borrowed, which borrows input text, and parsed, which returns a fallible native result. Implementors need not implement either differently adapted signature.",
+  "model": "unrepresented",
+  "gap": "Interface methods lack provided status, which is needed to expose the native borrowed-text and fallible signatures without requiring source implementations of those bridges."
+}

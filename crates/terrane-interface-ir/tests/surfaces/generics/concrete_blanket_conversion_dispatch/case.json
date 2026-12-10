@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-concrete-trait-operations"
+  ],
+  "contract": "Consuming Token::into selected by destination Element requires the standard Into<Element> blanket implementation justified by Element: From<Token>.",
+  "model": "unrepresented",
+  "gap": "The implementation and standard conditional Into conversion cannot be carried as a destination-selected native trait dispatch recipe."
+}

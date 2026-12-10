@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-borrowed-option-mutable-mutation"
+  ],
+  "contract": "HeaderMap::get_mut lends Option<&mut HeaderValue> from the receiver, not its name argument. Option::map and and_then callbacks may mutate the original stored header.",
+  "model": "unrepresented",
+  "gap": "No selected receiver loan through an optional exclusive payload or generic key obligation in the converter. The specimen uses std map storage and AsRef<str> in place of http’s native AsHeaderName key bound."
+}

@@ -1,0 +1,4 @@
+namespace surface
+
+public class Builder
+    public mutable function set; value uint8

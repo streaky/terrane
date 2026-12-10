@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-associated-interface"
+  ],
+  "contract": "sequence_total accepts a T implementing Sequence with Item exactly i64; a bare T: Sequence does not suffice to type the native result of first.",
+  "model": "unrepresented",
+  "gap": "Generic bounds do not encode a named associated equality; using a positional Type::Apply would confuse a type argument with the Item slot."
+}

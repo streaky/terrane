@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-httpdate"
+  ],
+  "contract": "A borrowed-text parser returns a typed Result with a signature-only external nominal success. The related formatter consumes that exact success type, without declaring or exposing a local substitute for it.",
+  "model": "represented",
+  "gap": "The standalone converter does not resolve either signature occurrence of an unexported external owner, and does not project the native failure’s Error or Display implementation."
+}

@@ -1,0 +1,6 @@
+namespace surface
+
+public class Failure
+
+public class Reader
+    public async function asynchronous int64 throws Failure;

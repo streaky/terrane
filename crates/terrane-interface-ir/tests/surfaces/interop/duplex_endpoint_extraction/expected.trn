@@ -1,0 +1,17 @@
+namespace surface
+
+public class Duplex
+    public consuming function split SplitEndpoints throws SinkError;
+
+public class Incoming
+
+public class Outgoing
+
+public class SinkError
+
+public class SplitEndpoints
+    public mutable function take_incoming Incoming throws SinkError;
+    public consuming function take_outgoing Outgoing throws SinkError;
+
+public async function drain string; incoming Incoming
+public function duplex Duplex; capacity int64

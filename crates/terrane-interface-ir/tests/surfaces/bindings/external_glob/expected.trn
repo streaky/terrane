@@ -1,0 +1,5 @@
+namespace surface
+
+namespace surface/classes
+public class Node2D
+    public static function new Self; x float32, y float32

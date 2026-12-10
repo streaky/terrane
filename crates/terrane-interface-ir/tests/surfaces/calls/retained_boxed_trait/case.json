@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "retain_boxed_adjustable consumes Box<dyn Adjustable + Send + Sync> (including previously erased values) into AdjustableOwner; later adjust dispatch mutates that same object.",
+  "model": "unrepresented",
+  "gap": "Trait declarations are insufficient to express native Box erasure, auto traits, transfer, and retained ownership."
+}

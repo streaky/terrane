@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "literal_query lends TextQuery from an aliased &Text. Consuming async fetch retains that native text loan until it materializes owned String output.",
+  "model": "unrepresented",
+  "gap": "Neither a standalone async function nor an opaque query class expresses the alias-expanded lifetime held by the consuming async receiver."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-constructor-selected-collection-parameters"
+  ],
+  "contract": "A list provided to Batch.values selects and populates Vec<i64> at Batch<i64>; the caller can read that same public field back as a list before moving the batch to total.",
+  "model": "unrepresented",
+  "gap": "No public constructor/read field descriptors with substituted recursive collection types or their owner binding are modeled."
+}

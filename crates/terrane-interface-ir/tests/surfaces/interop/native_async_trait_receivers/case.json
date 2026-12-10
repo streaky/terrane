@@ -1,0 +1,6 @@
+{
+  "evidence": ["run/rust-dependency-callbacks"],
+  "contract": "cancel_async_entry accepts an owned static sendable, shareable implementor and starts its three async trait methods from Rust. Dropping the shared and mutable futures releases their respective receiver borrows so the next operation can start; the final future owns and consumes the receiver.",
+  "model": "unrepresented",
+  "gap": "Async receiver syntax does not carry the native Send, Sync and static implementor requirements or the receiver ownership and lifetime of the Rust-polled trait method futures."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-core-result-facade"
+  ],
+  "contract": "Reader::asynchronous borrows Reader and separates awaited i64 success from Failure, which the compiler caller can catch through the façade’s public Failure re-export.",
+  "model": "represented",
+  "gap": "The converter cannot resolve the sibling owner behind the public Failure re-export. This fixture uses direct Result to isolate that resolution from native alias expansion."
+}

@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-generic-non-immediate-bound"
+  ],
+  "contract": "render_many infers T from the element of Vec<T>; Renderable constrains the element, not the outer native Vec.",
+  "model": "represented"
+}

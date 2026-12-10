@@ -1,0 +1,6 @@
+namespace surface
+
+public class AlphaReply
+    public function value int64;
+
+public function maybe (list of AlphaReply)|none; present bool

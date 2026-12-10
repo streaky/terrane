@@ -1,0 +1,14 @@
+{
+  "evidence": [
+    "run/projected-foreign-owner-trait-operation"
+  ],
+  "contract": "Value::BASE is a value of the native owner Value, read with no call syntax and available to ordinary owner operations; it is not a static method or an associated type.",
+  "model": "unrepresented",
+  "gap": "The interface has no associated constant item recording native value identity and its owner-typed value.",
+  "omissions": {
+    "Value::BASE": "unsupported public associated Rust constant"
+  },
+  "opaque_fields": {
+    "Value": ["amount"]
+  }
+}

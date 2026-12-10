@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-payload-enum"
+  ],
+  "contract": "OpenEvent is #[non_exhaustive]; a caller can match Known(String), but must provide case else for other native values such as the hidden Future returned by future_event.",
+  "model": "unrepresented",
+  "gap": "The interface cannot record openness or visible variants with payloads without incorrectly treating the known variants as exhaustive.",
+  "omissions": {
+    "OpenEvent": "unsupported public Rust enum",
+    "future_event": "Rust type `OpenEvent` has no projected declaration"
+  }
+}

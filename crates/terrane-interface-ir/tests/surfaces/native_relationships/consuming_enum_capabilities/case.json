@@ -1,0 +1,10 @@
+{
+  "evidence": [
+    "run/native-nonclone-enum-consume",
+    "run/native-copy-enum-reuse",
+    "run/native-clone-enum-reuse"
+  ],
+  "contract": "All three native enums expose code(self) -> u64. The non-Clone enum is consumed, the Copy enum is reusable by copying, and the Clone-only enum is reusable by cloning rather than copying.",
+  "model": "unrepresented",
+  "gap": "The IR has neither enum owners nor their Copy and Clone capabilities, so the same consuming method shape cannot distinguish the three reuse rules."
+}

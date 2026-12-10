@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "NumericFields.quality accepts none or an integer representable by u32. Overflow is a failed write, not truncation or clearing the existing field.",
+  "model": "unrepresented",
+  "gap": "The model cannot declare the writable optional field with its native width. Checking a particular proposed write remains outside the IR."
+}

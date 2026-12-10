@@ -59,8 +59,29 @@ body: |-
 
 Try the [runnable YAML example](tests/fixtures/source-bodies.ir.yaml): `target/debug/terrane-interface-ir to-terrane crates/terrane-interface-ir/tests/fixtures/source-bodies.ir.yaml > /tmp/source-bodies.trn`, then `terrane run /tmp/source-bodies.trn`. Conversion only transports text; it does not parse body expressions, validate types, or execute source. Review it before running it, as with any source file.
 
+## Surface tests
+
+Start with the [individual Rust surface tests and readiness gates](CORPUS.md#frozen-rust-surface-tests). Their native inputs belong to this crate and do not require the Terrane compiler. Use the original compiler cases as provenance, not as mutable test inputs.
+
+The [frozen specimens](tests/surfaces) are the parity baseline. The compiler conformance suite separately owns evidence that a Terrane caller can use those declarations. Neither replaces handwritten package-level design references.
+
+Run the standalone tests from the repository root:
+
+```sh
+cargo test --offline -p terrane-interface-ir --test rust_surfaces --test conversion
+```
+
+To discover changes outside the frozen baseline, run the optional compiler-case audit separately:
+
+```sh
+cargo build --offline -p terrane-interface-ir
+python3 crates/terrane-interface-ir/tools/audit_compiler_surfaces.py
+```
+
+The Python audit uses PyYAML and the pinned Rustdoc nightly. Its outputs under `target/terrane-interface-ir/compiler-corpus/` are `cases.yaml` (provenance and unresolved inputs), `configurations.yaml` (actual Rustdoc → IR outcomes and explicit skips), `gap-reasons.yaml` (exact converter messages grouped with affected native paths and referencing cases), and `summary.yaml`. Repeated case references do not multiply a configuration's gap count. A grouped message is a diagnostic lead, not proof of a single fix. The runner exercises standalone direct fixture libraries on the host; it explicitly marks configurations needing a Cargo graph, a build script, or a different target. It does not download dependencies, run compiler programs, or classify an omitted export as supported merely because no gap was emitted.
+
 ## Boundaries
 
 - Rust input is **an already resolved crate’s Rustdoc JSON** in the workspace-supported format, not an arbitrary Cargo source tree. `from-rustdoc FILE NAMESPACE` places that surface in the specified Terrane namespace. When something cannot be represented, the CLI reports native paths and reasons on stderr. By default it fails without publishing a partial artifact. `--allow-gaps` explicitly opts into writing the representable subset. A single document cannot supply definitions for every external re-export.
 - Terrane input and output describe namespaces, imports, functions, classes and interfaces, including associated slot references such as `R.Value`. Optional bodies are source strings, not a second executable-language AST. Not every Terrane or Rust declaration is supported. Unsupported semantics should be reported rather than weakened (for example, losing which receiver a result borrows, or discarding an implementation predicate).
-- Nothing in this crate establishes that a projected declaration has a valid native calling convention or implementation for a particular call. Rust implementation links, package-specific resolvers, and replacing the compiler’s projection path are separate decisions. The experiment’s test is in `tests/conversion.rs`; run `cargo test -p terrane-interface-ir`.
+- Nothing in this crate establishes that a projected declaration has a valid native calling convention or implementation for a particular call. Rust implementation links, package-specific resolvers, and replacing the compiler’s projection path are separate decisions.

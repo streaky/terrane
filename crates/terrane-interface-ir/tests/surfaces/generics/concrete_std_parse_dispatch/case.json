@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-concrete-trait-operations"
+  ],
+  "contract": "Token::from_str dispatches core::str::FromStr for Token; it takes native borrowed str, returns Token on success and raises the selected Err on failure.",
+  "model": "unrepresented",
+  "gap": "No native FromStr implementation relation or Err equation attaches this trait operation to Token."
+}

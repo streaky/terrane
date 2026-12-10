@@ -1,0 +1,29 @@
+# Rust surface corpus
+
+## Frozen Rust surface tests
+
+[tests/surfaces](tests/surfaces) is the single parity baseline for the standalone Rust producer. Its [accepted-case index](tests/surfaces/accepted-cases.txt) freezes the 281 accepted compiler cases declaring native dependencies in the manifest audit at `32b1607e8cbb`. The [review](tests/surfaces/review) maps each case to the declarations its caller actually uses, separating those from call checking, lowering, and runtime behavior. Cases and surfaces are not one-to-one. A rejected call is not evidence that the declaration must be omitted.
+
+Each named specimen owns a small `lib.rs`, optional direct dependency crates in `deps/`, and `case.json` recording its provenance and caller-visible contract. For a representable contract, `expected.trn` is independently authored, not copied from the converter. The test constructs both interfaces, checks YAML serialization and Terrane rendering, and compares declarations. An unrepresentable contract records the missing fact; a partial artifact is **not** evidence that the contract is supported. The test also checks that every specimen is registered and that every frozen compiler case is accounted for exactly once in the review.
+
+Where a partial projection has a reviewed shape worth protecting, `projected.trn` describes that observed shape, **not** the desired interface. For example, the [byte-storage specimen](tests/surfaces/calls/read_bytes_storage) distinguishes the known silent `ref (list of uint8)` result from both the wanted `ref bytes` and any *other* incorrect result. Selected omissions check the diagnostic and verify that the rejected item was not exposed anyway.
+
+From the workspace root:
+
+```sh
+cargo test --offline -p terrane-interface-ir --test rust_surfaces
+```
+
+| `TERRANE_SURFACE_GATE` | What must pass |
+| --- | --- |
+| `baseline` (default) | Reviewed outcomes remain accurate; supported contracts still match. |
+| `model` | Every reviewed obligation has a specimen and an independently representable contract. Producer gaps may remain. |
+| `projection` | Every actual declaration matches the expected interface, renders as Terrane, and has no reported native gaps. |
+
+Set `TERRANE_SURFACE_OUTPUT` to a fresh directory to keep `coverage.md` and per-specimen `actual.ir.yaml`, `actual.trn`, `gaps.yaml`, and (when representable) `expected.ir.yaml`. A known rendering error is recorded in `render-error.txt` instead of `.trn`. A declaration can match while unrelated native impls are omitted; these are accounted for separately and still block the projection gate.
+
+## Scope
+
+Keep the compiler projection frozen while establishing model parity. Preserve what a caller can do—not a copy of Rust syntax, and not an implementation of a call. Identity, bounds, and which input lends a result matter when changing them would admit the wrong caller. Package graph discovery, concrete obligation proofs, guard placement and emitted calls are separate questions. Even a green projection gate does not retire their compiler tests.
+
+The [optional discovery audit](README.md#surface-tests) scans the live compiler corpus to identify new evidence. Its whole-crate diagnostics are leads, not a second parity score. To add coverage, isolate the distinguishing Rust declaration in this crate, record the compiler evidence and independently specify the expected contract. Keep package-level reference interfaces independent of both the producer and the frozen specimens.

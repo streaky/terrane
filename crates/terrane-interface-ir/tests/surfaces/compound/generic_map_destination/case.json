@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-destination-results"
+  ],
+  "contract": "sample_rows and sample_numeric_rows place the destination-selected Sample only in the value position of BTreeMap; separate concrete Sample impls admit scalar and collection destinations.",
+  "model": "unrepresented",
+  "gap": "Native impl availability and ordered maps with a destination-selected element type cannot be discharged by guessing a name for the result."
+}

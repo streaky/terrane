@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-callable-blanket-recipe"
+  ],
+  "contract": "Zero-argument and one-i64 asynchronous functions satisfy different native AsyncHandler tuple heads. Their own future Output must implement Display; the handler associated Future produces String.",
+  "model": "unrepresented",
+  "gap": "The IR lacks tuple-indexed blanket callable recipes, the associated future equation, and the distinct output constraint."
+}

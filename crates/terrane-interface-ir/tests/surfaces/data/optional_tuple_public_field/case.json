@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-plain-tuple-fields"
+  ],
+  "contract": "Nested.size is a public Rust Option<(u32, u32)>; a constructor may supply a pair for Some or omit size for None.",
+  "model": "unrepresented",
+  "gap": "Field construction/omission contracts and native tuple arity inside an Option are absent."
+}

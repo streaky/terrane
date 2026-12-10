@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-native-argument-reconciliation"
+  ],
+  "contract": "Boxed<T>::into_value consumes the receiver and returns its exact owner parameter T, including when T is i128.",
+  "model": "represented"
+}

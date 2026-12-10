@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "Executor::send<C: Request> is selected on Executor without a receiver value, consumes C and returns Request::Response for C or native Failure.",
+  "model": "represented"
+}

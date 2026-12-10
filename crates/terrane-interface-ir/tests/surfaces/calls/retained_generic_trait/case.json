@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "retain_adjustable moves a concrete T: Adjustable + static into an erased AdjustableOwner, which dispatches later adjust calls against the same mutable object.",
+  "model": "unrepresented",
+  "gap": "A generic bound alone cannot express capture lifetime or retention and dispatch through the returned erased owner."
+}

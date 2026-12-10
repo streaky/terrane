@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "check/projected-core-reexport"
+  ],
+  "contract": "IpAddr::V4 takes the same Ipv4Addr as the advertised standard-library owner. The facade must neither duplicate Ipv4Addr nor expose an unrelated same-named payload.",
+  "model": "unrepresented",
+  "gap": "No public alias identity and no enum declaration to connect the payload with the canonical owner.",
+  "omissions": {
+    "Ipv4Addr": "external Rust re-export is not projected",
+    "IpAddr": "external Rust re-export is not projected",
+    "is_loopback": "Rust type `IpAddr` has no projected declaration"
+  }
+}

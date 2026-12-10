@@ -1,0 +1,6 @@
+{
+  "evidence": ["run/owning-blanket-candidates"],
+  "contract": "invoke_good receives an owning Arc<dyn Handler<Good>> and lends &Event to the handler for one invocation. Callable adaptation selects the Handler<Good> blanket; the neighboring Handler<Bad> implementation cannot impose its Debug bound on the callable.",
+  "model": "unrepresented",
+  "gap": "The model cannot describe conditional callable blanket implementations selected by applied trait identity, or a shared erased carrier for the resulting trait object."
+}

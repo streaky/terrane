@@ -1,0 +1,11 @@
+namespace surface
+
+from /deps/terrane-trait-collision-contract/ops import Transform
+
+public class First implements Transform
+
+public class Second implements Transform
+
+public function first First; value int64
+
+public function second Second; value int64

@@ -1,0 +1,8 @@
+namespace surface
+
+public class Native
+    public static function new Self;
+
+namespace surface/errors
+
+public class Error

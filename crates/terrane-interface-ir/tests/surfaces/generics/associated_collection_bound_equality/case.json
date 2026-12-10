@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-associated-interface"
+  ],
+  "contract": "list_total constrains Sequence::Item to the entire Vec<i64> crossing, not to i64 and not to a list-shaped sequence receiver.",
+  "model": "unrepresented",
+  "gap": "List is a representable type, but no associated constraint equates the named Item slot to that applied native list."
+}

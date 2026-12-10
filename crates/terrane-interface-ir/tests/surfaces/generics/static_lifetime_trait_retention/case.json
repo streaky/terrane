@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "retain_adjustable takes concrete T by value and erases it into an AdjustableOwner; T: Adjustable + 'static rules out a retained value with nonstatic borrows.",
+  "model": "unrepresented",
+  "gap": "An ordinary named trait bound does not preserve the separate native outlives predicate used to retain this concrete T behind the owning handle."
+}

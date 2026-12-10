@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-nested-outcomes"
+  ],
+  "contract": "A native Option<Result<String, Fault>> projects its None to absence, Some(Ok(text)) to present text, and Some(Err(Fault)) to the same typed catch as a top-level Result.",
+  "model": "represented",
+  "gap": "The caller shape is optional success plus typed throws; conversion only recognizes Result as the outermost return and cannot extract throws from inside Option."
+}

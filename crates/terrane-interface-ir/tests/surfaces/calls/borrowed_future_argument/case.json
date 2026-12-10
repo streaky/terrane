@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "read_literal_later is synchronous but returns a BorrowedLater Future<Output = String> holding the loan of &str; awaiting evaluates against that borrowed input without treating BorrowedLater as an ordinary owned value.",
+  "model": "unrepresented",
+  "gap": "The native lifetime-parametric Future, its argument lender and success Output equation are not carried by the IR."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-native-callable-specialization"
+  ],
+  "contract": "mixed::<Marker, bool> has one independent T appearing in the input and another U appearing in Cell<U>; T: Copy and U: Default are obligations on different selected types.",
+  "model": "unrepresented",
+  "gap": "The independent generic variables and applied result fit, but the native Copy and Default predicates on the corresponding parameters have no projected bindings."
+}

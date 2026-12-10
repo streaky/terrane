@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "Builder::advance lends &mut Builder to an async function; the caller can discard the returned u8 and then observe the in-place state change.",
+  "model": "represented"
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-deref-receivers"
+  ],
+  "contract": "Record observation forwards through Arc, Rc, or nested Arc<Rc<Record>>, and cloning Arc keeps allocation identity. Box<Record> and Box<Box<Record>> instead admit moving through the enclosing boxes to invoke take(self) on Record.",
+  "model": "unrepresented",
+  "gap": "The IR cannot store transitive shared/mutable or move-through dereference rules for the pointer carriers or Arc’s allocation-preserving Clone."
+}

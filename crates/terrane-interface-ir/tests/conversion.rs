@@ -1,52 +1,52 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+mod support;
+use std::{fs, path::Path, process::Command};
+use support::Fixture;
 use terrane_interface_ir::{
     project_rustdoc, read_artifact, read_terrane, render_terrane, write_artifact,
 };
 
-struct Fixture(PathBuf);
 impl Fixture {
     fn build(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "terrane-interface-ir-{name}-{}",
-            std::process::id()
-        ));
-        fs::create_dir(&dir).unwrap();
-        let fixture = Self(dir);
-        let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(format!("{name}.rs"));
-        let result = Command::new("rustdoc")
-            .args([
-                "+nightly-2026-10-02",
-                "--edition=2024",
-                "--crate-type=lib",
-                "--crate-name",
-                name,
-                "-Z",
-                "unstable-options",
-                "--output-format=json",
-                "-o",
-            ])
-            .arg(&fixture.0)
-            .arg(src)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        fixture
+        Self::with_dependencies(
+            name,
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(format!("{name}.rs")),
+            &[],
+        )
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+
+#[test]
+fn deeply_nested_native_items_do_not_hide_projectable_siblings() {
+    let fixture = Fixture::build("deep");
+    let input = fixture.0.join("deep.json");
+    let ordinary = serde_json::from_slice::<rustdoc_types::Crate>(&fs::read(&input).unwrap());
+    assert!(
+        ordinary.is_err_and(|err| err.to_string().contains("recursion limit exceeded")),
+        "the control must actually exceed the default Rustdoc decoder depth"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_terrane-interface-ir"))
+        .arg("from-rustdoc")
+        .arg(input)
+        .args(["witness", "--allow-gaps"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let ir = read_artifact(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+    let terrane_interface_ir::Kind::Class(owner) =
+        &ir.namespaces["witness"].declarations["CopyProbe"].kind
+    else {
+        panic!("expected opaque CopyProbe owner")
+    };
+    assert_eq!(
+        owner.methods["value"].function.result,
+        Some(terrane_interface_ir::Type::Named("int64".into()))
+    );
 }
 
 #[test]

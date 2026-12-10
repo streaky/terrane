@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/rust-dependency-async-function"
+  ],
+  "contract": "echo_after_yield moves its String into the Rust async call; its awaited result is an owned String, not a retained caller ref.",
+  "model": "represented"
+}

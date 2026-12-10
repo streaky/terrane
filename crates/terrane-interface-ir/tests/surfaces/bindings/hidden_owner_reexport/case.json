@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-macro-reexport"
+  ],
+  "contract": "A public use of a private-module GeneratedValue exposes its inherent operations under its public path, without exposing the private namespace.",
+  "model": "represented"
+}

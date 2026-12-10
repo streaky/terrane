@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-generic-enum-match"
+  ],
+  "contract": "Choice<i64> binds T across its positional Value(T) and named Named { value: T, enabled: bool } variants; callers construct either and match the closed enum with all three cases.",
+  "model": "unrepresented",
+  "gap": "The model cannot declare variant field types under the enum generic binder or preserve closed-case exhaustiveness."
+}

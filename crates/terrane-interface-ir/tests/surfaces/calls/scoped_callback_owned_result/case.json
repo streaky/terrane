@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-invocation-scoped-callback"
+  ],
+  "contract": "render_default accepts only state and callback from the caller; the callback borrows State for its invocation and returns owned Label, which satisfies the higher-ranked ViewFn via Into<TerminalView<'view, Message, Theme>>.",
+  "model": "unrepresented",
+  "gap": "The model lacks invocation-scoped higher-ranked callback traits and the native blanket conversion obligation on their owned results.",
+  "omissions": {
+    "render_default": "default or synthetic Rust generic `impl for<'view> ViewFn"
+  }
+}

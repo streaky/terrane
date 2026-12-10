@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-expression-macros"
+  ],
+  "contract": "twice! expands its operand twice; passing next() is observably different from evaluating it once and passing an integer.",
+  "model": "unrepresented",
+  "gap": "No expression operand contract or distinction between value evaluation and token expansion."
+}

@@ -1,0 +1,10 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "same_bytes borrows two native Vec<u8> buffers as caller bytes, not as converted lists; testing the same byte storage twice must not go through independent owned vectors.",
+  "model": "represented",
+  "gap": "The converter silently projects &Vec<u8> as ref (list of uint8), not a borrowed bytes crossing.",
+  "silent_mismatch": "same_bytes",
+  "allow_exact_projection": true
+}

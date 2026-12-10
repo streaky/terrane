@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-local-cleanup"
+  ],
+  "contract": "A local Result<T> abbreviation in Native.inspect denotes success int64 or a typed Error, not a Terrane class named Result.",
+  "model": "represented"
+}

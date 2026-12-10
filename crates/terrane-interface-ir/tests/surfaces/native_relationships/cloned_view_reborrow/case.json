@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-deref-receivers"
+  ],
+  "contract": "RecordHandle::view loans a Clone RecordView. Cloning preserves the view’s original loan, while nested(&self) lends a RecordView tied to the borrow of the particular view used as receiver.",
+  "model": "unrepresented",
+  "gap": "Nominal Self and ref results cannot distinguish the original loan retained by Clone from the newly shortened receiver loan carried by nested’s result."
+}

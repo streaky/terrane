@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-owned-borrowed-struct"
+  ],
+  "contract": "Descriptor has required and optional string/slice loans with a shared region; passing it by value to consume does not own its referents. A BorrowedSizes record has an independently nullable signed native width.",
+  "model": "unrepresented",
+  "gap": "The model lacks lifetime-parameterized field graphs and optional slice/native-width places."
+}

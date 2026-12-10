@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-generated-api-reexport"
+  ],
+  "contract": "Vector2::new accepts two f32 arguments and Vector2::length returns f32; a caller may explicitly carry float32 at both ends without substituting the default float width.",
+  "model": "represented"
+}

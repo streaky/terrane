@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/rust-dependency-deferred-surface"
+  ],
+  "contract": "Number::from_u128 accepts the full unsigned 128-bit input and returns either an opaque Number owner or none when the value cannot be stored. The argument is not narrowed before the native call.",
+  "model": "represented"
+}

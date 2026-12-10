@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/retained-callback-carriers"
+  ],
+  "contract": "invoke_borrowed_once consumes Box<dyn FnOnce(&Event)> but lends the Event only for that invocation, so consuming the callback does not move the event.",
+  "model": "unrepresented",
+  "gap": "The owned one-shot callable object and invocation-scoped borrowed argument are independent constraints not carried by the model."
+}

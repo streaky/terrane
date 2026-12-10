@@ -1,0 +1,5 @@
+{
+  "evidence": ["run/native-read-storage"],
+  "contract": "The declaration-level text inputs remain shared in synchronous and async free calls and in the shared, static, and async methods of Record. Record::update instead has a mutable receiver. These signatures do not specify native text backing identity or retention across suspension.",
+  "model": "represented"
+}

@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-native-argument-reconciliation"
+  ],
+  "contract": "The owner Boxed<i128> returned by make_i128 is the same application as Boxed of int128; consume_native and Boxed::into_value return the selected signed 128-bit T, not a default integer.",
+  "model": "represented"
+}

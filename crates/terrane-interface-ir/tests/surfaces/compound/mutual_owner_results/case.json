@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-demanded-member-cycle"
+  ],
+  "contract": "Left.poison returns Right from its sibling namespace, and Right.poison returns Left; resolving a cycle must not erase either method or merge their owners.",
+  "model": "represented"
+}

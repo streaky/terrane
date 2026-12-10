@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-async-function"
+  ],
+  "contract": "checked_echo consumes a String and separates awaited owned success from the concrete ValidationError catch.",
+  "model": "represented",
+  "gap": "The function and error type are representable; the standalone converter reports the Rust Display/Error implementations as omitted."
+}

@@ -1,0 +1,415 @@
+//! Frozen Rust declarations, not calls through the Terrane compiler.
+mod support;
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
+use terrane_interface_ir::{
+    Gap, Interface, Kind, Owner, Projection, project_rustdoc, read_artifact, read_terrane,
+    render_terrane, write_artifact, write_gap_report,
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Spec {
+    evidence: Vec<String>,
+    contract: String,
+    model: Model,
+    gap: Option<String>,
+    #[serde(default)]
+    other_impls: Vec<String>,
+    render_error: Option<String>,
+    // Only diagnostics material to the specimen's contract, not a snapshot of every gap.
+    #[serde(default)]
+    omissions: BTreeMap<String, String>,
+    #[serde(default)]
+    opaque_fields: BTreeMap<String, Vec<String>>,
+    silent_mismatch: Option<String>,
+    #[serde(default)]
+    allow_exact_projection: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Model {
+    Represented,
+    Unrepresented,
+}
+
+fn round_trip(ir: &Interface) -> (String, Result<String, String>) {
+    let yaml = write_artifact(ir).unwrap();
+    let reloaded = read_artifact(&yaml).unwrap();
+    assert_eq!(&reloaded, ir, "artifact changed the interface");
+    let trn = render_terrane(&reloaded).inspect(|trn| {
+        assert_eq!(
+            read_terrane(trn).unwrap(),
+            reloaded,
+            "Terrane text changed the interface"
+        );
+    });
+    (yaml, trn)
+}
+
+fn directories(path: &Path) -> Vec<String> {
+    let mut names = fs::read_dir(path)
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|e| e.file_type().unwrap().is_dir())
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/surfaces")
+}
+
+fn target_gaps<'a>(actual: &'a Projection, target: &'a str) -> impl Iterator<Item = &'a Gap> {
+    actual
+        .gaps
+        .iter()
+        .filter(move |g| g.path.strip_prefix("/surface/") == Some(target))
+}
+
+fn assert_gap(actual: &Projection, target: &str, reason: &str, context: &str) {
+    assert!(
+        target_gaps(actual, target).any(|g| g.reason.contains(reason)),
+        "{context}: expected diagnostic for {target} containing {reason:?}, got {:?}",
+        target_gaps(actual, target).collect::<Vec<_>>()
+    );
+}
+
+fn assert_no_member(owner: &Owner, member: &str, context: &str) {
+    assert!(
+        !owner.methods.contains_key(member) && !owner.associated.contains(member),
+        "{context}: unsupported member {member} was projected"
+    );
+}
+
+fn assert_baseline(
+    actual: &Projection,
+    spec: &Spec,
+    projected_file: &Path,
+    promoted: bool,
+    context: &str,
+) {
+    let scope = &actual.interface.namespaces["surface"];
+    for (target, reason) in &spec.omissions {
+        if promoted {
+            assert!(
+                target_gaps(actual, target).next().is_none(),
+                "{context}: {target} was projected but still reports a gap"
+            );
+            continue;
+        }
+        assert_gap(actual, target, reason, context);
+        if let Some((owner, member)) = target.split_once("::") {
+            let Some(Kind::Class(owner) | Kind::Interface(owner)) =
+                scope.declarations.get(owner).map(|decl| &decl.kind)
+            else {
+                panic!("{context}: the enclosing owner of {target} must survive");
+            };
+            assert_no_member(owner, member, context);
+        } else {
+            assert!(
+                !scope.declarations.contains_key(target) && !scope.imports.contains_key(target),
+                "{context}: unsupported declaration {target} was projected"
+            );
+        }
+    }
+    for (target, fields) in &spec.opaque_fields {
+        assert_gap(actual, target, "public fields are omitted", context);
+        let Some(Kind::Class(owner)) = scope.declarations.get(target).map(|decl| &decl.kind) else {
+            panic!("{context}: {target} must survive as an opaque class");
+        };
+        for field in fields {
+            assert_no_member(owner, field, context);
+        }
+    }
+    if let Some(target) = &spec.silent_mismatch {
+        assert!(
+            target_gaps(actual, target).next().is_none(),
+            "{context}: {target} is no longer silent; review its diagnostic"
+        );
+    }
+    // An optional authored projection shape pins positive controls and partial signatures.
+    if !promoted && (spec.silent_mismatch.is_some() || projected_file.is_file()) {
+        let source = fs::read_to_string(projected_file).unwrap();
+        let projected = read_terrane(&source).unwrap();
+        assert_eq!(actual.interface, projected, "{context}: projected shape");
+    }
+}
+
+fn exercise(category: &str, name: &str) {
+    let path = root().join(category).join(name);
+    let spec: Spec = serde_json::from_slice(&fs::read(path.join("case.json")).unwrap()).unwrap();
+    assert!(!spec.contract.is_empty() && !spec.evidence.is_empty());
+    for case in &spec.evidence {
+        assert!(
+            include_str!("surfaces/accepted-cases.txt")
+                .lines()
+                .any(|id| id == case),
+            "not an accepted native case in the frozen compiler baseline: {case}"
+        );
+    }
+    let gate = env::var("TERRANE_SURFACE_GATE").unwrap_or_else(|_| "baseline".into());
+    assert!(
+        matches!(gate.as_str(), "baseline" | "model" | "projection"),
+        "unknown surface gate {gate:?}"
+    );
+    let deps = path.join("deps");
+    let dependencies = if deps.is_dir() {
+        fs::read_dir(deps)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect()
+    } else {
+        vec![]
+    };
+    let native = support::Fixture::with_dependencies(name, &path.join("lib.rs"), &dependencies);
+    let doc = terrane_rust_analysis::parse_rustdoc(
+        name,
+        &fs::read(native.0.join(format!("{name}.json"))).unwrap(),
+        terrane_rust_analysis::RUSTDOC_TOOLCHAIN,
+    )
+    .unwrap();
+    let actual = project_rustdoc(&doc, "surface").unwrap();
+    let (yaml, trn) = round_trip(&actual.interface);
+    assert_eq!(
+        trn.as_ref().err(),
+        spec.render_error.as_ref(),
+        "unexpected Terrane rendering outcome"
+    );
+    let expected_file = path.join("expected.trn");
+    let expected = match spec.model {
+        Model::Represented => {
+            let expected = read_terrane(
+                &fs::read_to_string(expected_file)
+                    .expect("represented contracts need an independent declaration"),
+            )
+            .unwrap();
+            assert!(
+                expected
+                    .namespaces
+                    .values()
+                    .any(|ns| !ns.declarations.is_empty()),
+                "empty oracle"
+            );
+            let (expected_yaml, expected_trn) = round_trip(&expected);
+            expected_trn.expect("authored contracts must render to Terrane");
+            Some((expected_yaml, expected))
+        }
+        Model::Unrepresented => {
+            assert!(
+                !expected_file.exists(),
+                "reclassify this specimen when its contract is expressible"
+            );
+            assert!(
+                spec.gap.as_ref().is_some_and(|g| !g.is_empty()),
+                "describe missing semantics"
+            );
+            None
+        }
+    };
+    if let Some(output) = env::var_os("TERRANE_SURFACE_OUTPUT") {
+        let out = PathBuf::from(output).join(category).join(name);
+        fs::create_dir_all(&out).unwrap();
+        fs::write(out.join("actual.ir.yaml"), yaml).unwrap();
+        match trn {
+            Ok(text) => fs::write(out.join("actual.trn"), text).unwrap(),
+            Err(error) => fs::write(out.join("render-error.txt"), error).unwrap(),
+        }
+        fs::write(
+            out.join("gaps.yaml"),
+            write_gap_report(&actual.gaps).unwrap(),
+        )
+        .unwrap();
+        if let Some((expected_yaml, _)) = &expected {
+            fs::write(out.join("expected.ir.yaml"), expected_yaml).unwrap();
+        }
+    }
+    let context = format!("{} [{}]", spec.contract, spec.evidence.join(", "));
+    let promoted = spec.allow_exact_projection
+        && expected
+            .as_ref()
+            .is_some_and(|(_, wanted)| actual.interface == *wanted);
+    assert_baseline(
+        &actual,
+        &spec,
+        &path.join("projected.trn"),
+        promoted,
+        &context,
+    );
+    if let Some((_, wanted)) = expected {
+        if spec.gap.is_none() || gate == "projection" {
+            assert_eq!(actual.interface, wanted, "{context}");
+            let expected_gaps: Vec<_> = spec
+                .other_impls
+                .iter()
+                .map(|s| {
+                    let (owner, implementation) = s.split_once(": ").unwrap();
+                    (
+                        format!("/surface/{owner}"),
+                        format!("trait implementation {implementation} is not represented"),
+                    )
+                })
+                .collect();
+            let observed: Vec<_> = actual
+                .gaps
+                .into_iter()
+                .map(|g| (g.path, g.reason))
+                .collect();
+            assert_eq!(observed, expected_gaps, "{context}");
+            if gate == "projection" {
+                assert!(
+                    observed.is_empty() && spec.render_error.is_none(),
+                    "{context}: incomplete projection"
+                );
+            }
+        } else if !promoted && actual.interface == wanted && actual.gaps.is_empty() {
+            panic!("projection now matches: remove the recorded producer gap for {context}");
+        }
+    } else {
+        assert_eq!(
+            gate,
+            "baseline",
+            "missing model contract: {context}: {}",
+            spec.gap.unwrap()
+        );
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    cases: Vec<String>,
+    surface: Vec<String>,
+    scope: String,
+    open: Option<String>,
+}
+
+/// Keep the unreviewed remainder visible. Sharing a fixture is not evidence
+/// that the compiler programs use the same part of its public interface.
+#[test]
+fn frozen_evidence_accounting() {
+    use std::collections::BTreeSet;
+    let mut remaining: BTreeSet<String> = include_str!("surfaces/accepted-cases.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let mut report = String::from(
+        "# Rust surface obligations\n\n| Specimen | Status | Compiler evidence |\n|---|---|---|\n",
+    );
+    let mut categories = directories(&root());
+    categories.retain(|p| p != "review");
+    let mut specimens = BTreeSet::new();
+    assert_eq!(categories, CATEGORIES);
+    for category in categories {
+        for name in directories(&root().join(&category)) {
+            let spec: Spec = serde_json::from_slice(
+                &fs::read(root().join(&category).join(&name).join("case.json")).unwrap(),
+            )
+            .unwrap();
+            let status = match (&spec.model, &spec.gap) {
+                (Model::Unrepresented, _) => "model gap",
+                (Model::Represented, Some(_)) => "producer gap",
+                (Model::Represented, None) if !spec.other_impls.is_empty() => {
+                    "contract tested; other impls omitted"
+                }
+                (Model::Represented, None) => "contract tested",
+            };
+            specimens.insert(format!("{category}/{name}"));
+            report.push_str(&format!(
+                "| [{category}/{name}]({category}/{name}/actual.ir.yaml) | {status} | {} |\n",
+                spec.evidence.join(", ")
+            ));
+        }
+    }
+    report.push_str("\n## Accepted-case review\n\n");
+    let mut open = Vec::new();
+    for source in fs::read_dir(root().join("review"))
+        .unwrap()
+        .map(Result::unwrap)
+        .map(|e| e.path())
+        .collect::<BTreeSet<_>>()
+    {
+        let groups: Vec<Review> = serde_json::from_slice(&fs::read(&source).unwrap())
+            .unwrap_or_else(|e| panic!("{}: {e}", source.display()));
+        for group in groups {
+            assert!(!group.scope.trim().is_empty() && !group.cases.is_empty());
+            for id in &group.cases {
+                assert!(
+                    remaining.remove(id),
+                    "duplicate review or unknown frozen case: {id}"
+                );
+            }
+            for id in &group.surface {
+                assert!(
+                    specimens.contains(id),
+                    "no specimen for reviewed surface {id}"
+                );
+            }
+            let cases = group.cases.join(", ");
+            report.push_str(&format!(
+                "* **{cases}**: {} ({}).\n",
+                group.scope,
+                group.surface.join(", ")
+            ));
+            if let Some(obligation) = group.open {
+                open.push(format!("{cases}: {obligation}"));
+            }
+        }
+    }
+    assert!(
+        remaining.is_empty(),
+        "missing accepted-case reviews: {remaining:?}"
+    );
+    report.push_str("\n## Obligations not yet isolated as specimens\n\n");
+    for obligation in &open {
+        report.push_str(&format!("- {obligation}\n"));
+    }
+    if let Some(out) = env::var_os("TERRANE_SURFACE_OUTPUT") {
+        fs::create_dir_all(&out).unwrap();
+        fs::write(Path::new(&out).join("coverage.md"), report).unwrap();
+    }
+    if matches!(
+        env::var("TERRANE_SURFACE_GATE").as_deref(),
+        Ok("model" | "projection")
+    ) {
+        assert!(
+            open.is_empty(),
+            "missing individual surface specimens:\n{}",
+            open.join("\n")
+        );
+    }
+}
+
+macro_rules! surface_tests {
+    ($category:ident; $($name:ident),+ $(,)?) => {
+        mod $category {
+            $(#[test] fn $name() { super::exercise(stringify!($category), stringify!($name)); })+
+            #[test] fn all_specimens_registered() {
+                let mut registered = vec![$(stringify!($name)),+]; registered.sort_unstable();
+                assert_eq!(registered, super::directories(&super::root().join(stringify!($category))));
+            }
+        }
+    };
+}
+macro_rules! categories {
+    ($($category:ident),+) => {
+        const CATEGORIES: &[&str] = &[$(stringify!($category)),+];
+        $(include!(concat!("surfaces/", stringify!($category), "/cases.rs"));)+
+    };
+}
+categories!(
+    bindings,
+    calls,
+    compound,
+    data,
+    generics,
+    interop,
+    native_relationships
+);

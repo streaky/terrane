@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-native-argument-reconciliation"
+  ],
+  "contract": "Boxed<A>::into_value covers every Boxed<T> and consumes it to return that same T; the impl binder A is not a method generic.",
+  "model": "represented"
+}

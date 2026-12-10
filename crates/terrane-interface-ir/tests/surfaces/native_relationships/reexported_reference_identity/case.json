@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-copy-capture-effect"
+  ],
+  "contract": "A re-exported Copy nominal Address crosses both shared arguments of same_address by reference, so borrowing the caller’s allocation is observably different from copying an equal address.",
+  "model": "unrepresented",
+  "gap": "The native nominal identity of re-exported IpAddr (an enum) and its Copy capability cannot be preserved by the IR class placeholder."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-response-owner"
+  ],
+  "contract": "receive consumes the transport-defined wire::Response<i64> and returns the distinct, nongeneric client Response. A matching leaf name is not matching nominal identity.",
+  "model": "unrepresented",
+  "gap": "The public wire::Response binding must retain transport::packet::Response identity without being conflated with the local Response or declared as a second class."
+}

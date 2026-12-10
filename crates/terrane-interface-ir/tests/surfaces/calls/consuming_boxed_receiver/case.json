@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-deref-receivers"
+  ],
+  "contract": "Record::boxed takes self: Box<Record> and returns i64; the already-owned box is the required native receiver rather than an unboxed move or shared loan.",
+  "model": "unrepresented",
+  "gap": "The IR lacks explicit typed receiver forms and cannot preserve Box<Record> ownership across this call."
+}

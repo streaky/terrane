@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-native-generic-clone"
+  ],
+  "contract": "make<T> returns the nominal applied owner CloneBox<T>; selecting T = u8 must not erase the result owner parameter.",
+  "model": "represented"
+}

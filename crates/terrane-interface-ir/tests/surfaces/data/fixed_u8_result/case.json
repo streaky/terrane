@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-native-callable-specialization"
+  ],
+  "contract": "byte returns native u8; the result may be stored in uint8 or passed inline to a caller-selected uint8 generic slot without changing the native width.",
+  "model": "represented"
+}

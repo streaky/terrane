@@ -1,0 +1,4 @@
+namespace surface
+
+public class Cell of (T)
+    public function get (ref T)|none;

@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-owned-opaque-result"
+  ],
+  "contract": "The applied owner Wrapper<T> itself requires T: Value; the bound belongs to the owner and is not a condition introduced by one of its methods.",
+  "model": "represented"
+}

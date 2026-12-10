@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "read_sequence_after_yield takes &[String] and reads the pre-write list backing at poll time; writes to the caller’s list after future creation must not change the retained slice or substitute an equal-value backing.",
+  "model": "unrepresented",
+  "gap": "The artifact does not express a retained list backing or native slice view, or public fields exposing the observation."
+}

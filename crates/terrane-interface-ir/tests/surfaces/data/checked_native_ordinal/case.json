@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-checked-ordinal"
+  ],
+  "contract": "For OrdinalRow::cell the applicable Ordinal<OrdinalRow> argument is usize. A Terrane int is range-checked before the call (negative raises integer-conversion-overflow); a representable but out-of-range cell index instead throws the native I/O failure.",
+  "model": "unrepresented",
+  "gap": "A generic bound does not distinguish the compiler-selected native usize ordinal and its checked pre-call adaptation from the native method error."
+}

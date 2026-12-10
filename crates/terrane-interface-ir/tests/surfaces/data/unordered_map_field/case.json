@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-recursive-descriptor"
+  ],
+  "contract": "Descriptor::labels accepts an unordered map of string to string (or omission) and initializes the public Rust field as Option<std::collections::HashMap<String, String>>, distinct from BTreeMap.",
+  "model": "unrepresented",
+  "gap": "The model has neither public field descriptors nor a native unordered map shape nested under Option."
+}

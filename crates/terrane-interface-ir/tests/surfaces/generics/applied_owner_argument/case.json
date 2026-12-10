@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-native-argument-reconciliation"
+  ],
+  "contract": "consume_native<T> consumes Boxed<T> and returns the same T, inferred from the applied native argument such as Boxed<i128>.",
+  "model": "represented"
+}

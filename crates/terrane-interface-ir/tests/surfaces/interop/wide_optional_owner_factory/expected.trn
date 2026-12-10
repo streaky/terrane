@@ -1,0 +1,4 @@
+namespace surface
+
+public class Number
+    public static function from_u128 Self|none; value uint128

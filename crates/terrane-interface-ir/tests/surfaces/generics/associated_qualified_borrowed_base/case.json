@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "BorrowedOutput uses <&'static Payload as Reply>::Output = AlphaReply for Request::Response; selecting Reply for unborrowed Payload would incorrectly yield bool.",
+  "model": "unrepresented",
+  "gap": "Neither a trait-qualified projection over a borrowed concrete base nor its nested implementation equation can be expressed."
+}

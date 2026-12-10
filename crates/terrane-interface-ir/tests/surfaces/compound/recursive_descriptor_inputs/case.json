@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-recursive-descriptor"
+  ],
+  "contract": "Descriptor includes nested optional tuples, owned path and duration, a vector of borrowed OsStr, borrowed strings, and a borrowed string slice. borrow_name takes its result from the receiver loan. UniqueDescriptor has a non-Clone ticket even though its text is borrowed.",
+  "model": "unrepresented",
+  "gap": "The record cannot carry recursive native ownership/lender facts for individual fields. The compiler, not the interface, proves evaluation order and drop timing."
+}

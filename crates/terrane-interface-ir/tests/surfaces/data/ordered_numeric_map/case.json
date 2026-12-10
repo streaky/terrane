@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-destination-results"
+  ],
+  "contract": "A map selected with int64 keys and values crosses as std::collections::BTreeMap<i64, i64>; numeric keys are preserved and are not stringified.",
+  "model": "unrepresented",
+  "gap": "The artifact lacks a map node that independently records structural key/value types and the native map family."
+}

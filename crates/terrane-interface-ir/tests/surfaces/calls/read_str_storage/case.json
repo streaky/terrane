@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "same_text compares the input UTF-8 buffer addresses of two &str views. Repeated views of the same live string must not be backed by independent copies.",
+  "model": "unrepresented",
+  "gap": "The producer prints both &str and &String as ref string; this is not a native UTF-8 slice view or a storage-identity guarantee."
+}

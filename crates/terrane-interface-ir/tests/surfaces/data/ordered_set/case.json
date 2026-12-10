@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/projected-opaque-native-generics",
+    "run/projected-destination-results"
+  ],
+  "contract": "flags and flag_code round-trip std::collections::BTreeSet<bool> as a set of bool with membership semantics, not a list or an opaque owner.",
+  "model": "unrepresented",
+  "gap": "The model has no structural set node that preserves element type, membership semantics and the native set family."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-constructor-selected-native"
+  ],
+  "contract": "Construction selects the payload type of Frame<T> by position, substitutes both Pair binders in order, injects present or absent Maybe<T>.payload and checks Printable<T> against its Display bound.",
+  "model": "unrepresented",
+  "gap": "No generic field/constructor interface (named and ordinal) supplies those substituted places or the applicable construction bounds."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-native-callable-specialization"
+  ],
+  "contract": "Factory::create_async::<Marker> borrows the factory, takes the selected Copy T by value and resolves asynchronously to Cell<T>.",
+  "model": "unrepresented",
+  "gap": "The async member and applied result fit, but the native core::marker::Copy proof used at the generic argument crossing has no projected trait binding."
+}

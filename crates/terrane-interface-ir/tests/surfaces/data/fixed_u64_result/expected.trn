@@ -1,0 +1,5 @@
+namespace surface
+
+public class Token
+    public static function new Self;
+    public consuming function value uint64;

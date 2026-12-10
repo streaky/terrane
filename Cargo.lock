@@ -2269,6 +2269,7 @@ dependencies = [
  "rustdoc-types 0.61.0",
  "serde",
  "serde_json",
+ "terrane-rust-analysis",
  "yaml-rust2",
 ]
 

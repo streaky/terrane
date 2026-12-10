@@ -1,0 +1,6 @@
+{
+  "evidence": ["run/concrete-result-callable-blanket"],
+  "contract": "use_handler consumes H: Handler. A callable with a shared invocation receiving i64 and returning bool qualifies through the blanket Handler implementation even when it has no nominal Handler implementation of its own.",
+  "model": "unrepresented",
+  "gap": "A named native trait bound cannot express its conditional blanket implementation for a particular callable parameter, invocation mode, and concrete result type."
+}

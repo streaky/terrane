@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/retained-callback-carriers"
+  ],
+  "contract": "invoke_shared receives Arc<dyn Fn(&Event) + Send + Sync>, sharing the callable environment while lending the original &Event for one invocation.",
+  "model": "unrepresented",
+  "gap": "The artifact cannot distinguish a shared erased callable carrier from a borrowed callable or express the per-invocation Event loan."
+}

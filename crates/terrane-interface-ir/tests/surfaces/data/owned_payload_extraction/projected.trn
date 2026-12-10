@@ -1,0 +1,5 @@
+namespace surface
+
+public class NonClonePayload
+public function non_clone_payload NonClonePayload; value string
+public function consume_payload string; value NonClonePayload

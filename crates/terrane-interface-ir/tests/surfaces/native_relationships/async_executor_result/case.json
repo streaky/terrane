@@ -1,0 +1,10 @@
+{
+  "evidence": [
+    "run/native-query-computed-lender-bound",
+    "run/projected-query-chain",
+    "run/projected-result-owner-inference"
+  ],
+  "contract": "query borrows its SQL text into Query; consuming bind preserves the query lifetime, and async execute takes E by value with E = &mut Connection. Executor::Database fixes the successful DB::QueryResult independently of QueryError.",
+  "model": "unrepresented",
+  "gap": "The IR cannot link a borrowed SQL argument to the applied query owner, constrain E by Executor::Database equality, or express the implementation on &mut Connection that determines DB::QueryResult."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-unsafe-rust-contracts"
+  ],
+  "contract": "unchecked_add is callable only with an explicit unsafe boundary; a safe function with the same parameter and result types is a different contract.",
+  "model": "unrepresented",
+  "gap": "A function declaration cannot require an unsafe call."
+}

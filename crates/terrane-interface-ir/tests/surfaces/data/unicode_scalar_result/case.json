@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-core-result-facade"
+  ],
+  "contract": "The char::from_u32 crossing accepts uint32 and maps a valid Rust char to a one-scalar string; an invalid Unicode scalar is None, not an error or a lossy numeric cast.",
+  "model": "represented",
+  "gap": "The producer rejects char; it does not map the native scalar result to the caller string representation."
+}

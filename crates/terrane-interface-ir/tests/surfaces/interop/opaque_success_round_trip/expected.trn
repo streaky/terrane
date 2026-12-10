@@ -1,0 +1,6 @@
+namespace surface
+
+public class ParseError
+
+public function format_date string; moment /deps/date-types/Moment
+public function parse_date /deps/date-types/Moment throws ParseError; text ref string

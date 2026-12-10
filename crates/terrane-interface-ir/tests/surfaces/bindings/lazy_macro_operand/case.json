@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-expression-macros"
+  ],
+  "contract": "selected evaluates the condition and just the selected native expression; an eager three-argument function is not that interface.",
+  "model": "unrepresented",
+  "gap": "No macro expression-operand contract distinguishes conditional evaluation from ordinary value parameters."
+}

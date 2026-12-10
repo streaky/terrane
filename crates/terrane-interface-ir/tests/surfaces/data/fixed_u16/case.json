@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-borrowed-interior-graphs"
+  ],
+  "contract": "The status result of StatusCode::as_u16 is the native unsigned 16-bit number carried as uint16, not a signed or default-width value.",
+  "model": "represented"
+}

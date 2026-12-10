@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-native-cached-result-template"
+  ],
+  "contract": "Native impl DefaultOnly defines new and value only on DefaultOnly<Infallible>, because the impl head omits T and resolves its declared default; the members do not belong to every DefaultOnly<T>.",
+  "model": "unrepresented",
+  "gap": "No exact native substitution in an omitted-argument impl head and no way to attach members to that specialized owner only.",
+  "omissions": {
+    "DefaultOnly": "default or synthetic Rust generic `T`"
+  }
+}

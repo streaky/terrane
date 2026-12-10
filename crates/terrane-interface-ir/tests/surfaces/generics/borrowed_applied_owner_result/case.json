@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-generic-root-closure"
+  ],
+  "contract": "Holder::values lends the concrete Map<Payload> stored in the receiver; its owner argument is Payload, not an unbound type or a borrowed payload instead.",
+  "model": "represented"
+}

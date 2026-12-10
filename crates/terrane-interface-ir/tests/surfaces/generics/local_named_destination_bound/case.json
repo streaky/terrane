@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-destination-results"
+  ],
+  "contract": "sample_value<T: Sample> has no argument from which to infer T; a written destination selects a concrete Sample, such as Option<i64> or Vec<i64>, and the return has that exact T.",
+  "model": "represented"
+}

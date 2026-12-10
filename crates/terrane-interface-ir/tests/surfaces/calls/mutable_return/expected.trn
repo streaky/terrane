@@ -1,0 +1,6 @@
+namespace surface
+
+public class Canvas
+
+public class Host
+    public mutable function base_mut mutable ref Canvas;

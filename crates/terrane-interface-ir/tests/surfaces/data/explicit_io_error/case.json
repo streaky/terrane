@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-explicit-io-error"
+  ],
+  "contract": "The explicit std::io::Error re-export is the typed catch identity of fail returning Result<(), Error>; the same Error may flow as an ordinary returned value, and Error::kind returns std::io::ErrorKind accepted by is_occupied.",
+  "model": "unrepresented",
+  "gap": "The converter cannot resolve external re-exports or project their members; the model also cannot represent the non-exhaustive ErrorKind enum contract."
+}

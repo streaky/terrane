@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "take_text takes &mut Record, removes its original String by value, and leaves replacement storage in the same record.",
+  "model": "represented"
+}

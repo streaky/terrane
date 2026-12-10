@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-core-result-facade"
+  ],
+  "contract": "The facade\u2019s exported NewFailure is the error type for new_version; an identically named failure hidden in another dependency is not catchable as this public failure.",
+  "model": "represented",
+  "gap": "Importer visibility and native identity must be resolved independently per Result, even when the two native error declarations have the same leaf name."
+}

@@ -1,0 +1,7 @@
+namespace surface
+
+public interface Value
+    associated type Output
+    public function value Self.Output;
+
+public class Wrapper of (T implements Value)

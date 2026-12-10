@@ -1,0 +1,8 @@
+namespace surface
+
+public class Record
+    public function value int64;
+    public mutable function set; value int64
+public class RecordHandle
+    public function value int64;
+    public mutable function set; value int64

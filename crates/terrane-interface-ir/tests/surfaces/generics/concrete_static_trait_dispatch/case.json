@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-concrete-trait-operations"
+  ],
+  "contract": "Token::create selects the associated Factory::create operation from the implementation for Token and returns its Factory::Output = Response (not Token).",
+  "model": "unrepresented",
+  "gap": "The operation needs the static trait dispatch target and the associated result equation for the selected receiver implementation."
+}

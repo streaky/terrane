@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-borrowed-slice"
+  ],
+  "contract": "SliceCatalog::entries gives a &[SliceEntry] view into the catalog; map_collect visits entries by reference without taking or cloning the native elements.",
+  "model": "unrepresented",
+  "gap": "The caller needs a slice view tied to the receiver and scoped traversal; a ref list would not identify its native representation."
+}

@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-opaque-error-owner"
+  ],
+  "contract": "A direct Result<(), error_owner::ExternalError> with an unexposed external owner is a no-value call that throws dependency-error with the native Display message; it does not expose a locally catchable ExternalError class.",
+  "model": "represented",
+  "gap": "The converter does not model the caller visibility decision or wrap an unexposed native error in the public dependency-error envelope."
+}

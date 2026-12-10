@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-native-callable-specialization"
+  ],
+  "contract": "consume takes a shared Cell<T> only when the same selected T satisfies Copy; this is a borrow of a particular applied owner, not consumption of its field or receiver.",
+  "model": "unrepresented",
+  "gap": "Native Copy and Default predicate evidence is not expressible by weakening the constraints to a nameable type parameter."
+}

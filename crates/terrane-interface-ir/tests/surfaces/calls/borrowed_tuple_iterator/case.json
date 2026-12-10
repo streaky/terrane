@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-borrowed-iterator"
+  ],
+  "contract": "Records::pairs returns a RecordPairs iterator whose Iterator::Item is (&MetadataText, &MetadataText); fold passes the accumulator and both borrowed tuple components without taking the Records entries.",
+  "model": "unrepresented",
+  "gap": "The tuple-valued item equation, shared per-component loan origins, and the native tuple-to-fold-callback crossing are missing."
+}

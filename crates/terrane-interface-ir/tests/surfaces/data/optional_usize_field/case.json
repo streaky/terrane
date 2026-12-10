@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-owned-borrowed-struct"
+  ],
+  "contract": "NativeSizes.optional writes and reads Option<usize> as int|none; setting it to none clears the Rust value, while a present value is checked before conversion to usize.",
+  "model": "unrepresented",
+  "gap": "An optional node alone does not capture target-sized native integers, checked conversion and writable field identity."
+}

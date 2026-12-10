@@ -1,0 +1,8 @@
+namespace surface
+
+public class Holder
+    public function values ref (Map of Payload);
+
+public class Map of (T)
+
+public class Payload

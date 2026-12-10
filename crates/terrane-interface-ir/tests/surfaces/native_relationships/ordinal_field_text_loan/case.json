@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-field-text"
+  ],
+  "contract": "OriginalTarget has a public ordinal field of nominal RequestTarget; reading path from that field lends str from the original field owner rather than cloning the field or borrowing unrelated static status text.",
+  "model": "unrepresented",
+  "gap": "The IR lacks ordinal nominal fields and cannot distinguish a receiver-lent native str from owned or static text."
+}

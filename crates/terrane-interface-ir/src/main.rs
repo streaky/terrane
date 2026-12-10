@@ -1,7 +1,5 @@
 use std::error::Error;
-use std::fs::File;
-use std::io::{self, BufReader, Write};
-use std::path::Path;
+use std::io::{self, Write};
 use terrane_interface_ir::{
     project_rustdoc, read_artifact, read_terrane, render_terrane, write_artifact,
 };
@@ -21,7 +19,11 @@ fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
         [cmd, input, namespace, options @ ..]
             if cmd == "from-rustdoc" && (options.is_empty() || options == ["--allow-gaps"]) =>
         {
-            let doc = serde_json::from_reader(BufReader::new(File::open(Path::new(input))?))?;
+            let doc = terrane_rust_analysis::parse_rustdoc(
+                input,
+                &std::fs::read(input)?,
+                terrane_rust_analysis::RUSTDOC_TOOLCHAIN,
+            )?;
             let projection = project_rustdoc(&doc, namespace)?;
             if !projection.gaps.is_empty() {
                 let mut stderr = io::stderr().lock();

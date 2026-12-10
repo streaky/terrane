@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-borrowed-iterator"
+  ],
+  "contract": "RecordValues::iter yields RecordIter with Iterator::Item = &T; find_map and collect callbacks observe borrowed metadata elements, not copies, and the iterator cannot outlive the Records backing.",
+  "model": "unrepresented",
+  "gap": "The lifetime-linked iterator owner, native Iterator::Item equation, and per-item loan at callback invocation are not expressible."
+}

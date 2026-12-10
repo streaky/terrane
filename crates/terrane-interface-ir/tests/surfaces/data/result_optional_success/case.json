@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-nested-outcomes"
+  ],
+  "contract": "A native Result<Option<String>, Fault> distinguishes Ok(None), Ok(Some(text)) and Err(Fault); the caller observes optional success and a typed catch, not failure encoded as none.",
+  "model": "represented",
+  "other_impls": [
+    "Fault: Debug",
+    "Fault: Display",
+    "Fault: Error"
+  ]
+}

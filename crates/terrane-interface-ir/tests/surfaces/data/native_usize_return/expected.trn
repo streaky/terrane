@@ -1,0 +1,5 @@
+namespace surface
+
+public class Tree
+
+public function child_count int; tree ref Tree

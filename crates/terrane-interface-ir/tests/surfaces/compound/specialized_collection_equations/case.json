@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "For Batch<Vec<T>> and Batch<BTreeMap<String,T>>, Request.Response is T. For Batch<BTreeSet<T>> it is usize. Choosing by just the outer Batch identity would conflate the results.",
+  "model": "unrepresented",
+  "gap": "A slot declaration does not carry distinct impl-head patterns and their return equations."
+}

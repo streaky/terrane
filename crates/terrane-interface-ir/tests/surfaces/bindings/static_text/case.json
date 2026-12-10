@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-static-text-literal"
+  ],
+  "contract": "HeaderValue::from_static accepts text with static storage, not a borrow of an arbitrary local string.",
+  "model": "unrepresented",
+  "gap": "Ref(string) does not require static storage for the argument."
+}

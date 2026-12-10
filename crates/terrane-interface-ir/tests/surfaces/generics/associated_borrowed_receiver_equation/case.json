@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "Request dispatch differentiates Alpha from &Alpha: the owned native request has Response = AlphaReply, whereas the borrowed receiver selects protocol SharedReply.",
+  "model": "unrepresented",
+  "gap": "No distinct implementation key for a borrowed native receiver or equation selected by that receiver shape."
+}

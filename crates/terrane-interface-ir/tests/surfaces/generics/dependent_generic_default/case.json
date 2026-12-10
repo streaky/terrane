@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-opaque-native-generics"
+  ],
+  "contract": "Pair<T = String, U = T> defaults the second argument to the selected first argument, including the all-omitted Pair selecting Pair<String, String>.",
+  "model": "unrepresented",
+  "gap": "No dependent default expression or ordered substitution from the preceding owner argument."
+}

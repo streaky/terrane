@@ -1,0 +1,8 @@
+namespace surface
+
+public interface IntoResponse
+    public consuming function into_response Response;
+
+public class Response
+
+public class Token implements IntoResponse

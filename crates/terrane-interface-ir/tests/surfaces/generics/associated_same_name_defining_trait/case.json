@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "Alpha has a Response in both Request and Alternate. execute selects <Alpha as Request>::Response = AlphaReply and alternate selects <Alpha as Alternate>::Response = SharedReply.",
+  "model": "unrepresented",
+  "gap": "The slot spelling alone cannot key the two distinct trait-qualified concrete implementation equations."
+}
