@@ -1,0 +1,18 @@
+namespace ledger
+
+@[doc; A native failure, not a missing entry.]
+public class Fault
+
+@[doc; A pending lookup.]
+public class Lookup
+    @[doc; Completes the lookup, consuming the request.]
+    public consuming async function finish uint64|none throws Fault;
+    @[doc; Tests the cache without consuming the request.]
+    public function ready bool;
+
+@[doc; Selects an associated value type.]
+public interface Record
+    associated type Value
+
+@[doc; Keeps the output tied to the input's record type.]
+public function selected of (R implements Record) R.Value|none; input R

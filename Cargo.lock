@@ -2263,6 +2263,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrane-interface-ir"
+version = "0.1.0"
+dependencies = [
+ "rustdoc-types 0.61.0",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "terrane-language-server"
 version = "0.1.0"
 dependencies = [

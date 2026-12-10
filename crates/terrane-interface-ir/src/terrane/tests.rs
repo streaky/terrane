@@ -1,0 +1,170 @@
+use crate::{Kind, Receiver, Type};
+
+use super::{read_terrane, render_terrane};
+
+#[test]
+fn preserves_contracts_dependencies_and_raw_documentation() {
+    let source = concat!(
+        "namespace db/query\r\n",
+        "from ../model import\r\n\tRow as RemoteRow,\r\n\tRecords\r\n",
+        "from /db/query import Storage as Store\r\n\r\n",
+        "@[doc; Keeps [nested brackets] and # markers.]\r\n",
+        "public interface Storage of (DB)\r\n",
+        "\tassociated type Row\r\n",
+        "\t@[doc;\r\n\t\tFirst line  \r\n \t\r\n\t\t] is payload\r\n\t]\r\n",
+        "\tpublic mutable async function query of (T implements Records) list of (DB.Row|none) throws /db/model/Error; (\r\n",
+        "\t\trow mutable ref T.Row, histories History of (T.Row, list of RemoteRow)\r\n",
+        "\t)\r\n",
+        "\tconsuming function release;\r\n\r\n",
+        "public class Error implements throwable, Store of (RemoteRow)\r\n",
+        "    public static function create Error; message string\r\n",
+        "namespace db/model\r\npublic function current;\r\n",
+    );
+    let interface = read_terrane(source).unwrap();
+    let namespace = &interface.namespaces["db/query"];
+    assert_eq!(namespace.imports["RemoteRow"], "/db/model/Row");
+    assert_eq!(namespace.imports["Store"], "/db/query/Storage");
+    let storage = &namespace.declarations["Storage"];
+    assert_eq!(
+        storage.docs.as_deref(),
+        Some("Keeps [nested brackets] and # markers.")
+    );
+    let Kind::Interface(owner) = &storage.kind else {
+        panic!("expected an interface")
+    };
+    assert!(owner.associated.contains("Row"));
+    assert_eq!(
+        owner.methods["release"].function.receiver,
+        Receiver::Consuming
+    );
+    let query = &owner.methods["query"];
+    assert_eq!(
+        query.docs.as_deref(),
+        Some("First line  \n \t\n] is payload")
+    );
+    assert_eq!(query.function.receiver, Receiver::Mutable);
+    assert!(query.function.is_async);
+    assert_eq!(
+        query.function.generics[0].bounds,
+        vec![Type::Named("Records".into())]
+    );
+    assert_eq!(
+        query.function.throws,
+        Some(Type::Named("/db/model/Error".into()))
+    );
+    assert_eq!(
+        query.function.result,
+        Some(Type::List(Box::new(Type::Optional(Box::new(
+            Type::Associated(Box::new(Type::Named("DB".into())), "Row".into())
+        )))))
+    );
+    let Kind::Class(error) = &namespace.declarations["Error"].kind else {
+        panic!("expected a class")
+    };
+    assert_eq!(
+        error.implements,
+        vec![
+            Type::Named("throwable".into()),
+            Type::Apply("Store".into(), vec![Type::Named("RemoteRow".into())])
+        ]
+    );
+    assert_eq!(error.methods["create"].function.receiver, Receiver::Static);
+
+    let rendered = render_terrane(&interface).unwrap();
+    assert!(rendered.starts_with("namespace db/model\n"));
+    let reopened = read_terrane(&rendered).unwrap();
+    assert_eq!(reopened, interface);
+    assert_eq!(render_terrane(&reopened).unwrap(), rendered);
+}
+
+#[test]
+fn preserves_precedence_of_references_options_and_associated_projections() {
+    let ir = read_terrane(
+        "namespace ns\nfunction check (throws); first ref (T|none), second ref T|none, third (ref T).Item, fourth ref Box of (T).Item\n",
+    ).unwrap();
+    let Kind::Function(f) = &ir.namespaces["ns"].declarations["check"].kind else {
+        panic!("expected a function")
+    };
+    let named_t = || Type::Named("T".into());
+    let optional = |t| Type::Optional(Box::new(t));
+    let reference = |t| Type::Ref(Box::new(t));
+    let item = |t| Type::Associated(Box::new(t), "Item".into());
+    assert_eq!(f.params[0].ty, reference(optional(named_t())));
+    assert_eq!(f.params[1].ty, optional(reference(named_t())));
+    assert_eq!(f.params[2].ty, item(reference(named_t())));
+    assert_eq!(
+        f.params[3].ty,
+        reference(item(Type::Apply("Box".into(), vec![named_t()])))
+    );
+    assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+}
+
+#[test]
+fn rejects_semantics_the_interface_cannot_carry() {
+    for (source, location, diagnostic) in [
+        (
+            "function f;\n    return none",
+            "line 3, column 5:",
+            "executable bodies",
+        ),
+        ("private function f;", "line 2, column 1:", "only public"),
+        (
+            "class C\n    associated type Item = int",
+            "line 3, column 26:",
+            "bindings and bounds",
+        ),
+        (
+            "function f; x int = 1",
+            "line 2, column 19:",
+            "defaults and variadics",
+        ),
+        (
+            "function f A|B;",
+            "line 2, column 14:",
+            "only optional unions",
+        ),
+        (
+            "function f; x shared ref Row",
+            "line 2, column 15:",
+            "distinct from `ref`",
+        ),
+        (
+            "@[doc; detached]\n\nfunction f;",
+            "line 2, column 1:",
+            "immediately precede",
+        ),
+        (
+            "from /a import B as C\nfrom /b import B as C",
+            "line 3, column 16:",
+            "already bound",
+        ),
+    ] {
+        let err = read_terrane(&format!("namespace ns\n{source}\n")).unwrap_err();
+        assert!(
+            err.starts_with(location) && err.contains(diagnostic),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn refuses_to_render_additional_generic_bounds_as_a_union() {
+    let mut ir = read_terrane("namespace ns\nfunction f of (T implements Read); x T").unwrap();
+    let Kind::Function(f) = &mut ir
+        .namespaces
+        .get_mut("ns")
+        .unwrap()
+        .declarations
+        .get_mut("f")
+        .unwrap()
+        .kind
+    else {
+        panic!("expected a function")
+    };
+    f.generics[0].bounds.push(Type::Named("Write".into()));
+    let err = render_terrane(&ir).unwrap_err();
+    assert!(
+        err.contains("/ns/f") && err.contains("multiple bounds for `T`"),
+        "{err}"
+    );
+}

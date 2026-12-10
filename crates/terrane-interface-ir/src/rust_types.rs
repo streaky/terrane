@@ -1,0 +1,799 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use rustdoc_types::{
+    self as rust, Abi, Attribute, GenericArg, GenericArgs, GenericBound, GenericParamDefKind,
+    Generics, Id, ItemEnum, ItemKind, Path, TraitBoundModifier, Visibility, WherePredicate,
+};
+
+use crate::{Function, Generic, Param, Receiver, Type, valid_ident};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Native {
+    Option,
+    Result,
+    Vec,
+    String,
+    Sized,
+}
+
+pub(crate) struct Converter<'a> {
+    document: &'a rust::Crate,
+    names: &'a BTreeMap<Id, String>,
+    owner: Option<Id>,
+    impl_generics: Option<&'a Generics>,
+}
+
+impl<'a> Converter<'a> {
+    pub(crate) fn new(document: &'a rust::Crate, names: &'a BTreeMap<Id, String>) -> Self {
+        Self {
+            document,
+            names,
+            owner: None,
+            impl_generics: None,
+        }
+    }
+
+    pub(crate) fn with_owner(&self, owner: Id) -> Self {
+        Self {
+            owner: Some(owner),
+            ..*self
+        }
+    }
+
+    pub(crate) fn with_impl_generics(&self, generics: &'a Generics) -> Self {
+        Self {
+            impl_generics: Some(generics),
+            ..*self
+        }
+    }
+
+    pub(crate) fn function(
+        &self,
+        function: &rust::Function,
+        in_owner: bool,
+    ) -> Result<Function, String> {
+        let header = &function.header;
+        if header.is_unsafe {
+            return Err("unsafe functions have no interface representation".to_owned());
+        }
+        if header.is_const {
+            return Err("const functions have no interface representation".to_owned());
+        }
+        if function.sig.is_c_variadic || header.abi != Abi::Rust {
+            return Err("non-Rust ABI or variadic function".to_owned());
+        }
+
+        let scope = Some(&function.generics);
+        let generics = self.project_generics(&function.generics, true)?;
+        let mut inputs = function.sig.inputs.as_slice();
+        let mut loans = InputLoans::default();
+        let mut receiver = if in_owner {
+            Receiver::Static
+        } else {
+            Receiver::Free
+        };
+        if in_owner
+            && let Some(((name, ty), rest)) = inputs.split_first()
+            && name == "self"
+        {
+            inputs = rest;
+            receiver = match ty {
+                rust::Type::Generic(name) if name == "Self" => Receiver::Consuming,
+                rust::Type::BorrowedRef {
+                    lifetime,
+                    is_mutable,
+                    type_,
+                } if matches!(type_.as_ref(), rust::Type::Generic(name) if name == "Self") => {
+                    loans.record(lifetime.as_deref(), *is_mutable, scope)?;
+                    if *is_mutable {
+                        Receiver::Mutable
+                    } else {
+                        Receiver::Shared
+                    }
+                }
+                _ => return Err("unsupported typed Rust receiver".to_owned()),
+            };
+        }
+
+        let mut params = Vec::with_capacity(inputs.len());
+        for (name, ty) in inputs {
+            if name == "_" || !valid_ident(name) {
+                return Err(format!(
+                    "parameter `{name}` is not a representable binding name"
+                ));
+            }
+            loans.direct = matches!(ty, rust::Type::BorrowedRef { .. });
+            let ty = self.convert(ty, scope, &mut Borrows::Input(&mut loans))?;
+            params.push(Param {
+                name: name.clone(),
+                ty,
+            });
+        }
+
+        let mut output = function.sig.output.as_ref();
+        let mut throws = None;
+        if let Some(rust::Type::ResolvedPath(path)) = output
+            && self.native(path) == Some(Native::Result)
+        {
+            let [GenericArg::Type(ok), GenericArg::Type(error)] = path_args(path.args.as_deref())?
+            else {
+                return Err("Rust Result requires success and error type arguments".to_owned());
+            };
+            output = Some(ok);
+            throws = Some(self.convert(error, scope, &mut Borrows::Forbidden)?);
+        }
+        let result = match output {
+            None => None,
+            Some(ty) if is_unit(ty) => None,
+            Some(ty) => Some(self.convert(ty, scope, &mut Borrows::Output(loans.lender))?),
+        };
+        Ok(Function {
+            receiver,
+            generics,
+            params,
+            result,
+            throws,
+            is_async: header.is_async,
+        })
+    }
+
+    pub(crate) fn generics(&self, generics: &Generics) -> Result<Vec<Generic>, String> {
+        self.project_generics(generics, false)
+    }
+
+    fn project_generics(
+        &self,
+        generics: &Generics,
+        callable: bool,
+    ) -> Result<Vec<Generic>, String> {
+        let mut projected = Vec::new();
+        for param in &generics.params {
+            match &param.kind {
+                GenericParamDefKind::Type {
+                    bounds,
+                    default: None,
+                    is_synthetic: false,
+                } => {
+                    projected.push(Generic {
+                        name: param.name.clone(),
+                        bounds: self.project_bounds(bounds, Some(generics))?,
+                    });
+                }
+                GenericParamDefKind::Lifetime { outlives } if callable && outlives.is_empty() => {}
+                GenericParamDefKind::Lifetime { .. } => {
+                    return Err(format!(
+                        "unrepresentable lifetime parameter `{}`",
+                        param.name
+                    ));
+                }
+                GenericParamDefKind::Const { .. } => {
+                    return Err(format!("unrepresentable const generic `{}`", param.name));
+                }
+                GenericParamDefKind::Type { .. } => {
+                    return Err(format!(
+                        "default or synthetic Rust generic `{}`",
+                        param.name
+                    ));
+                }
+            }
+        }
+        for predicate in &generics.where_predicates {
+            match predicate {
+                WherePredicate::BoundPredicate {
+                    type_: rust::Type::Generic(name),
+                    bounds,
+                    generic_params,
+                } if generic_params.is_empty() => {
+                    let Some(param) = projected.iter_mut().find(|param| param.name == *name) else {
+                        return Err(format!("where predicate on nonlocal generic `{name}`"));
+                    };
+                    for bound in self.project_bounds(bounds, Some(generics))? {
+                        if !param.bounds.contains(&bound) {
+                            param.bounds.push(bound);
+                        }
+                    }
+                }
+                _ => return Err("unrepresentable Rust where predicate".to_owned()),
+            }
+        }
+        if let Some(param) = projected.iter().find(|param| param.bounds.len() > 1) {
+            return Err(format!(
+                "multiple bounds for `{}` have no lossless interface spelling",
+                param.name
+            ));
+        }
+        Ok(projected)
+    }
+
+    fn project_bounds(
+        &self,
+        bounds: &[GenericBound],
+        scope: Option<&Generics>,
+    ) -> Result<Vec<Type>, String> {
+        let mut projected = Vec::new();
+        for bound in bounds {
+            let GenericBound::TraitBound {
+                trait_,
+                generic_params,
+                modifier: TraitBoundModifier::None,
+            } = bound
+            else {
+                return Err("nonplain Rust trait bound cannot be represented".to_owned());
+            };
+            if !generic_params.is_empty() {
+                return Err("higher-ranked Rust trait bound cannot be represented".to_owned());
+            }
+            // All admitted generic values are sized, as Rust type parameters are by default.
+            if self.native(trait_) == Some(Native::Sized) && trait_.args.is_none() {
+                continue;
+            }
+            let bound = self.resolved(trait_, scope, &mut Borrows::Forbidden)?;
+            if !projected.contains(&bound) {
+                projected.push(bound);
+            }
+        }
+        Ok(projected)
+    }
+
+    fn convert<'r>(
+        &self,
+        ty: &'r rust::Type,
+        scope: Option<&Generics>,
+        borrows: &mut Borrows<'_, 'r>,
+    ) -> Result<Type, String> {
+        match ty {
+            rust::Type::Generic(name) => Ok(Type::Named(name.clone())),
+            rust::Type::Primitive(name) => primitive(name).map(named),
+            rust::Type::ResolvedPath(path) => self.resolved(path, scope, borrows),
+            rust::Type::BorrowedRef {
+                lifetime,
+                is_mutable,
+                type_,
+            } => {
+                borrows.record(lifetime.as_deref(), *is_mutable, scope)?;
+                let target = if !is_mutable
+                    && matches!(type_.as_ref(), rust::Type::Primitive(name) if name == "str")
+                {
+                    named("string")
+                } else {
+                    self.convert(type_, scope, borrows)?
+                };
+                let target = Box::new(target);
+                Ok(if *is_mutable {
+                    Type::MutRef(target)
+                } else {
+                    Type::Ref(target)
+                })
+            }
+            rust::Type::QualifiedPath {
+                name,
+                args,
+                self_type,
+                trait_,
+            } => {
+                if args.is_some() {
+                    return Err(format!(
+                        "generic associated type `{name}` cannot be represented"
+                    ));
+                }
+                let (rust::Type::Generic(base), Some(trait_)) = (self_type.as_ref(), trait_) else {
+                    return Err(format!(
+                        "associated type `{name}` lacks a representable trait-bound base"
+                    ));
+                };
+                if !self.association_matches(base, name, trait_, scope) {
+                    return Err(format!(
+                        "cannot preserve the defining trait of `{base}::{name}`"
+                    ));
+                }
+                Ok(Type::Associated(Box::new(named(base)), name.clone()))
+            }
+            rust::Type::DynTrait(_) => Err("Rust trait objects cannot be represented".to_owned()),
+            rust::Type::FunctionPointer(_) => {
+                Err("Rust function pointers cannot be represented".to_owned())
+            }
+            rust::Type::Tuple(_) => {
+                Err("Rust tuple or nested unit cannot be represented".to_owned())
+            }
+            rust::Type::Slice(_) => Err("Rust slices cannot be represented".to_owned()),
+            rust::Type::Array { .. } => Err("Rust fixed arrays cannot be represented".to_owned()),
+            rust::Type::Pat { .. } => Err("Rust pattern types cannot be represented".to_owned()),
+            rust::Type::ImplTrait(_) => {
+                Err("opaque Rust impl Trait cannot be represented".to_owned())
+            }
+            rust::Type::Infer => Err("inferred Rust type cannot be represented".to_owned()),
+            rust::Type::RawPointer { .. } => {
+                Err("Rust raw pointers cannot be represented".to_owned())
+            }
+        }
+    }
+
+    fn resolved<'r>(
+        &self,
+        path: &'r Path,
+        scope: Option<&Generics>,
+        borrows: &mut Borrows<'_, 'r>,
+    ) -> Result<Type, String> {
+        let args = path_args(path.args.as_deref())?;
+        match self.native(path) {
+            Some(Native::String) if args.is_empty() => return Ok(named("string")),
+            Some(container @ (Native::Option | Native::Vec)) => {
+                let [GenericArg::Type(element)] = args else {
+                    return Err(format!(
+                        "`{}` requires exactly one Rust type argument",
+                        path.path
+                    ));
+                };
+                let element = self.convert(element, scope, borrows)?;
+                if container == Native::Option {
+                    if matches!(element, Type::Optional(_)) {
+                        return Err("nested Option distinguishes two absence states that Terrane cannot express".to_owned());
+                    }
+                    return Ok(Type::Optional(Box::new(element)));
+                }
+                return Ok(Type::List(Box::new(element)));
+            }
+            Some(Native::Result) => {
+                return Err(
+                    "Rust Result is only representable as a direct function return".to_owned(),
+                );
+            }
+            _ => {}
+        }
+
+        let name = self
+            .names
+            .get(&path.id)
+            .ok_or_else(|| format!("Rust type `{}` has no projected declaration", path.path))?;
+        if args.is_empty() {
+            return Ok(named(name));
+        }
+        let mut arguments = Vec::with_capacity(args.len());
+        for arg in args {
+            let GenericArg::Type(ty) = arg else {
+                return Err(format!(
+                    "lifetime, const, or inferred arguments of `{}` cannot be represented",
+                    path.path
+                ));
+            };
+            arguments.push(self.convert(ty, scope, borrows)?);
+        }
+        Ok(Type::Apply(name.clone(), arguments))
+    }
+
+    fn native(&self, path: &Path) -> Option<Native> {
+        let summary = self.document.paths.get(&path.id)?;
+        if self
+            .document
+            .index
+            .get(&self.document.root)
+            .is_some_and(|root| root.crate_id == summary.crate_id)
+        {
+            return None;
+        }
+        let [root, module, name] = summary.path.as_slice() else {
+            return None;
+        };
+        match (root.as_str(), module.as_str(), name.as_str(), summary.kind) {
+            ("core" | "std", "option", "Option", ItemKind::Enum) => Some(Native::Option),
+            ("core" | "std", "result", "Result", ItemKind::Enum) => Some(Native::Result),
+            ("alloc" | "std", "vec", "Vec", ItemKind::Struct) => Some(Native::Vec),
+            ("alloc" | "std", "string", "String", ItemKind::Struct) => Some(Native::String),
+            ("core" | "std", "marker", "Sized", ItemKind::Trait) => Some(Native::Sized),
+            _ => None,
+        }
+    }
+
+    fn owner_generics(&self) -> Option<&Generics> {
+        match &self.document.index.get(&self.owner?)?.inner {
+            ItemEnum::Struct(owner) => Some(&owner.generics),
+            ItemEnum::Trait(owner) => Some(&owner.generics),
+            _ => None,
+        }
+    }
+
+    fn trait_has_associated(&self, id: Id, name: &str) -> bool {
+        let Some(ItemEnum::Trait(trait_)) = self.document.index.get(&id).map(|item| &item.inner)
+        else {
+            return false;
+        };
+        trait_.items.iter().any(|id| {
+            self.document.index.get(id).is_some_and(|item| {
+                item.name.as_deref() == Some(name)
+                    && valid_ident(name)
+                    && matches!(item.visibility, Visibility::Public | Visibility::Default)
+                    && !item.attrs.iter().any(|attr| matches!(attr, Attribute::Other(text) if text == "#[doc(hidden)]"))
+                    && matches!(&item.inner, ItemEnum::AssocType { generics, bounds, type_: None, .. }
+                        if generics.params.is_empty() && generics.where_predicates.is_empty() && bounds.is_empty())
+            })
+        })
+    }
+
+    fn association_matches(
+        &self,
+        base: &str,
+        name: &str,
+        trait_: &Path,
+        scope: Option<&Generics>,
+    ) -> bool {
+        if base == "Self" {
+            return self.owner == Some(trait_.id)
+                && self.trait_has_associated(trait_.id, name)
+                && (trait_.args.is_none() || self.owner_generics().is_some_and(|owner| {
+                    path_args(trait_.args.as_deref()).is_ok_and(|args| {
+                        args.len() == owner.params.len() && args.iter().zip(&owner.params).all(|(arg, param)| {
+                            matches!(arg, GenericArg::Type(rust::Type::Generic(name)) if *name == param.name)
+                        })
+                    })
+                }));
+        }
+        // The IR stores `T::Assoc` without a trait qualifier. Recover it only if
+        // there is exactly one instantiation of a bound that defines this slot.
+        let mut defining = None::<&Path>;
+        let enclosing = self.impl_generics.or_else(|| self.owner_generics());
+        for generics in [scope, enclosing].into_iter().flatten() {
+            let inline = generics
+                .params
+                .iter()
+                .filter_map(|param| match &param.kind {
+                    GenericParamDefKind::Type { bounds, .. } if param.name == base => Some(bounds),
+                    _ => None,
+                });
+            let where_bounds =
+                generics
+                    .where_predicates
+                    .iter()
+                    .filter_map(|predicate| match predicate {
+                        WherePredicate::BoundPredicate {
+                            type_: rust::Type::Generic(name),
+                            bounds,
+                            generic_params,
+                        } if name == base && generic_params.is_empty() => Some(bounds),
+                        _ => None,
+                    });
+            for bound in inline.chain(where_bounds).flatten() {
+                let GenericBound::TraitBound {
+                    trait_,
+                    generic_params,
+                    modifier: TraitBoundModifier::None,
+                } = bound
+                else {
+                    continue;
+                };
+                if generic_params.is_empty() && self.trait_has_associated(trait_.id, name) {
+                    if defining.is_some_and(|old| old.id != trait_.id || old.args != trait_.args) {
+                        return false;
+                    }
+                    defining = Some(trait_);
+                }
+            }
+        }
+        defining.is_some_and(|bound| {
+            bound.id == trait_.id && (trait_.args.is_none() || bound.args == trait_.args)
+        })
+    }
+}
+
+fn named(name: &str) -> Type {
+    Type::Named(name.to_owned())
+}
+
+fn is_unit(ty: &rust::Type) -> bool {
+    matches!(ty, rust::Type::Tuple(items) if items.is_empty())
+        || matches!(ty, rust::Type::Primitive(name) if name == "unit" || name == "()")
+}
+
+fn primitive(name: &str) -> Result<&'static str, String> {
+    Ok(match name {
+        "bool" => "bool",
+        "i8" => "int8",
+        "i16" => "int16",
+        "i32" => "int32",
+        "i64" => "int64",
+        "i128" => "int128",
+        "u8" => "uint8",
+        "u16" => "uint16",
+        "u32" => "uint32",
+        "u64" => "uint64",
+        "u128" => "uint128",
+        "f32" => "float32",
+        "f64" => "float64",
+        _ => {
+            return Err(format!(
+                "Rust primitive `{name}` has no faithful Terrane type"
+            ));
+        }
+    })
+}
+
+fn path_args(args: Option<&GenericArgs>) -> Result<&[GenericArg], String> {
+    match args {
+        None => Ok(&[]),
+        Some(GenericArgs::AngleBracketed { args, constraints }) if constraints.is_empty() => {
+            Ok(args)
+        }
+        Some(GenericArgs::AngleBracketed { .. }) => {
+            Err("associated generic equality or bound cannot be represented".to_owned())
+        }
+        _ => Err("Rust callable or return-type generic notation cannot be represented".to_owned()),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Lender<'a> {
+    lifetime: Option<&'a str>,
+    mutable: bool,
+}
+
+// V1 has no loan identities. Independent inputs can elide their lifetimes;
+// an escaping borrow needs a single direct lender, including a borrowed self.
+struct InputLoans<'a> {
+    named: BTreeSet<&'a str>,
+    direct: bool,
+    seen: bool,
+    lender: Option<Lender<'a>>,
+}
+
+impl Default for InputLoans<'_> {
+    fn default() -> Self {
+        Self {
+            named: BTreeSet::new(),
+            direct: true,
+            seen: false,
+            lender: None,
+        }
+    }
+}
+
+impl<'a> InputLoans<'a> {
+    fn record(
+        &mut self,
+        lifetime: Option<&'a str>,
+        mutable: bool,
+        scope: Option<&Generics>,
+    ) -> Result<(), String> {
+        let lifetime = lifetime.filter(|name| *name != "'_");
+        if let Some(name) = lifetime {
+            let bound_here = scope.is_some_and(|generics| {
+                generics.params.iter().any(|param| {
+                    param.name == name && matches!(param.kind, GenericParamDefKind::Lifetime { .. })
+                })
+            });
+            if !bound_here {
+                return Err(format!(
+                    "input lifetime `{name}` is not an erasable callable lifetime"
+                ));
+            }
+            if !self.named.insert(name) {
+                return Err(format!(
+                    "shared lifetime constraint `{name}` cannot be represented"
+                ));
+            }
+        }
+        self.lender = (!self.seen && self.direct).then_some(Lender { lifetime, mutable });
+        self.seen = true;
+        Ok(())
+    }
+}
+
+enum Borrows<'s, 'a> {
+    Forbidden,
+    Input(&'s mut InputLoans<'a>),
+    Output(Option<Lender<'a>>),
+}
+
+impl<'a> Borrows<'_, 'a> {
+    fn record(
+        &mut self,
+        lifetime: Option<&'a str>,
+        mutable: bool,
+        scope: Option<&Generics>,
+    ) -> Result<(), String> {
+        let lifetime = lifetime.filter(|name| *name != "'_");
+        match self {
+            Self::Forbidden => Err(
+                "borrow outside a callable input or success result cannot be represented"
+                    .to_owned(),
+            ),
+            Self::Input(loans) => loans.record(lifetime, mutable, scope),
+            Self::Output(Some(lender))
+                if (!mutable || lender.mutable)
+                    && (lifetime.is_none() || lender.lifetime == lifetime) =>
+            {
+                Ok(())
+            }
+            Self::Output(_) => Err(
+                "borrowed Rust result needs one unambiguous, matching input or receiver lender"
+                    .to_owned(),
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn document() -> rust::Crate {
+        rust::Crate {
+            root: Id(0),
+            crate_version: None,
+            includes_private: false,
+            index: Default::default(),
+            paths: Default::default(),
+            external_crates: Default::default(),
+            target: rust::Target {
+                triple: "test".into(),
+                target_features: Vec::new(),
+            },
+            format_version: rust::FORMAT_VERSION,
+        }
+    }
+
+    fn callable(inputs: Vec<(String, rust::Type)>, output: rust::Type) -> rust::Function {
+        rust::Function {
+            sig: rust::FunctionSignature {
+                inputs,
+                output: Some(output),
+                is_c_variadic: false,
+            },
+            generics: Generics {
+                params: Vec::new(),
+                where_predicates: Vec::new(),
+            },
+            header: rust::FunctionHeader {
+                is_const: false,
+                is_unsafe: false,
+                is_async: false,
+                abi: Abi::Rust,
+            },
+            has_body: true,
+            default_unstable: None,
+        }
+    }
+
+    fn path(id: Id, name: &str, arguments: Vec<rust::Type>) -> rust::Type {
+        rust::Type::ResolvedPath(Path {
+            id,
+            path: name.to_owned(),
+            args: Some(Box::new(GenericArgs::AngleBracketed {
+                args: arguments.into_iter().map(GenericArg::Type).collect(),
+                constraints: Vec::new(),
+            })),
+        })
+    }
+
+    fn summary(path: [&str; 3], kind: ItemKind) -> rust::ItemSummary {
+        rust::ItemSummary {
+            crate_id: 1,
+            path: path.map(str::to_owned).to_vec(),
+            kind,
+        }
+    }
+
+    #[test]
+    fn rustdoc_identity_separates_aliased_native_and_user_result() {
+        let mut doc = document();
+        doc.paths
+            .insert(Id(1), summary(["core", "result", "Result"], ItemKind::Enum));
+        doc.paths.insert(
+            Id(2),
+            summary(["sample", "result", "Result"], ItemKind::Struct),
+        );
+        doc.paths
+            .insert(Id(3), summary(["alloc", "vec", "Vec"], ItemKind::Struct));
+        let names = BTreeMap::from([(Id(2), "/sample/Result".to_owned())]);
+        let converter = Converter::new(&doc, &names);
+        let ok = path(
+            Id(3),
+            "Items",
+            vec![rust::Type::Primitive("i64".to_owned())],
+        );
+        let args = vec![ok, rust::Type::Primitive("u32".to_owned())];
+
+        let native = callable(Vec::new(), path(Id(1), "Outcome", args.clone()));
+        let projected = converter.function(&native, false).unwrap();
+        let list = Type::List(Box::new(named("int64")));
+        assert_eq!(projected.result, Some(list.clone()));
+        assert_eq!(projected.throws, Some(named("uint32")));
+
+        let local = callable(Vec::new(), path(Id(2), "Result", args));
+        let projected = converter.function(&local, false).unwrap();
+        assert_eq!(
+            projected.result,
+            Some(Type::Apply(
+                "/sample/Result".to_owned(),
+                vec![list, named("uint32")]
+            ))
+        );
+        assert_eq!(projected.throws, None);
+    }
+
+    #[test]
+    fn nested_option_cannot_lose_a_distinct_absence_state() {
+        let mut doc = document();
+        doc.paths
+            .insert(Id(1), summary(["core", "option", "Option"], ItemKind::Enum));
+        let names = BTreeMap::new();
+        let converter = Converter::new(&doc, &names);
+        let inner = path(
+            Id(1),
+            "Option",
+            vec![rust::Type::Primitive("bool".to_owned())],
+        );
+        let signature = callable(Vec::new(), path(Id(1), "Maybe", vec![inner]));
+        assert!(
+            converter
+                .function(&signature, false)
+                .unwrap_err()
+                .contains("absence states")
+        );
+    }
+
+    fn borrow(lifetime: &str, is_mutable: bool, pointee: rust::Type) -> rust::Type {
+        rust::Type::BorrowedRef {
+            lifetime: Some(lifetime.to_owned()),
+            is_mutable,
+            type_: Box::new(pointee),
+        }
+    }
+
+    #[test]
+    fn only_a_unique_matching_loan_can_escape_the_signature() {
+        let doc = document();
+        let names = BTreeMap::new();
+        let converter = Converter::new(&doc, &names);
+        let scalar = rust::Type::Primitive("u8".to_owned());
+        let output = borrow("'a", true, scalar.clone());
+        let inputs = vec![("lender".to_owned(), output.clone())];
+        let mut signature = callable(inputs, output);
+        signature.generics.params.push(rust::GenericParamDef {
+            name: "'a".to_owned(),
+            kind: GenericParamDefKind::Lifetime {
+                outlives: Vec::new(),
+            },
+        });
+        let projected = converter.function(&signature, false).unwrap();
+        assert_eq!(
+            projected.result,
+            Some(Type::MutRef(Box::new(named("uint8"))))
+        );
+
+        signature
+            .sig
+            .inputs
+            .push(("other".to_owned(), borrow("'_", false, scalar.clone())));
+        assert!(
+            converter
+                .function(&signature, false)
+                .unwrap_err()
+                .contains("lender")
+        );
+
+        signature.sig.inputs.pop();
+        signature.sig.output = Some(borrow("'static", false, scalar));
+        assert!(
+            converter
+                .function(&signature, false)
+                .unwrap_err()
+                .contains("lender")
+        );
+    }
+
+    #[test]
+    fn self_placeholder_lifetime_is_elided_without_losing_mutability() {
+        let doc = document();
+        let names = BTreeMap::new();
+        let converter = Converter::new(&doc, &names);
+        let signature = callable(
+            vec![(
+                "self".to_owned(),
+                borrow("'_", true, rust::Type::Generic("Self".to_owned())),
+            )],
+            borrow("'_", false, rust::Type::Primitive("str".to_owned())),
+        );
+        let projected = converter.function(&signature, true).unwrap();
+        assert_eq!(projected.receiver, Receiver::Mutable);
+        assert_eq!(projected.result, Some(Type::Ref(Box::new(named("string")))));
+    }
+}
