@@ -1226,20 +1226,10 @@ impl ProjectedType {
             Self::None => "none".to_owned(),
             Self::Bool => "bool".to_owned(),
             Self::Int | Self::RustInt(_) => "int".to_owned(),
-            Self::FixedInt(name) => match name.as_str() {
-                "i8" => "int8",
-                "i16" => "int16",
-                "i32" => "int32",
-                "i64" => "int64",
-                "i128" => "int128",
-                "u8" => "uint8",
-                "u16" => "uint16",
-                "u32" => "uint32",
-                "u64" => "uint64",
-                "u128" => "uint128",
-                _ => name,
-            }
-            .to_owned(),
+            Self::FixedInt(name) => terrane_ir_interop::scalar::Primitive::classify(name)
+                .and_then(terrane_ir_interop::scalar::Primitive::fixed_integer_spelling)
+                .unwrap_or(name)
+                .to_owned(),
             Self::Float => "float64".to_owned(),
             Self::Float32 => "float32".to_owned(),
             Self::Char | Self::String | Self::BorrowedString => "string".to_owned(),

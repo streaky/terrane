@@ -4,5 +4,6 @@
   ],
   "contract": "Counter::finish consumes self: Box<Self> and returns impl Future<Output = i64> + Send. Awaiting needs the native boxed receiver rather than borrowing Counter or calling an ordinary async fn.",
   "model": "unrepresented",
+  "omissions": { "Counter::finish": "boxed self receiver has no interface representation" },
   "gap": "The IR cannot express either the native typed owning Box receiver or the opaque Future and its Send/Output contract."
 }

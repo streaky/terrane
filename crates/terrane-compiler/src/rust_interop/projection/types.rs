@@ -1,4 +1,7 @@
 //! Projects Rust types and borrowed/invocation-scoped type shapes.
+use terrane_ir_interop::scalar::Primitive;
+use terrane_ir_interop::standard::{ReturnContainer, StandardOwner, TypeArguments};
+
 use super::{
     AssocItemConstraintKind, BTreeMap, BTreeSet, GenericArg, GenericArgs, GenericBound,
     GenericParamDefKind, HashMap, Id, Item, ItemEnum, ItemSummary, OwningCarrier,
@@ -281,10 +284,9 @@ fn optional_slice_sum(
     let Type::ResolvedPath(option) = ty else {
         return None;
     };
-    if !matches!(
-        resolved_path_name(option, paths).as_str(),
-        "core::option::Option" | "std::option::Option"
-    ) {
+    if StandardOwner::from_path(resolved_path_name(option, paths).split("::"))
+        != Some(StandardOwner::Option)
+    {
         return None;
     }
     let [sum_ty] = type_arguments(ty).try_into().ok()?;
@@ -435,10 +437,9 @@ fn project_borrowed_graph_value(
             project_borrowed_graph_value(&expanded, index, paths, &substitutions)
         }
         Type::ResolvedPath(path)
-            if matches!(
-                resolved_path_name(path, paths).as_str(),
-                "core::option::Option" | "std::option::Option"
-            ) && type_contains_borrowed_ref_after_aliases(ty, index, paths, generics)? =>
+            if StandardOwner::from_path(resolved_path_name(path, paths).split("::"))
+                == Some(StandardOwner::Option)
+                && type_contains_borrowed_ref_after_aliases(ty, index, paths, generics)? =>
         {
             let arguments = type_arguments(ty);
             let [value] = arguments.as_slice() else {
@@ -824,17 +825,18 @@ fn project_type_with_context(
                 format!("unbounded generic `{generic}`")
             }
         }),
-        Type::Primitive(primitive) => match primitive.as_str() {
-            "bool" => Ok(ProjectedType::Bool),
-            "str" => Ok(ProjectedType::String),
-            "f32" => Ok(ProjectedType::Float32),
-            "f64" => Ok(ProjectedType::Float),
-            "char" => Ok(ProjectedType::Char),
-            "i64" => Ok(ProjectedType::Int),
-            "i8" | "i16" | "i32" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128"
-            | "usize" => Ok(ProjectedType::RustInt(primitive.clone())),
-            "unit" => Ok(ProjectedType::None),
-            other => Err(format!("unsupported primitive `{other}`")),
+        Type::Primitive(primitive) => match Primitive::classify(primitive) {
+            Some(Primitive::Bool) => Ok(ProjectedType::Bool),
+            Some(Primitive::Str) => Ok(ProjectedType::String),
+            Some(Primitive::Float32) => Ok(ProjectedType::Float32),
+            Some(Primitive::Float64) => Ok(ProjectedType::Float),
+            Some(Primitive::Char) => Ok(ProjectedType::Char),
+            Some(Primitive::Signed64) => Ok(ProjectedType::Int),
+            Some(Primitive::FixedInteger(_) | Primitive::PointerInteger) => {
+                Ok(ProjectedType::RustInt(primitive.clone()))
+            }
+            Some(Primitive::Unit) => Ok(ProjectedType::None),
+            None => Err(format!("unsupported primitive `{primitive}`")),
         },
         Type::Tuple(types) if types.is_empty() => Ok(ProjectedType::None),
         Type::Tuple(types) => {
@@ -1122,8 +1124,7 @@ pub(super) fn retain_imported_nominal_identity(
     if !matches!(
         summary.kind,
         rustdoc_types::ItemKind::Struct | rustdoc_types::ItemKind::Enum
-    ) || super::functions::native_output_container(summary.path.iter().map(String::as_str))
-        .is_some()
+    ) || ReturnContainer::from_path(summary.path.iter().map(String::as_str)).is_some()
         || !base_rust_path
             .split("::")
             .eq(summary.path.iter().map(String::as_str))
@@ -1275,24 +1276,20 @@ fn project_resolved_type(
         return project_type_with_context(&alias.type_, index, paths, &substitutions, active);
     }
     let resolved = resolved_path_name(path, paths);
-    if matches!(
-        resolved.as_str(),
-        "alloc::string::String" | "std::string::String"
-    ) {
-        return Ok(ProjectedType::String);
+    match StandardOwner::from_path(resolved.split("::")) {
+        Some(StandardOwner::String) => return Ok(ProjectedType::String),
+        Some(StandardOwner::Option) => {
+            let inner = TypeArguments::TypeEntries(path.args.as_deref())
+                .optional_value()
+                .ok_or_else(|| "Option has no value type".to_owned())?;
+            return Ok(ProjectedType::Optional(Box::new(
+                project_type_with_context(inner, index, paths, generics, active)?,
+            )));
+        }
+        // Result is only an effect at the return boundary; here it is nominal.
+        Some(StandardOwner::Result) | None => {}
     }
     let arguments = type_arguments(ty);
-    if matches!(
-        resolved.as_str(),
-        "core::option::Option" | "std::option::Option"
-    ) {
-        let inner = arguments
-            .first()
-            .ok_or_else(|| "Option has no value type".to_owned())?;
-        return Ok(ProjectedType::Optional(Box::new(
-            project_type_with_context(inner, index, paths, generics, active)?,
-        )));
-    }
     // Weak owns allocation identity, not invocation authority. Do not adapt its
     // pointee as a callable or manufacture a different allocation for removal.
     if let Some(weak) = project_weak_handle(&resolved, &arguments, index, paths, generics, false)? {
@@ -1518,7 +1515,7 @@ pub(super) fn projected_error_name(
     let Some(owner) = alias.strip_suffix("::Result") else {
         return Some(error);
     };
-    if matches!(owner, "std::result" | "core::result") {
+    if StandardOwner::from_path(alias.split("::")) == Some(StandardOwner::Result) {
         Some(error)
     } else {
         Some(format!("{owner}::Error"))

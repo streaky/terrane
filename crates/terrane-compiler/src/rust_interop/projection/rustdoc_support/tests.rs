@@ -13,28 +13,6 @@ fn parse_rustdoc(
 }
 
 #[test]
-fn only_plain_self_receivers() {
-    let borrowed = |is_mutable| Type::BorrowedRef {
-        lifetime: None,
-        is_mutable,
-        type_: Box::new(Type::Generic("Self".to_owned())),
-    };
-    let paths = HashMap::new();
-    assert_eq!(
-        receiver_kind(&borrowed(true), &paths).unwrap(),
-        Receiver::MutableBorrow
-    );
-    assert_eq!(
-        receiver_kind(&borrowed(false), &paths).unwrap(),
-        Receiver::Borrow
-    );
-    assert_eq!(
-        receiver_kind(&Type::Generic("Self".to_owned()), &paths).unwrap(),
-        Receiver::Move
-    );
-    assert!(receiver_kind(&Type::Primitive("str".to_owned()), &paths).is_err());
-}
-#[test]
 fn schema_mismatch_is_explicit() {
     let document = json!({
         "root": 0,

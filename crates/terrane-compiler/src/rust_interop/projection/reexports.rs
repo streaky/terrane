@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use rustdoc_types::{Crate as RustdocCrate, Id, ItemKind};
 use serde::Deserialize;
 use serde_json::Value;
+use terrane_ir_interop::standard::{ReturnContainer, StandardOwner};
 
 use super::{
     CargoExecution, CargoToolchain, Containment, DeclinedItem, ProjectedDependency, ProjectedItem,
@@ -45,8 +46,7 @@ pub(super) fn provider_fragment_public_paths(
     );
     // Outcome wrappers are semantic boundaries, not nominal facade owners. Keep
     // their defining identities available to all type and effect classifiers.
-    public_paths
-        .retain(|path, _| super::functions::native_output_container(path.split("::")).is_none());
+    public_paths.retain(|path, _| ReturnContainer::from_path(path.split("::")).is_none());
     public_paths
 }
 
@@ -648,10 +648,7 @@ fn signature_foreign_aliases(
                 continue;
             };
             // The Rust option carrier is intrinsic, not a facade export.
-            if matches!(
-                constructor.as_str(),
-                "core::option::Option" | "std::option::Option"
-            ) {
+            if StandardOwner::from_path(constructor.split("::")) == Some(StandardOwner::Option) {
                 continue;
             }
             let public_path = format!("{crate_name}{}::{name}", namespace.replace('/', "::"));

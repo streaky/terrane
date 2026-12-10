@@ -4,6 +4,8 @@ use rustdoc_types::{
     self as rust, Abi, Attribute, GenericArg, GenericArgs, GenericBound, GenericParamDefKind,
     Generics, Id, ItemEnum, ItemKind, Path, TraitBoundModifier, Visibility, WherePredicate,
 };
+use terrane_ir_interop::scalar::Primitive;
+use terrane_ir_interop::standard::{ResultParts, StandardOwner, TypeArguments};
 
 use crate::{Function, Generic, Param, Receiver, Type, valid_ident};
 
@@ -77,21 +79,21 @@ impl<'a> Converter<'a> {
             && name == "self"
         {
             inputs = rest;
-            receiver = match ty {
-                rust::Type::Generic(name) if name == "Self" => Receiver::Consuming,
-                rust::Type::BorrowedRef {
-                    lifetime,
-                    is_mutable,
-                    type_,
-                } if matches!(type_.as_ref(), rust::Type::Generic(name) if name == "Self") => {
-                    loans.record(lifetime.as_deref(), *is_mutable, scope)?;
-                    if *is_mutable {
+            use terrane_ir_interop::receiver::{NativeReceiver, classify};
+            receiver = match classify(ty, &self.document.paths) {
+                Some(NativeReceiver::Consuming) => Receiver::Consuming,
+                Some(NativeReceiver::Borrowed { lifetime, mutable }) => {
+                    loans.record(lifetime, mutable, scope)?;
+                    if mutable {
                         Receiver::Mutable
                     } else {
                         Receiver::Shared
                     }
                 }
-                _ => return Err("unsupported typed Rust receiver".to_owned()),
+                Some(NativeReceiver::Boxed) => {
+                    return Err("boxed self receiver has no interface representation".to_owned());
+                }
+                None => return Err("unsupported typed Rust receiver".to_owned()),
             };
         }
 
@@ -115,17 +117,21 @@ impl<'a> Converter<'a> {
         if let Some(rust::Type::ResolvedPath(path)) = output
             && self.native(path) == Some(Native::Result)
         {
-            let [GenericArg::Type(ok), GenericArg::Type(error)] = path_args(path.args.as_deref())?
+            let args = path_args(path.args.as_deref())?;
+            let Some(ResultParts {
+                success,
+                error: Some(error),
+            }) = TypeArguments::Exact(args).result_parts()
             else {
                 return Err("Rust Result requires success and error type arguments".to_owned());
             };
-            output = Some(ok);
+            output = Some(success);
             throws = Some(self.convert(error, scope, &mut Borrows::Forbidden)?);
         }
         let result = match output {
             None => None,
             Some(ty) if is_unit(ty) => None,
-            Some(ty) => Some(self.convert(ty, scope, &mut Borrows::Output(loans.lender))?),
+            Some(ty) => Some(self.convert_result(ty, scope, loans.lender)?),
         };
         Ok(Function {
             receiver,
@@ -136,6 +142,31 @@ impl<'a> Converter<'a> {
             is_async: header.is_async,
             body: None,
         })
+    }
+
+    fn convert_result<'r>(
+        &self,
+        ty: &'r rust::Type,
+        scope: Option<&Generics>,
+        lender: Option<Lender<'r>>,
+    ) -> Result<Type, String> {
+        if let rust::Type::Primitive(name) = ty {
+            return named_primitive(name, |primitive| {
+                primitive
+                    .result_only_spelling()
+                    .or_else(|| primitive.exact_spelling())
+            });
+        }
+        // Option's owned payload is converted at the same boundary.
+        // Do not propagate scalar adaptation into loans or arbitrary applications.
+        if let rust::Type::ResolvedPath(path) = ty
+            && let Ok([GenericArg::Type(inner)]) = path_args(path.args.as_deref())
+            && let Some(spelling) = result_only_scalar(inner)
+            && self.native(path) == Some(Native::Option)
+        {
+            return Ok(Type::Optional(Box::new(named(spelling))));
+        }
+        self.convert(ty, scope, &mut Borrows::Output(lender))
     }
 
     pub(crate) fn generics(&self, generics: &Generics) -> Result<Vec<Generic>, String> {
@@ -244,7 +275,7 @@ impl<'a> Converter<'a> {
     ) -> Result<Type, String> {
         match ty {
             rust::Type::Generic(name) => Ok(Type::Named(name.clone())),
-            rust::Type::Primitive(name) => primitive(name).map(named),
+            rust::Type::Primitive(name) => named_primitive(name, Primitive::exact_spelling),
             rust::Type::ResolvedPath(path) => self.resolved(path, scope, borrows),
             rust::Type::BorrowedRef {
                 lifetime,
@@ -318,32 +349,33 @@ impl<'a> Converter<'a> {
         let args = path_args(path.args.as_deref())?;
         match self.native(path) {
             Some(Native::String) if args.is_empty() => return Ok(named("string")),
-            Some(container @ (Native::Option | Native::Vec)) => {
+            Some(Native::Option) => {
+                let element = TypeArguments::Exact(args).optional_value().ok_or_else(|| {
+                    format!("`{}` requires exactly one Rust type argument", path.path)
+                })?;
+                let element = self.convert(element, scope, borrows)?;
+                if matches!(element, Type::Optional(_)) {
+                    return Err("nested Option distinguishes two absence states that Terrane cannot express".to_owned());
+                }
+                return Ok(Type::Optional(Box::new(element)));
+            }
+            Some(Native::Vec) => {
                 let [GenericArg::Type(element)] = args else {
                     return Err(format!(
                         "`{}` requires exactly one Rust type argument",
                         path.path
                     ));
                 };
-                if container == Native::Vec {
-                    let primitive = match element {
-                        rust::Type::Primitive(name) => Some(name.as_str()),
-                        _ => None,
-                    };
-                    if terrane_ir_interop::VectorSurface::from_primitive(primitive)
-                        == terrane_ir_interop::VectorSurface::Bytes
-                    {
-                        return Ok(named("bytes"));
-                    }
+                let primitive = match element {
+                    rust::Type::Primitive(name) => Some(name.as_str()),
+                    _ => None,
+                };
+                if terrane_ir_interop::VectorSurface::from_primitive(primitive)
+                    == terrane_ir_interop::VectorSurface::Bytes
+                {
+                    return Ok(named("bytes"));
                 }
-                let element = self.convert(element, scope, borrows)?;
-                if container == Native::Option {
-                    if matches!(element, Type::Optional(_)) {
-                        return Err("nested Option distinguishes two absence states that Terrane cannot express".to_owned());
-                    }
-                    return Ok(Type::Optional(Box::new(element)));
-                }
-                return Ok(Type::List(Box::new(element)));
+                return Ok(Type::List(Box::new(self.convert(element, scope, borrows)?)));
             }
             Some(Native::Result) => {
                 return Err(
@@ -388,13 +420,19 @@ impl<'a> Converter<'a> {
         {
             return Some(Native::Vec);
         }
+        match (
+            StandardOwner::from_path(summary.path.iter().map(String::as_str)),
+            summary.kind,
+        ) {
+            (Some(StandardOwner::Option), ItemKind::Enum) => return Some(Native::Option),
+            (Some(StandardOwner::Result), ItemKind::Enum) => return Some(Native::Result),
+            (Some(StandardOwner::String), ItemKind::Struct) => return Some(Native::String),
+            _ => {}
+        }
         let [root, module, name] = summary.path.as_slice() else {
             return None;
         };
         match (root.as_str(), module.as_str(), name.as_str(), summary.kind) {
-            ("core" | "std", "option", "Option", ItemKind::Enum) => Some(Native::Option),
-            ("core" | "std", "result", "Result", ItemKind::Enum) => Some(Native::Result),
-            ("alloc" | "std", "string", "String", ItemKind::Struct) => Some(Native::String),
             ("core" | "std", "marker", "Sized", ItemKind::Trait) => Some(Native::Sized),
             _ => None,
         }
@@ -499,27 +537,21 @@ fn is_unit(ty: &rust::Type) -> bool {
         || matches!(ty, rust::Type::Primitive(name) if name == "unit" || name == "()")
 }
 
-fn primitive(name: &str) -> Result<&'static str, String> {
-    Ok(match name {
-        "bool" => "bool",
-        "i8" => "int8",
-        "i16" => "int16",
-        "i32" => "int32",
-        "i64" => "int64",
-        "i128" => "int128",
-        "u8" => "uint8",
-        "u16" => "uint16",
-        "u32" => "uint32",
-        "u64" => "uint64",
-        "u128" => "uint128",
-        "f32" => "float32",
-        "f64" => "float64",
-        _ => {
-            return Err(format!(
-                "Rust primitive `{name}` has no faithful Terrane type"
-            ));
-        }
-    })
+fn named_primitive(
+    name: &str,
+    spelling: impl FnOnce(Primitive) -> Option<&'static str>,
+) -> Result<Type, String> {
+    Primitive::classify(name)
+        .and_then(spelling)
+        .map(named)
+        .ok_or_else(|| format!("Rust primitive `{name}` has no faithful Terrane type"))
+}
+
+fn result_only_scalar(ty: &rust::Type) -> Option<&'static str> {
+    let rust::Type::Primitive(name) = ty else {
+        return None;
+    };
+    Primitive::classify(name)?.result_only_spelling()
 }
 
 fn path_args(args: Option<&GenericArgs>) -> Result<&[GenericArg], String> {
@@ -694,7 +726,7 @@ mod tests {
             .insert(Id(1), summary(["core", "result", "Result"], ItemKind::Enum));
         doc.paths.insert(
             Id(2),
-            summary(["sample", "result", "Result"], ItemKind::Struct),
+            summary(["sample", "result", "Result"], ItemKind::Enum),
         );
         doc.paths
             .insert(Id(3), summary(["alloc", "vec", "Vec"], ItemKind::Struct));
@@ -744,6 +776,100 @@ mod tests {
                 .unwrap_err()
                 .contains("absence states")
         );
+    }
+
+    #[test]
+    fn optional_success_and_option_of_result_are_distinct() {
+        let mut doc = document();
+        doc.paths
+            .insert(Id(1), summary(["std", "option", "Option"], ItemKind::Enum));
+        doc.paths
+            .insert(Id(2), summary(["std", "result", "Result"], ItemKind::Enum));
+        doc.paths.insert(
+            Id(3),
+            summary(["std", "string", "String"], ItemKind::Struct),
+        );
+        let names = BTreeMap::new();
+        let converter = Converter::new(&doc, &names);
+        let optional = |value| path(Id(1), "Maybe", vec![value]);
+        let result = |value| {
+            path(
+                Id(2),
+                "Outcome",
+                vec![value, rust::Type::Primitive("u32".to_owned())],
+            )
+        };
+        let text = path(Id(3), "OwnedText", Vec::new());
+        let direct = callable(Vec::new(), result(optional(text.clone())));
+        let projected = converter.function(&direct, false).unwrap();
+        assert_eq!(
+            projected.result,
+            Some(Type::Optional(Box::new(named("string"))))
+        );
+        assert_eq!(projected.throws, Some(named("uint32")));
+
+        let nested = callable(Vec::new(), optional(result(text)));
+        assert!(
+            converter
+                .function(&nested, false)
+                .unwrap_err()
+                .contains("only representable as a direct function return")
+        );
+    }
+
+    #[test]
+    fn char_adaptation_is_limited_to_owned_success_values() {
+        let mut doc = document();
+        doc.paths
+            .insert(Id(1), summary(["core", "option", "Option"], ItemKind::Enum));
+        doc.paths
+            .insert(Id(2), summary(["core", "result", "Result"], ItemKind::Enum));
+        doc.paths.insert(
+            Id(3),
+            summary(["sample", "option", "Option"], ItemKind::Struct),
+        );
+        let names = BTreeMap::from([(Id(3), "/sample/Option".to_owned())]);
+        let converter = Converter::new(&doc, &names);
+        let char_ = rust::Type::Primitive("char".to_owned());
+        let optional = path(Id(1), "Maybe", vec![char_.clone()]);
+        let bool_ = rust::Type::Primitive("bool".to_owned());
+        let result = path(Id(2), "Outcome", vec![optional.clone(), bool_.clone()]);
+        for (output, expected) in [
+            (char_.clone(), named("string")),
+            (optional.clone(), Type::Optional(Box::new(named("string")))),
+            (result, Type::Optional(Box::new(named("string")))),
+        ] {
+            let projected = converter
+                .function(&callable(Vec::new(), output), false)
+                .unwrap();
+            assert_eq!(projected.result, Some(expected));
+        }
+
+        for input in [char_.clone(), optional] {
+            let signature = callable(vec![("value".to_owned(), input)], char_.clone());
+            assert!(
+                converter
+                    .function(&signature, false)
+                    .unwrap_err()
+                    .contains("primitive `char`")
+            );
+        }
+
+        let lender = vec![("value".to_owned(), borrow("'_", true, bool_.clone()))];
+        for output in [
+            path(Id(2), "Outcome", vec![bool_, char_.clone()]),
+            path(Id(3), "Option", vec![char_.clone()]),
+            borrow("'_", false, char_.clone()),
+            borrow("'_", true, char_),
+        ] {
+            let signature = callable(lender.clone(), output);
+            assert!(
+                converter
+                    .function(&signature, false)
+                    .unwrap_err()
+                    .contains("primitive `char`")
+            );
+        }
     }
 
     fn borrow(lifetime: &str, is_mutable: bool, pointee: rust::Type) -> rust::Type {

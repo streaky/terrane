@@ -453,7 +453,7 @@ mod tests {
     use crate::{read_artifact, write_artifact, yaml_parse};
 
     #[test]
-    fn exact_equality_includes_bodies_but_contract_comparison_does_not() {
+    fn bodies_affect_equality_but_not_contracts() {
         let source = r"
 format: terrane-interface/2
 namespaces:
@@ -479,7 +479,7 @@ namespaces:
     }
 
     #[test]
-    fn body_yaml_normalizes_one_terminal_lf_and_preserves_interior_lines() {
+    fn bodies_normalize_one_final_lf_and_keep_interior_lines() {
         let source = r"
 format: terrane-interface/2
 namespaces:
@@ -506,7 +506,7 @@ namespaces:
     }
 
     #[test]
-    fn interface_method_bodies_are_rejected_at_both_artifact_boundaries() {
+    fn both_artifact_boundaries_reject_interface_method_bodies() {
         let source = r"
 format: terrane-interface/2
 namespaces:

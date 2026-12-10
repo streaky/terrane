@@ -78,7 +78,7 @@ fn preserves_contracts_dependencies_and_raw_documentation() {
 }
 
 #[test]
-fn preserves_precedence_of_references_options_and_associated_projections() {
+fn preserves_ref_option_and_associated_projection_precedence() {
     let ir = read_terrane(
         "namespace ns\nfunction check (throws); first ref (T|none), second ref T|none, third (ref T).Item, fourth ref Box of (T).Item\n",
     ).unwrap();

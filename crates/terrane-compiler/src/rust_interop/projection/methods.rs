@@ -1898,7 +1898,7 @@ pub(super) fn expand_output_alias(
         else {
             if let Some(summary) = paths.get(&path.id)
                 && summary.kind == rustdoc_types::ItemKind::TypeAlias
-                && super::functions::native_output_container(
+                && terrane_ir_interop::standard::ReturnContainer::from_path(
                     summary.path.iter().map(String::as_str),
                 )
                 .is_none()

@@ -1134,7 +1134,7 @@ mod tests {
     }
 
     #[test]
-    fn public_paths_preserve_nominal_identity_and_respect_glob_shadowing() {
+    fn public_paths_preserve_identity_and_glob_shadowing() {
         let doc = document([
             module(0, "native", Visibility::Public, &[1, 2, 3, 4, 5, 6, 7]),
             module(1, "schema", Visibility::Public, &[8]),
@@ -1201,7 +1201,7 @@ mod tests {
     }
 
     #[test]
-    fn renames_uniform_impl_parameters_without_promoting_specialized_or_private_methods() {
+    fn uniform_impl_renaming_skips_private_and_specialized() {
         let doc = document([
             module(0, "native", Visibility::Public, &[1]),
             public_item(1, "Handle", structure(Some("T"), &[2, 3])),

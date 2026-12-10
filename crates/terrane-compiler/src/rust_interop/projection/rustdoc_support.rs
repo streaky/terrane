@@ -1,3 +1,5 @@
+use terrane_ir_interop::standard::is_string_conversion_argument;
+
 use super::{
     GenericArg, GenericArgs, GenericBound, GenericParamDefKind, HashMap, Id, Impl, Item, ItemEnum,
     ItemSummary, ProjectedBoundaryCapabilities, ProjectedEnumPayloadConversion, Receiver,
@@ -29,32 +31,13 @@ pub(super) fn receiver_kind(
     ty: &Type,
     paths: &HashMap<Id, ItemSummary>,
 ) -> Result<Receiver, String> {
-    match ty {
-        Type::Generic(name) if name == "Self" => Ok(Receiver::Move),
-        Type::BorrowedRef {
-            is_mutable, type_, ..
-        } if matches!(type_.as_ref(), Type::Generic(name) if name == "Self") => {
-            Ok(if *is_mutable {
-                Receiver::MutableBorrow
-            } else {
-                Receiver::Borrow
-            })
-        }
-        Type::ResolvedPath(path)
-            if paths.get(&path.id).is_some_and(|item| {
-                matches!(
-                    item.path.join("::").as_str(),
-                    "alloc::boxed::Box" | "std::boxed::Box"
-                )
-            }) && matches!(
-                path.args.as_deref(),
-                Some(GenericArgs::AngleBracketed { args, .. })
-                    if matches!(args.as_slice(), [GenericArg::Type(Type::Generic(name))] if name == "Self")
-            ) =>
-        {
-            Ok(Receiver::BoxedMove)
-        }
-        _ => Err(
+    use terrane_ir_interop::receiver::{NativeReceiver, classify};
+    match classify(ty, paths) {
+        Some(NativeReceiver::Consuming) => Ok(Receiver::Move),
+        Some(NativeReceiver::Borrowed { mutable: false, .. }) => Ok(Receiver::Borrow),
+        Some(NativeReceiver::Borrowed { mutable: true, .. }) => Ok(Receiver::MutableBorrow),
+        Some(NativeReceiver::Boxed) => Ok(Receiver::BoxedMove),
+        None => Err(
             "receiver is not plain `self`, `&self`, `&mut self`, or `self: Box<Self>`".to_owned(),
         ),
     }
@@ -369,10 +352,7 @@ pub(super) fn is_rust_string_type(ty: &Type, paths: &HashMap<Id, ItemSummary>) -
     matches!(
         ty,
         Type::ResolvedPath(path)
-            if matches!(
-                resolved_path_name(path, paths).as_str(),
-                "alloc::string::String" | "std::string::String" | "std::string::string::String"
-            )
+            if is_string_conversion_argument(resolved_path_name(path, paths).split("::"))
     )
 }
 

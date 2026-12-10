@@ -1,4 +1,6 @@
 //! Admits projected Rust function signatures and invocation-scoped results.
+use terrane_ir_interop::standard::{ReturnContainer, TypeArguments};
+
 use super::types::{
     invocation_scoped_sequence_impl_trait_input, structural_impl_trait_input,
     type_contains_borrowed_ref_after_aliases,
@@ -852,12 +854,12 @@ pub(super) fn project_function_inner(
         }
     };
     let result = if let Some(output) = effective_output.as_ref() {
-        if output_is_named(output, paths, "Result") {
-            let arguments = type_arguments(output);
-            let value = arguments
-                .first()
+        let container = output_container(output, paths);
+        if let Some((ReturnContainer::Result, arguments)) = container {
+            let parts = arguments
+                .result_parts()
                 .ok_or_else(|| "Result has no value type".to_owned())?;
-            let projected = project_output(value, &output_generic_types)
+            let projected = project_output(parts.success, &output_generic_types)
                 .map_err(|reason| format!("projected result value: {reason}"))?;
             if projected.rust_type().contains('&')
                 && !matches!(
@@ -871,8 +873,8 @@ pub(super) fn project_function_inner(
             {
                 return Err("borrowed result values cannot cross a projected boundary".to_owned());
             }
-            error = arguments
-                .get(1)
+            error = parts
+                .error
                 .and_then(|ty| {
                     projected_error_identity(ty, output, index, paths, &output_generic_types)
                 })
@@ -880,11 +882,9 @@ pub(super) fn project_function_inner(
             projected
         } else if output_contains_borrowed_ref {
             project_output(output, &output_generic_types)?
-        } else if output_is_named(output, paths, "Option") {
-            let arguments = type_arguments(output);
+        } else if let Some((ReturnContainer::Option, arguments)) = container {
             let value = arguments
-                .first()
-                .copied()
+                .optional_value()
                 .ok_or_else(|| "Option has no value type".to_owned())?;
             let expansion = if matches!(value, Type::ResolvedPath(path)
                 if index.get(&path.id).is_some_and(|item| matches!(item.inner, ItemEnum::TypeAlias(_))))
@@ -903,12 +903,11 @@ pub(super) fn project_function_inner(
                 .map_or((value, &output_generic_types), |(value, generics)| {
                     (value, generics)
                 });
-            if output_is_named(value, paths, "Result") {
-                let arguments = type_arguments(value);
-                let success = arguments
-                    .first()
+            if let Some((ReturnContainer::Result, arguments)) = output_container(value, paths) {
+                let parts = arguments
+                    .result_parts()
                     .ok_or_else(|| "nested Result has no value type".to_owned())?;
-                let projected = project_output(success, optional_generics)
+                let projected = project_output(parts.success, optional_generics)
                     .map_err(|reason| format!("projected nested result value: {reason}"))?;
                 if projected.rust_type().contains('&') {
                     return Err(
@@ -916,8 +915,8 @@ pub(super) fn project_function_inner(
                             .to_owned(),
                     );
                 }
-                error = arguments
-                    .get(1)
+                error = parts
+                    .error
                     .and_then(|ty| {
                         projected_error_identity(ty, value, index, paths, optional_generics)
                     })
@@ -1204,32 +1203,18 @@ fn safe_parameter_name(name: &str) -> String {
     }
 }
 
-pub(super) fn native_output_container<'a>(
-    path: impl IntoIterator<Item = &'a str>,
-) -> Option<&'static str> {
-    let mut path = path.into_iter();
-    match (
-        path.next(),
-        path.next(),
-        path.next(),
-        path.next(),
-        path.next(),
-    ) {
-        (Some("core" | "std"), Some("result" | "io"), Some("Result"), None, None)
-        | (Some("core" | "std"), Some("io"), Some("error"), Some("Result"), None) => Some("Result"),
-        (Some("core" | "std"), Some("option"), Some("Option"), None, None) => Some("Option"),
-        _ => None,
-    }
-}
-
-fn output_is_named(ty: &Type, paths: &HashMap<Id, ItemSummary>, name: &str) -> bool {
+fn output_container<'a>(
+    ty: &'a Type,
+    paths: &HashMap<Id, ItemSummary>,
+) -> Option<(ReturnContainer, TypeArguments<'a>)> {
     let Type::ResolvedPath(path) = ty else {
-        return false;
+        return None;
     };
-    paths
-        .get(&path.id)
-        .and_then(|summary| native_output_container(summary.path.iter().map(String::as_str)))
-        == Some(name)
+    let summary = paths.get(&path.id)?;
+    Some((
+        ReturnContainer::from_path(summary.path.iter().map(String::as_str))?,
+        TypeArguments::TypeEntries(path.args.as_deref()),
+    ))
 }
 
 #[cfg(test)]
@@ -1308,14 +1293,22 @@ mod tests {
             id: Id(2),
             args: None,
         });
-        for renamed in [false, true] {
+        for (renamed, result_owner, option_owner) in [
+            (false, "core::result::Result", "core::option::Option"),
+            (true, "std::result::Result", "std::option::Option"),
+            (true, "std::io::error::Result", "core::option::Option"),
+        ] {
             let paths = HashMap::from([
                 (
                     Id(1),
                     ItemSummary {
                         crate_id: 1,
-                        path: vec!["core".to_owned(), "result".to_owned(), "Result".to_owned()],
-                        kind: rustdoc_types::ItemKind::Enum,
+                        path: result_owner.split("::").map(str::to_owned).collect(),
+                        kind: if result_owner.contains("::io::") {
+                            rustdoc_types::ItemKind::TypeAlias
+                        } else {
+                            rustdoc_types::ItemKind::Enum
+                        },
                     },
                 ),
                 (
@@ -1330,11 +1323,13 @@ mod tests {
                     Id(3),
                     ItemSummary {
                         crate_id: 1,
-                        path: vec!["core".to_owned(), "option".to_owned(), "Option".to_owned()],
+                        path: option_owner.split("::").map(str::to_owned).collect(),
                         kind: rustdoc_types::ItemKind::Enum,
                     },
                 ),
             ]);
+            let optional =
+                |value| container(if renamed { "Maybe" } else { "Option" }, 3, vec![value]);
             let fallible = container(
                 if renamed { "Outcome" } else { "Result" },
                 1,
@@ -1349,17 +1344,19 @@ mod tests {
                 ),
                 (
                     "option",
-                    container(
-                        if renamed { "Maybe" } else { "Option" },
-                        3,
-                        vec![value.clone()],
-                    ),
+                    optional(value.clone()),
                     ProjectedType::Optional(Box::new(ProjectedType::Int)),
                     None,
                 ),
                 (
                     "optional-result",
-                    container(if renamed { "Maybe" } else { "Option" }, 3, vec![fallible]),
+                    optional(fallible),
+                    ProjectedType::Optional(Box::new(ProjectedType::Int)),
+                    Some("std::io::Error"),
+                ),
+                (
+                    "result-optional",
+                    container("Outcome", 1, vec![optional(value.clone()), error.clone()]),
                     ProjectedType::Optional(Box::new(ProjectedType::Int)),
                     Some("std::io::Error"),
                 ),

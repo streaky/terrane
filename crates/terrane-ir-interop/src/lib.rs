@@ -2,6 +2,10 @@
 //! Callers resolve native identities and substitutions; this crate does not
 //! decide where a particular Terrane expression may borrow or move a value.
 
+pub mod receiver;
+pub mod scalar;
+pub mod standard;
+
 /// Match a resolved native owner, never the local spelling of an import.
 #[must_use]
 pub fn is_standard_vec<'a>(segments: impl IntoIterator<Item = &'a str>) -> bool {
