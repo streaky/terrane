@@ -5,7 +5,8 @@ use super::{
     type_contains_lifetime_argument,
 };
 use ProjectedFieldConversion as Conversion;
-use terrane_ir_interop::fields::FieldCarrier;
+use terrane_ir_interop::collections::{Collection, Order, Payload, require_homogeneous_tuple};
+use terrane_ir_interop::fields::optional_descriptor_payload;
 
 pub(super) fn project_field(
     ty: &Type,
@@ -61,9 +62,7 @@ pub(super) fn project_field(
                 .iter()
                 .map(|item| project_field(item, index, paths, generics))
                 .collect::<Result<Vec<_>, _>>()?;
-            if fields.windows(2).any(|pair| pair[0].0 != pair[1].0) {
-                return Err("heterogeneous tuple has no Terrane tuple representation".to_owned());
-            }
+            require_homogeneous_tuple(fields.iter().map(|(ty, _)| ty))?;
             let (items, recipes) = fields.into_iter().unzip();
             Ok((ProjectedType::Tuple(items), Conversion::Tuple(recipes)))
         }
@@ -87,21 +86,29 @@ fn project_nominal_field(
     };
     let canonical = canonicalize_rust_path(&resolved_path_name(path, paths));
     let container = canonical.rsplit("::").next().unwrap_or(&canonical);
-    match FieldCarrier::classify(container, path.args.as_deref()) {
-        Some(FieldCarrier::Optional(inner)) => {
-            let (item, recipe) = project_field(inner, index, paths, generics)?;
-            if matches!(item, ProjectedType::Optional(_) | ProjectedType::None) {
-                return Err(
-                    "nested optional carriers have no distinct Terrane value representation"
-                        .to_owned(),
-                );
-            }
-            Ok((
-                ProjectedType::Optional(Box::new(item)),
-                Conversion::Optional(Box::new(recipe)),
-            ))
+    if container == "Option"
+        && let Some(inner) = optional_descriptor_payload(path.args.as_deref())
+    {
+        let (item, recipe) = project_field(inner, index, paths, generics)?;
+        if matches!(item, ProjectedType::Optional(_) | ProjectedType::None) {
+            return Err(
+                "nested optional carriers have no distinct Terrane value representation".to_owned(),
+            );
         }
-        Some(FieldCarrier::Sequence(inner)) => {
+        return Ok((
+            ProjectedType::Optional(Box::new(item)),
+            Conversion::Optional(Box::new(recipe)),
+        ));
+    }
+    // Keep the descriptor's historical leaf-name admission local to this path.
+    let collection = match container {
+        "Vec" => Some(Collection::Vec),
+        "HashMap" => Some(Collection::Map(Order::Unordered)),
+        "BTreeMap" => Some(Collection::Map(Order::Ordered)),
+        _ => None,
+    };
+    match collection.and_then(|family| family.descriptor_payload(path.args.as_deref())) {
+        Some(Payload::List(inner)) => {
             let (item, recipe) = project_field(inner, index, paths, generics)?;
             Ok((
                 ProjectedType::Sequence {
@@ -111,11 +118,7 @@ fn project_nominal_field(
                 Conversion::Sequence(Box::new(recipe)),
             ))
         }
-        Some(FieldCarrier::Mapping {
-            key,
-            value,
-            ordered,
-        }) => {
+        Some(Payload::Map(key, value, order)) => {
             let (key, key_recipe) = project_field(key, index, paths, generics)?;
             let (value, value_recipe) = project_field(value, index, paths, generics)?;
             Ok((
@@ -127,7 +130,7 @@ fn project_nominal_field(
                     ),
                     key: Box::new(key),
                     value: Box::new(value),
-                    ordered,
+                    ordered: order.is_ordered(),
                 },
                 Conversion::Mapping {
                     key: Box::new(key_recipe),

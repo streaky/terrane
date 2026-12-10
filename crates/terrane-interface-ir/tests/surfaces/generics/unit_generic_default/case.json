@@ -4,5 +4,8 @@
   ],
   "contract": "An omitted state in Builder<S = ()> selects the native unit state, while bool_builder yields Builder<bool> with the same class identity and different state.",
   "model": "unrepresented",
-  "gap": "No default type argument field or nested native unit type to express the omitted-state specialization."
+  "gap": "No default type argument field or nested native unit type to express the omitted-state specialization.",
+  "omissions": {
+    "Builder": "default or synthetic Rust generic `S`"
+  }
 }

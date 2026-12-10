@@ -4,5 +4,8 @@
   ],
   "contract": "Sequence declares Item with Clone + Send + Sync + 'static, and its first method returns Option<Self::Item>; a Terrane class implementation using the applied interface must meet those requirements on its chosen Item.",
   "model": "unrepresented",
+  "omissions": {
+    "Sequence": "associated type `Item` has unrepresentable bounds"
+  },
   "gap": "Associated slot declarations store only names, so the native obligations on the selected Item cannot be retained."
 }

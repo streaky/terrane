@@ -1,100 +1,45 @@
 //! Admits projected Rust function signatures and invocation-scoped results.
+use terrane_ir_interop::futures::{Awaitable, Boundary, ConcreteFuture};
+use terrane_ir_interop::loans::{Reference, contains_reference, require_projected_result_lender};
 use terrane_ir_interop::standard::{ReturnContainer, TypeArguments};
 
+use super::borrowed_graph::{input_loan, shared_text_reference};
 use super::types::{
     invocation_scoped_sequence_impl_trait_input, structural_impl_trait_input,
     type_contains_borrowed_ref_after_aliases,
 };
 use super::{
-    AssocItemConstraintKind, BTreeMap, BTreeSet, ChainRole, Function, GenericArgs, GenericBound,
-    GenericMonomorphisations, GenericParamDefKind, HashMap, Id, Item, ItemEnum, ItemSummary,
-    ProjectedExecutionRequirements, ProjectedFunction, ProjectedGenericParameter,
-    ProjectedParameter, ProjectedType, Receiver, RequirementKnowledge, Term, Type,
-    concrete_into_future_output, default_generic_instantiation, generic_bounds,
+    BTreeMap, BTreeSet, ChainRole, Function, GenericBound, GenericMonomorphisations,
+    GenericParamDefKind, HashMap, Id, Item, ItemEnum, ItemSummary, ProjectedExecutionRequirements,
+    ProjectedFunction, ProjectedGenericParameter, ProjectedParameter, ProjectedType, Receiver,
+    RequirementKnowledge, Type, default_generic_instantiation, generic_bounds,
     generic_monomorphisations, impl_trait_bounds, instantiated_nominal_name,
     project_associated_binding, project_borrowed_graph_type, project_callable_adapter_bounds,
     project_interface, project_invocation_scoped_type, project_struct_fields, project_type,
     projectable_interface_bound, receiver_kind, render_generic_bound, render_generic_bounds,
-    resolved_name, resolved_path_name, type_contains_borrowed_ref, type_contains_lifetime_argument,
+    resolved_path_name, type_contains_lifetime_argument,
 };
-use super::{expand_output_alias, projected_error_name, type_arguments, type_mentions_generic};
+use super::{expand_output_alias, projected_error_name, type_arguments};
+use terrane_ir_interop::binders::type_mentions_generic;
 
-fn borrowed_str_parameter(ty: &Type, index: &HashMap<Id, Item>) -> bool {
-    let Type::BorrowedRef {
-        is_mutable: false,
-        type_,
-        ..
-    } = ty
-    else {
-        return false;
-    };
-    let mut inner = type_.as_ref();
-    while let Type::ResolvedPath(path) = inner {
-        let Some(Item {
-            inner: ItemEnum::TypeAlias(alias),
-            ..
-        }) = index.get(&path.id)
-        else {
-            return false;
-        };
-        inner = &alias.type_;
-    }
-    matches!(inner, Type::Primitive(name) if name == "str")
-}
-
-fn outer_borrow_lifetime(
-    ty: &Type,
+fn concrete_future_generics(
+    future: ConcreteFuture<'_>,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
-    generics: &BTreeMap<String, ProjectedType>,
-) -> Result<Option<String>, String> {
-    let expanded = match ty {
-        Type::ResolvedPath(path)
-            if index
-                .get(&path.id)
-                .is_some_and(|item| matches!(item.inner, ItemEnum::TypeAlias(_))) =>
-        {
-            expand_output_alias(ty.clone(), index, paths, generics.clone())?.0
-        }
-        _ => ty.clone(),
-    };
-    Ok(match expanded {
-        Type::BorrowedRef { lifetime, .. } => Some(lifetime.unwrap_or_else(|| "'_".to_owned())),
-        _ => None,
-    })
-}
-
-fn direct_future_output(ty: &Type, paths: &HashMap<Id, ItemSummary>) -> Option<Type> {
-    let Type::ImplTrait(bounds) = ty else {
-        return None;
-    };
-    bounds.iter().find_map(|bound| {
-        let GenericBound::TraitBound {
-            trait_,
-            generic_params,
-            ..
-        } = bound
-        else {
-            return None;
+    outer_generics: &BTreeMap<String, ProjectedType>,
+) -> Option<BTreeMap<String, ProjectedType>> {
+    let mut concrete_generics = outer_generics.clone();
+    for (parameter, argument) in future.type_bindings() {
+        let projected = match argument {
+            Type::Generic(name) => outer_generics
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| ProjectedType::Generic(name.clone())),
+            _ => project_type(argument, index, paths, outer_generics).ok()?,
         };
-        if !generic_params.is_empty()
-            || resolved_path_name(trait_, paths) != "core::future::future::Future"
-        {
-            return None;
-        }
-        let GenericArgs::AngleBracketed { constraints, .. } = trait_.args.as_deref()? else {
-            return None;
-        };
-        constraints.iter().find_map(|constraint| {
-            if constraint.name != "Output" {
-                return None;
-            }
-            match &constraint.binding {
-                AssocItemConstraintKind::Equality(Term::Type(output)) => Some(output.clone()),
-                _ => None,
-            }
-        })
-    })
+        concrete_generics.insert(parameter.to_owned(), projected);
+    }
+    Some(concrete_generics)
 }
 
 fn projected_error_identity(
@@ -408,48 +353,20 @@ pub(super) fn project_function_inner(
         generic_monomorphisations(function, index, paths, supplied_generics)
             .map_err(|reason| format!("generic selection: {reason}"))?
     };
-    let borrows_input = function
-        .sig
-        .inputs
-        .iter()
-        .any(|(_, ty)| matches!(ty, Type::BorrowedRef { .. }));
-    if function
-        .sig
-        .output
-        .as_ref()
-        .is_some_and(type_contains_borrowed_ref)
-        && !borrows_input
-    {
-        return Err("borrowed result values require an invocation-scoped lender".to_owned());
-    }
+    require_projected_result_lender(&function.sig)?;
     let mut receiver = None;
     let mut receiver_lifetime = None;
     let mut parameters: Vec<ProjectedParameter> = Vec::new();
     for (parameter_index, (name, ty)) in function.sig.inputs.iter().enumerate() {
-        let borrow_lifetime = outer_borrow_lifetime(ty, index, paths, &generic_types)?;
-        let static_str_reference = if borrow_lifetime.as_deref() == Some("'static") {
-            let expanded;
-            let input = if matches!(ty, Type::ResolvedPath(_)) {
-                expanded = expand_output_alias(ty.clone(), index, paths, generic_types.clone())?.0;
-                &expanded
-            } else {
-                ty
-            };
-            borrowed_str_parameter(input, index)
-        } else {
-            false
-        };
-        if borrow_lifetime.as_deref() == Some("'static") && !static_str_reference {
-            return Err(format!(
-                "parameter `{name}` requires a static reference; Terrane arguments cannot guarantee a static lifetime"
-            ));
-        }
+        let reference = Reference::direct(ty);
+        let (borrow_lifetime, static_str_reference) =
+            input_loan(ty, reference, index, paths, &generic_types, name)?;
         if name == "self" {
             receiver = Some(receiver_kind(ty, paths)?);
             receiver_lifetime = borrow_lifetime;
             continue;
         }
-        if !matches!(ty, Type::BorrowedRef { .. }) && type_contains_borrowed_ref(ty) {
+        if reference.is_none() && contains_reference(ty) {
             return Err("nested borrowed parameter cannot cross a projected boundary".to_owned());
         }
         let invocation_scoped_input = allow_lifetime_output
@@ -507,13 +424,7 @@ pub(super) fn project_function_inner(
                 } else {
                     (ProjectedType::Generic(generic.clone()), Some(generic), None)
                 }
-            } else if let Type::BorrowedRef {
-                type_,
-                is_mutable: false,
-                ..
-            } = ty
-                && let Type::Slice(element) = type_.as_ref()
-            {
+            } else if let Some(element) = reference.and_then(Reference::shared_slice) {
                 let item = project_type(element, index, paths, &generic_types)
                     .map_err(|reason| format!("parameter `{name}` slice element: {reason}"))?;
                 (
@@ -538,11 +449,8 @@ pub(super) fn project_function_inner(
                     None,
                 )
             };
-        let (borrowed, mutable_borrow) = match ty {
-            Type::BorrowedRef { is_mutable, .. } => (true, *is_mutable),
-            _ => (false, false),
-        };
-        let borrowed = borrowed || static_str_reference;
+        let mutable_borrow = reference.is_some_and(|reference| reference.loan.mutable);
+        let borrowed = reference.is_some() || static_str_reference;
         if mutable_borrow
             && !matches!(projected_type, ProjectedType::Foreign { .. })
             && !(matches!(projected_type, ProjectedType::Generic(_))
@@ -739,10 +647,8 @@ pub(super) fn project_function_inner(
         parameters.push(ProjectedParameter {
             borrowed_str: matches!(projected_type, ProjectedType::String)
                 && (static_str_reference
-                    || borrowed_str_parameter(ty, index)
-                    || borrowed
-                        && generic_parameter.is_some()
-                        && !matches!(ty, Type::BorrowedRef { .. })),
+                    || reference.is_some_and(|reference| shared_text_reference(reference, index))
+                    || borrowed && generic_parameter.is_some() && reference.is_none()),
             name: parameter_name,
             ty: projected_type,
             borrowed,
@@ -754,33 +660,20 @@ pub(super) fn project_function_inner(
             associated_type,
         });
     }
-    let (effective_output, returns_future, into_future, output_generic_types) =
-        match function.sig.output.as_ref() {
-            Some(output)
-                if resolved_name(output, paths).as_deref()
-                    == Some("futures_core::future::BoxFuture") =>
-            {
-                (
-                    type_arguments(output).into_iter().next_back().cloned(),
-                    true,
-                    false,
-                    generic_types.clone(),
-                )
+    let mut boundary = Boundary::classify(function, index, paths);
+    let (effective_output, output_generic_types) = match boundary.awaitable {
+        Some(Awaitable::Boxed(output)) => (output.cloned(), generic_types.clone()),
+        Some(Awaitable::Opaque(output)) => (Some(output.clone()), generic_types.clone()),
+        Some(Awaitable::Concrete(future)) => {
+            if let Some(generics) = concrete_future_generics(future, index, paths, &generic_types) {
+                (Some(future.output.clone()), generics)
+            } else {
+                boundary.awaitable = None;
+                (function.sig.output.clone(), generic_types.clone())
             }
-            Some(output) => {
-                if let Some(future_output) = direct_future_output(output, paths) {
-                    (Some(future_output), true, false, generic_types.clone())
-                } else {
-                    match concrete_into_future_output(output, index, paths, &generic_types) {
-                        Some((into_future_output, into_future_generics)) => {
-                            (Some(into_future_output), true, true, into_future_generics)
-                        }
-                        None => (Some(output.clone()), false, false, generic_types.clone()),
-                    }
-                }
-            }
-            None => (None, false, false, generic_types.clone()),
-        };
+        }
+        None => (function.sig.output.clone(), generic_types.clone()),
+    };
     let imported_alias_output = effective_output.as_ref().filter(|output| {
         matches!(output, Type::ResolvedPath(path)
             if index.get(&path.id).is_some_and(|item| item.crate_id != 0 && matches!(item.inner, ItemEnum::TypeAlias(_))))
@@ -799,9 +692,7 @@ pub(super) fn project_function_inner(
         }
         None => false,
     };
-    if (function.header.is_async || returns_future) && output_contains_borrowed_ref {
-        return Err("borrowed result values cannot cross a projected boundary".to_owned());
-    }
+    boundary.validate_completion(output_contains_borrowed_ref)?;
     if function
         .sig
         .inputs
@@ -812,7 +703,8 @@ pub(super) fn project_function_inner(
             .is_some_and(|ty| type_contains_lifetime_argument(ty) || output_contains_borrowed_ref)
         && !effective_output
             .as_ref()
-            .is_some_and(|ty| borrowed_str_parameter(ty, index))
+            .and_then(Reference::direct)
+            .is_some_and(|reference| shared_text_reference(reference, index))
     {
         return Err("a temporary descriptor native view cannot escape its call; return an independent owned result".to_owned());
     }
@@ -1052,21 +944,13 @@ pub(super) fn project_function_inner(
         }
     }
     let generic_parameters = merged_generic_parameters;
-    let rust_generic_arguments = function
-        .generics
-        .params
-        .iter()
-        .filter_map(|parameter| match &parameter.kind {
-            GenericParamDefKind::Type {
-                is_synthetic: false,
-                ..
-            } => Some(
-                generic_types
-                    .get(&parameter.name)
-                    .cloned()
-                    .unwrap_or_else(|| ProjectedType::Generic(parameter.name.clone())),
-            ),
-            _ => None,
+    let rust_generic_arguments = terrane_ir_interop::binders::type_parameters(&function.generics)
+        .filter(|parameter| !parameter.is_synthetic)
+        .map(|parameter| {
+            generic_types
+                .get(parameter.name)
+                .cloned()
+                .unwrap_or_else(|| ProjectedType::Generic(parameter.name.to_owned()))
         })
         .collect();
     let chain_role = matches!(
@@ -1114,10 +998,10 @@ pub(super) fn project_function_inner(
         rust_generic_arguments,
         destination_result,
         error,
-        is_async: function.header.is_async || returns_future,
+        is_async: boundary.awaits_completion(),
         is_unsafe: function.header.is_unsafe,
-        into_future,
-        execution_requirements: (function.header.is_async || returns_future).then_some(
+        into_future: matches!(boundary.awaitable, Some(Awaitable::Concrete(_))),
+        execution_requirements: boundary.awaits_completion().then_some(
             ProjectedExecutionRequirements {
                 runtime_context: RequirementKnowledge::Unknown,
                 wake_support: RequirementKnowledge::Required,
@@ -1281,7 +1165,7 @@ mod tests {
             Type::ResolvedPath(rustdoc_types::Path {
                 path: name.to_owned(),
                 id: Id(id),
-                args: Some(Box::new(GenericArgs::AngleBracketed {
+                args: Some(Box::new(rustdoc_types::GenericArgs::AngleBracketed {
                     args: arguments.into_iter().map(GenericArg::Type).collect(),
                     constraints: Vec::new(),
                 })),

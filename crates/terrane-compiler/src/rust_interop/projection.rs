@@ -97,10 +97,10 @@ use artifacts::{
 };
 use cache_identity::cache_identity;
 use callable::{
-    GenericMonomorphisations, concrete_into_future_output, generic_bounds,
-    generic_monomorphisations, project_callable_adapter_bounds, render_generic_bound,
-    render_generic_bounds, resolved_path_type_arguments, rust_bound_roots, rust_lifetimes,
-    trait_bound_name, type_contains_lifetime_argument, type_mentions_generic,
+    GenericMonomorphisations, generic_bounds, generic_monomorphisations,
+    project_callable_adapter_bounds, render_generic_bound, render_generic_bounds,
+    resolved_path_type_arguments, rust_bound_roots, rust_lifetimes, trait_bound_name,
+    type_contains_lifetime_argument,
 };
 #[path = "projection/deref.rs"]
 mod deref;
@@ -149,7 +149,7 @@ use reexports::{
 };
 use rustdoc_support::{
     descriptive_rust_identity, impl_trait_bounds, implementation_trait_path, implements_trait,
-    implements_unconditionally_copy, project_boundary_capabilities, receiver_kind, resolved_name,
+    implements_unconditionally_copy, project_boundary_capabilities, receiver_kind,
     resolved_path_name,
 };
 use source_rendering::{
@@ -169,7 +169,7 @@ use type_rendering::{
 use types::{
     immediate_generic_input, project_associated_binding, project_borrowed_graph_type,
     project_dyn_interface, project_invocation_scoped_type, project_type,
-    projectable_interface_bound, projected_error_name, type_arguments, type_contains_borrowed_ref,
+    projectable_interface_bound, projected_error_name, type_arguments,
 };
 
 const PROJECTION_SCHEMA: &str = "396";

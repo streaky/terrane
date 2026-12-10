@@ -4,5 +4,8 @@
   ],
   "contract": "ordered::<Marker, bool> binds Z to the first argument and A to the second in native declaration order, not sorted name order; both actual Rust arguments must satisfy Copy.",
   "model": "unrepresented",
-  "gap": "The generic order is expressible, but there is no projected binding for the native Copy crossing checks."
+  "gap": "The generic order is expressible, but there is no projected binding for the native Copy crossing checks.",
+  "omissions": {
+    "ordered": "Rust type `Copy` has no projected declaration"
+  }
 }

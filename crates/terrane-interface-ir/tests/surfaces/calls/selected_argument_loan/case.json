@@ -4,5 +4,8 @@
   ],
   "contract": "view_from ties RecordView only to its owner &RecordHandle argument; the unrelated ignored &RecordHandle can be mutated while the view remains live.",
   "model": "unrepresented",
+  "omissions": {
+    "view_from": "lifetime, const, or inferred arguments of `RecordView`"
+  },
   "gap": "The signature cannot bind the region of a returned view to a named input while excluding another independent borrow."
 }

@@ -4,5 +4,9 @@
   ],
   "contract": "BorrowedOutput uses <&'static Payload as Reply>::Output = AlphaReply for Request::Response; selecting Reply for unborrowed Payload would incorrectly yield bool.",
   "model": "unrepresented",
+  "partial_declarations": {
+    "Request::Response": ["BorrowedOutput::Response = <&'static Payload as Reply>::Output"],
+    "Reply::Output": ["Payload::Output = bool", "&'static Payload::Output = AlphaReply"]
+  },
   "gap": "Neither a trait-qualified projection over a borrowed concrete base nor its nested implementation equation can be expressed."
 }

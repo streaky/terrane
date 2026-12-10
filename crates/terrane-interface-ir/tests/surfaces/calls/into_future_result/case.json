@@ -4,5 +4,6 @@
   ],
   "contract": "ready_result constructs a non-future ReadyResult synchronously; IntoFuture::Output is Result<u32, std::io::Error>, shaped only when awaited into an owned uint32 or dependency-error.",
   "model": "unrepresented",
+  "omissions": { "ready_result": "Rust IntoFuture return has no interface representation for its Output relationship" },
   "gap": "The model has no relationship from a synchronous result owner to its IntoFuture::Output and its await-time error boundary."
 }

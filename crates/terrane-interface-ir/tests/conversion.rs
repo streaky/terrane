@@ -90,6 +90,16 @@ fn native_gaps_require_explicit_consent_for_partial_cli_output() {
             .declarations
             .contains_key("pointer_address")
     );
+    let authored = read_terrane(
+        "namespace partial\npublic function rows list of (list of int64); values list of (list of int64)\n",
+    )
+    .unwrap();
+    let declarations = &accepted.namespaces["partial"].declarations;
+    assert_eq!(
+        declarations.get("rows"),
+        authored.namespaces["partial"].declarations.get("rows"),
+    );
+    assert!(!declarations.contains_key("Rows"));
     let report = std::str::from_utf8(&partial.stderr).unwrap();
     assert!(
         report.starts_with('-')

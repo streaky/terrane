@@ -211,11 +211,5 @@ pub(super) fn project_boundary_capabilities(
     }
 }
 
-pub(super) fn resolved_name(ty: &Type, paths: &HashMap<Id, ItemSummary>) -> Option<String> {
-    match ty {
-        Type::ResolvedPath(path) => Some(resolved_path_name(path, paths)),
-        _ => None,
-    }
-}
 #[cfg(test)]
 mod tests;

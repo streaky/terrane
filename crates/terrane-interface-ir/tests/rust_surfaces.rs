@@ -25,6 +25,8 @@ struct Spec {
     #[serde(default)]
     omissions: BTreeMap<String, String>,
     #[serde(default)]
+    partial_declarations: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
     opaque_fields: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     allow_exact_projection: bool,
@@ -121,6 +123,27 @@ fn assert_baseline(
             assert!(
                 !scope.declarations.contains_key(target) && !scope.imports.contains_key(target),
                 "{context}: unsupported declaration {target} was projected"
+            );
+        }
+    }
+    for (target, reasons) in &spec.partial_declarations {
+        for reason in reasons {
+            assert_gap(actual, target, reason, context);
+        }
+        if let Some((owner, member)) = target.split_once("::") {
+            let Some(Kind::Class(owner) | Kind::Interface(owner)) =
+                scope.declarations.get(owner).map(|decl| &decl.kind)
+            else {
+                panic!("{context}: the enclosing owner of {target} must survive");
+            };
+            assert!(
+                owner.methods.contains_key(member) || owner.associated.contains(member),
+                "{context}: projected member {target} must survive"
+            );
+        } else {
+            assert!(
+                scope.declarations.contains_key(target),
+                "{context}: projected declaration {target} must survive"
             );
         }
     }

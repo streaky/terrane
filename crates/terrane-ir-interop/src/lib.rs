@@ -2,22 +2,17 @@
 //! Callers resolve native identities and substitutions; this crate does not
 //! decide where a particular Terrane expression may borrow or move a value.
 
+pub mod associated;
+pub mod binders;
 pub mod callback;
+pub mod collections;
 pub mod fields;
+pub mod futures;
+pub mod loans;
 pub mod receiver;
 pub mod scalar;
 pub mod standard;
 pub mod variants;
-
-/// Match a resolved native owner, never the local spelling of an import.
-#[must_use]
-pub fn is_standard_vec<'a>(segments: impl IntoIterator<Item = &'a str>) -> bool {
-    let mut parts = segments.into_iter();
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some("std" | "alloc"), Some("vec"), Some("Vec"), None)
-    )
-}
 
 /// Caller-visible storage for a standard `Vec` after element substitution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,10 +39,13 @@ mod tests {
     #[test]
     fn only_the_standard_octet_vector_is_byte_storage() {
         for owner in ["std::vec::Vec", "alloc::vec::Vec"] {
-            assert!(is_standard_vec(owner.split("::")));
+            assert_eq!(
+                collections::Collection::from_path(owner.split("::")),
+                Some(collections::Collection::Vec)
+            );
         }
         for owner in ["app::vec::Vec", "app::Vec", "std::vec::Vec::Item"] {
-            assert!(!is_standard_vec(owner.split("::")));
+            assert_eq!(collections::Collection::from_path(owner.split("::")), None);
         }
         assert_eq!(
             VectorSurface::from_primitive(Some("u8")),

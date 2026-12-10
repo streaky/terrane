@@ -4,5 +4,5 @@
   ],
   "contract": "Holder<u8>::make::<u16> selects u16 independently of the owner u8, even though the native method binder T__Inner has the same spelling as the declaration binder.",
   "model": "unrepresented",
-  "gap": "Separate owner and method binder scopes can be alpha-renamed in authored IR, but the producer rejects colliding names and the native-only Default predicate has no projected interface binding."
+  "gap": "The owner and method scopes can be alpha-renamed, but the native-only Default predicate has no projected interface binding."
 }

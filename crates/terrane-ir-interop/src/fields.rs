@@ -79,40 +79,19 @@ impl FieldInteger {
     }
 }
 
-/// Recursive field carriers, after the caller resolves the accepted native
-/// owner. The compiler's descriptor path historically accepts the leaf name;
-/// standalone IR uses resolved standard-library identities for its gaps.
-pub enum FieldCarrier<'a> {
-    Optional(&'a Type),
-    Sequence(&'a Type),
-    Mapping {
-        key: &'a Type,
-        value: &'a Type,
-        ordered: bool,
-    },
-}
-
-impl<'a> FieldCarrier<'a> {
-    #[must_use]
-    pub fn classify(owner: &str, args: Option<&'a GenericArgs>) -> Option<Self> {
-        let Some(GenericArgs::AngleBracketed { args, .. }) = args else {
-            return None;
-        };
-        let mut types = args.iter().filter_map(|arg| match arg {
-            GenericArg::Type(ty) => Some(ty),
-            _ => None,
-        });
-        match (owner, types.next(), types.next(), types.next()) {
-            ("Option", Some(inner), None, None) => Some(Self::Optional(inner)),
-            ("Vec", Some(inner), None, None) => Some(Self::Sequence(inner)),
-            ("HashMap" | "BTreeMap", Some(key), Some(value), None) => Some(Self::Mapping {
-                key,
-                value,
-                ordered: owner == "BTreeMap",
-            }),
-            _ => None,
-        }
-    }
+/// A descriptor Option owns exactly one type entry. The caller resolves the
+/// owner according to its descriptor policy before inspecting its payload.
+#[must_use]
+pub fn optional_descriptor_payload(args: Option<&GenericArgs>) -> Option<&Type> {
+    let Some(GenericArgs::AngleBracketed { args, .. }) = args else {
+        return None;
+    };
+    let mut types = args.iter().filter_map(|arg| match arg {
+        GenericArg::Type(ty) => Some(ty),
+        _ => None,
+    });
+    let inner = types.next()?;
+    types.next().is_none().then_some(inner)
 }
 
 #[cfg(test)]

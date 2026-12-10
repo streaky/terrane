@@ -4,5 +4,9 @@
   ],
   "contract": "Connection::close takes ownership of the connection before being awaited and separates unit completion from LifecycleError.",
   "model": "represented",
-  "gap": "The async consuming signature is representable; the standalone converter omits the Rust Display/Error implementations."
+  "other_impls": [
+    "LifecycleError: Debug",
+    "LifecycleError: Display",
+    "LifecycleError: Error"
+  ]
 }

@@ -6,12 +6,14 @@ use std::fmt::Write as _;
 use rustdoc_types::{
     Crate as RustdocCrate, GenericBound, GenericParamDefKind, Id, Item, ItemEnum, ItemSummary,
 };
+use terrane_ir_interop::associated::{self, SlotError};
+use terrane_ir_interop::loans::contains_reference;
 
 use super::{
     DeclinedItem, ProjectedAssociatedType, ProjectedDependency, ProjectedInterface,
     ProjectedInterfaceMethod, ProjectedItem, ProjectedKind, ProjectedParameter,
     ProjectedSupertrait, ProjectedType, Receiver, RustDependency, project_function_with_generics,
-    project_type, render_generic_bound, render_resolved_path, type_contains_borrowed_ref,
+    project_type, render_generic_bound, render_resolved_path,
 };
 
 pub(super) fn project_interface(
@@ -125,35 +127,28 @@ fn project_interface_inner(
             .name
             .as_deref()
             .ok_or_else(|| "trait has an unnamed member".to_owned())?;
+        if let Some(slot) = associated::slot(&item.inner) {
+            if associated_type.is_some() {
+                return Err("trait closure contains more than one associated type".to_owned());
+            }
+            let bounds = slot
+                .map_err(|error| match error {
+                    SlotError::Generic => format!("associated type `{name}` is generic"),
+                    SlotError::Default => format!("associated type `{name}` has a default"),
+                })?
+                .iter()
+                .map(|bound| render_generic_bound(bound, &[], index, paths, &BTreeMap::new()))
+                .collect::<Result<Vec<_>, _>>()?;
+            associated_type = Some(ProjectedAssociatedType {
+                name: name.to_owned(),
+                rust_path: format!("{rust_path}::{name}"),
+                bounds,
+                docs: item.docs.clone(),
+            });
+            continue;
+        }
         let function = match &item.inner {
             ItemEnum::Function(function) => function,
-            ItemEnum::AssocType {
-                generics,
-                bounds,
-                type_,
-                ..
-            } => {
-                if associated_type.is_some() {
-                    return Err("trait closure contains more than one associated type".to_owned());
-                }
-                if !generics.params.is_empty() || !generics.where_predicates.is_empty() {
-                    return Err(format!("associated type `{name}` is generic"));
-                }
-                if type_.is_some() {
-                    return Err(format!("associated type `{name}` has a default"));
-                }
-                let bounds = bounds
-                    .iter()
-                    .map(|bound| render_generic_bound(bound, &[], index, paths, &BTreeMap::new()))
-                    .collect::<Result<Vec<_>, _>>()?;
-                associated_type = Some(ProjectedAssociatedType {
-                    name: name.to_owned(),
-                    rust_path: format!("{rust_path}::{name}"),
-                    bounds,
-                    docs: item.docs.clone(),
-                });
-                continue;
-            }
             _ => return Err(format!("trait member `{name}` is not a receiver method")),
         };
         let provided = function.has_body;
@@ -218,13 +213,7 @@ fn project_interface_inner(
             }
             Err(reason) => return Err(format!("trait member `{name}`: {reason}")),
         };
-        if !provided
-            && function
-                .sig
-                .output
-                .as_ref()
-                .is_some_and(type_contains_borrowed_ref)
-        {
+        if !provided && function.sig.output.as_ref().is_some_and(contains_reference) {
             return Err(format!(
                 "trait member `{name}`: required borrowed results cannot be implemented by an owned source result"
             ));
@@ -785,18 +774,7 @@ pub(super) fn project_external_provided_trait_methods(
                     supplied.insert(parameter.name.clone(), projected_type);
                 }
             }
-            for associated_id in &implementation.items {
-                let Some(Item {
-                    name: Some(name),
-                    inner:
-                        ItemEnum::AssocType {
-                            type_: Some(type_), ..
-                        },
-                    ..
-                }) = document.index.get(associated_id)
-                else {
-                    continue;
-                };
+            for (name, type_) in associated::bindings(&implementation.items, &document.index) {
                 if let Ok(projected_type) = project_type(type_, &document.index, paths, &supplied) {
                     supplied.insert(format!("Self::{name}"), projected_type);
                 }

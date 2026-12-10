@@ -1,16 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{
-    Attribute, Crate, Enum, GenericArg, GenericArgs, Id, Impl, Item, ItemEnum, Module, Struct,
-    StructKind, Trait, Type as RustType, Use, Visibility,
+    Attribute, Crate, Enum, Id, Impl, Item, ItemEnum, Module, Struct, StructKind, Trait,
+    Type as RustType, Use, Visibility,
 };
 use terrane_ir_interop::{
-    fields::{FieldCarrier, FieldInteger, struct_field_slots},
+    associated::{self, SlotError, TraitEquations},
+    binders,
+    fields::{FieldInteger, optional_descriptor_payload, struct_field_slots},
     standard::StandardOwner,
     variants::{self, Layout, Scalar},
 };
 
-use crate::rust_types::Converter;
+use crate::rust_types::{Converter, native_type_label};
 use crate::{
     Declaration, Function, Gap, Generic, Kind, Method, Owner, Projection, Type, valid_ident,
 };
@@ -567,7 +569,13 @@ fn project_function(
     converter.function(function, in_owner)
 }
 
-fn report_struct_field_gaps(doc: &Crate, structure: &Struct, path: &str, gaps: &mut Vec<Gap>) {
+fn report_struct_field_gaps(
+    doc: &Crate,
+    converter: &Converter<'_>,
+    structure: &Struct,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) {
     use std::fmt::Write as _;
 
     let mut has_public_fields = false;
@@ -612,6 +620,8 @@ fn report_struct_field_gaps(doc: &Crate, structure: &Struct, path: &str, gaps: &
                 " with optional target-sized native `{name}` payload"
             )
             .unwrap();
+        } else if let Some(shape) = converter.collection_shape(ty) {
+            write!(reason, " with native shape {shape}").unwrap();
         }
         reason.push_str(" is omitted from the opaque class");
         gaps.push(Gap {
@@ -640,9 +650,7 @@ fn optional_target_sized_field<'a>(doc: &Crate, field: &Item, ty: &'a RustType) 
     {
         return None;
     }
-    let FieldCarrier::Optional(RustType::Primitive(native)) =
-        FieldCarrier::classify("Option", path.args.as_deref())?
-    else {
+    let RustType::Primitive(native) = optional_descriptor_payload(path.args.as_deref())? else {
         return None;
     };
     (FieldInteger::classify(native) == Some(FieldInteger::TargetSized)).then_some(native.as_str())
@@ -657,7 +665,7 @@ fn project_struct<'a>(
     gaps: &mut Vec<Gap>,
 ) -> Result<Owner, String> {
     let converter = converter.with_owner(id);
-    report_struct_field_gaps(doc, structure, path, gaps);
+    report_struct_field_gaps(doc, &converter, structure, path, gaps);
     let mut owner = Owner {
         generics: converter.generics(&structure.generics)?,
         ..Owner::default()
@@ -729,51 +737,15 @@ fn impl_parameters(
     generics: &[Generic],
     implementation: &Impl,
 ) -> Result<BTreeMap<String, String>, String> {
-    let RustType::ResolvedPath(target) = &implementation.for_ else {
-        return Err("inherent impl has a non-nominal receiver".into());
-    };
-    if target.id != id || implementation.is_negative || implementation.is_unsafe {
-        return Err("inherent impl is not owned by the projected struct".into());
-    }
-    let args: &[GenericArg] = match target.args.as_deref() {
-        None => &[],
-        Some(GenericArgs::AngleBracketed { args, constraints }) if constraints.is_empty() => args,
-        _ => return Err("unsupported inherent impl receiver arguments".into()),
-    };
-    let mut parameters = converter
-        .generics(&implementation.generics)
-        .map_err(|reason| format!("unsupported inherent impl constraints: {reason}"))?;
-    if args.len() != generics.len() || parameters.len() != generics.len() {
-        return Err("inherent impl does not cover every owner type argument".into());
-    }
-    let mut names = BTreeMap::new();
-    for (arg, owner) in args.iter().zip(generics) {
-        let GenericArg::Type(RustType::Generic(name)) = arg else {
-            return Err("specialized inherent impl is not represented".into());
-        };
-        if !parameters.iter().any(|param| param.name == *name)
-            || names.insert(name.clone(), owner.name.clone()).is_some()
-        {
-            return Err("inherent impl restricts owner type arguments".into());
-        }
-    }
-    for parameter in &mut parameters {
-        let owner_name = &names[&parameter.name];
-        let owner = generics
+    binders::interface_impl_renames(
+        id,
+        generics
             .iter()
-            .find(|generic| generic.name == *owner_name)
-            .expect("mapped owner generic");
-        for bound in &mut parameter.bounds {
-            rename_parameters(bound, &names);
-            if !owner.bounds.contains(bound) {
-                return Err(
-                    "conditional inherent impl adds bounds not present on the owner".into(),
-                );
-            }
-        }
-    }
-    names.retain(|source, target| source != target);
-    Ok(names)
+            .map(|owner| (owner.name.as_str(), owner.bounds.as_slice())),
+        implementation,
+        |generics| converter.interface_parameters(generics, false),
+        rename_parameters,
+    )
 }
 
 fn project_trait(
@@ -786,9 +758,6 @@ fn project_trait(
 ) -> Result<Owner, String> {
     if trait_.is_auto || trait_.is_unsafe {
         return Err("auto and unsafe traits have no interface representation".into());
-    }
-    if !trait_.bounds.is_empty() {
-        return Err("trait supertype bounds have no interface representation".into());
     }
     let converter = converter.with_owner(id);
     let mut owner = Owner {
@@ -808,6 +777,27 @@ fn project_trait(
         let Some(name) = valid_member_name(member, path, gaps) else {
             continue;
         };
+        if let Some(slot) = associated::slot(&member.inner) {
+            match slot {
+                Ok([]) => owner.associated.insert(name.to_owned()),
+                Ok(_) => {
+                    return Err(format!(
+                        "associated type `{name}` has unrepresentable bounds"
+                    ));
+                }
+                Err(SlotError::Generic) => {
+                    return Err(format!(
+                        "generic associated type `{name}` cannot be represented"
+                    ));
+                }
+                Err(SlotError::Default) => {
+                    return Err(format!(
+                        "associated type `{name}` has an unrepresentable default"
+                    ));
+                }
+            };
+            continue;
+        }
         match &member.inner {
             ItemEnum::Function(function) => {
                 if function.has_body {
@@ -819,23 +809,6 @@ fn project_trait(
                 }
                 insert_method(&mut methods, name, member, None);
             }
-            ItemEnum::AssocType {
-                generics,
-                bounds,
-                type_,
-                ..
-            } => {
-                if !generics.params.is_empty()
-                    || !generics.where_predicates.is_empty()
-                    || !bounds.is_empty()
-                    || type_.is_some()
-                {
-                    return Err(format!(
-                        "associated type {name} has parameters, bounds, or a default that the interface cannot represent"
-                    ));
-                }
-                owner.associated.insert(name.to_owned());
-            }
             _ => gap(
                 gaps,
                 &member_path(path, name),
@@ -843,8 +816,43 @@ fn project_trait(
             ),
         }
     }
+    if !trait_.bounds.is_empty() {
+        return Err("trait supertype bounds have no interface representation".into());
+    }
+    report_associated_equations(doc, trait_, path, gaps);
     owner.methods = project_methods(&converter, methods, &[], &owner, path, gaps);
     Ok(owner)
+}
+
+fn report_associated_equations(doc: &Crate, trait_: &Trait, path: &str, gaps: &mut Vec<Gap>) {
+    for id in &trait_.implementations {
+        let Some(ItemEnum::Impl(implementation)) = doc.index.get(id).map(|item| &item.inner) else {
+            continue;
+        };
+        let Some(equations) = TraitEquations::of(implementation) else {
+            continue;
+        };
+        let mut bindings = equations.bindings(&doc.index).peekable();
+        if bindings.peek().is_none() {
+            continue;
+        }
+        let owner = native_type_label(doc, equations.written_owner());
+        let condition = if equations.requires_native_selection() {
+            " (requires native selection)"
+        } else {
+            ""
+        };
+        for (name, ty) in bindings {
+            let rhs = native_type_label(doc, ty);
+            gap(
+                gaps,
+                &member_path(path, name),
+                format!(
+                    "associated type equation `{owner}::{name} = {rhs}`{condition} is not represented"
+                ),
+            );
+        }
+    }
 }
 
 fn member_item<'a>(doc: &'a Crate, id: &Id, path: &str, gaps: &mut Vec<Gap>) -> Option<&'a Item> {
@@ -927,21 +935,12 @@ fn project_methods<'a>(
         } else {
             converter
         };
-        match project_function(converter, item, true).and_then(|mut ir| {
-            if let Some(generic) = ir.generics.iter().find(|generic| {
-                owner
-                    .generics
-                    .iter()
-                    .any(|parent| parent.name == generic.name)
-            }) {
-                return Err(format!(
-                    "method generic {} collides with an owner generic",
-                    generic.name
-                ));
-            }
-            if let Some(origin) = origin.filter(|origin| !origin.renames.is_empty()) {
-                for_each_function_type_mut(&mut ir, |ty| rename_parameters(ty, &origin.renames));
-            }
+        let ItemEnum::Function(method) = &item.inner else {
+            unreachable!("method candidates are functions");
+        };
+        let renames = method_parameter_renames(&method.generics, owner, origin);
+        let converter = converter.with_generic_renames(&renames);
+        match project_function(&converter, item, true).and_then(|ir| {
             for_each_function_type(&ir, |ty| check_type(ty, &|_| true, &owner.associated))?;
             Ok(ir)
         }) {
@@ -958,6 +957,45 @@ fn project_methods<'a>(
         }
     }
     methods
+}
+
+fn method_parameter_renames(
+    generics: &rustdoc_types::Generics,
+    owner: &Owner,
+    origin: Option<&ImplOrigin<'_>>,
+) -> BTreeMap<String, String> {
+    let mut renames = origin.map_or_else(BTreeMap::new, |origin| origin.renames.clone());
+    let owner_names = owner
+        .generics
+        .iter()
+        .map(|parameter| parameter.name.as_str());
+    let has_collision = binders::type_parameters(generics)
+        .any(|local| owner_names.clone().any(|name| name == local.name));
+    let mut scope = has_collision.then(|| {
+        binders::BinderScope::new(
+            owner_names,
+            binders::type_parameters(generics).map(|local| local.name.to_owned()),
+        )
+    });
+    // These keys are local Rustdoc binder references, not projected names.
+    // A nominal path or primitive spelling never participates in this map.
+    for local in binders::type_parameters(generics) {
+        let replacement = scope.as_mut().and_then(|scope| {
+            scope.rename_if_conflicting(local.name, |suffix| {
+                if suffix == 0 {
+                    "U".to_owned()
+                } else {
+                    format!("U{suffix}")
+                }
+            })
+        });
+        if let Some(replacement) = replacement {
+            renames.insert(local.name.to_owned(), replacement);
+        } else {
+            renames.remove(local.name);
+        }
+    }
+    renames
 }
 
 fn rename_parameters(ty: &mut Type, mapping: &BTreeMap<String, String>) {
@@ -1198,8 +1236,8 @@ fn reserved_type_name(name: &str) -> bool {
 mod tests {
     use super::*;
     use rustdoc_types::{
-        Abi, Function as RustFunction, FunctionHeader, FunctionSignature, GenericParamDef,
-        GenericParamDefKind, Generics, Path, Target,
+        Abi, Function as RustFunction, FunctionHeader, FunctionSignature, GenericArg, GenericArgs,
+        GenericParamDef, GenericParamDefKind, Generics, Path, Target,
     };
 
     fn item(id: u32, name: &str, visibility: Visibility, inner: ItemEnum) -> Item {

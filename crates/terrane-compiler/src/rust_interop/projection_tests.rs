@@ -837,6 +837,38 @@ fn static_ref_aliases_admit_only_shared_text() {
     assert_eq!(projected.parameters[0].ty, ProjectedType::String);
     assert!(projected.parameters[0].borrowed);
     assert!(!projected.parameters[0].requires_static_text_literal());
+    assert_eq!(
+        projected.parameters[0].borrow_lifetime.as_deref(),
+        Some("'input")
+    );
+
+    function.sig.inputs[0].1 = Type::BorrowedRef {
+        lifetime: None,
+        is_mutable: false,
+        type_: Box::new(Type::Slice(Box::new(Type::Primitive("i64".to_owned())))),
+    };
+    let projected = project(&function, &index).unwrap();
+    let parameter = &projected.parameters[0];
+    assert!(parameter.borrowed && !parameter.mutable_borrow && !parameter.borrowed_str);
+    assert_eq!(parameter.borrow_lifetime.as_deref(), Some("'_"));
+    assert!(matches!(
+        &parameter.ty,
+        ProjectedType::Sequence { item, .. } if item.as_ref() == &ProjectedType::Int
+    ));
+
+    let slice = std::mem::replace(&mut function.sig.inputs[0].1, Type::Tuple(vec![]));
+    function.sig.inputs[0].1 = Type::Tuple(vec![slice]);
+    assert_eq!(
+        project(&function, &index).unwrap_err(),
+        "nested borrowed parameter cannot cross a projected boundary"
+    );
+
+    function.sig.inputs.clear();
+    function.sig.output = Some(reference("'static"));
+    assert_eq!(
+        project(&function, &index).unwrap_err(),
+        "borrowed result values require an invocation-scoped lender"
+    );
 }
 
 #[test]

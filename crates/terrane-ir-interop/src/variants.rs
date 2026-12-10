@@ -211,7 +211,9 @@ fn owned_scalar_at<'a>(
 ) -> Option<Scalar> {
     if crate::standard::is_string_conversion_argument(owner.clone()) {
         Some(Scalar::String)
-    } else if (crate::is_standard_vec(owner.clone()) || owner.eq(["std", "vec", "vec", "Vec"]))
+    } else if (crate::collections::Collection::from_path(owner.clone())
+        == Some(crate::collections::Collection::Vec)
+        || owner.eq(["std", "vec", "vec", "Vec"]))
         && matches!(arguments, Some(GenericArgs::AngleBracketed { args, .. })
             if matches!(args.as_slice(), [GenericArg::Type(Type::Primitive(name))]
                 if crate::VectorSurface::from_primitive(Some(name)) == crate::VectorSurface::Bytes))

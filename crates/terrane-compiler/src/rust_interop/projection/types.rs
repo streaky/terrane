@@ -1,15 +1,18 @@
 //! Projects Rust types and borrowed/invocation-scoped type shapes.
+use terrane_ir_interop::associated;
 use terrane_ir_interop::callback::OwningCarrier as NativeCarrier;
+use terrane_ir_interop::collections::{Collection, Payload, require_homogeneous_tuple};
+use terrane_ir_interop::loans::Reference;
 use terrane_ir_interop::scalar::Primitive;
 use terrane_ir_interop::standard::{ReturnContainer, StandardOwner, TypeArguments};
 
 use super::{
-    AssocItemConstraintKind, BTreeMap, BTreeSet, GenericArg, GenericArgs, GenericBound,
-    GenericParamDefKind, HashMap, Id, Item, ItemEnum, ItemSummary, OwningCarrier,
-    ProjectedAssociatedBinding, ProjectedType, RustdocPath, Term, Type, alias_type_substitutions,
-    instantiated_nominal_name, nominal_generics, project_interface, render_generic_bound,
-    render_resolved_path, render_rust_type, resolved_path_name, rust_lifetimes, rust_path_owner,
-    trait_bound_name, type_contains_lifetime_argument,
+    BTreeMap, BTreeSet, GenericArg, GenericArgs, GenericBound, GenericParamDefKind, HashMap, Id,
+    Item, ItemEnum, ItemSummary, OwningCarrier, ProjectedAssociatedBinding, ProjectedType,
+    RustdocPath, Type, alias_type_substitutions, instantiated_nominal_name, nominal_generics,
+    project_interface, render_generic_bound, render_resolved_path, render_rust_type,
+    resolved_path_name, rust_lifetimes, rust_path_owner, trait_bound_name,
+    type_contains_lifetime_argument,
 };
 
 pub(super) fn projectable_interface_bound<'a>(
@@ -72,17 +75,11 @@ pub(super) fn invocation_scoped_sequence_impl_trait_input(
     }) else {
         return Ok(None);
     };
-    let Some(GenericArgs::AngleBracketed { constraints, .. }) = trait_.args.as_deref() else {
-        return Ok(None);
-    };
-    let Some(item_type) = constraints.iter().find_map(|constraint| {
-        (constraint.name == "Item")
-            .then_some(&constraint.binding)
-            .and_then(|binding| match binding {
-                AssocItemConstraintKind::Equality(Term::Type(ty)) => Some(ty),
-                _ => None,
-            })
-    }) else {
+    let Some(item_type) = associated::constraints(trait_.args.as_deref())
+        .iter()
+        .filter(|constraint| constraint.name == "Item")
+        .find_map(associated::equality_type)
+    else {
         return Ok(None);
     };
     if !type_contains_lifetime_argument(item_type) {
@@ -170,12 +167,9 @@ pub(super) fn project_borrowed_graph_type(
     if let Some(sum) = optional_slice_sum(ty, index, paths, generics) {
         return Ok(sum);
     }
-    if let Type::BorrowedRef {
-        type_,
-        lifetime,
-        is_mutable: false,
-    } = ty
-        && let Type::Slice(element) = type_.as_ref()
+    let reference = Reference::direct(ty);
+    if let Some(reference) = reference
+        && let Some(element) = reference.shared_slice()
         && let Ok(item @ ProjectedType::Foreign { .. }) =
             project_type(element, index, paths, generics)
         && let ProjectedType::Foreign {
@@ -197,8 +191,9 @@ pub(super) fn project_borrowed_graph_type(
         let base_rust_path = format!("[{rust_path}]");
         let rust_type = format!(
             "&{}{base_rust_path}",
-            lifetime
-                .as_ref()
+            reference
+                .loan
+                .lifetime
                 .map_or_else(String::new, |name| format!("{name} ")),
         );
         return Ok(ProjectedType::InvocationScoped {
@@ -219,19 +214,16 @@ pub(super) fn project_borrowed_graph_type(
     if projected.needs_borrowed_leaf_conversion() {
         return Ok(projected);
     }
-    let rust_type = if let Type::BorrowedRef {
-        type_,
-        lifetime,
-        is_mutable,
-    } = ty
-        && matches!(type_.as_ref(), Type::QualifiedPath { .. })
+    let rust_type = if let Some(reference) = reference
+        && matches!(reference.target, Type::QualifiedPath { .. })
     {
         format!(
             "&{}{}{}",
-            lifetime
-                .as_ref()
-                .map_or(String::new(), |lifetime| format!("{lifetime} ")),
-            if *is_mutable { "mut " } else { "" },
+            reference
+                .loan
+                .lifetime
+                .map_or_else(String::new, |lifetime| format!("{lifetime} ")),
+            if reference.loan.mutable { "mut " } else { "" },
             projected.rust_type()
         )
     } else {
@@ -617,18 +609,7 @@ fn concrete_associated_type(
         {
             continue;
         }
-        for associated in &implementation.items {
-            let Some(Item {
-                name: Some(candidate),
-                inner:
-                    ItemEnum::AssocType {
-                        type_: Some(value), ..
-                    },
-                ..
-            }) = index.get(associated)
-            else {
-                continue;
-            };
+        for (candidate, value) in associated::bindings(&implementation.items, index) {
             if candidate != name {
                 continue;
             }
@@ -845,44 +826,29 @@ fn project_type_with_context(
                 .iter()
                 .map(|item| project_type_with_context(item, index, paths, generics, active))
                 .collect::<Result<Vec<_>, _>>()?;
-            if items.windows(2).any(|pair| pair[0] != pair[1]) {
-                return Err("heterogeneous tuple has no Terrane tuple representation".to_owned());
-            }
+            require_homogeneous_tuple(items.iter())?;
             Ok(ProjectedType::Tuple(items))
         }
         Type::FunctionPointer(function) if !function.generic_params.is_empty() => {
             Err("higher-ranked function type is not projectable".to_owned())
         }
         Type::ResolvedPath(path) => project_resolved_type(ty, path, index, paths, generics, active),
-        Type::QualifiedPath {
-            name,
-            args,
-            self_type,
-            ..
-        } if args.is_none()
-            && !active.retain_template
-            && matches!(self_type.as_ref(), Type::Generic(self_) if self_ == "Self") =>
-        {
-            generics
-                .get(&format!("Self::{name}"))
-                .cloned()
-                .ok_or_else(|| format!("unresolved associated type `Self::{name}`"))
+        Type::QualifiedPath { .. } => {
+            let reference = associated::Reference::of(ty).expect("associated reference");
+            if reference.has_arguments {
+                return Err("type has no stable Rust path".to_owned());
+            }
+            let associated::Reference {
+                name, base, trait_, ..
+            } = reference;
+            if !active.retain_template && matches!(base, Type::Generic(owner) if owner == "Self") {
+                return generics
+                    .get(&format!("Self::{name}"))
+                    .cloned()
+                    .ok_or_else(|| format!("unresolved associated type `Self::{name}`"));
+            }
+            project_associated_owner(base, name, trait_, index, paths, generics, active)
         }
-        Type::QualifiedPath {
-            name,
-            args: None,
-            self_type,
-            trait_,
-            ..
-        } => project_associated_owner(
-            self_type,
-            name,
-            trait_.as_ref(),
-            index,
-            paths,
-            generics,
-            active,
-        ),
         Type::ImplTrait(bounds) => Ok(ProjectedType::Opaque {
             anonymous_chain: bounds.iter().any(|bound| {
                 trait_bound_name(bound).is_some_and(|(path, _)| {
@@ -909,28 +875,12 @@ pub(super) fn project_associated_binding(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<Option<ProjectedAssociatedBinding>, String> {
-    let Some(GenericArgs::AngleBracketed { constraints, .. }) = trait_.args.as_deref() else {
-        return Ok(None);
-    };
-    let mut bindings = constraints.iter().map(|constraint| {
-        if constraint.args.is_some() {
-            return Err("generic associated type bindings are not supported".to_owned());
-        }
-        match &constraint.binding {
-            AssocItemConstraintKind::Equality(Term::Type(ty)) => {
-                project_type(ty, index, paths, generics).map(|ty| ProjectedAssociatedBinding {
-                    name: constraint.name.clone(),
-                    ty: Box::new(ty),
-                })
-            }
-            _ => Err("associated types require an exact type binding".to_owned()),
-        }
-    });
-    let binding = bindings.next().transpose()?;
-    if bindings.next().is_some() {
-        return Err("more than one associated binding is not supported".to_owned());
-    }
-    Ok(binding)
+    associated::single_type_equality(trait_, |name, ty| {
+        project_type(ty, index, paths, generics).map(|ty| ProjectedAssociatedBinding {
+            name: name.to_owned(),
+            ty: Box::new(ty),
+        })
+    })
 }
 
 pub(super) fn project_dyn_interface(
@@ -1321,69 +1271,49 @@ fn project_resolved_type(
             }
         }
     }
-    if terrane_ir_interop::is_standard_vec(resolved.split("::")) {
-        let item = arguments
-            .first()
-            .ok_or_else(|| "Vec has no item type".to_owned())?;
-        let item = project_type_with_context(item, index, paths, generics, active)?;
-        let primitive = match &item {
-            ProjectedType::RustInt(name) => Some(name.as_str()),
-            _ => None,
+    if let Some(collection) = Collection::from_path(resolved.split("::")) {
+        return match collection.value_payload(&arguments)? {
+            Payload::List(item) => {
+                let item = project_type_with_context(item, index, paths, generics, active)?;
+                let primitive = match &item {
+                    ProjectedType::RustInt(name) => Some(name.as_str()),
+                    _ => None,
+                };
+                if terrane_ir_interop::VectorSurface::from_primitive(primitive)
+                    == terrane_ir_interop::VectorSurface::Bytes
+                {
+                    return Ok(ProjectedType::Bytes);
+                }
+                let rust_path = render_collection_path(path, index, paths, generics, &[&item])?;
+                Ok(ProjectedType::Sequence {
+                    rust_path,
+                    item: Box::new(item),
+                })
+            }
+            Payload::Map(key, value, order) => {
+                let key = project_type_with_context(key, index, paths, generics, active)?;
+                let value = project_type_with_context(value, index, paths, generics, active)?;
+                let rust_path =
+                    render_collection_path(path, index, paths, generics, &[&key, &value])?;
+                collection.require_scalar_key_or_item(key.is_terrane_scalar())?;
+                Ok(ProjectedType::Mapping {
+                    rust_path,
+                    key: Box::new(key),
+                    value: Box::new(value),
+                    ordered: order.is_ordered(),
+                })
+            }
+            Payload::Set(item, order) => {
+                let item = project_type_with_context(item, index, paths, generics, active)?;
+                let rust_path = render_collection_path(path, index, paths, generics, &[&item])?;
+                collection.require_scalar_key_or_item(item.is_terrane_scalar())?;
+                Ok(ProjectedType::Set {
+                    rust_path,
+                    item: Box::new(item),
+                    ordered: order.is_ordered(),
+                })
+            }
         };
-        if terrane_ir_interop::VectorSurface::from_primitive(primitive)
-            == terrane_ir_interop::VectorSurface::Bytes
-        {
-            return Ok(ProjectedType::Bytes);
-        }
-        let rust_path = render_collection_path(path, index, paths, generics, &[&item])?;
-        return Ok(ProjectedType::Sequence {
-            rust_path,
-            item: Box::new(item),
-        });
-    }
-    if matches!(
-        resolved.as_str(),
-        "std::collections::HashMap"
-            | "std::collections::hash::map::HashMap"
-            | "alloc::collections::BTreeMap"
-            | "alloc::collections::btree::map::BTreeMap"
-    ) {
-        let [key, value] = arguments.as_slice() else {
-            return Err("map type does not have exactly two type arguments".to_owned());
-        };
-        let key = project_type_with_context(key, index, paths, generics, active)?;
-        let value = project_type_with_context(value, index, paths, generics, active)?;
-        let rust_path = render_collection_path(path, index, paths, generics, &[&key, &value])?;
-        if !key.is_terrane_scalar() {
-            return Err("map key is not a Terrane scalar".to_owned());
-        }
-        return Ok(ProjectedType::Mapping {
-            rust_path,
-            key: Box::new(key),
-            value: Box::new(value),
-            ordered: resolved.contains("BTree"),
-        });
-    }
-    if matches!(
-        resolved.as_str(),
-        "std::collections::HashSet"
-            | "std::collections::hash::set::HashSet"
-            | "alloc::collections::BTreeSet"
-            | "alloc::collections::btree::set::BTreeSet"
-    ) {
-        let item = arguments
-            .first()
-            .ok_or_else(|| "set has no item type".to_owned())?;
-        let item = project_type_with_context(item, index, paths, generics, active)?;
-        let rust_path = render_collection_path(path, index, paths, generics, &[&item])?;
-        if !item.is_terrane_scalar() {
-            return Err("set item is not a Terrane scalar".to_owned());
-        }
-        return Ok(ProjectedType::Set {
-            rust_path,
-            item: Box::new(item),
-            ordered: resolved.contains("BTree"),
-        });
     }
     let rust_path = render_resolved_path(path, index, paths, generics)?;
     let projected_arguments = arguments
@@ -1519,29 +1449,6 @@ pub(super) fn projected_error_name(
         Some(error)
     } else {
         Some(format!("{owner}::Error"))
-    }
-}
-
-pub(super) fn type_contains_borrowed_ref(ty: &Type) -> bool {
-    match ty {
-        Type::BorrowedRef { .. } => true,
-        Type::ResolvedPath(_) => type_arguments(ty)
-            .into_iter()
-            .any(type_contains_borrowed_ref),
-        Type::Tuple(items) => items.iter().any(type_contains_borrowed_ref),
-        Type::Slice(item)
-        | Type::Array { type_: item, .. }
-        | Type::Pat { type_: item, .. }
-        | Type::RawPointer { type_: item, .. } => type_contains_borrowed_ref(item),
-        // Borrowed values inside callable signatures are governed by the
-        // callable boundary rather than escaping through the outer parameter.
-        Type::FunctionPointer(_)
-        | Type::DynTrait(_)
-        | Type::Generic(_)
-        | Type::Primitive(_)
-        | Type::ImplTrait(_)
-        | Type::Infer => false,
-        Type::QualifiedPath { self_type, .. } => type_contains_borrowed_ref(self_type),
     }
 }
 

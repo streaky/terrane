@@ -1,4 +1,7 @@
+use terrane_ir_interop::binders::{self, TypeParameter, type_mentions_generic};
 use terrane_ir_interop::callback::{self, Invocation};
+use terrane_ir_interop::futures::{FutureBound, future_bound};
+use terrane_ir_interop::loans::contains_reference;
 
 use super::{
     AssocItemConstraintKind, BTreeMap, BTreeSet, Function, GenericArg, GenericArgs, GenericBound,
@@ -6,7 +9,7 @@ use super::{
     ItemSummary, ProjectedDestinationParameter, ProjectedDestinationResult, ProjectedType,
     RustdocPath, Term, Type, WherePredicate, immediate_generic_input,
     project_invocation_scoped_type, project_type, projectable_interface_bound,
-    render_resolved_path, render_rust_type, resolved_path_name, type_arguments,
+    render_resolved_path, render_rust_type, resolved_path_name,
 };
 fn native_invocation_mode(
     path: &RustdocPath,
@@ -68,30 +71,20 @@ pub(super) fn future_output_from_generics(
     };
     let bounds = generic_bounds_from_generics(parameter, declaration_generics);
     for bound in bounds {
-        let Some((trait_, generic_params)) = trait_bound_name(&bound) else {
-            continue;
-        };
-        if resolved_path_name(trait_, paths) != "core::future::future::Future" {
-            continue;
-        }
-        if !generic_params.is_empty() {
-            return Err("higher-ranked callback future is not projectable".to_owned());
-        }
-        let Some(GenericArgs::AngleBracketed { constraints, .. }) = trait_.args.as_deref() else {
-            return Err("callback future has no concrete Output type".to_owned());
-        };
-        let output = constraints.iter().find_map(|constraint| {
-            if constraint.name != "Output" {
-                return None;
+        match future_bound(&bound, paths) {
+            None => {}
+            Some(FutureBound::HigherRanked) => {
+                return Err("higher-ranked callback future is not projectable".to_owned());
             }
-            let AssocItemConstraintKind::Equality(Term::Type(output)) = &constraint.binding else {
-                return None;
-            };
-            Some(output)
-        });
-        return output
-            .map(|output| project_invocation_scoped_type(output, index, paths, generics))
-            .transpose();
+            Some(FutureBound::MissingArguments) => {
+                return Err("callback future has no concrete Output type".to_owned());
+            }
+            Some(FutureBound::Output(output)) => {
+                return output
+                    .map(|output| project_invocation_scoped_type(output, index, paths, generics))
+                    .transpose();
+            }
+        }
     }
     Ok(None)
 }
@@ -123,7 +116,7 @@ fn validate_owning_result(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
 ) -> Result<(), String> {
-    if super::types::type_contains_borrowed_ref(ty) || type_contains_lifetime_argument(ty) {
+    if contains_reference(ty) || type_contains_lifetime_argument(ty) {
         return Err("owning callbacks require owned results; borrowed results need an invocation-bound result adapter".to_owned());
     }
     match ty {
@@ -281,15 +274,7 @@ pub(super) fn project_callback_bounds(
     Ok(Some(callback))
 }
 pub(super) fn resolved_path_type_arguments(path: &RustdocPath) -> Vec<&Type> {
-    let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() else {
-        return Vec::new();
-    };
-    args.iter()
-        .filter_map(|argument| match argument {
-            GenericArg::Type(ty) => Some(ty),
-            _ => None,
-        })
-        .collect()
+    binders::path_type_arguments(path).collect()
 }
 fn merge_destination_selected_callable_candidates(
     candidates: &[CallableAdapterCandidate],
@@ -397,24 +382,12 @@ fn apply_terminal_alias_defaults(
     else {
         return (known.clone(), BTreeMap::new());
     };
-    let arguments = resolved_path_type_arguments(path);
-    let parameters = alias.generics.params.iter().filter(|parameter| {
-        matches!(
-            parameter.kind,
-            GenericParamDefKind::Type {
-                is_synthetic: false,
-                ..
-            }
-        )
-    });
+    let parameters =
+        binders::type_parameters(&alias.generics).filter(|parameter| !parameter.is_synthetic);
     let mut selected = known.clone();
     let mut defaults = BTreeMap::new();
-    for (parameter, argument) in parameters.zip(arguments) {
-        let GenericParamDefKind::Type {
-            default: Some(default),
-            ..
-        } = &parameter.kind
-        else {
+    for (parameter, argument) in parameters.zip(binders::path_type_arguments(path)) {
+        let Some(default) = parameter.default else {
             continue;
         };
         let Type::Generic(argument_name) = argument else {
@@ -542,60 +515,6 @@ pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> b
         })
     })
 }
-pub(super) fn type_mentions_generic(ty: &Type, generic: &str) -> bool {
-    match ty {
-        Type::Generic(name) => name == generic,
-        Type::ResolvedPath(path) => path
-            .args
-            .as_deref()
-            .is_some_and(|arguments| generic_args_mention(arguments, generic)),
-        Type::BorrowedRef { type_, .. }
-        | Type::RawPointer { type_, .. }
-        | Type::Slice(type_)
-        | Type::Array { type_, .. }
-        | Type::Pat { type_, .. } => type_mentions_generic(type_, generic),
-        Type::Tuple(types) => types
-            .iter()
-            .any(|item| type_mentions_generic(item, generic)),
-        _ => false,
-    }
-}
-fn generic_args_mention(arguments: &GenericArgs, generic: &str) -> bool {
-    match arguments {
-        GenericArgs::AngleBracketed { args, constraints } => {
-            args.iter().any(|argument| {
-                matches!(argument, GenericArg::Type(ty) if type_mentions_generic(ty, generic))
-            }) || constraints.iter().any(|constraint| match &constraint.binding {
-                AssocItemConstraintKind::Equality(Term::Type(ty)) => {
-                    type_mentions_generic(ty, generic)
-                }
-                AssocItemConstraintKind::Constraint(bounds) => bounds
-                    .iter()
-                    .any(|bound| generic_bound_mentions(bound, generic)),
-                AssocItemConstraintKind::Equality(Term::Constant(_)) => false,
-            })
-        }
-        GenericArgs::Parenthesized { inputs, output } => {
-            inputs
-                .iter()
-                .any(|input| type_mentions_generic(input, generic))
-                || output
-                    .as_ref()
-                    .is_some_and(|output| type_mentions_generic(output, generic))
-        }
-        GenericArgs::ReturnTypeNotation => false,
-    }
-}
-fn generic_bound_mentions(bound: &GenericBound, generic: &str) -> bool {
-    matches!(
-        bound,
-        GenericBound::TraitBound { trait_, .. }
-            if trait_
-                .args
-                .as_deref()
-                .is_some_and(|arguments| generic_args_mention(arguments, generic))
-    )
-}
 pub(super) fn render_generic_bounds(
     parameter: &GenericParamDef,
     function: &Function,
@@ -621,7 +540,19 @@ pub(super) fn render_generic_bounds_from_generics(
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<Vec<String>, String> {
     let mut rendered = Vec::new();
-    if let GenericParamDefKind::Type { bounds, .. } = &parameter.kind {
+    let inline = TypeParameter::from_parameter(parameter).map_or(&[][..], |ty| ty.bounds);
+    for (local, bounds) in binders::parameter_bounds(&parameter.name, inline, declaration) {
+        let extended;
+        let outer_generic_params = if local.is_empty() {
+            outer_generic_params
+        } else {
+            extended = outer_generic_params
+                .iter()
+                .chain(local)
+                .cloned()
+                .collect::<Vec<_>>();
+            &extended
+        };
         for bound in bounds {
             rendered.push(render_generic_bound(
                 bound,
@@ -630,32 +561,6 @@ pub(super) fn render_generic_bounds_from_generics(
                 paths,
                 generics,
             )?);
-        }
-    }
-    for predicate in &declaration.where_predicates {
-        let WherePredicate::BoundPredicate {
-            type_: Type::Generic(name),
-            bounds,
-            generic_params,
-        } = predicate
-        else {
-            continue;
-        };
-        if name == &parameter.name {
-            let outer_generic_params = outer_generic_params
-                .iter()
-                .chain(generic_params)
-                .cloned()
-                .collect::<Vec<_>>();
-            for bound in bounds {
-                rendered.push(render_generic_bound(
-                    bound,
-                    &outer_generic_params,
-                    index,
-                    paths,
-                    generics,
-                )?);
-            }
         }
     }
     rendered.sort();
@@ -1074,25 +979,13 @@ pub(super) fn generic_bounds_from_generics(
     parameter: &GenericParamDef,
     generics: &Generics,
 ) -> Vec<GenericBound> {
-    let mut bounds = match &parameter.kind {
-        GenericParamDefKind::Type { bounds, .. } => bounds.clone(),
-        _ => Vec::new(),
-    };
-    for predicate in &generics.where_predicates {
-        let WherePredicate::BoundPredicate {
-            type_: Type::Generic(name),
-            bounds: predicate_bounds,
-            generic_params,
-        } = predicate
-        else {
-            continue;
-        };
-        if name == &parameter.name {
-            if !generic_params.is_empty() {
-                bounds.push(GenericBound::Outlives("__higher_ranked__".to_owned()));
-            }
-            bounds.extend(predicate_bounds.iter().cloned());
+    let inline = TypeParameter::from_parameter(parameter).map_or(&[][..], |ty| ty.bounds);
+    let mut bounds = Vec::new();
+    for (local, selected) in binders::parameter_bounds(&parameter.name, inline, generics) {
+        if !local.is_empty() {
+            bounds.push(GenericBound::Outlives("__higher_ranked__".to_owned()));
         }
+        bounds.extend_from_slice(selected);
     }
     bounds
 }
@@ -1102,89 +995,6 @@ pub(super) fn generic_bounds(
     function: &Function,
 ) -> Vec<GenericBound> {
     generic_bounds_from_generics(parameter, &function.generics)
-}
-
-pub(super) fn concrete_into_future_output(
-    ty: &Type,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    outer_generics: &BTreeMap<String, ProjectedType>,
-) -> Option<(Type, BTreeMap<String, ProjectedType>)> {
-    let Type::ResolvedPath(path) = ty else {
-        return None;
-    };
-    let Item {
-        inner: ItemEnum::Struct(structure),
-        ..
-    } = index.get(&path.id)?
-    else {
-        return None;
-    };
-    let mut concrete_generics = outer_generics.clone();
-    for (parameter, argument) in structure
-        .generics
-        .params
-        .iter()
-        .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-        .zip(type_arguments(ty))
-    {
-        let projected = match argument {
-            Type::Generic(name) => outer_generics
-                .get(name)
-                .cloned()
-                .unwrap_or_else(|| ProjectedType::Generic(name.clone())),
-            _ => project_type(argument, index, paths, outer_generics).ok()?,
-        };
-        concrete_generics.insert(parameter.name.clone(), projected);
-    }
-    for implementation_id in &structure.impls {
-        let Some(Item {
-            inner: ItemEnum::Impl(implementation),
-            ..
-        }) = index.get(implementation_id)
-        else {
-            continue;
-        };
-        // Rustdoc lists blanket IntoFuture candidates even when their predicate
-        // is not established. Read the concrete implementation's Output instead.
-        if implementation.blanket_impl.is_some() || implementation.is_negative {
-            continue;
-        }
-        let trait_path = implementation
-            .trait_
-            .as_ref()
-            .and_then(|trait_| paths.get(&trait_.id))
-            .map(|summary| summary.path.join("::"));
-        if !matches!(
-            trait_path.as_deref(),
-            Some(
-                "core::future::into_future::IntoFuture"
-                    | "core::future::future::Future"
-                    | "core::future::Future"
-                    | "std::future::Future"
-            )
-        ) {
-            continue;
-        }
-        for item_id in &implementation.items {
-            let Some(Item {
-                name: Some(name),
-                inner:
-                    ItemEnum::AssocType {
-                        type_: Some(output),
-                        ..
-                    },
-                ..
-            }) = index.get(item_id)
-            else {
-                continue;
-            };
-            if name == "Output" {
-                return Some((output.clone(), concrete_generics));
-            }
-        }
-    }
-    None
 }
 
 pub(super) fn future_output(
@@ -1310,49 +1120,32 @@ pub(super) fn generic_monomorphisations(
         {
             continue;
         }
-        let mentioned_inputs = function
-            .sig
-            .inputs
-            .iter()
-            .filter(|(_, ty)| type_mentions_generic(ty, &parameter.name))
-            .collect::<Vec<_>>();
-        if mentioned_inputs.is_empty() {
-            let output_selected = function
+        let is_destination = TypeParameter::from_parameter(parameter)
+            .is_some_and(|ty| !ty.is_synthetic)
+            && function
                 .sig
                 .output
                 .as_ref()
-                .is_some_and(|output| type_mentions_generic(output, &parameter.name));
-            result.insert(
-                parameter.name.clone(),
-                ProjectedType::Generic(parameter.name.clone()),
-            );
-            if output_selected
-                && matches!(
-                    parameter.kind,
-                    GenericParamDefKind::Type {
-                        is_synthetic: false,
-                        ..
-                    }
-                )
-            {
-                let rust_bounds =
-                    render_generic_bounds(parameter, function, index, paths, &result)?;
-                destination_bound_roots
-                    .extend(rust_bounds.iter().flat_map(|bound| rust_bound_roots(bound)));
-                destination_parameters.push(ProjectedDestinationParameter {
-                    name: parameter.name.clone(),
-                    rust_bounds,
-                });
-            }
-            continue;
-        }
-        // Preserve the actual native argument ABI until the call site. A
-        // projectable trait does not make its native implementors source objects;
-        // source-interface adapter evidence is retained separately on parameters.
+                .is_some_and(|output| type_mentions_generic(output, &parameter.name))
+            && !function
+                .sig
+                .inputs
+                .iter()
+                .any(|(_, ty)| type_mentions_generic(ty, &parameter.name));
+        // Keep the input's native ABI distinct from its adapter contract.
         result.insert(
             parameter.name.clone(),
             ProjectedType::Generic(parameter.name.clone()),
         );
+        if is_destination {
+            let rust_bounds = render_generic_bounds(parameter, function, index, paths, &result)?;
+            destination_bound_roots
+                .extend(rust_bounds.iter().flat_map(|bound| rust_bound_roots(bound)));
+            destination_parameters.push(ProjectedDestinationParameter {
+                name: parameter.name.clone(),
+                rust_bounds,
+            });
+        }
     }
     // Resolve callable parameters before unrelated generic parameters. A callback whose
     // signature mentions an open `T` must decline; it must not inherit a guessed closed

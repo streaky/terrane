@@ -4,5 +4,8 @@
   ],
   "contract": "A map selected with int64 keys and values crosses as std::collections::BTreeMap<i64, i64>; numeric keys are preserved and are not stringified.",
   "model": "unrepresented",
+  "omissions": {
+    "sample_numeric_rows": "ordered BTreeMap from i64 to i64"
+  },
   "gap": "The artifact lacks a map node that independently records structural key/value types and the native map family."
 }

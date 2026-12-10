@@ -1,5 +1,6 @@
 use super::functions::project_function_inner;
 use super::*;
+use terrane_ir_interop::binders::{self, TypeParameter};
 use terrane_ir_interop::fields::{
     FieldInteger, require_complete_struct_fields, struct_field_slots,
 };
@@ -374,32 +375,26 @@ pub(super) fn default_generic_instantiation(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
 ) -> Result<BTreeMap<String, ProjectedType>, String> {
-    let mut substitutions = BTreeMap::new();
-    for parameter in &structure.generics.params {
-        match &parameter.kind {
-            GenericParamDefKind::Type {
-                default: Some(default),
-                ..
-            } => {
-                let projected = project_type(default, index, paths, &substitutions)?;
-                substitutions.insert(parameter.name.clone(), projected);
-            }
-            GenericParamDefKind::Type { default: None, .. } => {
-                return Err(format!(
-                    "generic type parameter `{}` has no default instantiation",
-                    parameter.name
-                ));
-            }
-            GenericParamDefKind::Lifetime { .. } => {}
-            GenericParamDefKind::Const { .. } => {
-                return Err(format!(
-                    "const parameter `{}` has no projected value identity",
-                    parameter.name
-                ));
-            }
+    let slots = structure.generics.params.iter().filter_map(|parameter| {
+        if let Some(parameter) = TypeParameter::from_parameter(parameter) {
+            Some(Ok((parameter.name, parameter.default)))
+        } else if matches!(parameter.kind, GenericParamDefKind::Const { .. }) {
+            Some(Err(format!(
+                "const parameter `{}` has no projected value identity",
+                parameter.name
+            )))
+        } else {
+            None
         }
-    }
-    Ok(substitutions)
+    });
+    binders::bind_application(slots, [], |name, default, substitutions| {
+        let Some(default) = default else {
+            return Err(format!(
+                "generic type parameter `{name}` has no default instantiation"
+            ));
+        };
+        project_type(default, index, paths, substitutions)
+    })
 }
 
 pub(super) fn extern_rust_path(dependency: &RustDependency, path: &str) -> String {

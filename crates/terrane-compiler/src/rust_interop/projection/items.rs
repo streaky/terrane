@@ -6,6 +6,8 @@ use rustdoc_types::{
     Crate as RustdocCrate, GenericParamDefKind, Generics, Id, Item, ItemEnum, ItemSummary, Type,
     Visibility,
 };
+use terrane_ir_interop::associated::TraitEquations;
+use terrane_ir_interop::binders::TypeParameter;
 use terrane_ir_interop::variants::{self, Layout};
 
 use super::types::project_type_template;
@@ -37,20 +39,16 @@ pub(super) fn projected_nominal_generic_parameters(
     generics
         .params
         .iter()
-        .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-        .map(|parameter| {
+        .filter_map(|parameter| Some((parameter, TypeParameter::from_parameter(parameter)?)))
+        .map(|(parameter, ty)| {
             let rust_bounds = callable::generic_bounds_from_generics(parameter, generics)
                 .iter()
                 .map(|bound| render_generic_bound(bound, &[], index, paths, substitutions))
                 .collect::<Result<Vec<_>, _>>()?;
-            let default = match &parameter.kind {
-                GenericParamDefKind::Type {
-                    default: Some(default),
-                    ..
-                } => Some(project_type(default, index, paths, substitutions)?),
-                GenericParamDefKind::Type { default: None, .. } => None,
-                _ => unreachable!("only type generic parameters are retained"),
-            };
+            let default = ty
+                .default
+                .map(|default| project_type(default, index, paths, substitutions))
+                .transpose()?;
             Ok(ProjectedGenericParameter {
                 name: parameter.name.clone(),
                 input_selected: true,
@@ -243,12 +241,14 @@ fn project_associated_implementations(
         let ItemEnum::Impl(implementation) = &item.inner else {
             continue;
         };
-        if implementation.is_negative || implementation.is_synthetic {
-            continue;
-        }
-        let Some(trait_) = &implementation.trait_ else {
+        let Some(equations) = TraitEquations::of(implementation) else {
             continue;
         };
+        let mut bindings = equations.bindings(index).peekable();
+        if bindings.peek().is_none() {
+            continue;
+        }
+        let trait_ = equations.trait_;
         let mut generics = BTreeMap::new();
         for parameter in &implementation.generics.params {
             if matches!(parameter.kind, GenericParamDefKind::Type { .. }) {
@@ -279,36 +279,17 @@ fn project_associated_implementations(
         else {
             continue;
         };
-        for associated_id in &implementation.items {
-            let Some(Item {
-                name: Some(member),
-                inner:
-                    ItemEnum::AssocType {
-                        type_: Some(ty), ..
-                    },
-                ..
-            }) = index.get(associated_id)
-            else {
-                continue;
-            };
+        let requires_native_selection = equations.requires_native_selection();
+        for (member, ty) in bindings {
             if let Ok(ty) = project_type_template(ty, index, paths, &generics) {
                 recipes.push(ProjectedAssociatedImplementation {
                     owner_rust_path: owner_rust_path.clone(),
                     owner_pattern: owner_pattern.clone(),
                     trait_rust_path: trait_path.clone(),
                     trait_arguments: trait_arguments.clone(),
-                    member: member.clone(),
+                    member: member.to_owned(),
                     ty,
-                    requires_native_selection: !implementation.generics.where_predicates.is_empty()
-                        || implementation
-                            .generics
-                            .params
-                            .iter()
-                            .any(|parameter| match &parameter.kind {
-                                GenericParamDefKind::Type { bounds, .. } => !bounds.is_empty(),
-                                GenericParamDefKind::Lifetime { outlives } => !outlives.is_empty(),
-                                GenericParamDefKind::Const { .. } => true,
-                            }),
+                    requires_native_selection,
                 });
             }
         }

@@ -7,6 +7,7 @@ use rustdoc_types::{
     Function, GenericParamDef, GenericParamDefKind, Id, Impl, Item, ItemEnum, ItemSummary, Type,
     Visibility, WherePredicate,
 };
+use terrane_ir_interop::associated;
 
 use super::borrowed_graph::{iterator_collect, iterator_find_map, iterator_fold};
 use super::{
@@ -139,51 +140,35 @@ fn disambiguate_static_method_owner_generics(
     paths: &HashMap<Id, ItemSummary>,
 ) -> BTreeMap<String, ProjectedType> {
     // Keep owner and method binders distinct before name-keyed signature projection.
+    use terrane_ir_interop::binders::{BinderScope, type_parameters};
+
     let method_names = function
         .generics
         .params
         .iter()
-        .map(|parameter| parameter.name.as_str())
-        .collect::<BTreeSet<_>>();
-    let mut used_names = method_names
+        .map(|parameter| parameter.name.as_str());
+    let impl_names = implementation
+        .generics
+        .params
         .iter()
-        .map(|name| (*name).to_owned())
-        .collect::<BTreeSet<_>>();
-    used_names.extend(
-        implementation
-            .generics
-            .params
-            .iter()
-            .map(|parameter| parameter.name.clone()),
-    );
-    used_names.extend(generics.values().filter_map(|generic| match generic {
+        .map(|parameter| parameter.name.clone());
+    let selected_names = generics.values().filter_map(|generic| match generic {
         ProjectedType::Generic(name) => Some(name.clone()),
         _ => None,
-    }));
-    for parameter in &implementation.generics.params {
-        let GenericParamDefKind::Type {
-            is_synthetic: false,
-            ..
-        } = &parameter.kind
-        else {
+    });
+    let mut scope = BinderScope::new(method_names, impl_names.chain(selected_names));
+    for parameter in type_parameters(&implementation.generics).filter(|ty| !ty.is_synthetic) {
+        let Some(ProjectedType::Generic(owner_slot)) = generics.get(parameter.name) else {
             continue;
         };
-        let Some(ProjectedType::Generic(owner_slot)) = generics.get(&parameter.name) else {
+        let Some(renamed) = scope.rename_if_conflicting(owner_slot, |suffix| {
+            format!("__TerraneOwner_{owner_slot}__{suffix}")
+        }) else {
             continue;
         };
-        if !method_names.contains(owner_slot.as_str()) {
-            continue;
-        }
         let owner_slot = owner_slot.clone();
-        let mut suffix = 0;
-        let mut renamed = format!("__TerraneOwner_{owner_slot}__{suffix}");
-        while used_names.contains(&renamed) {
-            suffix += 1;
-            renamed = format!("__TerraneOwner_{owner_slot}__{suffix}");
-        }
-        used_names.insert(renamed.clone());
         generics.remove(&owner_slot);
-        generics.insert(parameter.name.clone(), ProjectedType::Generic(renamed));
+        generics.insert(parameter.name.to_owned(), ProjectedType::Generic(renamed));
     }
     if let Ok(owner) = project_type(&implementation.for_, index, paths, &generics) {
         generics.insert("Self".to_owned(), owner);
@@ -956,18 +941,7 @@ pub(super) fn project_methods(
                 }
             }
         }
-        for item_id in &implementation.items {
-            let Some(Item {
-                name: Some(name),
-                inner:
-                    ItemEnum::AssocType {
-                        type_: Some(type_), ..
-                    },
-                ..
-            }) = index.get(item_id)
-            else {
-                continue;
-            };
+        for (name, type_) in associated::bindings(&implementation.items, index) {
             if let Ok(projected) = project_type(type_, index, paths, &implementation_generics) {
                 implementation_generics.insert(format!("Self::{name}"), projected);
             }
@@ -1715,16 +1689,9 @@ fn project_borrowed_iterator_terminals(
         if !whole_family {
             continue;
         }
-        let Some(item_type) = implementation.items.iter().find_map(|id| {
-            let item = index.get(id)?;
-            let ItemEnum::AssocType {
-                type_: Some(type_), ..
-            } = &item.inner
-            else {
-                return None;
-            };
-            (item.name.as_deref() == Some("Item")).then_some(type_)
-        }) else {
+        let Some((_, item_type)) =
+            associated::bindings(&implementation.items, index).find(|(name, _)| *name == "Item")
+        else {
             continue;
         };
         let implementation_generics =

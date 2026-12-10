@@ -1,3 +1,5 @@
+use terrane_ir_interop::binders::{self, TypeParameter};
+
 use super::{
     BTreeMap, DeclinedItem, GenericParamDefKind, HashMap, Id, Item, ItemEnum, ProjectedDependency,
     ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedTraitOperation, ProjectedType,
@@ -115,22 +117,28 @@ impl super::Projection {
                     {
                         return None;
                     }
-                    let mut substitutions = BTreeMap::new();
-                    let mut supplied = std::mem::take(arguments).into_iter();
-                    for (position, parameter) in alias.generic_parameters.iter().enumerate() {
-                        let argument = if let Some(argument) = supplied.next() {
-                            argument
-                        } else {
-                            let default = alias.generic_defaults.get(position)?.as_ref()?;
+                    let slots =
+                        alias
+                            .generic_parameters
+                            .iter()
+                            .enumerate()
+                            .map(|(position, name)| {
+                                Ok((name.as_str(), alias.generic_defaults.get(position)))
+                            });
+                    let substitutions = binders::bind_application(
+                        slots,
+                        std::mem::take(arguments),
+                        |_, default, previous| {
                             self.resolve_native_alias(
-                                default.clone(),
-                                &substitutions,
+                                default.and_then(Option::as_ref).ok_or(())?.clone(),
+                                previous,
                                 active,
                                 expanded,
-                            )?
-                        };
-                        substitutions.insert(parameter.clone(), argument);
-                    }
+                            )
+                            .ok_or(())
+                        },
+                    )
+                    .ok()?;
                     if let Some(key) = default_key {
                         active.remove(&key);
                     }
@@ -718,16 +726,12 @@ pub(super) fn implementation_owner_generics(
     if let Type::ResolvedPath(path) = &implementation.for_
         && let Some(declaration) = super::nominal_generics(index.get(&path.id))
     {
-        for (parameter, argument) in declaration
-            .params
-            .iter()
-            .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-            .zip(super::type_arguments(&implementation.for_))
+        let owner_slots = binders::type_parameters(declaration).map(|parameter| parameter.name);
+        for (binder, owner) in
+            binders::positional_binders(owner_slots, binders::path_type_arguments(path))
         {
-            if let Type::Generic(binder) = argument
-                && let Some(selected) = owner_generics.get(&parameter.name)
-            {
-                generics.insert(binder.clone(), selected.clone());
+            if let Some(selected) = owner_generics.get(owner) {
+                generics.insert(binder.to_owned(), selected.clone());
             }
         }
     }
@@ -749,19 +753,15 @@ fn alias_generics(
     let mut parameters = Vec::new();
     let mut defaults = Vec::new();
     for parameter in &alias.generics.params {
-        let GenericParamDefKind::Type { default, .. } = &parameter.kind else {
-            return None;
-        };
-        let projected_default = default
-            .as_ref()
+        let parameter = TypeParameter::from_parameter(parameter)?;
+        let projected_default = parameter
+            .default
             .map(|default| project_type(default, index, paths, &bindings))
             .transpose()
             .ok()?;
-        bindings.insert(
-            parameter.name.clone(),
-            ProjectedType::Generic(parameter.name.clone()),
-        );
-        parameters.push(parameter.name.clone());
+        let name = parameter.name.to_owned();
+        bindings.insert(name.clone(), ProjectedType::Generic(name.clone()));
+        parameters.push(name);
         defaults.push(projected_default);
     }
     Some(AliasGenerics {
