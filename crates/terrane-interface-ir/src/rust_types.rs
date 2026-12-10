@@ -4,6 +4,7 @@ use rustdoc_types::{
     self as rust, Abi, Attribute, GenericArg, GenericArgs, GenericBound, GenericParamDefKind,
     Generics, Id, ItemEnum, ItemKind, Path, TraitBoundModifier, Visibility, WherePredicate,
 };
+use terrane_ir_interop::callback::{self, Invocation, OwningCarrier};
 use terrane_ir_interop::scalar::Primitive;
 use terrane_ir_interop::standard::{ResultParts, StandardOwner, TypeArguments};
 
@@ -201,7 +202,10 @@ impl<'a> Converter<'a> {
                 GenericParamDefKind::Const { .. } => {
                     return Err(format!("unrepresentable const generic `{}`", param.name));
                 }
-                GenericParamDefKind::Type { .. } => {
+                GenericParamDefKind::Type { bounds, .. } => {
+                    if let Some(reason) = self.callback_bound_gap(bounds) {
+                        return Err(reason);
+                    }
                     return Err(format!(
                         "default or synthetic Rust generic `{}`",
                         param.name
@@ -242,6 +246,9 @@ impl<'a> Converter<'a> {
         bounds: &[GenericBound],
         scope: Option<&Generics>,
     ) -> Result<Vec<Type>, String> {
+        if let Some(reason) = self.callback_bound_gap(bounds) {
+            return Err(reason);
+        }
         let mut projected = Vec::new();
         for bound in bounds {
             let GenericBound::TraitBound {
@@ -265,6 +272,114 @@ impl<'a> Converter<'a> {
             }
         }
         Ok(projected)
+    }
+
+    fn call_trait(&self, path: &Path) -> Option<Invocation> {
+        let summary = self.native_summary(path)?;
+        if summary.kind != ItemKind::Trait {
+            return None;
+        }
+        Invocation::from_path(summary.path.iter().map(String::as_str))
+    }
+
+    fn callback_bound_gap(&self, bounds: &[GenericBound]) -> Option<String> {
+        let (_, _, invocation) = callback::first_bound(bounds, |path| self.call_trait(path))?;
+        Some(format!(
+            "Rust `{}` callback bound has no lossless interface representation",
+            invocation.trait_name()
+        ))
+    }
+
+    fn plain_alias_target(&self, path: &Path) -> Option<&'a rust::Type> {
+        let ItemEnum::TypeAlias(alias) = &self.document.index.get(&path.id)?.inner else {
+            return None;
+        };
+        (alias.generics.params.is_empty()
+            && alias.generics.where_predicates.is_empty()
+            && path_args(path.args.as_deref()).ok()?.is_empty())
+        .then_some(&alias.type_)
+    }
+
+    // Diagnose callback carriers behind transparent, non-generic aliases without
+    // promising general type alias projection or emitting a weaker signature.
+    fn owning_callback_gap<'r>(&'r self, mut path: &'r Path) -> Option<String> {
+        let mut aliases = BTreeSet::new();
+        let mut optional = false;
+        loop {
+            if let Some(alias) = self.plain_alias_target(path) {
+                let rust::Type::ResolvedPath(target) = alias else {
+                    return None;
+                };
+                if !aliases.insert(path.id) {
+                    return None;
+                }
+                path = target;
+                continue;
+            }
+            let summary = self.native_summary(path)?;
+            let segments = || summary.path.iter().map(String::as_str);
+            let [GenericArg::Type(pointee)] = path_args(path.args.as_deref()).ok()? else {
+                return None;
+            };
+            if summary.kind == ItemKind::Enum
+                && StandardOwner::from_path(segments()) == Some(StandardOwner::Option)
+                && let rust::Type::ResolvedPath(inner) = pointee
+            {
+                optional = true;
+                path = inner;
+                continue;
+            }
+            if summary.kind != ItemKind::Struct {
+                return None;
+            }
+            let carrier = OwningCarrier::from_path(segments())?;
+            let mut pointee = pointee;
+            while let rust::Type::ResolvedPath(alias) = pointee {
+                if !aliases.insert(alias.id) {
+                    return None;
+                }
+                pointee = self.plain_alias_target(alias)?;
+            }
+            let rust::Type::DynTrait(dynamic) = pointee else {
+                return None;
+            };
+            let (call_trait, invocation) = dynamic
+                .traits
+                .iter()
+                .find_map(|poly| Some((&poly.trait_, self.call_trait(&poly.trait_)?)))?;
+            if !carrier.permits(invocation) {
+                return Some(format!(
+                    "Rust `Arc<dyn {}>` callback requires an exclusive owning carrier",
+                    invocation.trait_name()
+                ));
+            }
+            let has_marker = |name| {
+                dynamic.traits.iter().any(|poly| {
+                    self.native_summary(&poly.trait_).is_some_and(|summary| {
+                        summary.kind == ItemKind::Trait
+                            && callback::is_marker_trait(
+                                summary.path.iter().map(String::as_str),
+                                name,
+                            )
+                    })
+                })
+            };
+            let send = if has_marker("Send") { " + Send" } else { "" };
+            let sync = if has_marker("Sync") { " + Sync" } else { "" };
+            let optional = if optional { "optional " } else { "" };
+            let loans = if callback::signature(call_trait)
+                .is_some_and(|(inputs, _)| inputs.iter().any(callback::is_direct_borrow))
+            {
+                " with borrowed invocation inputs"
+            } else {
+                ""
+            };
+            return Some(format!(
+                "Rust {optional}`{}<dyn {}{send}{sync}>` callback carrier{loans} has no lossless interface representation",
+                carrier.name(),
+                invocation.trait_name()
+            ));
+        }
     }
 
     fn convert<'r>(
@@ -330,9 +445,9 @@ impl<'a> Converter<'a> {
             rust::Type::Slice(_) => Err("Rust slices cannot be represented".to_owned()),
             rust::Type::Array { .. } => Err("Rust fixed arrays cannot be represented".to_owned()),
             rust::Type::Pat { .. } => Err("Rust pattern types cannot be represented".to_owned()),
-            rust::Type::ImplTrait(_) => {
-                Err("opaque Rust impl Trait cannot be represented".to_owned())
-            }
+            rust::Type::ImplTrait(bounds) => Err(self
+                .callback_bound_gap(bounds)
+                .unwrap_or_else(|| "opaque Rust impl Trait cannot be represented".to_owned())),
             rust::Type::Infer => Err("inferred Rust type cannot be represented".to_owned()),
             rust::Type::RawPointer { .. } => {
                 Err("Rust raw pointers cannot be represented".to_owned())
@@ -347,6 +462,9 @@ impl<'a> Converter<'a> {
         borrows: &mut Borrows<'_, 'r>,
     ) -> Result<Type, String> {
         let args = path_args(path.args.as_deref())?;
+        if let Some(reason) = self.owning_callback_gap(path) {
+            return Err(reason);
+        }
         match self.native(path) {
             Some(Native::String) if args.is_empty() => return Ok(named("string")),
             Some(Native::Option) => {
@@ -405,7 +523,7 @@ impl<'a> Converter<'a> {
         Ok(Type::Apply(name.clone(), arguments))
     }
 
-    fn native(&self, path: &Path) -> Option<Native> {
+    fn native_summary(&self, path: &Path) -> Option<&'a rust::ItemSummary> {
         let summary = self.document.paths.get(&path.id)?;
         if self
             .document
@@ -415,6 +533,11 @@ impl<'a> Converter<'a> {
         {
             return None;
         }
+        Some(summary)
+    }
+
+    fn native(&self, path: &Path) -> Option<Native> {
+        let summary = self.native_summary(path)?;
         if summary.kind == ItemKind::Struct
             && terrane_ir_interop::is_standard_vec(summary.path.iter().map(String::as_str))
         {
@@ -717,6 +840,39 @@ mod tests {
             path: path.map(str::to_owned).to_vec(),
             kind,
         }
+    }
+
+    #[test]
+    fn a_user_trait_named_fn_remains_an_ordinary_bound() {
+        let mut doc = document();
+        doc.paths.insert(
+            Id(1),
+            summary(["sample", "operations", "Fn"], ItemKind::Trait),
+        );
+        let names = BTreeMap::from([(Id(1), "/sample/Fn".to_owned())]);
+        let converter = Converter::new(&doc, &names);
+        let mut function = callable(
+            vec![("value".to_owned(), rust::Type::Generic("F".to_owned()))],
+            rust::Type::Primitive("bool".to_owned()),
+        );
+        function.generics.params.push(rust::GenericParamDef {
+            name: "F".to_owned(),
+            kind: GenericParamDefKind::Type {
+                bounds: vec![GenericBound::TraitBound {
+                    trait_: Path {
+                        path: "Fn".to_owned(),
+                        id: Id(1),
+                        args: None,
+                    },
+                    generic_params: Vec::new(),
+                    modifier: TraitBoundModifier::None,
+                }],
+                default: None,
+                is_synthetic: false,
+            },
+        });
+        let projected = converter.function(&function, false).unwrap();
+        assert_eq!(projected.generics[0].bounds, vec![named("/sample/Fn")]);
     }
 
     #[test]

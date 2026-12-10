@@ -1,56 +1,29 @@
+use terrane_ir_interop::variants::{self, Extraction, FieldSlot, Layout, Scalar};
+
 use super::{
-    BTreeMap, HashMap, Id, Item, ItemEnum, ItemSummary, ProjectedBoundaryCapabilities,
-    ProjectedEnumPayload, ProjectedEnumPayloadConversion, ProjectedEnumPayloadOperation,
-    ProjectedEnumPayloadStyle, ProjectedEnumVariant, ProjectedEnumVariantStyle, ProjectedField,
-    ProjectedFieldConversion, ProjectedGenericParameter, ProjectedItem, ProjectedKind,
-    ProjectedType, Type, is_rust_byte_vector_type, is_rust_string_type, project_type,
-    render_rust_type, type_implements_deref_target, type_implements_generic_trait,
+    BTreeMap, HashMap, Id, Item, ItemSummary, ProjectedBoundaryCapabilities, ProjectedEnumPayload,
+    ProjectedEnumPayloadConversion, ProjectedEnumPayloadOperation, ProjectedEnumPayloadStyle,
+    ProjectedEnumVariant, ProjectedEnumVariantStyle, ProjectedField, ProjectedFieldConversion,
+    ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedType, project_type,
+    render_rust_type,
 };
 
 pub(super) fn project_variant(
     name: &str,
-    variant: &rustdoc_types::Variant,
+    layout: Layout<'_>,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> ProjectedEnumVariant {
-    use rustdoc_types::VariantKind;
-    let (style, projected) = match &variant.kind {
-        VariantKind::Plain => (ProjectedEnumVariantStyle::Unit, Ok(Vec::new())),
-        VariantKind::Tuple(fields) => (
-            ProjectedEnumVariantStyle::Tuple,
-            project_enum_payload_fields(
-                fields.iter().enumerate().map(|(slot, field)| {
-                    let name = slot.to_string();
-                    (name.clone(), name, *field)
-                }),
-                index,
-                paths,
-                generics,
-            ),
-        ),
-        VariantKind::Struct {
-            fields,
-            has_stripped_fields,
-        } => (
-            ProjectedEnumVariantStyle::Struct,
-            if *has_stripped_fields {
-                Err("payload enum variant fields are stripped".to_owned())
-            } else {
-                project_enum_payload_fields(
-                    fields.iter().map(|id| {
-                        let name = index
-                            .get(id)
-                            .and_then(|item| item.name.clone())
-                            .unwrap_or_default();
-                        (name.clone(), name, Some(*id))
-                    }),
-                    index,
-                    paths,
-                    generics,
-                )
-            },
-        ),
+    let style = match layout {
+        Layout::Unit => ProjectedEnumVariantStyle::Unit,
+        Layout::Single(_) | Layout::Positional(_) => ProjectedEnumVariantStyle::Tuple,
+        Layout::Named { .. } => ProjectedEnumVariantStyle::Struct,
+    };
+    let projected = if matches!(layout, Layout::Named { stripped: true, .. }) {
+        Err("payload enum variant fields are stripped".to_owned())
+    } else {
+        project_enum_payload_fields(layout, false, index, paths, generics)
     };
     let (fields, unavailable_reason) = match projected {
         Ok(fields) => (fields, None),
@@ -66,114 +39,90 @@ pub(super) fn project_variant(
 }
 
 pub(super) fn project_enum_payload(
-    ty: &Type,
+    field: Option<Id>,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
-) -> Result<
-    (
-        ProjectedType,
-        ProjectedEnumPayloadConversion,
-        ProjectedType,
-        ProjectedEnumPayloadConversion,
-        String,
-    ),
-    String,
-> {
+) -> Result<ProjectedEnumPayloadProjection, String> {
+    let ty = variants::single_field(field, index).map_err(|error| error.reason().to_owned())?;
     let projected = project_type(ty, index, paths, generics)?;
     let rust_type = render_rust_type(ty, index, paths, generics)?;
-    let mut constructor_type = projected.clone();
-    let mut constructor_conversion = ProjectedEnumPayloadConversion::Identity;
-    let mut extraction_type = projected.clone();
-    let mut extraction_conversion = ProjectedEnumPayloadConversion::Identity;
-    if matches!(projected, ProjectedType::Foreign { .. }) {
-        if type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::From",
-            is_rust_string_type,
-        ) {
-            constructor_type = ProjectedType::String;
-            constructor_conversion = ProjectedEnumPayloadConversion::Into;
-        } else if type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::From",
-            is_rust_byte_vector_type,
-        ) {
-            constructor_type = ProjectedType::Bytes;
-            constructor_conversion = ProjectedEnumPayloadConversion::Into;
-        }
-        if type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::AsRef",
-            |argument, _| matches!(argument, Type::Primitive(name) if name == "str"),
-        ) {
-            extraction_type = ProjectedType::String;
-            extraction_conversion = ProjectedEnumPayloadConversion::AsRefString;
-        } else if type_implements_deref_target(
-            ty,
-            index,
-            paths,
-            |target| matches!(target, Type::Primitive(name) if name == "str"),
-        ) {
-            extraction_type = ProjectedType::String;
-            extraction_conversion = ProjectedEnumPayloadConversion::DerefString;
-        } else if type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::AsRef",
-            |argument, _| {
-                matches!(
-                    argument,
-                    Type::Slice(item) if matches!(item.as_ref(), Type::Primitive(name) if name == "u8")
-                )
-            },
-        ) {
-            extraction_type = ProjectedType::Bytes;
-            extraction_conversion = ProjectedEnumPayloadConversion::AsRefBytes;
-        } else if type_implements_deref_target(ty, index, paths, |target| {
-            matches!(
-                target,
-
-                Type::Slice(item) if matches!(item.as_ref(), Type::Primitive(name) if name == "u8")
+    let conversions = if matches!(projected, ProjectedType::Foreign { .. }) {
+        variants::boundary_conversions(ty, index, paths)
+    } else {
+        variants::BoundaryConversions::default()
+    };
+    let (constructor_type, constructor_conversion) = conversions.constructor().map_or_else(
+        || (projected.clone(), ProjectedEnumPayloadConversion::Identity),
+        |scalar| {
+            (
+                projected_scalar(scalar),
+                ProjectedEnumPayloadConversion::Into,
             )
-        }) {
-            extraction_type = ProjectedType::Bytes;
-            extraction_conversion = ProjectedEnumPayloadConversion::DerefBytes;
-        }
-    }
+        },
+    );
+    let (extraction_type, extraction_conversion) = match conversions.extraction() {
+        Some((scalar, edge)) => (projected_scalar(scalar), projected_extraction(scalar, edge)),
+        None => (projected, ProjectedEnumPayloadConversion::Identity),
+    };
     Ok((
         constructor_type,
         constructor_conversion,
         extraction_type,
         extraction_conversion,
         rust_type,
+        None,
     ))
 }
+
+fn projected_scalar(scalar: Scalar) -> ProjectedType {
+    match scalar {
+        Scalar::String => ProjectedType::String,
+        Scalar::Bytes => ProjectedType::Bytes,
+    }
+}
+
+pub(super) fn projected_extraction(
+    scalar: Scalar,
+    edge: Extraction,
+) -> ProjectedEnumPayloadConversion {
+    match (scalar, edge) {
+        (Scalar::String, Extraction::AsRef) => ProjectedEnumPayloadConversion::AsRefString,
+        (Scalar::String, Extraction::Deref) => ProjectedEnumPayloadConversion::DerefString,
+        (Scalar::Bytes, Extraction::AsRef) => ProjectedEnumPayloadConversion::AsRefBytes,
+        (Scalar::Bytes, Extraction::Deref) => ProjectedEnumPayloadConversion::DerefBytes,
+    }
+}
+
 fn project_enum_payload_fields(
-    fields: impl Iterator<Item = (String, String, Option<Id>)>,
+    layout: Layout<'_>,
+    payload_record: bool,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<Vec<ProjectedField>, String> {
-    fields
-        .map(|(name, rust_name, field)| {
-            if name.is_empty() {
-                return Err("payload enum variant field metadata is unavailable".to_owned());
-            }
-            let Some(field) = field.as_ref().and_then(|id| index.get(id)) else {
-                return Err("payload enum variant field is stripped".to_owned());
+    layout
+        .fields()
+        .map(|slot| {
+            let field = slot
+                .resolve(index)
+                .map_err(|error| error.reason().to_owned())?;
+            let (name, rust_name) = match slot {
+                FieldSlot::Positional { position, .. } => {
+                    let rust_name = position.to_string();
+                    let name = if payload_record {
+                        format!("item-n{position}")
+                    } else {
+                        rust_name.clone()
+                    };
+                    (name, rust_name)
+                }
+                FieldSlot::Named(_) => {
+                    let name = field.name.expect("named field has a name");
+                    (name.to_owned(), name.to_owned())
+                }
             };
-            let ItemEnum::StructField(rustdoc_type) = &field.inner else {
-                return Err("payload enum variant field metadata is unavailable".to_owned());
-            };
-            let ty = project_type(rustdoc_type, index, paths, generics)?;
+            let ty = project_type(field.ty, index, paths, generics)?;
             let conversion = enum_payload_field_conversion(&ty).ok_or_else(|| {
                 format!("payload enum variant field `{rust_name}` has no owned field conversion")
             })?;
@@ -185,7 +134,7 @@ fn project_enum_payload_fields(
                 },
                 rust_name,
                 ty,
-                rust_type: render_rust_type(rustdoc_type, index, paths, generics)?,
+                rust_type: render_rust_type(field.ty, index, paths, generics)?,
                 conversion,
             })
         })
@@ -224,12 +173,12 @@ pub(super) fn project_multi_enum_payload(
     variant: &str,
     docs: Option<String>,
     style: ProjectedEnumPayloadStyle,
-    fields: impl Iterator<Item = (String, String, Option<Id>)>,
+    layout: Layout<'_>,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<ProjectedEnumPayloadItem, String> {
-    let fields = project_enum_payload_fields(fields, index, paths, generics)?;
+    let fields = project_enum_payload_fields(layout, true, index, paths, generics)?;
     let generic_parameters = generics
         .iter()
         .filter(|(name, ty)| {

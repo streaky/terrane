@@ -4,5 +4,8 @@
   ],
   "contract": "apply_shared takes an owned Fn(i64) -> i64 environment constrained by Send + Sync + static, with a shared callable receiver rather than FnMut or FnOnce.",
   "model": "unrepresented",
-  "gap": "The IR lacks a callable bound including invocation mode, argument/result relation, and transferable capture constraints."
+  "gap": "The IR lacks a callable bound including invocation mode, argument/result relation, and transferable capture constraints.",
+  "omissions": {
+    "apply_shared": "Rust `Fn` callback bound"
+  }
 }

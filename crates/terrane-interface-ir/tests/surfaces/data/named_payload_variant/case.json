@@ -4,5 +4,9 @@
   ],
   "contract": "A caller can construct Event-Named using value, wrap it in Event::Named and extract it again; the payload member maps to the field value of the native struct variant, not position 0.",
   "model": "unrepresented",
-  "gap": "The model does not preserve named variant payload records, field names or their construction/extraction relationship."
+  "gap": "The model does not preserve named variant payload records, field names or their construction/extraction relationship.",
+  "omissions": {
+    "Event": "closed Rust enum",
+    "Event::Named": "named payload with field `value`"
+  }
 }

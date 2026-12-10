@@ -2,15 +2,9 @@ use super::*;
 use rustdoc_types::{ItemKind, Trait};
 
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one identity matrix keeps callable and marker trait aliases together"
-)]
 fn builtin_traits_use_canonical_identity() {
     let fn_id = Id(1);
     let spoofed_fn_id = Id(2);
-    let fn_mut_id = Id(3);
-    let fn_once_id = Id(4);
     let send_id = Id(5);
     let spoofed_send_id = Id(6);
     let sync_id = Id(7);
@@ -34,32 +28,6 @@ fn builtin_traits_use_canonical_identity() {
             ItemSummary {
                 crate_id: 1,
                 path: vec!["witness".to_owned(), "Fn".to_owned()],
-                kind: ItemKind::Trait,
-            },
-        ),
-        (
-            fn_mut_id,
-            ItemSummary {
-                crate_id: 0,
-                path: vec![
-                    "core".to_owned(),
-                    "ops".to_owned(),
-                    "function".to_owned(),
-                    "FnMut".to_owned(),
-                ],
-                kind: ItemKind::Trait,
-            },
-        ),
-        (
-            fn_once_id,
-            ItemSummary {
-                crate_id: 0,
-                path: vec![
-                    "core".to_owned(),
-                    "ops".to_owned(),
-                    "function".to_owned(),
-                    "FnOnce".to_owned(),
-                ],
                 kind: ItemKind::Trait,
             },
         ),
@@ -105,14 +73,6 @@ fn builtin_traits_use_canonical_identity() {
     assert_eq!(
         builtin_callable_mode(&path(fn_id, "renamed::Anything"), &paths),
         Some(InvocationMode::Shared)
-    );
-    assert_eq!(
-        builtin_callable_mode(&path(fn_mut_id, "renamed::Anything"), &paths),
-        Some(InvocationMode::Mutable)
-    );
-    assert_eq!(
-        builtin_callable_mode(&path(fn_once_id, "renamed::Anything"), &paths),
-        Some(InvocationMode::Consuming)
     );
     assert_eq!(
         builtin_callable_mode(&path(spoofed_fn_id, "Fn"), &paths),

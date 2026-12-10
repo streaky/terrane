@@ -4,5 +4,9 @@
   ],
   "contract": "Event-Optional carries native fields value: Option<u32> and label: Option<String>; the caller supplies value and the projected label-value fields and can read the optional payload field after into-Optional.",
   "model": "unrepresented",
-  "gap": "The variant payload needs named, optional fields, their projected names and exact native variant identity."
+  "gap": "The variant payload needs named, optional fields, their projected names and exact native variant identity.",
+  "omissions": {
+    "Event": "closed Rust enum",
+    "Event::Optional": "named payload with field `value` of native Option type with field `label` of native Option type"
+  }
 }

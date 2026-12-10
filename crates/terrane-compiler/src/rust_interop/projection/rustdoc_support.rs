@@ -1,5 +1,6 @@
-use terrane_ir_interop::standard::is_string_conversion_argument;
+use terrane_ir_interop::variants::{Scalar, boundary_conversions};
 
+use super::enum_payload::projected_extraction;
 use super::{
     GenericArg, GenericArgs, GenericBound, GenericParamDefKind, HashMap, Id, Impl, Item, ItemEnum,
     ItemSummary, ProjectedBoundaryCapabilities, ProjectedEnumPayloadConversion, Receiver,
@@ -188,182 +189,26 @@ pub(super) fn impl_trait_bounds(ty: &Type) -> Option<&[GenericBound]> {
     }
 }
 
-pub(super) fn type_implements_deref_target(
-    ty: &Type,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    target_matches: impl Fn(&Type) -> bool,
-) -> bool {
-    let Type::ResolvedPath(path) = ty else {
-        return false;
-    };
-    let Some(item) = index.get(&path.id) else {
-        return false;
-    };
-    let implementations = match &item.inner {
-        ItemEnum::Struct(structure) => &structure.impls,
-        ItemEnum::Enum(enumeration) => &enumeration.impls,
-        _ => return false,
-    };
-    implementations.iter().any(|implementation| {
-        let Some(Item {
-            inner:
-                ItemEnum::Impl(Impl {
-                    trait_: Some(trait_),
-                    items,
-                    ..
-                }),
-            ..
-        }) = index.get(implementation)
-        else {
-            return false;
-        };
-        if paths
-            .get(&trait_.id)
-            .is_none_or(|summary| summary.path.join("::") != "core::ops::deref::Deref")
-        {
-            return false;
-        }
-        items.iter().any(|item| {
-            matches!(
-                index.get(item),
-                Some(Item {
-                    name: Some(name),
-                    inner: ItemEnum::AssocType { type_: Some(target), .. },
-                    ..
-                }) if name == "Target" && target_matches(target)
-            )
-        })
-    })
-}
-
-pub(super) fn type_implements_generic_trait(
-    ty: &Type,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    expected_trait: &str,
-    argument_matches: impl Fn(&Type, &HashMap<Id, ItemSummary>) -> bool,
-) -> bool {
-    let Type::ResolvedPath(path) = ty else {
-        return false;
-    };
-    let Some(item) = index.get(&path.id) else {
-        return false;
-    };
-    let implementations = match &item.inner {
-        ItemEnum::Struct(structure) => &structure.impls,
-        ItemEnum::Enum(enumeration) => &enumeration.impls,
-        _ => return false,
-    };
-    implementations.iter().any(|implementation| {
-        let Some(Item {
-            inner:
-                ItemEnum::Impl(Impl {
-                    trait_: Some(trait_),
-                    ..
-                }),
-            ..
-        }) = index.get(implementation)
-        else {
-            return false;
-        };
-        if paths
-            .get(&trait_.id)
-            .is_none_or(|summary| summary.path.join("::") != expected_trait)
-        {
-            return false;
-        }
-        let Some(arguments) = trait_.args.as_deref() else {
-            return false;
-        };
-        let GenericArgs::AngleBracketed { args, .. } = arguments else {
-            return false;
-        };
-        matches!(args.as_slice(), [GenericArg::Type(argument)] if argument_matches(argument, paths))
-    })
-}
-
 pub(super) fn project_boundary_capabilities(
     ty: &Type,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
 ) -> ProjectedBoundaryCapabilities {
+    let conversions = boundary_conversions(ty, index, paths);
     ProjectedBoundaryCapabilities {
-        string_constructor: type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::From",
-            is_rust_string_type,
-        )
-        .then_some(ProjectedEnumPayloadConversion::Into),
-        bytes_constructor: type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::From",
-            is_rust_byte_vector_type,
-        )
-        .then_some(ProjectedEnumPayloadConversion::Into),
-        string_extraction: if type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::AsRef",
-            |argument, _| matches!(argument, Type::Primitive(name) if name == "str"),
-        ) {
-            Some(ProjectedEnumPayloadConversion::AsRefString)
-        } else {
-            type_implements_deref_target(
-                ty,
-                index,
-                paths,
-                |target| matches!(target, Type::Primitive(name) if name == "str"),
-            )
-            .then_some(ProjectedEnumPayloadConversion::DerefString)
-        },
-        bytes_extraction: if type_implements_generic_trait(
-            ty,
-            index,
-            paths,
-            "core::convert::AsRef",
-            |argument, _| {
-                matches!(
-                    argument,
-                    Type::Slice(item) if matches!(item.as_ref(), Type::Primitive(name) if name == "u8")
-                )
-            },
-        ) {
-            Some(ProjectedEnumPayloadConversion::AsRefBytes)
-        } else {
-            type_implements_deref_target(ty, index, paths, |target| {
-                matches!(
-                    target,
-                    Type::Slice(item)
-                        if matches!(item.as_ref(), Type::Primitive(name) if name == "u8")
-                )
-            })
-            .then_some(ProjectedEnumPayloadConversion::DerefBytes)
-        },
+        string_constructor: conversions
+            .from_string
+            .then_some(ProjectedEnumPayloadConversion::Into),
+        bytes_constructor: conversions
+            .from_bytes
+            .then_some(ProjectedEnumPayloadConversion::Into),
+        string_extraction: conversions
+            .to_string
+            .map(|edge| projected_extraction(Scalar::String, edge)),
+        bytes_extraction: conversions
+            .to_bytes
+            .map(|edge| projected_extraction(Scalar::Bytes, edge)),
     }
-}
-
-pub(super) fn is_rust_string_type(ty: &Type, paths: &HashMap<Id, ItemSummary>) -> bool {
-    matches!(
-        ty,
-        Type::ResolvedPath(path)
-            if is_string_conversion_argument(resolved_path_name(path, paths).split("::"))
-    )
-}
-
-pub(super) fn is_rust_byte_vector_type(ty: &Type, paths: &HashMap<Id, ItemSummary>) -> bool {
-    let Type::ResolvedPath(path) = ty else {
-        return false;
-    };
-    terrane_ir_interop::is_byte_vector_argument(
-        &resolved_path_name(path, paths),
-        path.args.as_deref(),
-    )
 }
 
 pub(super) fn resolved_name(ty: &Type, paths: &HashMap<Id, ItemSummary>) -> Option<String> {

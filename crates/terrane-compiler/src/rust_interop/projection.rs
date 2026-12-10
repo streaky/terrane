@@ -149,9 +149,8 @@ use reexports::{
 };
 use rustdoc_support::{
     descriptive_rust_identity, impl_trait_bounds, implementation_trait_path, implements_trait,
-    implements_unconditionally_copy, is_rust_byte_vector_type, is_rust_string_type,
-    project_boundary_capabilities, receiver_kind, resolved_name, resolved_path_name,
-    type_implements_deref_target, type_implements_generic_trait,
+    implements_unconditionally_copy, project_boundary_capabilities, receiver_kind, resolved_name,
+    resolved_path_name,
 };
 use source_rendering::{
     append_required_nominal_units, collect_foreign_function, collect_source_foreign,

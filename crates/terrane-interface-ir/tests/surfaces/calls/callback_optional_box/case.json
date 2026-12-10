@@ -4,5 +4,8 @@
   ],
   "contract": "invoke_optional_box distinguishes None from a transferred Box<dyn FnMut(&mut MutableEvent) -> bool>; when present it mutates the supplied event in place.",
   "model": "unrepresented",
-  "gap": "An optional owned erased mutable callback and exclusive loan for its invocation cannot be represented."
+  "gap": "An optional owned erased mutable callback and exclusive loan for its invocation cannot be represented.",
+  "omissions": {
+    "invoke_optional_box": "Rust optional `Box<dyn FnMut>` callback carrier with borrowed invocation inputs"
+  }
 }

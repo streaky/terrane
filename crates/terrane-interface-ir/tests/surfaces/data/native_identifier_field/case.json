@@ -4,5 +4,8 @@
   ],
   "contract": "The reply member spelled r#type in native Rust is read by its projected field name; the binding denotes TaggedReply::r#type itself and must not be emitted as a getter.",
   "model": "unrepresented",
-  "gap": "The model cannot carry public field identity, including its native raw identifier spelling."
+  "gap": "The model cannot carry public field identity, including its native raw identifier spelling.",
+  "omissions": {
+    "TaggedReply::type": "public field with native name `type`"
+  }
 }

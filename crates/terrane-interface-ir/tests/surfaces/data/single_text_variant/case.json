@@ -6,6 +6,7 @@
   "model": "unrepresented",
   "gap": "No enum variant schema describes single positional payload placement and case-specific extraction.",
   "omissions": {
-    "Event": "unsupported public Rust enum"
+    "Event": "closed Rust enum",
+    "Event::Text": "single positional string payload and its consuming extraction"
   }
 }

@@ -3,9 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rustdoc_types::{
-    Attribute, Crate as RustdocCrate, GenericParamDefKind, Generics, Id, Item, ItemEnum,
-    ItemSummary, Type, VariantKind, Visibility,
+    Crate as RustdocCrate, GenericParamDefKind, Generics, Id, Item, ItemEnum, ItemSummary, Type,
+    Visibility,
 };
+use terrane_ir_interop::variants::{self, Layout};
 
 use super::types::project_type_template;
 
@@ -1045,6 +1046,7 @@ pub(super) fn project_rustdoc(
                     let mut variant_names = Vec::new();
                     let mut variants = Vec::new();
                     let mut data_carrying = false;
+                    let exhaustive = variants::exhaustive(enumeration, &item.attrs);
                     for variant_id in &enumeration.variants {
                         let Some(variant_item) = index.get(variant_id) else {
                             continue;
@@ -1055,139 +1057,57 @@ pub(super) fn project_rustdoc(
                         let ItemEnum::Variant(variant) = &variant_item.inner else {
                             continue;
                         };
+                        let layout = Layout::classify(&variant.kind);
+                        let unit = matches!(layout, Layout::Unit);
+                        data_carrying |= !unit;
                         variant_names.push(variant_name.to_owned());
                         variants.push(enum_payload::project_variant(
                             variant_name,
-                            variant,
+                            layout,
                             index,
                             paths,
                             &owner_generics,
                         ));
-                        let projected_payload = match &variant.kind {
-                            VariantKind::Plain => None,
-                            VariantKind::Tuple(fields) if fields.len() == 1 => {
-                                data_carrying = true;
-                                let Some(field_id) = fields[0].as_ref() else {
-                                    declined.push(DeclinedItem {
-                                        rust_path: format!("{rust_path}::{variant_name}"),
-                                        reason: "payload enum variant field is stripped".to_owned(),
-                                    });
-                                    continue;
-                                };
-                                let Some(Item {
-                                    inner: ItemEnum::StructField(field_type),
-                                    ..
-                                }) = index.get(field_id)
-                                else {
-                                    declined.push(DeclinedItem {
-                                        rust_path: format!("{rust_path}::{variant_name}"),
-                                        reason:
-                                            "payload enum variant field metadata is unavailable"
-                                                .to_owned(),
-                                    });
-                                    continue;
-                                };
-                                match project_enum_payload(
-                                    field_type,
-                                    index,
-                                    paths,
-                                    &owner_generics,
-                                ) {
-                                    Ok((
-                                        constructor,
-                                        constructor_conversion,
-                                        extraction,
-                                        extraction_conversion,
-                                        rust_type,
-                                    )) => Some((
-                                        constructor,
-                                        constructor_conversion,
-                                        extraction,
-                                        extraction_conversion,
-                                        rust_type,
-                                        None,
-                                    )),
-                                    Err(reason) => {
-                                        declined.push(DeclinedItem {
-                                            rust_path: format!("{rust_path}::{variant_name}"),
-                                            reason,
-                                        });
-                                        continue;
-                                    }
-                                }
+                        let payload = match layout {
+                            Layout::Unit => Ok(None),
+                            Layout::Single(field) => {
+                                project_enum_payload(field, index, paths, &owner_generics).map(Some)
                             }
-                            VariantKind::Tuple(fields) => {
-                                data_carrying = true;
-                                match project_multi_enum_payload(
+                            Layout::Named { stripped: true, .. } => {
+                                Err("payload enum variant has stripped named fields".to_owned())
+                            }
+                            Layout::Positional(_) | Layout::Named { .. } => {
+                                let style = if matches!(layout, Layout::Positional(_)) {
+                                    ProjectedEnumPayloadStyle::Tuple
+                                } else {
+                                    ProjectedEnumPayloadStyle::Struct
+                                };
+                                project_multi_enum_payload(
                                     &namespace,
                                     &name,
                                     &rust_path,
                                     variant_name,
                                     variant_item.docs.clone(),
-                                    ProjectedEnumPayloadStyle::Tuple,
-                                    fields.iter().enumerate().map(|(index, field)| {
-                                        (format!("item-n{index}"), index.to_string(), *field)
-                                    }),
+                                    style,
+                                    layout,
                                     index,
                                     paths,
                                     &owner_generics,
-                                ) {
-                                    Ok((item, payload)) => {
-                                        enum_payload_items.push(item);
-                                        Some(payload)
-                                    }
-                                    Err(reason) => {
-                                        declined.push(DeclinedItem {
-                                            rust_path: format!("{rust_path}::{variant_name}"),
-                                            reason,
-                                        });
-                                        continue;
-                                    }
-                                }
+                                )
+                                .map(|(item, payload)| {
+                                    enum_payload_items.push(item);
+                                    Some(payload)
+                                })
                             }
-                            VariantKind::Struct {
-                                fields,
-                                has_stripped_fields,
-                            } => {
-                                data_carrying = true;
-                                if *has_stripped_fields {
-                                    declined.push(DeclinedItem {
-                                        rust_path: format!("{rust_path}::{variant_name}"),
-                                        reason: "payload enum variant has stripped named fields"
-                                            .to_owned(),
-                                    });
-                                    continue;
-                                }
-                                match project_multi_enum_payload(
-                                    &namespace,
-                                    &name,
-                                    &rust_path,
-                                    variant_name,
-                                    variant_item.docs.clone(),
-                                    ProjectedEnumPayloadStyle::Struct,
-                                    fields.iter().map(|field| {
-                                        let field_name = index
-                                            .get(field)
-                                            .and_then(|item| item.name.clone())
-                                            .unwrap_or_default();
-                                        (field_name.clone(), field_name, Some(*field))
-                                    }),
-                                    index,
-                                    paths,
-                                    &owner_generics,
-                                ) {
-                                    Ok((item, payload)) => {
-                                        enum_payload_items.push(item);
-                                        Some(payload)
-                                    }
-                                    Err(reason) => {
-                                        declined.push(DeclinedItem {
-                                            rust_path: format!("{rust_path}::{variant_name}"),
-                                            reason,
-                                        });
-                                        continue;
-                                    }
-                                }
+                        };
+                        let projected_payload = match payload {
+                            Ok(payload) => payload,
+                            Err(reason) => {
+                                declined.push(DeclinedItem {
+                                    rust_path: format!("{rust_path}::{variant_name}"),
+                                    reason,
+                                });
+                                continue;
                             }
                         };
                         let (
@@ -1239,7 +1159,7 @@ pub(super) fn project_rustdoc(
                             execution_requirements: None,
                             enum_operation: Some(ProjectedEnumOperation::Construct {
                                 variant: variant_name.to_owned(),
-                                unit: matches!(variant.kind, VariantKind::Plain),
+                                unit,
                                 conversion: constructor_conversion,
                                 payload_rust_type: payload_rust_type.clone(),
                                 payload: payload.clone(),
@@ -1300,10 +1220,7 @@ pub(super) fn project_rustdoc(
                             execution_requirements: None,
                             enum_operation: Some(ProjectedEnumOperation::VariantName {
                                 variants: variant_names,
-                                exhaustive: !enumeration.has_stripped_variants
-                                    && !item.attrs.iter().any(|attribute| {
-                                        matches!(attribute, Attribute::NonExhaustive)
-                                    }),
+                                exhaustive,
                             }),
                             error_optional_depth: 0,
                             chain_role: None,
@@ -1313,11 +1230,7 @@ pub(super) fn project_rustdoc(
                     }
                     Ok(ProjectedKind::Enum {
                         variants,
-                        exhaustive: !enumeration.has_stripped_variants
-                            && !item
-                                .attrs
-                                .iter()
-                                .any(|attribute| matches!(attribute, Attribute::NonExhaustive)),
+                        exhaustive,
                         methods,
                         static_methods,
                         constants: projected_constants,

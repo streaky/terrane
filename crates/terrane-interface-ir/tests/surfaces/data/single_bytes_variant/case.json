@@ -4,5 +4,9 @@
   ],
   "contract": "Event::Binary accepts bytes for its single native Vec<u8> payload, and into-Binary yields optional bytes rather than a list of uint8 on the matching case.",
   "model": "unrepresented",
-  "gap": "The model lacks single positional enum variant payloads."
+  "gap": "The model lacks single positional enum variant payloads.",
+  "omissions": {
+    "Event": "closed Rust enum",
+    "Event::Binary": "single positional bytes payload and its consuming extraction"
+  }
 }

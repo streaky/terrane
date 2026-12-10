@@ -4,5 +4,9 @@
   ],
   "contract": "The caller constructs Event-Pair with item-n0 and item-n1, passes it to Event::Pair, and may extract the same positional payload; both Rust fields are i64 and position is significant.",
   "model": "unrepresented",
-  "gap": "The model cannot tie a projected payload aggregate and ordered fields to the enum variant identity."
+  "gap": "The model cannot tie a projected payload aggregate and ordered fields to the enum variant identity.",
+  "omissions": {
+    "Event": "closed Rust enum",
+    "Event::Pair": "positional payload with 2 ordered fields"
+  }
 }

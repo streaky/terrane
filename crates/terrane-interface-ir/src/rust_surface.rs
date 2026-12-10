@@ -1,8 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{
-    Attribute, Crate, GenericArg, GenericArgs, Id, Impl, Item, ItemEnum, Module, Struct,
+    Attribute, Crate, Enum, GenericArg, GenericArgs, Id, Impl, Item, ItemEnum, Module, Struct,
     StructKind, Trait, Type as RustType, Use, Visibility,
+};
+use terrane_ir_interop::{
+    fields::{FieldCarrier, FieldInteger, struct_field_slots},
+    standard::StandardOwner,
+    variants::{self, Layout, Scalar},
 };
 
 use crate::rust_types::Converter;
@@ -92,6 +97,10 @@ pub fn project_rustdoc(doc: &Crate, namespace: &str) -> Result<Projection, Strin
                 project_trait(doc, &converter, export.item.id, trait_, path, exports.gaps)
                     .map(Kind::Interface)
             }
+            ItemEnum::Enum(enumeration) => {
+                report_enum_gaps(doc, export.item, enumeration, path, exports.gaps);
+                continue;
+            }
             _ => Err(format!(
                 "unsupported public Rust {}",
                 item_kind(export.item)
@@ -122,6 +131,122 @@ pub fn project_rustdoc(doc: &Crate, namespace: &str) -> Result<Projection, Strin
         .sort_unstable_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
     projection.gaps.dedup();
     Ok(projection)
+}
+
+// The interface schema has no enum declaration or enum operations. Keep the
+// native evidence in the report rather than turning variants into class methods.
+fn report_enum_gaps(doc: &Crate, item: &Item, enumeration: &Enum, path: &str, gaps: &mut Vec<Gap>) {
+    let openness = if variants::exhaustive(enumeration, &item.attrs) {
+        "closed"
+    } else {
+        "open"
+    };
+    let generics = if enumeration.generics.params.is_empty() {
+        ""
+    } else {
+        " with owner generics"
+    };
+    gap(
+        gaps,
+        path,
+        format!("interface model cannot represent a {openness} Rust enum{generics}"),
+    );
+    for id in &enumeration.variants {
+        let Some(variant) = doc.index.get(id) else {
+            continue;
+        };
+        let (Some(name), ItemEnum::Variant(data)) = (&variant.name, &variant.inner) else {
+            continue;
+        };
+        let reason = match Layout::classify(&data.kind) {
+            Layout::Unit => "interface model cannot represent a unit variant".to_owned(),
+            Layout::Single(field) => match variants::single_field(field, &doc.index) {
+                Ok(ty) => single_payload_gap(doc, ty),
+                Err(error) => error.reason().to_owned(),
+            },
+            layout @ Layout::Positional(fields) => layout
+                .fields()
+                .find_map(|slot| slot.resolve(&doc.index).err())
+                .map_or_else(
+                    || format!("interface model cannot represent a positional payload with {} ordered fields", fields.len()),
+                    |error| error.reason().to_owned(),
+                ),
+            Layout::Named { stripped: true, .. } => "payload enum variant has stripped named fields".to_owned(),
+            layout @ Layout::Named { .. } => named_payload_gap(doc, layout),
+        };
+        gap(gaps, &format!("{path}::{name}"), reason);
+    }
+}
+
+fn single_payload_gap(doc: &Crate, ty: &RustType) -> String {
+    use std::fmt::Write as _;
+
+    if let Some(scalar) = variants::owned_scalar(ty, &doc.paths) {
+        let scalar = match scalar {
+            Scalar::String => "string",
+            Scalar::Bytes => "bytes",
+        };
+        return format!(
+            "interface model cannot represent a single positional {scalar} payload and its consuming extraction"
+        );
+    }
+    if let RustType::Generic(name) = ty {
+        return format!(
+            "interface model cannot bind a single positional variant field to the owner generic `{name}`"
+        );
+    }
+    if is_native_option(doc, ty) {
+        return "interface model cannot represent an optional single positional payload".to_owned();
+    }
+    if matches!(ty, RustType::Tuple(fields) if fields.is_empty()) {
+        return "interface model cannot represent a single positional payload of native unit type"
+            .to_owned();
+    }
+    let mut reason =
+        "interface model cannot represent a single positional payload and its consuming extraction"
+            .to_owned();
+    // Trait declarations are evidence of a possible native conversion, not
+    // proof that the complete compiler projection of this enum succeeds.
+    let conversions = variants::boundary_conversions(ty, &doc.index, &doc.paths);
+    if let Some(scalar) = conversions.constructor() {
+        write!(reason, "; native constructor conversion from {scalar:?}")
+            .expect("writing cannot fail");
+    }
+    if let Some((scalar, edge)) = conversions.extraction() {
+        write!(
+            reason,
+            "; native extraction conversion to {scalar:?} via {edge:?}"
+        )
+        .expect("writing cannot fail");
+    }
+    reason
+}
+
+fn named_payload_gap(doc: &Crate, layout: Layout<'_>) -> String {
+    use std::fmt::Write as _;
+    let mut reason = "interface model cannot represent a named payload".to_owned();
+    for slot in layout.fields() {
+        let field = match slot.resolve(&doc.index) {
+            Ok(item) => item,
+            Err(error) => return error.reason().to_owned(),
+        };
+        let name = field.name.expect("named field has a name");
+        write!(reason, " with field `{name}`").expect("writing cannot fail");
+        match field.ty {
+            RustType::Generic(name) => {
+                write!(reason, " bound to owner generic `{name}`").expect("writing cannot fail")
+            }
+            ty if is_native_option(doc, ty) => reason.push_str(" of native Option type"),
+            _ => {}
+        }
+    }
+    reason
+}
+
+fn is_native_option(doc: &Crate, ty: &RustType) -> bool {
+    matches!(ty, RustType::ResolvedPath(path) if doc.paths.get(&path.id).is_some_and(|summary| {
+        StandardOwner::from_path(summary.path.iter().map(String::as_str)) == Some(StandardOwner::Option)
+    }))
 }
 
 #[derive(Clone, Copy)]
@@ -375,13 +500,12 @@ fn rust_namespace(doc: &Crate, item: &Item) -> u8 {
             ..
         }) if constructible(item) => 0b011,
         ItemEnum::Struct(Struct {
-            kind: StructKind::Tuple(fields),
+            kind: kind @ StructKind::Tuple(_),
             ..
         }) if constructible(item)
-            && fields.iter().all(|field| {
-                field
-                    .as_ref()
-                    .and_then(|id| doc.index.get(id))
+            && struct_field_slots(kind).all(|slot| {
+                slot.id
+                    .and_then(|id| doc.index.get(&id))
                     .is_some_and(public)
             }) =>
         {
@@ -443,6 +567,87 @@ fn project_function(
     converter.function(function, in_owner)
 }
 
+fn report_struct_field_gaps(doc: &Crate, structure: &Struct, path: &str, gaps: &mut Vec<Gap>) {
+    use std::fmt::Write as _;
+
+    let mut has_public_fields = false;
+    for slot in struct_field_slots(&structure.kind) {
+        let Some(id) = slot.id else { continue };
+        let Some(field) = doc.index.get(&id) else {
+            has_public_fields = true;
+            gap(gaps, path, "struct field is missing from the Rustdoc index");
+            continue;
+        };
+        if !public(field) {
+            continue;
+        }
+        has_public_fields = true;
+        let (Some(native), ItemEnum::StructField(ty)) = (&field.name, &field.inner) else {
+            gap(
+                gaps,
+                path,
+                "struct field has no native declaration identity",
+            );
+            continue;
+        };
+        let ordinal_name = slot.ordinal_name();
+        let key = ordinal_name.as_deref().unwrap_or(native);
+        let mut reason = match slot.ordinal {
+            Some(ordinal) => format!("public field at native tuple index {ordinal}"),
+            None => format!("public field with native name `{native}`"),
+        };
+        if let RustType::Primitive(name) = ty {
+            match FieldInteger::classify(name) {
+                Some(FieldInteger::FixedWidth(spelling)) => {
+                    write!(reason, " of native type `{name}` ({spelling})").unwrap();
+                }
+                Some(FieldInteger::TargetSized) => {
+                    write!(reason, " of target-sized native type `{name}`").unwrap();
+                }
+                None => {}
+            }
+        } else if let Some(name) = optional_target_sized_field(doc, field, ty) {
+            write!(
+                reason,
+                " with optional target-sized native `{name}` payload"
+            )
+            .unwrap();
+        }
+        reason.push_str(" is omitted from the opaque class");
+        gaps.push(Gap {
+            path: format!("{path}::{key}"),
+            reason,
+        });
+    }
+    if has_public_fields {
+        gap(
+            gaps,
+            path,
+            "public fields are omitted from the opaque class",
+        );
+    }
+}
+
+fn optional_target_sized_field<'a>(doc: &Crate, field: &Item, ty: &'a RustType) -> Option<&'a str> {
+    let RustType::ResolvedPath(path) = ty else {
+        return None;
+    };
+    let summary = doc.paths.get(&path.id)?;
+    if summary.crate_id == field.crate_id
+        || summary.kind != rustdoc_types::ItemKind::Enum
+        || StandardOwner::from_path(summary.path.iter().map(String::as_str))
+            != Some(StandardOwner::Option)
+    {
+        return None;
+    }
+    let FieldCarrier::Optional(RustType::Primitive(native)) =
+        FieldCarrier::classify("Option", path.args.as_deref())?
+    else {
+        return None;
+    };
+    (FieldInteger::classify(native) == Some(FieldInteger::TargetSized)).then_some(native.as_str())
+}
+
 fn project_struct<'a>(
     doc: &'a Crate,
     converter: &Converter<'a>,
@@ -452,19 +657,7 @@ fn project_struct<'a>(
     gaps: &mut Vec<Gap>,
 ) -> Result<Owner, String> {
     let converter = converter.with_owner(id);
-    let visible_field = |id: &Id| doc.index.get(id).is_none_or(public);
-    let public_fields = match &structure.kind {
-        StructKind::Unit => false,
-        StructKind::Tuple(fields) => fields.iter().flatten().any(visible_field),
-        StructKind::Plain { fields, .. } => fields.iter().any(visible_field),
-    };
-    if public_fields {
-        gap(
-            gaps,
-            path,
-            "public fields are omitted from the opaque class",
-        );
-    }
+    report_struct_field_gaps(doc, structure, path, gaps);
     let mut owner = Owner {
         generics: converter.generics(&structure.generics)?,
         ..Owner::default()

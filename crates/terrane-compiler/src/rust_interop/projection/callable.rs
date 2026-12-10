@@ -1,3 +1,5 @@
+use terrane_ir_interop::callback::{self, Invocation};
+
 use super::{
     AssocItemConstraintKind, BTreeMap, BTreeSet, Function, GenericArg, GenericArgs, GenericBound,
     GenericParamDef, GenericParamDefKind, Generics, HashMap, Id, InvocationMode, Item, ItemEnum,
@@ -6,17 +8,40 @@ use super::{
     project_invocation_scoped_type, project_type, projectable_interface_bound,
     render_resolved_path, render_rust_type, resolved_path_name, type_arguments,
 };
+fn native_invocation_mode(
+    path: &RustdocPath,
+    paths: &HashMap<Id, ItemSummary>,
+) -> Option<Invocation> {
+    Invocation::from_path(resolved_path_name(path, paths).split("::"))
+}
+
 pub(super) fn builtin_callable_mode(
     path: &RustdocPath,
     paths: &HashMap<Id, ItemSummary>,
 ) -> Option<InvocationMode> {
-    match resolved_path_name(path, paths).as_str() {
-        "core::ops::function::FnOnce" => Some(InvocationMode::Consuming),
-        "core::ops::function::FnMut" => Some(InvocationMode::Mutable),
-        "core::ops::function::Fn" => Some(InvocationMode::Shared),
-        _ => None,
+    native_invocation_mode(path, paths).map(InvocationMode::from)
+}
+
+impl From<Invocation> for InvocationMode {
+    fn from(mode: Invocation) -> Self {
+        match mode {
+            Invocation::Shared => Self::Shared,
+            Invocation::Mutable => Self::Mutable,
+            Invocation::Consuming => Self::Consuming,
+        }
     }
 }
+
+impl From<InvocationMode> for Invocation {
+    fn from(mode: InvocationMode) -> Self {
+        match mode {
+            InvocationMode::Shared => Self::Shared,
+            InvocationMode::Mutable => Self::Mutable,
+            InvocationMode::Consuming => Self::Consuming,
+        }
+    }
+}
+
 pub(super) fn is_builtin_clone(path: &RustdocPath, paths: &HashMap<Id, ItemSummary>) -> bool {
     resolved_path_name(path, paths) == "core::clone::Clone"
 }
@@ -25,7 +50,7 @@ pub(super) fn is_builtin_marker_trait(
     paths: &HashMap<Id, ItemSummary>,
     name: &str,
 ) -> bool {
-    resolved_path_name(path, paths) == format!("core::marker::{name}")
+    callback::is_marker_trait(resolved_path_name(path, paths).split("::"), name)
 }
 pub(super) fn future_output_from_generics(
     name: &str,
@@ -172,15 +197,9 @@ pub(super) fn project_callback_bounds(
     known: &BTreeMap<String, ProjectedType>,
     owning_carrier: bool,
 ) -> Result<Option<ProjectedType>, String> {
-    let callback = bounds.iter().find_map(|bound| {
-        let (trait_, generic_params) = trait_bound_name(bound)?;
-        Some((
-            trait_,
-            generic_params,
-            builtin_callable_mode(trait_, paths)?,
-        ))
-    });
-    let Some((trait_, generic_params, kind)) = callback else {
+    let Some((trait_, generic_params, mode)) =
+        callback::first_bound(bounds, |path| native_invocation_mode(path, paths))
+    else {
         return Ok(None);
     };
     if generic_params.iter().any(|parameter| {
@@ -193,7 +212,7 @@ pub(super) fn project_callback_bounds(
             "callback generic `{name}` uses higher-ranked type or const parameters"
         ));
     }
-    let Some(GenericArgs::Parenthesized { inputs, output }) = trait_.args.as_deref() else {
+    let Some((inputs, output)) = callback::signature(trait_) else {
         return Err(format!(
             "callback generic `{}` bound `{}` has no concrete call signature",
             name, trait_.path
@@ -204,7 +223,7 @@ pub(super) fn project_callback_bounds(
         .map(|input| project_type(input, index, paths, known))
         .collect::<Result<Vec<_>, _>>()?;
     super::callback_inputs::validate_native_inputs(&parameters)?;
-    let direct_output = output.clone().unwrap_or(Type::Tuple(Vec::new()));
+    let direct_output = output.cloned().unwrap_or(Type::Tuple(Vec::new()));
     if owning_carrier {
         validate_owning_result(&direct_output, index, paths, known)?;
     }
@@ -248,14 +267,11 @@ pub(super) fn project_callback_bounds(
             .iter()
             .map(|input| render_rust_type(input, index, paths, known))
             .collect::<Result<Vec<_>, _>>()?,
-        parameter_borrows: inputs
-            .iter()
-            .map(|input| matches!(input, Type::BorrowedRef { .. }))
-            .collect(),
+        parameter_borrows: inputs.iter().map(callback::is_direct_borrow).collect(),
         admitted_shapes: Vec::new(),
         parameters_destination_selected: false,
         result: Box::new(result),
-        invocation_mode: kind,
+        invocation_mode: mode.into(),
         is_async,
         retained,
         send: has_trait("Send"),
@@ -485,14 +501,19 @@ pub(super) fn project_callable_adapter_generic(
         false,
     )
 }
+
+// Keep the legacy generic-bookkeeping heuristic separate from native identity
+// resolution: the spelling alone cannot select a callback projection.
+fn has_callable_spelling(trait_: &RustdocPath) -> bool {
+    matches!(
+        trait_.path.rsplit("::").next(),
+        Some("Fn" | "FnMut" | "FnOnce")
+    )
+}
+
 pub(super) fn is_callback_parameter(parameter: &GenericParamDef, function: &Function) -> bool {
     generic_bounds(parameter, function).iter().any(|bound| {
-        trait_bound_name(bound).is_some_and(|(trait_, _)| {
-            matches!(
-                trait_.path.rsplit("::").next(),
-                Some("Fn" | "FnMut" | "FnOnce")
-            )
-        })
+        trait_bound_name(bound).is_some_and(|(trait_, _)| has_callable_spelling(trait_))
     })
 }
 pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> bool {
@@ -516,19 +537,8 @@ pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> b
             let Some((trait_, _)) = trait_bound_name(bound) else {
                 return false;
             };
-            if !matches!(
-                trait_.path.rsplit("::").next(),
-                Some("Fn" | "FnMut" | "FnOnce")
-            ) {
-                return false;
-            }
-            matches!(
-                trait_.args.as_deref(),
-                Some(GenericArgs::Parenthesized {
-                    output: Some(Type::Generic(output)),
-                    ..
-                }) if output == name
-            )
+            has_callable_spelling(trait_)
+                && matches!(callback::signature(trait_), Some((_, Some(Type::Generic(output)))) if output == name)
         })
     })
 }

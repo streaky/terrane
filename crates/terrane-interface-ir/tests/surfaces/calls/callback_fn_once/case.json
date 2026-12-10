@@ -4,5 +4,8 @@
   ],
   "contract": "apply_once moves both the FnOnce environment and its String argument into the single invocation and transfers the owned String result out.",
   "model": "unrepresented",
-  "gap": "There is no native callable mode or separate consumption contract for the environment and its argument."
+  "gap": "There is no native callable mode or separate consumption contract for the environment and its argument.",
+  "omissions": {
+    "apply_once": "Rust `FnOnce` callback bound"
+  }
 }

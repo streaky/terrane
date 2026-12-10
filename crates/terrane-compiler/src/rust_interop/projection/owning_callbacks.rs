@@ -1,9 +1,8 @@
 //! Compose proven callable recipes with native owning trait-object carriers.
 //! The carrier owns the adapter, never the invocation's borrowed event input.
-use super::{
-    BTreeMap, GenericBound, HashMap, Id, InvocationMode, Item, ItemSummary, OwningCarrier,
-    ProjectedType,
-};
+use terrane_ir_interop::callback::OwningCarrier as NativeCarrier;
+
+use super::{BTreeMap, GenericBound, HashMap, Id, Item, ItemSummary, OwningCarrier, ProjectedType};
 
 pub(super) fn project_owned_callback(
     dynamic: &rustdoc_types::DynTrait,
@@ -67,7 +66,11 @@ pub(super) fn project_owned_callback(
     else {
         unreachable!("callable recipes select callback metadata")
     };
-    if carrier == OwningCarrier::Arc && *invocation_mode != InvocationMode::Shared {
+    let native_carrier = match carrier {
+        OwningCarrier::Box => NativeCarrier::Box,
+        OwningCarrier::Arc => NativeCarrier::Arc,
+    };
+    if !native_carrier.permits((*invocation_mode).into()) {
         return Err("Arc callbacks require shared invocation; mutable or consuming invocation needs an exclusive owning carrier".to_owned());
     }
     *selected_carrier = Some(carrier);

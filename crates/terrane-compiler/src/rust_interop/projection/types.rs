@@ -1,4 +1,5 @@
 //! Projects Rust types and borrowed/invocation-scoped type shapes.
+use terrane_ir_interop::callback::OwningCarrier as NativeCarrier;
 use terrane_ir_interop::scalar::Primitive;
 use terrane_ir_interop::standard::{ReturnContainer, StandardOwner, TypeArguments};
 
@@ -1295,11 +1296,10 @@ fn project_resolved_type(
     if let Some(weak) = project_weak_handle(&resolved, &arguments, index, paths, generics, false)? {
         return Ok(weak);
     }
-    let carrier = match resolved.as_str() {
-        "alloc::boxed::Box" | "std::boxed::Box" => Some(OwningCarrier::Box),
-        "alloc::sync::Arc" | "std::sync::Arc" => Some(OwningCarrier::Arc),
-        _ => None,
-    };
+    let carrier = NativeCarrier::from_path(resolved.split("::")).map(|carrier| match carrier {
+        NativeCarrier::Box => OwningCarrier::Box,
+        NativeCarrier::Arc => OwningCarrier::Arc,
+    });
     if carrier.is_some() && arguments.is_empty() {
         return Err("owning carrier has no value type".to_owned());
     }

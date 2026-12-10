@@ -4,5 +4,9 @@
   ],
   "contract": "A caller can move each of Payload.n0 and Payload.n1 once out of the same native value (different Vec<NonClone> slots); replacing Payload restores both slots.",
   "model": "unrepresented",
-  "gap": "Nominal owners do not record projected ordinal places and their independent owned, non-clone payloads for move checking."
+  "gap": "Nominal owners do not record projected ordinal places and their independent owned, non-clone payloads for move checking.",
+  "omissions": {
+    "Payload::n0": "public field at native tuple index 0",
+    "Payload::n1": "public field at native tuple index 1"
+  }
 }

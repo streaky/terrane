@@ -1,5 +1,8 @@
 use super::functions::project_function_inner;
 use super::*;
+use terrane_ir_interop::fields::{
+    FieldInteger, require_complete_struct_fields, struct_field_slots,
+};
 #[path = "descriptor_fields.rs"]
 mod descriptor_fields;
 pub(super) fn normalize_projected_inventory(items: &mut [ProjectedItem]) {
@@ -61,7 +64,9 @@ fn exact_projected_field_type(ty: ProjectedType) -> ProjectedType {
     match ty {
         // Pointer-sized integers have no fixed-width source descriptor. Retain
         // their checked adaptive facade and their exact native ABI spelling.
-        ProjectedType::RustInt(name) if matches!(name.as_str(), "usize" | "isize") => {
+        ProjectedType::RustInt(name)
+            if FieldInteger::classify(&name) == Some(FieldInteger::TargetSized) =>
+        {
             ProjectedType::RustInt(name)
         }
         ProjectedType::RustInt(name) => ProjectedType::FixedInt(name),
@@ -131,35 +136,21 @@ pub(super) fn project_struct_fields(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<(Vec<ProjectedField>, bool), String> {
-    let tuple_fields;
-    let fields = match &structure.kind {
-        rustdoc_types::StructKind::Tuple(fields) => {
-            tuple_fields = fields
-                .iter()
-                .copied()
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| "tuple struct has private or hidden fields".to_owned())?;
-            &tuple_fields
-        }
-        rustdoc_types::StructKind::Plain {
-            fields,
-            has_stripped_fields: false,
-        } => fields,
-        rustdoc_types::StructKind::Plain {
-            has_stripped_fields: true,
-            ..
-        } => return Err("struct has private or hidden fields".to_owned()),
-        rustdoc_types::StructKind::Unit => return Ok((Vec::new(), false)),
-    };
+    require_complete_struct_fields(&structure.kind)?;
+    if matches!(structure.kind, rustdoc_types::StructKind::Unit) {
+        return Ok((Vec::new(), false));
+    }
+    let slots = struct_field_slots(&structure.kind);
     let borrowed_view = structure
         .generics
         .params
         .iter()
         .any(|parameter| matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }));
-    let mut projected = Vec::with_capacity(fields.len());
-    for field_id in fields {
+    let mut projected = Vec::with_capacity(slots.size_hint().0);
+    for slot in slots {
+        let field_id = slot.id.expect("complete native struct field slots");
         let field = index
-            .get(field_id)
+            .get(&field_id)
             .ok_or_else(|| "struct field is missing from rustdoc".to_owned())?;
         let rust_name = field
             .name
@@ -177,7 +168,9 @@ pub(super) fn project_struct_fields(
             ));
         }
         projected.push(ProjectedField {
-            name: projected_field_name(&rust_name),
+            name: slot
+                .ordinal_name()
+                .unwrap_or_else(|| projected_field_name(&rust_name)),
             rust_name,
             ty,
             rust_type: render_rust_type(field_type, index, paths, generics)?,
@@ -199,16 +192,11 @@ pub(super) fn project_struct_constructor(
     if fields.is_empty() {
         return Err("native generic constructor requires public payload fields".to_owned());
     }
-    let ids = match &structure.kind {
-        rustdoc_types::StructKind::Plain { fields, .. } => fields.clone(),
-        rustdoc_types::StructKind::Tuple(fields) => fields.iter().flatten().copied().collect(),
-        rustdoc_types::StructKind::Unit => Vec::new(),
-    };
     let inputs = fields
         .iter()
         .map(|field| {
-            ids.iter()
-                .filter_map(|id| index.get(id))
+            struct_field_slots(&structure.kind)
+                .filter_map(|slot| index.get(&slot.id?))
                 .find_map(|item| {
                     if item.name.as_deref() != Some(&field.rust_name) {
                         return None;

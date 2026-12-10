@@ -106,6 +106,11 @@ fn assert_baseline(
         }
         assert_gap(actual, target, reason, context);
         if let Some((owner, member)) = target.split_once("::") {
+            if spec.omissions.contains_key(owner) {
+                // The separate owner omission checks that the declaration and
+                // import are both absent; no synthetic owner should survive.
+                continue;
+            }
             let Some(Kind::Class(owner) | Kind::Interface(owner)) =
                 scope.declarations.get(owner).map(|decl| &decl.kind)
             else {
@@ -125,6 +130,12 @@ fn assert_baseline(
             panic!("{context}: {target} must survive as an opaque class");
         };
         for field in fields {
+            assert_gap(
+                actual,
+                &format!("{target}::{field}"),
+                "is omitted from the opaque class",
+                context,
+            );
             assert_no_member(owner, field, context);
         }
     }

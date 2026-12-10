@@ -2,9 +2,10 @@
 use super::{
     BTreeMap, HashMap, Id, Item, ItemEnum, ItemSummary, ProjectedFieldConversion, ProjectedType,
     Type, canonicalize_rust_path, implements_trait, project_type, resolved_path_name,
-    type_arguments, type_contains_lifetime_argument,
+    type_contains_lifetime_argument,
 };
 use ProjectedFieldConversion as Conversion;
+use terrane_ir_interop::fields::FieldCarrier;
 
 pub(super) fn project_field(
     ty: &Type,
@@ -85,10 +86,9 @@ fn project_nominal_field(
         unreachable!("nominal field")
     };
     let canonical = canonicalize_rust_path(&resolved_path_name(path, paths));
-    let arguments = type_arguments(ty);
     let container = canonical.rsplit("::").next().unwrap_or(&canonical);
-    match (container, arguments.as_slice()) {
-        ("Option", [inner]) => {
+    match FieldCarrier::classify(container, path.args.as_deref()) {
+        Some(FieldCarrier::Optional(inner)) => {
             let (item, recipe) = project_field(inner, index, paths, generics)?;
             if matches!(item, ProjectedType::Optional(_) | ProjectedType::None) {
                 return Err(
@@ -101,7 +101,7 @@ fn project_nominal_field(
                 Conversion::Optional(Box::new(recipe)),
             ))
         }
-        ("Vec", [inner]) => {
+        Some(FieldCarrier::Sequence(inner)) => {
             let (item, recipe) = project_field(inner, index, paths, generics)?;
             Ok((
                 ProjectedType::Sequence {
@@ -111,10 +111,13 @@ fn project_nominal_field(
                 Conversion::Sequence(Box::new(recipe)),
             ))
         }
-        ("HashMap" | "BTreeMap", [key, value]) => {
+        Some(FieldCarrier::Mapping {
+            key,
+            value,
+            ordered,
+        }) => {
             let (key, key_recipe) = project_field(key, index, paths, generics)?;
             let (value, value_recipe) = project_field(value, index, paths, generics)?;
-            let ordered = container == "BTreeMap";
             Ok((
                 ProjectedType::Mapping {
                     rust_path: format!(
