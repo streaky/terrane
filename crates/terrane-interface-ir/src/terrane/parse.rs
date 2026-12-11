@@ -100,7 +100,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn name(&mut self, valid: fn(&str) -> bool, context: &str) -> Result<&'a str, String> {
+    fn name(&mut self, valid: impl FnOnce(&str) -> bool, context: &str) -> Result<&'a str, String> {
         let word = self
             .text()
             .filter(|word| valid(word))
@@ -315,6 +315,11 @@ impl<'a> Parser<'a> {
     fn at_method(&self, pos: usize) -> bool {
         let mut words = self.tokens[pos..].iter().map(|token| &token.kind);
         let mut head = words.next();
+        // Recognize unsafe method headers too, so we reject them as unsupported
+        // instead of treating `unsafe` as a field with an ungrouped callable type.
+        if matches!(head, Some(TokenKind::Text("unsafe"))) {
+            head = words.next();
+        }
         if matches!(
             head,
             Some(TokenKind::Text("static" | "mutable" | "consuming"))

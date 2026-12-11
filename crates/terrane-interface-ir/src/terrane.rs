@@ -8,7 +8,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use crate::Interface;
+use crate::{FieldAccess, Interface};
 
 /// Read namespace sections of public Terrane declarations and their optional bodies.
 ///
@@ -67,6 +67,36 @@ pub(crate) fn identifier(name: &str) -> bool {
 
 pub(crate) fn declaration_name(name: &str) -> bool {
     identifier(name) && !matches!(name, "function" | "instance" | "self" | "this")
+}
+
+fn field_access(word: &str) -> Option<FieldAccess> {
+    match word {
+        "static" => Some(FieldAccess::Static),
+        "constant" => Some(FieldAccess::Constant),
+        _ => None,
+    }
+}
+
+enum FieldName {
+    Plain,
+    GroupType,
+}
+
+fn field_name(access: FieldAccess, name: &str) -> Result<FieldName, &'static str> {
+    if !declaration_name(name) {
+        return Err("not a declaration name");
+    }
+    // Once a storage prefix has been read, the portable grammar treats the
+    // following word as a name, even if it is itself a storage word.
+    if access == FieldAccess::Instance && field_access(name).is_some() {
+        return Err("would be parsed as a storage qualifier");
+    }
+    // Without a storage prefix, `associated type` starts a slot declaration.
+    Ok(if access == FieldAccess::Instance && name == "associated" {
+        FieldName::GroupType
+    } else {
+        FieldName::Plain
+    })
 }
 
 pub(crate) fn function_name(name: &str) -> bool {

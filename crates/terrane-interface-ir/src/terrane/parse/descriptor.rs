@@ -1,4 +1,5 @@
-use super::{Parser, TokenKind, declaration_name};
+use super::{Parser, TokenKind};
+use crate::terrane::{field_access, field_name};
 use crate::{Constructor, Field, FieldAccess, Owner};
 
 impl Parser<'_> {
@@ -37,21 +38,13 @@ impl Parser<'_> {
         if self.at_method(self.pos) {
             return Ok(false);
         }
-        let access = match self.text() {
-            Some("function" | "mutable" | "consuming" | "unsafe") | None => {
-                return Ok(false);
-            }
-            Some("static") => {
-                self.pos += 1;
-                FieldAccess::Static
-            }
-            Some("constant") => {
-                self.pos += 1;
-                FieldAccess::Constant
-            }
-            _ => FieldAccess::Instance,
+        let access = if let Some(access) = self.text().and_then(field_access) {
+            self.pos += 1;
+            access
+        } else {
+            FieldAccess::Instance
         };
-        let name = self.name(declaration_name, "a field name")?;
+        let name = self.name(|name| field_name(access, name).is_ok(), "a field name")?;
         if owner.fields.iter().any(|field| field.name == name) {
             return Err(at.error(format_args!("duplicate field `{name}`")));
         }
