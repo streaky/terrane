@@ -1668,63 +1668,6 @@ fn escaping_node_errors(
     }
     EscapingTraversal::Children(local_errors, 0)
 }
-fn projected_contract_errors(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    contract: &FunctionContract,
-) -> Option<BTreeSet<String>> {
-    if !unit.namespace.starts_with("/deps/") {
-        return None;
-    }
-    let projection = &package.projection;
-    let function = if let Some(owner) = contract.owner.as_deref() {
-        let name = unit
-            .descriptors
-            .iter()
-            .find(|object| object.identity.name == owner)
-            .map_or(owner, |object| object.name.as_str());
-        projection.bind_native_method(
-            &unit.namespace,
-            name,
-            None,
-            &contract.name,
-            contract.is_static,
-            contract.is_unsafe,
-        )
-    } else {
-        projection.bind_native_function(&unit.namespace, &contract.name)
-    };
-    Some(
-        crate::rust_interop::projection::bound_operation(function).map_or_else(
-            || {
-                contract
-                    .thrown_types
-                    .iter()
-                    .filter_map(|value| match value {
-                        ValueType::Object(identity) => Some(identity.qualified_base()),
-                        _ => None,
-                    })
-                    .collect()
-            },
-            |function| {
-                function
-                    .error
-                    .as_deref()
-                    .map(|error| {
-                        projection
-                            .projected_identity_for_rust_path(error)
-                            .map_or_else(
-                                || "/core/errors::dependency-error".to_owned(),
-                                |(namespace, name)| format!("{namespace}::{name}"),
-                            )
-                    })
-                    .into_iter()
-                    .collect()
-            },
-        ),
-    )
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "the fixed-point call graph and its local traversals form one auditable effect analysis"
@@ -1738,19 +1681,15 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
             .iter()
             .filter(|contract| contract.span.file == unit.source.id())
         {
-            // Native declarations are opaque boundaries, not empty source bodies.
-            // Keep their errors fixed while propagating through source callers.
-            if let Some(errors) = projected_contract_errors(package, unit, contract) {
-                inferred_throwables.insert(key(contract.span), errors);
-                continue;
-            }
-            if contract.owner_identity.as_ref().is_some_and(|owner| {
-                unit.descriptors.iter().any(|descriptor| {
-                    descriptor.identity == *owner && descriptor.kind == ObjectKind::Interface
+            // Opaque native and interface calls carry the producer's declared bound;
+            // neither has an authored body whose effects can be inferred here.
+            if unit.namespace.starts_with("/deps/")
+                || contract.owner_identity.as_ref().is_some_and(|owner| {
+                    unit.descriptors.iter().any(|descriptor| {
+                        descriptor.identity == *owner && descriptor.kind == ObjectKind::Interface
+                    })
                 })
-            }) {
-                // An interface signature has no implementation to infer. Its written
-                // throwable bound is the dispatch ABI and the caller's possible set.
+            {
                 inferred_throwables.insert(
                     key(contract.span),
                     contract

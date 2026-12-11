@@ -188,7 +188,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "409";
+const PROJECTION_SCHEMA: &str = "410";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -1655,6 +1655,10 @@ impl Projection {
             .map(|unit| {
                 let mut text = format!("namespace {}\n\n", unit.namespace.trim_start_matches('/'));
                 let mut dependencies = BTreeSet::new();
+                let types = source_rendering::SourceTypes {
+                    projection: self,
+                    aliases: &unit.aliases,
+                };
                 for (name, item) in unit.nominals {
                     if let Some(item) = item.filter(|item| item.namespace != unit.namespace) {
                         dependencies.insert(item.namespace.clone());
@@ -1664,7 +1668,7 @@ impl Projection {
                         &unit.namespace,
                         &name,
                         item,
-                        &unit.aliases,
+                        &types,
                         &demands,
                         unavailable_members,
                     );
@@ -1681,7 +1685,7 @@ impl Projection {
                     );
                 }
                 for item in unit.callables {
-                    source_rendering::render_callable_declaration(&mut text, item, &unit.aliases);
+                    source_rendering::render_callable_declaration(&mut text, item, &types);
                 }
                 (unit.namespace, text, dependencies)
             })
@@ -2771,11 +2775,16 @@ impl Projection {
     }
 
     #[must_use]
-    pub fn projected_identity_for_rust_path(&self, rust_path: &str) -> Option<(&str, &str)> {
+    pub(crate) fn projected_error_identity(&self, rust_path: &str) -> Option<(&str, &str)> {
+        if rust_path == terrane_ir_interop::errors::OPAQUE_ERROR {
+            return None;
+        }
         self.dependencies
             .iter()
             .flat_map(|dependency| &dependency.items)
-            .find(|item| item.rust_path == rust_path)
+            .find(|item| {
+                item.rust_path == rust_path && self.item(&item.namespace, &item.name).is_some()
+            })
             .map(|item| (item.namespace.as_str(), item.name.as_str()))
     }
 

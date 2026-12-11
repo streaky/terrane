@@ -440,7 +440,7 @@ impl Emitter<'_> {
         let projected_error_identity = failure.error_type().and_then(|rust_path| {
             self.package
                 .projection
-                .projected_identity_for_rust_path(rust_path)
+                .projected_error_identity(rust_path)
                 .map(|(namespace, name)| (format!("{namespace}::{name}"), name.to_owned()))
         });
         let (error_kind, error_message) = projected_error_identity.map_or_else(

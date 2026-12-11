@@ -7,7 +7,7 @@ use terrane_interface_ir::{
     native::CallableSignature,
 };
 
-use crate::semantics::FunctionContract;
+use crate::semantics::{FunctionContract, ValueType};
 
 use super::{ProjectedFunction, ProjectedType, Receiver};
 
@@ -61,9 +61,20 @@ pub(super) fn slot_fingerprint(operation: &ProjectedFunction) -> String {
     format!("{:x}", Sha256::digest(encoded))
 }
 
+/// Preserve visible native error identity independently of local import aliases.
+/// The core fallback retains its existing portable spelling.
+pub(super) fn typed_error(contract: &FunctionContract) -> Option<String> {
+    let [ValueType::Object(error)] = contract.thrown_types.as_slice() else {
+        return None;
+    };
+    (error.namespace != "/core/errors" || error.name != "dependency-error")
+        .then(|| format!("{}/{}", error.namespace, error.name))
+}
+
 pub(super) fn signature(
     operation: &ProjectedFunction,
     associated: bool,
+    typed_error: Option<&str>,
 ) -> Option<CallableSignature> {
     let receiver = match operation.receiver {
         Some(Receiver::Borrow) => PublicReceiver::Shared,
@@ -111,7 +122,7 @@ pub(super) fn signature(
         throws: operation
             .error
             .as_ref()
-            .map(|_| Type::Named("dependency-error".to_owned())),
+            .map(|_| Type::Named(typed_error.unwrap_or("dependency-error").to_owned())),
         is_async: operation.is_async,
     })
 }

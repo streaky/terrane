@@ -678,14 +678,15 @@ impl<'a> Producer<'a> {
             contract.execution_requirements =
                 crate::execution::ExecutionRequirements::for_async(true);
         }
-        if function.error.is_some() {
+        if let Some(error) = &function.error {
+            let (namespace, name) = self
+                .projection
+                .projected_error_identity(error)
+                .unwrap_or(("/core/errors", "dependency-error"));
             contract.throws = true;
             contract
                 .thrown_types
-                .push(ValueType::Object(ObjectIdentity::new(
-                    "/core/errors",
-                    "dependency-error",
-                )));
+                .push(ValueType::Object(ObjectIdentity::new(namespace, name)));
         }
         let mode = match function.receiver {
             Some(receiver) if receiver.consumes() => InvocationMode::Consuming,

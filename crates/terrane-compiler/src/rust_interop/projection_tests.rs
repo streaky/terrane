@@ -38,10 +38,15 @@ fn canonical_name_beats_provider_hash() {
     };
     let all_items = vec![&point, &rectangle];
 
-    let foreign = collect_source_foreign(&all_items, &all_items, &ProjectedMemberDemands::new());
+    let foreign = collect_source_foreign(
+        &all_items,
+        &all_items,
+        &ProjectedMemberDemands::new(),
+        &|_| None,
+    );
 
     assert_eq!(
-        foreign.get("iced::Point").map(String::as_str),
+        foreign.names.get("iced::Point").map(String::as_str),
         Some("Point")
     );
 }
@@ -1176,6 +1181,99 @@ fn signatures_distinguish_same_named_types() {
     assert!(sources[0].1.contains(
         "function cross; left Response-hash-h20d8feeba582, right Response-hash-h52b4adb0f322"
     ));
+}
+
+#[test]
+fn rendered_throws_resolves_public_errors() {
+    let namespace = "/deps/witness";
+    let remote = "/deps/witness/remote";
+    let ambiguous = "/deps/witness/ambiguous";
+    let mut local_error = projected_foreign_type_item(namespace, "Error", "witness::Error", "read");
+    let mut remote_error =
+        projected_foreign_type_item(remote, "Error", "witness::remote::Error", "read");
+    let mut ambiguous_first =
+        projected_foreign_type_item(ambiguous, "Error", "witness::ambiguous::First", "read");
+    let mut ambiguous_second =
+        projected_foreign_type_item(ambiguous, "Error", "witness::ambiguous::Second", "read");
+    for item in [
+        &mut local_error,
+        &mut remote_error,
+        &mut ambiguous_first,
+        &mut ambiguous_second,
+    ] {
+        let ProjectedKind::ForeignType { displayable, .. } = &mut item.kind else {
+            unreachable!();
+        };
+        *displayable = true;
+    }
+    let ProjectedKind::ForeignType { methods, .. } = &mut local_error.kind else {
+        unreachable!();
+    };
+    methods[0].receiver = Some(Receiver::Borrow);
+    methods[0].error = Some("witness::remote::Error".to_owned());
+    let callable = |name: &str, error: &str| {
+        let mut item = projected_function_item(namespace, name, &format!("witness::{name}"));
+        let ProjectedKind::Function(function) = &mut item.kind else {
+            unreachable!();
+        };
+        function.error = Some(error.to_owned());
+        item
+    };
+    let projection: Projection = serde_json::from_value(json!({
+        "cache_identity": "render-errors",
+        "native_build_identity": "witness-build",
+        "containment": "Unavailable",
+        "dependencies": [{
+            "name": "witness",
+            "package": "witness",
+            "version": "1.0.0",
+            "declined": [],
+            "items": [
+                local_error,
+                callable("ambiguous", "witness::ambiguous::First"),
+                callable("external", "witness::remote::Error"),
+                callable("hidden", "witness::hidden::Error"),
+                callable("local", "witness::Error"),
+                callable("opaque", "Error"),
+                ambiguous_first,
+                ambiguous_second,
+                remote_error,
+            ],
+        }],
+    }))
+    .unwrap();
+    let sources = projection
+        .source_for_imports_with_members(
+            &BTreeMap::from([(
+                namespace.to_owned(),
+                BTreeSet::from(
+                    ["ambiguous", "external", "hidden", "local", "opaque"].map(str::to_owned),
+                ),
+            )]),
+            &ProjectedMemberDemands::from([(
+                (namespace.to_owned(), "Error".to_owned()),
+                BTreeSet::from(["read".to_owned()]),
+            )]),
+        )
+        .unwrap()
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    assert!(sources[remote].contains("class Error\n"));
+    let caller = &sources[namespace];
+    let remote_alias = caller
+        .lines()
+        .find_map(|line| line.strip_prefix("from /deps/witness/remote import Error as "))
+        .unwrap();
+    assert_ne!(remote_alias, "Error");
+    assert!(caller.contains("class Error\n"));
+    assert!(caller.contains("function local throws Error;"));
+    assert!(caller.contains(&format!("function external throws {remote_alias};")));
+    assert!(caller.contains(&format!("    function read throws {remote_alias};")));
+    assert!(caller.contains("function hidden throws dependency-error;"));
+    assert!(caller.contains("function opaque throws dependency-error;"));
+    assert!(caller.contains("function ambiguous throws dependency-error;"));
+    assert!(!sources.contains_key(ambiguous));
+    assert!(!caller.contains("/deps/witness/hidden"));
 }
 
 #[test]

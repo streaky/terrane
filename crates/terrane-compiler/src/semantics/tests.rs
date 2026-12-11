@@ -987,3 +987,142 @@ fn native_macro_binding_cannot_be_rediscovered() {
         assert_eq!(&error.source.text()[span.start..span.end], "sum; 1");
     }
 }
+
+fn analyze_native_error_fixture(source: &str) -> Result<SemanticPackage, SemanticFailure> {
+    use crate::rust_interop::projection::{ProjectedFunction, ProjectedType};
+    use terrane_ir_interop::errors::OPAQUE_ERROR;
+
+    // Model the admitted projection, not Rustdoc discovery or native code generation.
+    let mut projection = ambiguous_projection();
+    projection.dependencies.truncate(1);
+    let items = &mut projection.dependencies[0].items;
+    let error = &mut items[0];
+    error.namespace = "/deps/one".to_owned();
+    error.name = "Fault".to_owned();
+    error.rust_path = "one::Fault".to_owned();
+    let ProjectedKind::ForeignType { displayable, .. } = &mut error.kind else {
+        unreachable!();
+    };
+    *displayable = true;
+    items.extend(
+        [("fail_generic", OPAQUE_ERROR), ("fail_typed", "one::Fault")].map(|(name, error)| {
+            ProjectedItem {
+                namespace: "/deps/one".to_owned(),
+                name: name.to_owned(),
+                rust_path: format!("one::{name}"),
+                docs: None,
+                kind: ProjectedKind::Function(ProjectedFunction {
+                    checked_native: true,
+                    native_owner: None,
+                    native_path: None,
+                    name: name.to_owned(),
+                    parameters: Vec::new(),
+                    generic_parameters: Vec::new(),
+                    receiver_bounds: Vec::new(),
+                    operation_owner_generics: Vec::new(),
+                    rust_generic_arguments: Vec::new(),
+                    result: ProjectedType::None,
+                    destination_result: None,
+                    error: Some(error.to_owned()),
+                    is_async: false,
+                    is_unsafe: false,
+                    into_future: false,
+                    execution_requirements: None,
+                    enum_operation: None,
+                    error_optional_depth: 0,
+                    chain_role: None,
+                    receiver_lifetime: None,
+                    receiver: None,
+                }),
+            }
+        }),
+    );
+    let mut package = Package::implicit("main.trn", source.to_owned());
+    package.rust_dependencies.push(RustDependency {
+        name: "one".to_owned(),
+        package: "one".to_owned(),
+        version: "=1.0.0".to_owned(),
+        features: Vec::new(),
+        default_features: false,
+        target: None,
+        effects: Vec::new(),
+    });
+    analyze_with_projection(&package, projection)
+}
+
+fn assert_native_error_contract(
+    semantic: &SemanticPackage,
+    function: &str,
+    error_namespace: &str,
+    error: &str,
+) {
+    let caller = semantic
+        .units
+        .iter()
+        .find(|unit| unit.namespace == "/app")
+        .unwrap();
+    let use_offset = caller.source.text().rfind(function).unwrap();
+    let declaration = resolved_function_contract(caller, function, use_offset).unwrap();
+    assert!(declaration.throws);
+    assert_eq!(
+        declaration.thrown_types,
+        [ValueType::Object(ObjectIdentity::new(
+            error_namespace,
+            error
+        ))]
+    );
+    assert_eq!(
+        declaration.escaping_throwables,
+        BTreeSet::from([format!("{error_namespace}::{error}")])
+    );
+}
+
+#[test]
+fn native_error_handoff_publishes_visible_throwable() {
+    let semantic = analyze_native_error_fixture(
+        "namespace app\n\
+         from /deps/one import Fault, fail_typed\n\
+         function relay throws Fault;\n    fail_typed;\n",
+    )
+    .expect("the direct call fits the visible native error bound");
+    assert_native_error_contract(&semantic, "fail_typed", "/deps/one", "Fault");
+}
+
+#[test]
+fn native_error_handoff_keeps_generic_channel() {
+    let semantic = analyze_native_error_fixture(
+        "namespace app\n\
+         from /core/errors import dependency-error\n\
+         from /deps/one import fail_generic\n\
+         function accept; operation function to none throws dependency-error\n    return\n\
+         function relay throws dependency-error;\n    fail_generic;\n\
+         function main;\n    accept; fail_generic\n",
+    )
+    .expect("the opaque native error remains compatible with a dependency-error callable");
+    assert_native_error_contract(
+        &semantic,
+        "fail_generic",
+        "/core/errors",
+        "dependency-error",
+    );
+}
+
+#[test]
+fn native_error_handoff_rejects_typed_callable_in_generic_channel() {
+    let failure = analyze_native_error_fixture(
+        "namespace app\n\
+         from /core/errors import dependency-error\n\
+         from /deps/one import fail_typed\n\
+         function accept; operation function to none throws dependency-error\n    return\n\
+         function main;\n    accept; fail_typed\n",
+    )
+    .expect_err("a dependency-error callable cannot propagate Fault");
+    let diagnostic = &failure.diagnostics[0];
+    assert_eq!(diagnostic.code.as_ref(), "T0012", "{failure:?}");
+    assert_eq!(
+        diagnostic.message,
+        "`operation` requires `function to none throws dependency-error`, found `function to none throws Fault`"
+    );
+    let span = diagnostic.primary.unwrap();
+    assert_eq!(&failure.source.text()[span.start..span.end], "fail_typed");
+}

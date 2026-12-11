@@ -1721,7 +1721,7 @@ pub(super) fn emit_dependency_unit(
             .and_then(|rust_path| {
                 package
                     .projection
-                    .projected_identity_for_rust_path(rust_path)
+                    .projected_error_identity(rust_path)
                     .map(|(namespace, name)| (format!("{namespace}::{name}"), name.to_owned()))
             })
             .map_or_else(

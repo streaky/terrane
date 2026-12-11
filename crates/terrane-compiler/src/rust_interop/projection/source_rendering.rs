@@ -17,14 +17,39 @@ pub(super) fn write_inventory_comment(output: &mut String, indent: &str, parts: 
     output.push('\n');
 }
 
+pub(super) struct SourceTypes<'a> {
+    pub(super) projection: &'a Projection,
+    pub(super) aliases: &'a BTreeMap<String, String>,
+}
+
+impl SourceTypes<'_> {
+    fn error(&self, function: &ProjectedFunction) -> Option<&str> {
+        let path = function.error.as_deref()?;
+        Some(
+            self.projection
+                .projected_error_identity(path)
+                .and_then(|_| self.aliases.get(path))
+                .map_or("dependency-error", String::as_str),
+        )
+    }
+}
+
 pub(super) fn render_callable_declaration(
     output: &mut String,
     item: &ProjectedItem,
-    aliases: &BTreeMap<String, String>,
+    types: &SourceTypes<'_>,
 ) {
     match &item.kind {
         ProjectedKind::Function(function) => {
-            render_function(output, function, true, 0, aliases, None);
+            render_function(
+                output,
+                function,
+                true,
+                0,
+                types.aliases,
+                None,
+                types.error(function),
+            );
         }
         ProjectedKind::Macro(_) => {
             writeln!(output, "# Native expression macro `{}`\n", item.name)
@@ -516,7 +541,11 @@ pub(super) fn projected_namespaces<'a>(
         .filter(|item| !item.namespace.starts_with("/core/"))
         .collect::<Vec<_>>();
     let demands = source_member_demands(projection, &all_items, demands);
-    let imports = expanded_source_imports(&all_items, imports, &demands);
+    let projected_error = |path: &str| {
+        let (namespace, name) = projection.projected_error_identity(path)?;
+        projection.item(namespace, name)
+    };
+    let imports = expanded_source_imports(&all_items, imports, &demands, &projected_error);
     let mut units = Vec::new();
     for (namespace, names) in imports {
         for name in &names {
@@ -534,11 +563,12 @@ pub(super) fn projected_namespaces<'a>(
         if selected.is_empty() {
             continue;
         }
-        let foreign = collect_source_foreign(&all_items, &selected, &demands);
-        let aliases = source_foreign_aliases(&foreign, &all_items, &namespace);
-        let mut ordered = foreign.iter().collect::<Vec<_>>();
+        let foreign = collect_source_foreign(&all_items, &selected, &demands, &projected_error);
+        let find_item = |path: &str, name: &str| foreign.find_item(&all_items, path, name);
+        let aliases = source_foreign_aliases_with(&foreign.names, &namespace, find_item);
+        let mut ordered = foreign.names.iter().collect::<Vec<_>>();
         ordered.sort_by_key(|(path, name)| {
-            let item = projected_item_for_foreign(&all_items, path, name);
+            let item = find_item(path, name);
             let cross_namespace = item.is_some_and(|item| item.namespace != namespace);
             let dependency_count = all_items
                 .iter()
@@ -564,7 +594,7 @@ pub(super) fn projected_namespaces<'a>(
         let nominals = ordered
             .into_iter()
             .filter_map(|(path, name)| {
-                let item = projected_item_for_foreign(&all_items, path, name);
+                let item = find_item(path, name);
                 let canonical_path = item.map_or(path.as_str(), |item| item.rust_path.as_str());
                 unique
                     .insert(canonical_path)
@@ -582,11 +612,7 @@ pub(super) fn projected_namespaces<'a>(
             } else if aliases
                 .get(&item.rust_path)
                 .is_some_and(|name| name != &item.name)
-                && let Some(canonical) = projected_item_for_foreign(
-                    &all_items,
-                    &item.rust_path,
-                    &foreign[&item.rust_path],
-                )
+                && let Some(canonical) = find_item(&item.rust_path, &foreign.names[&item.rust_path])
             {
                 reexports.push((item.name.as_str(), canonical));
             }
@@ -641,10 +667,11 @@ pub(super) fn source_member_demands(
     expanded
 }
 
-pub(super) fn expanded_source_imports(
-    all_items: &[&ProjectedItem],
+fn expanded_source_imports<'a>(
+    all_items: &[&'a ProjectedItem],
     imports: &BTreeMap<String, BTreeSet<String>>,
     demanded_members: &ProjectedMemberDemands,
+    projected_error: &impl Fn(&str) -> Option<&'a ProjectedItem>,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let mut expanded = imports.clone();
     loop {
@@ -658,12 +685,13 @@ pub(super) fn expanded_source_imports(
                     .is_some_and(|names| names.contains(&item.name))
             })
             .collect::<Vec<_>>();
-        for (rust_path, name) in collect_source_foreign(all_items, &selected, demanded_members) {
-            let constructor = crate::rust_ir::rust_type_constructor(&rust_path);
-            let owner_path = constructor.as_deref().unwrap_or(&rust_path);
-            if let Some(item) = projected_item_for_foreign(all_items, &rust_path, &name)
-                .or_else(|| projected_item_for_foreign(all_items, owner_path, &name))
-            {
+        let foreign =
+            collect_source_foreign(all_items, &selected, demanded_members, projected_error);
+        for (rust_path, name) in &foreign.names {
+            if let Some(item) = foreign.find_item(all_items, rust_path, name).or_else(|| {
+                let owner_path = crate::rust_ir::rust_type_constructor(rust_path)?;
+                projected_item_for_foreign(all_items, &owner_path, name)
+            }) {
                 expanded
                     .entry(item.namespace.clone())
                     .or_default()
@@ -726,21 +754,67 @@ fn best_projected_prefix<'a>(
     best.filter(|_| !tied).map(|(_, item)| item)
 }
 
+#[derive(Default)]
+pub(super) struct SourceForeign<'a> {
+    pub(super) names: BTreeMap<String, String>,
+    errors: BTreeMap<&'a str, &'a ProjectedItem>,
+}
+
+impl<'a> SourceForeign<'a> {
+    fn find_item(
+        &self,
+        all_items: &[&'a ProjectedItem],
+        path: &str,
+        name: &str,
+    ) -> Option<&'a ProjectedItem> {
+        self.errors
+            .get(path)
+            .copied()
+            .or_else(|| projected_item_for_foreign(all_items, path, name))
+    }
+
+    fn collect_error(
+        &mut self,
+        function: &ProjectedFunction,
+        projected_error: &impl Fn(&str) -> Option<&'a ProjectedItem>,
+    ) {
+        if let Some(path) = function.error.as_deref()
+            && !self.errors.contains_key(path)
+            && let Some(item) = projected_error(path)
+        {
+            self.errors.insert(item.rust_path.as_str(), item);
+            if !self.names.contains_key(path) {
+                self.names.insert(path.to_owned(), item.name.clone());
+            }
+        }
+    }
+
+    fn collect_callable(
+        &mut self,
+        function: &ProjectedFunction,
+        projected_error: &impl Fn(&str) -> Option<&'a ProjectedItem>,
+    ) {
+        collect_foreign_function(function, &mut self.names);
+        self.collect_error(function, projected_error);
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "source dependency closure handles each projected declaration shape together"
 )]
-pub(super) fn collect_source_foreign(
-    all_items: &[&ProjectedItem],
-    selected: &[&ProjectedItem],
+pub(super) fn collect_source_foreign<'a>(
+    all_items: &[&'a ProjectedItem],
+    selected: &[&'a ProjectedItem],
     demanded_members: &ProjectedMemberDemands,
-) -> BTreeMap<String, String> {
-    let mut foreign = BTreeMap::<String, String>::new();
+    projected_error: &impl Fn(&str) -> Option<&'a ProjectedItem>,
+) -> SourceForeign<'a> {
+    let mut foreign = SourceForeign::default();
     for item in selected {
         match &item.kind {
             ProjectedKind::Macro(_) => {}
             ProjectedKind::Function(function) => {
-                collect_foreign_function(function, &mut foreign);
+                foreign.collect_callable(function, projected_error);
             }
             ProjectedKind::ForeignType {
                 fields,
@@ -750,17 +824,20 @@ pub(super) fn collect_source_foreign(
                 static_methods,
                 ..
             } => {
-                foreign.insert(item.rust_path.clone(), item.name.clone());
+                foreign
+                    .names
+                    .insert(item.rust_path.clone(), item.name.clone());
                 for field in fields {
-                    collect_foreign_type(&field.ty, &mut foreign);
+                    collect_foreign_type(&field.ty, &mut foreign.names);
                 }
                 for constant in constants {
-                    collect_foreign_type(&constant.ty, &mut foreign);
+                    collect_foreign_type(&constant.ty, &mut foreign.names);
                 }
                 if let Some(constructor) = constructor {
                     for parameter in &constructor.parameters {
-                        collect_foreign_type(&parameter.ty, &mut foreign);
+                        collect_foreign_type(&parameter.ty, &mut foreign.names);
                     }
+                    foreign.collect_error(constructor, projected_error);
                 }
                 for method in methods.iter().chain(static_methods).filter(|method| {
                     projected_member_is_demanded(
@@ -770,7 +847,7 @@ pub(super) fn collect_source_foreign(
                         demanded_members,
                     )
                 }) {
-                    collect_foreign_function(method, &mut foreign);
+                    foreign.collect_callable(method, projected_error);
                 }
             }
             ProjectedKind::Enum {
@@ -779,9 +856,11 @@ pub(super) fn collect_source_foreign(
                 static_methods,
                 ..
             } => {
-                foreign.insert(item.rust_path.clone(), item.name.clone());
+                foreign
+                    .names
+                    .insert(item.rust_path.clone(), item.name.clone());
                 for constant in constants {
-                    collect_foreign_type(&constant.ty, &mut foreign);
+                    collect_foreign_type(&constant.ty, &mut foreign.names);
                 }
                 for method in methods.iter().chain(static_methods).filter(|method| {
                     projected_member_is_demanded(
@@ -791,37 +870,44 @@ pub(super) fn collect_source_foreign(
                         demanded_members,
                     )
                 }) {
-                    collect_foreign_function(method, &mut foreign);
+                    foreign.collect_callable(method, projected_error);
                 }
             }
             ProjectedKind::Interface(interface) => {
-                foreign.insert(item.rust_path.clone(), item.name.clone());
+                foreign
+                    .names
+                    .insert(item.rust_path.clone(), item.name.clone());
                 for supertrait in &interface.supertraits {
-                    foreign.insert(supertrait.rust_path.clone(), supertrait.name.clone());
+                    foreign
+                        .names
+                        .insert(supertrait.rust_path.clone(), supertrait.name.clone());
                 }
                 for method in &interface.methods {
-                    collect_foreign_function(&method.function, &mut foreign);
+                    foreign.collect_callable(&method.function, projected_error);
                 }
             }
         }
     }
     loop {
-        let previous_len = foreign.len();
-        let referenced = foreign.keys().cloned().collect::<Vec<_>>();
+        let previous_counts = (foreign.names.len(), foreign.errors.len());
+        let referenced = foreign.names.keys().cloned().collect::<Vec<_>>();
         for rust_path in referenced {
-            let Some(item) = all_items
-                .iter()
-                .copied()
-                .find(|item| item.rust_path == rust_path)
-            else {
+            let Some(item) = foreign.errors.get(rust_path.as_str()).copied().or_else(|| {
+                all_items
+                    .iter()
+                    .copied()
+                    .find(|item| item.rust_path == rust_path)
+            }) else {
                 continue;
             };
             if let ProjectedKind::Interface(interface) = &item.kind {
                 for supertrait in &interface.supertraits {
-                    foreign.insert(supertrait.rust_path.clone(), supertrait.name.clone());
+                    foreign
+                        .names
+                        .insert(supertrait.rust_path.clone(), supertrait.name.clone());
                 }
                 for method in &interface.methods {
-                    collect_foreign_function(&method.function, &mut foreign);
+                    foreign.collect_callable(&method.function, projected_error);
                 }
                 continue;
             }
@@ -832,12 +918,13 @@ pub(super) fn collect_source_foreign(
             } = &item.kind
             {
                 for field in fields {
-                    collect_foreign_type(&field.ty, &mut foreign);
+                    collect_foreign_type(&field.ty, &mut foreign.names);
                 }
                 if let Some(constructor) = constructor {
                     for parameter in &constructor.parameters {
-                        collect_foreign_type(&parameter.ty, &mut foreign);
+                        collect_foreign_type(&parameter.ty, &mut foreign.names);
                     }
+                    foreign.collect_error(constructor, projected_error);
                 }
             }
             let methods = match &item.kind {
@@ -859,7 +946,7 @@ pub(super) fn collect_source_foreign(
                 continue;
             };
             for constant in constants {
-                collect_foreign_type(&constant.ty, &mut foreign);
+                collect_foreign_type(&constant.ty, &mut foreign.names);
             }
             for method in methods.iter().chain(static_methods).filter(|method| {
                 projected_member_is_demanded(
@@ -869,28 +956,19 @@ pub(super) fn collect_source_foreign(
                     demanded_members,
                 )
             }) {
-                collect_foreign_function(method, &mut foreign);
+                foreign.collect_callable(method, projected_error);
             }
         }
-        if foreign.len() == previous_len {
+        if (foreign.names.len(), foreign.errors.len()) == previous_counts {
             for item in all_items {
-                if let Some(name) = foreign.get_mut(&item.rust_path) {
-                    name.clone_from(&item.name);
+                if let Some(name) = foreign.names.get_mut(&item.rust_path) {
+                    let canonical = foreign.errors.get(item.rust_path.as_str()).unwrap_or(item);
+                    name.clone_from(&canonical.name);
                 }
             }
             return foreign;
         }
     }
-}
-
-pub(super) fn source_foreign_aliases(
-    foreign: &BTreeMap<String, String>,
-    all_items: &[&ProjectedItem],
-    namespace: &str,
-) -> BTreeMap<String, String> {
-    source_foreign_aliases_with(foreign, namespace, |path, name| {
-        projected_item_for_foreign(all_items, path, name)
-    })
 }
 
 fn source_foreign_aliases_with<'a>(
@@ -1184,12 +1262,26 @@ pub(super) fn render_foreign_import(
     output.push('\n');
 }
 
+fn foreign_generics(kind: Option<&ProjectedKind>) -> &[ProjectedGenericParameter] {
+    match kind {
+        Some(
+            ProjectedKind::ForeignType {
+                generic_parameters, ..
+            }
+            | ProjectedKind::Enum {
+                generic_parameters, ..
+            },
+        ) => generic_parameters,
+        _ => &[],
+    }
+}
+
 pub(super) fn render_foreign_declaration(
     output: &mut String,
     namespace: &str,
     name: &str,
     projected_item: Option<&ProjectedItem>,
-    aliases: &BTreeMap<String, String>,
+    types: &SourceTypes<'_>,
     demanded_members: &ProjectedMemberDemands,
     unavailable_members: Option<&UnavailableMemberMap<'_>>,
 ) {
@@ -1199,6 +1291,7 @@ pub(super) fn render_foreign_declaration(
         render_foreign_import(output, &item.namespace, &item.name, name);
         return;
     }
+    let aliases = types.aliases;
     match projected_item.map(|item| &item.kind) {
         Some(ProjectedKind::Interface(interface)) => {
             writeln!(
@@ -1208,24 +1301,13 @@ pub(super) fn render_foreign_declaration(
             )
             .expect("writing to a string cannot fail");
             for method in &interface.methods {
-                render_interface_method(output, method, aliases);
+                render_interface_method(output, method, types);
             }
         }
         projected_kind => {
             output.push_str("class ");
             output.push_str(name);
-            let generic_parameters: &[ProjectedGenericParameter] = match projected_kind {
-                Some(
-                    ProjectedKind::ForeignType {
-                        generic_parameters, ..
-                    }
-                    | ProjectedKind::Enum {
-                        generic_parameters, ..
-                    },
-                ) => generic_parameters,
-                _ => &[],
-            };
-            render_projected_type_parameters(output, generic_parameters, aliases);
+            render_projected_type_parameters(output, foreign_generics(projected_kind), aliases);
             output.push('\n');
             if let Some(
                 ProjectedKind::ForeignType {
@@ -1260,7 +1342,15 @@ pub(super) fn render_foreign_declaration(
                     if let Some(constructor) = constructor {
                         let mut declaration = constructor.clone();
                         declaration.result = ProjectedType::None;
-                        render_function(output, &declaration, false, 4, aliases, None);
+                        render_function(
+                            output,
+                            &declaration,
+                            false,
+                            4,
+                            aliases,
+                            None,
+                            types.error(constructor),
+                        );
                     }
                 }
                 for constant in constants {
@@ -1269,12 +1359,20 @@ pub(super) fn render_foreign_declaration(
                 for method in methods.iter().filter(|method| {
                     projected_member_is_demanded(namespace, name, &method.name, demanded_members)
                 }) {
-                    render_function(output, method, false, 4, aliases, None);
+                    render_function(output, method, false, 4, aliases, None, types.error(method));
                 }
                 for method in static_methods.iter().filter(|method| {
                     projected_member_is_demanded(namespace, name, &method.name, demanded_members)
                 }) {
-                    render_function(output, method, false, 4, aliases, Some(name));
+                    render_function(
+                        output,
+                        method,
+                        false,
+                        4,
+                        aliases,
+                        Some(name),
+                        types.error(method),
+                    );
                 }
             }
         }
@@ -1331,6 +1429,7 @@ pub(super) fn inventory_member_syntax_gap(function: &ProjectedFunction) -> Optio
         4,
         &BTreeMap::new(),
         function.receiver.is_none().then_some("Inventory"),
+        function.error.as_ref().map(|_| "dependency-error"),
     );
     let source = crate::SourceFile::new(0, PathBuf::from(super::GENERATED_PROJECTION_FILE), text);
     let lexed = match crate::lexer::lex(&source) {
@@ -1411,7 +1510,7 @@ fn render_unavailable_members(output: &mut String, unavailable: &[&UnavailablePr
 fn render_interface_method(
     output: &mut String,
     method: &ProjectedInterfaceMethod,
-    foreign_aliases: &BTreeMap<String, String>,
+    types: &SourceTypes<'_>,
 ) {
     if let Some(docs) = &method.docs {
         for line in docs.lines() {
@@ -1419,6 +1518,7 @@ fn render_interface_method(
         }
     }
     let function = &method.function;
+    let foreign_aliases = types.aliases;
     let mode = match function.receiver {
         Some(Receiver::MutableBorrow) => "mutable ",
         Some(receiver) if receiver.consumes() => "consuming ",
@@ -1435,9 +1535,7 @@ fn render_interface_method(
         )
         .expect("writing to a string cannot fail");
     }
-    if function.error.is_some() {
-        output.push_str(" throws dependency-error");
-    }
+    render_error_clause(output, types.error(function));
     output.push(';');
     if !function.parameters.is_empty() {
         output.push(' ');
@@ -1464,6 +1562,13 @@ fn render_interface_method(
         }
     }
     output.push('\n');
+}
+
+fn render_error_clause(output: &mut String, error: Option<&str>) {
+    if let Some(error) = error {
+        output.push_str(" throws ");
+        output.push_str(error);
+    }
 }
 
 pub(super) fn foreign_function_dependency_count(
@@ -1495,13 +1600,14 @@ fn foreign_type_name(ty: &ProjectedType) -> Option<&str> {
     }
 }
 
-pub(super) fn render_function(
+fn render_function(
     output: &mut String,
     function: &ProjectedFunction,
     public: bool,
     indent: usize,
     foreign_aliases: &BTreeMap<String, String>,
     static_owner: Option<&str>,
+    error: Option<&str>,
 ) {
     let prefix = " ".repeat(indent);
     let visibility = if public { "public " } else { "" };
@@ -1538,9 +1644,7 @@ pub(super) fn render_function(
         )
         .expect("writing to a string cannot fail");
     }
-    if function.error.is_some() {
-        output.push_str(" throws dependency-error");
-    }
+    render_error_clause(output, error);
     output.push(';');
     if !function.parameters.is_empty() {
         output.push(' ');

@@ -206,6 +206,8 @@ struct CompilerPlan {
     target_path: Arc<str>,
     operation: Arc<ProjectedFunction>,
     compiler_signature: Arc<str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    typed_error: Option<String>,
     #[serde(skip)]
     portable_signature: OnceLock<Option<CallableSignature>>,
 }
@@ -216,6 +218,7 @@ impl PartialEq for CompilerPlan {
             && self.target_path == other.target_path
             && self.operation == other.operation
             && self.compiler_signature == other.compiler_signature
+            && self.typed_error == other.typed_error
     }
 }
 
@@ -239,7 +242,13 @@ impl NativePlan<DeclarationSignature> for CompilerPlan {
         match &public.signature {
             DeclarationSignature::Portable(signature) => {
                 self.portable_signature
-                    .get_or_init(|| binding_signature::signature(&self.operation, associated))
+                    .get_or_init(|| {
+                        binding_signature::signature(
+                            &self.operation,
+                            associated,
+                            self.typed_error.as_deref(),
+                        )
+                    })
                     .as_ref()
                     == Some(signature)
             }
@@ -482,12 +491,20 @@ impl Handoff {
             return CallSlot::new(operation, kind, None, false);
         };
         let compiler_signature: Arc<str> = binding_signature::compiler_fingerprint(&source).into();
-        let signature = if !kind.is_protocol()
-            && let Some(signature) = binding_signature::signature(operation, !free)
-        {
-            DeclarationSignature::Portable(signature)
+        let portable = if kind.is_protocol() {
+            None
         } else {
-            DeclarationSignature::Compiler(compiler_signature.clone())
+            let typed_error = binding_signature::typed_error(&source);
+            binding_signature::signature(operation, !free, typed_error.as_deref())
+                .map(|signature| (signature, typed_error))
+        };
+        let (signature, typed_error) = if let Some((signature, typed_error)) = portable {
+            (DeclarationSignature::Portable(signature), typed_error)
+        } else {
+            (
+                DeclarationSignature::Compiler(compiler_signature.clone()),
+                None,
+            )
         };
         let (owner, name, id) = if free {
             (
@@ -524,6 +541,7 @@ impl Handoff {
                 target_path: target_path.into(),
                 operation: Arc::new(operation.clone()),
                 compiler_signature: compiler_signature.clone(),
+                typed_error,
                 portable_signature: OnceLock::new(),
             },
         )
@@ -916,6 +934,49 @@ mod tests {
             .unwrap()
             .get_mut("view")
             .unwrap()[1]
+    }
+
+    #[test]
+    fn typed_error_round_trip() {
+        let namespace = "/deps/witness";
+        let (mut projection, operation) = qualified_fixture(namespace);
+        let mut error = test_support::projected_foreign_type_item(
+            "/deps/witness/errors",
+            "Error",
+            "witness::Error",
+            "read",
+        );
+        let ProjectedKind::ForeignType { displayable, .. } = &mut error.kind else {
+            unreachable!();
+        };
+        *displayable = true;
+        projection.dependencies[0].items.push(error);
+
+        let wire = serde_json::to_vec(&Handoff::produce(&projection)).unwrap();
+        let mut decoded: Handoff = serde_json::from_slice(&wire).unwrap();
+        let entry = candidate(&mut decoded, namespace);
+        let DeclarationSignature::Portable(signature) = &entry.declaration.signature else {
+            panic!("an optional borrowed string and a visible error have portable types");
+        };
+        assert_eq!(
+            signature.throws,
+            Some(Type::Named("/deps/witness/errors/Error".to_owned()))
+        );
+        assert_eq!(
+            entry
+                .bind_operation(
+                    projection.resolved_build_id(),
+                    namespace,
+                    Some("Owner"),
+                    &operation.name,
+                    CallableKind::Method,
+                )
+                .unwrap()
+                .operation
+                .error
+                .as_deref(),
+            Some("witness::Error")
+        );
     }
 
     #[test]
