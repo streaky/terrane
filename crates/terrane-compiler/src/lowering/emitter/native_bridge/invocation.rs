@@ -51,7 +51,10 @@ impl Emitter<'_> {
             {
                 MacroCompletion::Inline
             } else {
-                MacroCompletion::ForeignResult(binding)
+                MacroCompletion::ForeignResult {
+                    binding,
+                    propagate_operands: self.try_completion || self.propagate_errors,
+                }
             }
         });
         let specialization = bridge.selection;
@@ -148,6 +151,21 @@ impl Emitter<'_> {
             ));
         }
         let region_producer = self.native_producer(node.span);
+        let operand_result = matches!(
+            macro_completion,
+            Some(MacroCompletion::ForeignResult {
+                propagate_operands: true,
+                ..
+            })
+        );
+        let caller_try_completion = self.try_completion;
+        let caller_propagate_errors = self.propagate_errors;
+        if operand_result {
+            // These expressions stay inside the macro expansion, so their
+            // errors must exit its Result closure, not the caller's try block.
+            self.try_completion = false;
+            self.propagate_errors = true;
+        }
         let PreparedInputs {
             mut values,
             mut shared_argument_setup,
@@ -173,6 +191,8 @@ impl Emitter<'_> {
             native_macro.is_some(),
             region_producer,
         );
+        self.try_completion = caller_try_completion;
+        self.propagate_errors = caller_propagate_errors;
         let InvocationTarget {
             name,
             mut native_input_setup,

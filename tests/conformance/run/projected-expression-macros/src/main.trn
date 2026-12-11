@@ -4,13 +4,25 @@ from /deps/witness import Packet, next, evaluations, sum as ordinary-sum
 from /deps/witness/macros import sum, packet, message as format-message, values, twice, selected, disable
 from /deps/witness/layout/macros import combine
 from /deps/witness/macros import checked_value
-from /core/errors import dependency-panic
+from /core/errors import coercion-error, dependency-panic
 
 function contextual int;
     return sum; 20, 22
 
 function disable-record int; record mutable ref Packet
     return disable; record
+
+function checked-operand int; fail bool
+    print; 'evaluating operand'
+    if fail
+        throw coercion-error
+    return 3
+
+function select-operand int; evaluate bool, fail bool
+    try
+        return selected; evaluate, (twice; (checked-operand; fail)), 17
+    finally
+        print; 'operand finally'
 
 function main;
     empty int = sum;
@@ -50,3 +62,11 @@ function main;
     catch dependency-panic as failure
         panic-message = failure.message
         print; 'macro panic attributed: ', (panic-message.contains; 'witness::checked_value')
+    finally
+        print; 'panic finally'
+    print; (select-operand; false, true)
+    print; (select-operand; true, false)
+    try
+        print; (select-operand; true, true)
+    catch coercion-error
+        print; 'caught operand coercion-error'

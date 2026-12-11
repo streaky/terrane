@@ -18,3 +18,13 @@ false
 10
 empty collection selected
 macro panic attributed: true
+panic finally
+operand finally
+17
+evaluating operand
+evaluating operand
+operand finally
+6
+evaluating operand
+operand finally
+caught operand coercion-error

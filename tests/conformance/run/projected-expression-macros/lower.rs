@@ -60,6 +60,79 @@ fn disable_record(record: &mut Packet) -> terrane_int_support::Int {
         ),
     );
 }
+fn checked_operand(fail: bool) -> Result<terrane_int_support::Int, TerraneError> {
+    println!("{}", String::from("evaluating operand"));
+    if fail {
+        return Err(
+            TerraneError::raised(
+                TerraneErrorKind::CoercionError,
+                2 /* terrane-site: src/main.trn:18:9-18:29 */,
+            ),
+        );
+    }
+    return Ok(terrane_int_support::Int::from(3_i128));
+}
+fn select_operand(
+    evaluate: bool,
+    fail: bool,
+) -> Result<terrane_int_support::Int, TerraneError> {
+    let mut __terrane_completion_0: TerraneCompletion<terrane_int_support::Int> = (|| {
+        let __terrane_try_0: TerraneCompletion<terrane_int_support::Int> = (|| {
+            return TerraneCompletion::Return(
+                terrane_int_support::Int::from(
+                    i128::from(
+                        __terrane_raised_completion!(
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
+                            Result < _, crate ::TerraneMacroError > { Ok({ let
+                            __terrane_macro_result : i64 =
+                            core::convert::Into::into(witness::selected!(evaluate,
+                            witness::twice!(terrane_int_support::coerce::< i64 >
+                            (&__terrane_traced_err(checked_operand(fail),
+                            3 /* terrane-site: src/main.trn:23:45-23:66 */) ?)
+                            .map_err(| error | crate ::TerraneForeignError(crate
+                            ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?),
+                            17_i64)); __terrane_macro_result }) })).unwrap_or_else(|
+                            payload | Err(crate ::__terrane_dependency_panic(payload,
+                            "terrane-expression-macro-witness", "witness::selected")
+                            .into())), 4 /* terrane-site: src/main.trn:23:16-23:72 */
+                        ),
+                    ),
+                ),
+            );
+        })();
+        match __terrane_try_0 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_0) => {
+                let mut __terrane_handled_0 = false;
+                if !__terrane_handled_0 {
+                    return TerraneCompletion::Error(__terrane_error_0);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    let __terrane_finally_0: TerraneCompletion<terrane_int_support::Int> = (|| {
+        println!("{}", String::from("operand finally"));
+        TerraneCompletion::Normal
+    })();
+    match __terrane_finally_0 {
+        TerraneCompletion::Normal => {}
+        replacement => __terrane_completion_0 = replacement,
+    }
+    match __terrane_completion_0 {
+        TerraneCompletion::Normal => {
+            __terrane_generated_defect("non-fallthrough try completed normally")
+        }
+        TerraneCompletion::Return(value) => return Ok(value),
+        TerraneCompletion::Error(error) => return Err(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+}
 fn main() {
     let empty: terrane_int_support::Int;
     let total: terrane_int_support::Int;
@@ -99,7 +172,7 @@ fn main() {
                             "witness::sum",
                         ),
                     )),
-                2 /* terrane-site: src/main.trn:16:17-16:21 */,
+                5 /* terrane-site: src/main.trn:28:17-28:21 */,
             ),
         ),
     );
@@ -127,7 +200,7 @@ fn main() {
                             "witness::sum",
                         ),
                     )),
-                3 /* terrane-site: src/main.trn:18:17-18:29 */,
+                6 /* terrane-site: src/main.trn:30:17-30:29 */,
             ),
         ),
     );
@@ -155,14 +228,14 @@ fn main() {
                             "witness::sum",
                         ),
                     )),
-                4 /* terrane-site: src/main.trn:20:18-20:37 */,
+                7 /* terrane-site: src/main.trn:32:18-32:37 */,
             ),
         ),
     );
     println!("{}", terrane_scalar_support::scalar_text(&nested));
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(sum(),
-        5 /* terrane-site: src/main.trn:22:13-22:26 */))
+        8 /* terrane-site: src/main.trn:34:13-34:26 */))
     );
     record = __terrane_raised(
         std::panic::catch_unwind(
@@ -182,7 +255,7 @@ fn main() {
                     "witness::packet",
                 ),
             )),
-        6 /* terrane-site: src/main.trn:23:21-23:36 */,
+        9 /* terrane-site: src/main.trn:35:21-35:36 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&record.value));
     println!("{}", terrane_scalar_support::scalar_text(&record.enabled));
@@ -207,7 +280,7 @@ fn main() {
                     "witness::message",
                 ),
             )),
-        7 /* terrane-site: src/main.trn:29:19-29:51 */,
+        10 /* terrane-site: src/main.trn:41:19-41:51 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&text));
     sequence = terrane_collection_support::List::new(
@@ -232,7 +305,7 @@ fn main() {
                             "witness::values",
                         ),
                     )),
-                8 /* terrane-site: src/main.trn:31:28-31:43 */,
+                11 /* terrane-site: src/main.trn:43:28-43:43 */,
             )
             .into_iter()
             .map(|item| terrane_int_support::Int::from(i128::from(item)))
@@ -261,7 +334,7 @@ fn main() {
                                 let __terrane_macro_result: i64 = core::convert::Into::into(
                                     witness::twice!(
                                         terrane_int_support::coerce::< i64 >
-                                        (&__terrane_raised(next(), 9 /* terrane-site: src/main.trn:34:28-34:33 */)).map_err(| error | crate
+                                        (&__terrane_raised(next(), 12 /* terrane-site: src/main.trn:46:28-46:33 */)).map_err(| error | crate
                                         ::TerraneForeignError(crate ::TerraneRaised::raised(error,
                                         crate ::TERRANE_NO_SITE))) ?
                                     ),
@@ -277,14 +350,14 @@ fn main() {
                             "witness::twice",
                         ),
                     )),
-                10 /* terrane-site: src/main.trn:34:20-34:34 */,
+                13 /* terrane-site: src/main.trn:46:20-46:34 */,
             ),
         ),
     );
     println!("{}", terrane_scalar_support::scalar_text(&repeated));
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(evaluations(),
-        11 /* terrane-site: src/main.trn:36:13-36:25 */))
+        14 /* terrane-site: src/main.trn:48:13-48:25 */))
     );
     chosen = terrane_int_support::Int::from(
         i128::from(
@@ -298,7 +371,7 @@ fn main() {
                                 let __terrane_macro_result: i64 = core::convert::Into::into(
                                     witness::selected!(
                                         false, terrane_int_support::coerce::< i64 >
-                                        (&__terrane_raised(next(), 12 /* terrane-site: src/main.trn:37:36-37:41 */)).map_err(| error | crate
+                                        (&__terrane_raised(next(), 15 /* terrane-site: src/main.trn:49:36-49:41 */)).map_err(| error | crate
                                         ::TerraneForeignError(crate ::TerraneRaised::raised(error,
                                         crate ::TERRANE_NO_SITE))) ?, 17_i64
                                     ),
@@ -314,14 +387,14 @@ fn main() {
                             "witness::selected",
                         ),
                     )),
-                13 /* terrane-site: src/main.trn:37:18-37:46 */,
+                16 /* terrane-site: src/main.trn:49:18-49:46 */,
             ),
         ),
     );
     println!("{}", terrane_scalar_support::scalar_text(&chosen));
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(evaluations(),
-        14 /* terrane-site: src/main.trn:39:13-39:25 */))
+        17 /* terrane-site: src/main.trn:51:13-51:25 */))
     );
     println!("{}", terrane_scalar_support::scalar_text(&contextual()));
     combined = terrane_int_support::Int::from(
@@ -347,7 +420,7 @@ fn main() {
                             "witness::layout::combine",
                         ),
                     )),
-                15 /* terrane-site: src/main.trn:41:20-41:33 */,
+                18 /* terrane-site: src/main.trn:53:20-53:33 */,
             ),
         ),
     );
@@ -374,7 +447,7 @@ fn main() {
                             "witness::values",
                         ),
                     )),
-                16 /* terrane-site: src/main.trn:43:32-43:39 */,
+                19 /* terrane-site: src/main.trn:55:32-55:39 */,
             )
             .into_iter()
             .map(|item| terrane_int_support::Int::from(i128::from(item)))
@@ -392,21 +465,21 @@ fn main() {
         println!("{}", terrane_scalar_support::scalar_text(&value));
     }
     println!("{}", String::from("empty collection selected"));
-    let __terrane_completion_0: TerraneCompletion<()> = (|| {
-        let __terrane_try_0: TerraneCompletion<()> = (|| {
+    let mut __terrane_completion_1: TerraneCompletion<()> = (|| {
+        let __terrane_try_1: TerraneCompletion<()> = (|| {
             let _ = checked
                 .insert(
                     terrane_int_support::Int::from(
                         i128::from(
                             __terrane_raised_completion!(
                                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ->
-                                Result < _, crate ::TerraneForeignError > { Ok({ let
+                                Result < _, crate ::TerraneMacroError > { Ok({ let
                                 __terrane_macro_result : i64 =
                                 core::convert::Into::into(witness::checked_value!(true));
                                 __terrane_macro_result }) })).unwrap_or_else(| payload |
                                 Err(crate ::__terrane_dependency_panic(payload,
                                 "terrane-expression-macro-witness",
-                                "witness::checked_value"))), 17 /* terrane-site: src/main.trn:48:23-48:42 */
+                                "witness::checked_value").into())), 20 /* terrane-site: src/main.trn:60:23-60:42 */
                             ),
                         ),
                     ),
@@ -417,19 +490,19 @@ fn main() {
             );
             TerraneCompletion::Normal
         })();
-        match __terrane_try_0 {
+        match __terrane_try_1 {
             TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
             TerraneCompletion::Break => return TerraneCompletion::Break,
             TerraneCompletion::Continue => return TerraneCompletion::Continue,
             TerraneCompletion::Normal => {}
-            TerraneCompletion::Error(__terrane_error_0) => {
-                let mut __terrane_handled_0 = false;
-                if !__terrane_handled_0
-                    && __terrane_error_0.kind
+            TerraneCompletion::Error(__terrane_error_1) => {
+                let mut __terrane_handled_1 = false;
+                if !__terrane_handled_1
+                    && __terrane_error_1.kind
                         == TerraneErrorKind::Custom(DescriptorId(1))
                 {
-                    __terrane_handled_0 = true;
-                    let _ = failure.insert(__terrane_error_0.clone());
+                    __terrane_handled_1 = true;
+                    let _ = failure.insert(__terrane_error_1.clone());
                     let _ = panic_message
                         .insert(
                             failure
@@ -447,14 +520,67 @@ fn main() {
                         ::as_ref(&__terrane_string_argument_0)) })
                     );
                 }
-                if !__terrane_handled_0 {
-                    return TerraneCompletion::Error(__terrane_error_0);
+                if !__terrane_handled_1 {
+                    return TerraneCompletion::Error(__terrane_error_1);
                 }
             }
         }
         TerraneCompletion::Normal
     })();
-    match __terrane_completion_0 {
+    let __terrane_finally_1: TerraneCompletion<()> = (|| {
+        println!("{}", String::from("panic finally"));
+        TerraneCompletion::Normal
+    })();
+    match __terrane_finally_1 {
+        TerraneCompletion::Normal => {}
+        replacement => __terrane_completion_1 = replacement,
+    }
+    match __terrane_completion_1 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return value,
+        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_traced(select_operand(false,
+        true), 21 /* terrane-site: src/main.trn:67:13-67:40 */))
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_traced(select_operand(true,
+        false), 22 /* terrane-site: src/main.trn:68:13-68:40 */))
+    );
+    let __terrane_completion_2: TerraneCompletion<()> = (|| {
+        let __terrane_try_2: TerraneCompletion<()> = (|| {
+            println!(
+                "{}",
+                terrane_scalar_support::scalar_text(&__terrane_traced_completion!(select_operand(true,
+                true), 23 /* terrane-site: src/main.trn:70:17-70:43 */))
+            );
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_2 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_2) => {
+                let mut __terrane_handled_2 = false;
+                if !__terrane_handled_2
+                    && __terrane_error_2.kind == TerraneErrorKind::CoercionError
+                {
+                    __terrane_handled_2 = true;
+                    println!("{}", String::from("caught operand coercion-error"));
+                }
+                if !__terrane_handled_2 {
+                    return TerraneCompletion::Error(__terrane_error_2);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    match __terrane_completion_2 {
         TerraneCompletion::Normal => {}
         TerraneCompletion::Return(value) => return value,
         TerraneCompletion::Error(error) => __terrane_uncaught(error),

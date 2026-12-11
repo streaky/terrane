@@ -57,6 +57,7 @@ pub(super) struct LoweringRegistry {
     pub(super) descriptors: RefCell<Vec<(String, String)>>,
     pub(super) descriptor_ids: RefCell<BTreeMap<String, u32>>,
     pub(super) uses_float_coercion_error: Cell<bool>,
+    pub(super) uses_macro_operand_errors: Cell<bool>,
     pub(super) uses_mutable_callable: Cell<bool>,
     pub(super) uses_async_mutable_state: Cell<bool>,
     pub(super) uses_consuming_callable: Cell<bool>,

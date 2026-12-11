@@ -15,12 +15,12 @@ fn main() {
         let __terrane_conversion_input_0 = good.clone(); __terrane_raised(| | -> Result <
         _, crate ::TerraneForeignError > { Ok(terrane_recursive_descriptor_witness::Plain
         { size : { let tuple_value = __terrane_conversion_input_0; if tuple_value
-        .length() != 2 { return Err(crate ::TerraneForeignError(crate
+        .length() != 2 { Err:: < (), _ > (crate ::TerraneForeignError(crate
         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
         "projected tuple length did not match its checked type", crate
-        ::TERRANE_NO_SITE))); } let mut tuple_items = tuple_value.into_vec().into_iter();
-        (tuple_items.next().expect("validated projected tuple length"), tuple_items
-        .next().expect("validated projected tuple length"),) } }) } (),
+        ::TERRANE_NO_SITE))) ?; } let mut tuple_items = tuple_value.into_vec()
+        .into_iter(); (tuple_items.next().expect("validated projected tuple length"),
+        tuple_items.next().expect("validated projected tuple length"),) } }) } (),
         0 /* terrane-site: src/main.trn:8:25-8:52 */) };
         __terrane_raised(plain_sum(__terrane_conversion_input_0), 1 /* terrane-site: src/main.trn:8:13-8:53 */) })
     );
@@ -29,12 +29,12 @@ fn main() {
         let __terrane_conversion_input_0 = good.clone(); __terrane_raised(| | -> Result <
         _, crate ::TerraneForeignError > { Ok(terrane_recursive_descriptor_witness::Plain
         { size : { let tuple_value = __terrane_conversion_input_0; if tuple_value
-        .length() != 2 { return Err(crate ::TerraneForeignError(crate
+        .length() != 2 { Err:: < (), _ > (crate ::TerraneForeignError(crate
         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
         "projected tuple length did not match its checked type", crate
-        ::TERRANE_NO_SITE))); } let mut tuple_items = tuple_value.into_vec().into_iter();
-        (tuple_items.next().expect("validated projected tuple length"), tuple_items
-        .next().expect("validated projected tuple length"),) } }) } (),
+        ::TERRANE_NO_SITE))) ?; } let mut tuple_items = tuple_value.into_vec()
+        .into_iter(); (tuple_items.next().expect("validated projected tuple length"),
+        tuple_items.next().expect("validated projected tuple length"),) } }) } (),
         2 /* terrane-site: src/main.trn:9:25-9:52 */) };
         __terrane_raised(plain_sum(__terrane_conversion_input_0), 3 /* terrane-site: src/main.trn:9:13-9:53 */) })
     );
@@ -44,12 +44,12 @@ fn main() {
         ::new(vec![3, 4]); __terrane_raised(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(terrane_recursive_descriptor_witness::Plain { size :
         { let tuple_value = __terrane_conversion_input_0; if tuple_value.length() != 2 {
-        return Err(crate ::TerraneForeignError(crate ::TerraneError::custom_raised(crate
-        ::TERRANE_DEPENDENCY_ERROR,
+        Err:: < (), _ > (crate ::TerraneForeignError(crate
+        ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
         "projected tuple length did not match its checked type", crate
-        ::TERRANE_NO_SITE))); } let mut tuple_items = tuple_value.into_vec().into_iter();
-        (tuple_items.next().expect("validated projected tuple length"), tuple_items
-        .next().expect("validated projected tuple length"),) } }) } (),
+        ::TERRANE_NO_SITE))) ?; } let mut tuple_items = tuple_value.into_vec()
+        .into_iter(); (tuple_items.next().expect("validated projected tuple length"),
+        tuple_items.next().expect("validated projected tuple length"),) } }) } (),
         4 /* terrane-site: src/main.trn:10:25-10:61 */) };
         __terrane_raised(plain_sum(__terrane_conversion_input_0), 5 /* terrane-site: src/main.trn:10:13-10:62 */) })
     );
@@ -62,23 +62,23 @@ fn main() {
         Ok(terrane_recursive_descriptor_witness::Nested { rows :
         __terrane_conversion_input_0.into_iter().map(| item | -> Result < _, crate
         ::TerraneForeignError > { Ok({ let tuple_value = item; if tuple_value.length() !=
-        2 { return Err(crate ::TerraneForeignError(crate
+        2 { Err:: < (), _ > (crate ::TerraneForeignError(crate
         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
         "projected tuple length did not match its checked type", crate
-        ::TERRANE_NO_SITE))); } let mut tuple_items = tuple_value.into_vec().into_iter();
-        (tuple_items.next().expect("validated projected tuple length"), tuple_items
-        .next().expect("validated projected tuple length"),) }) }).collect:: < Result <
-        Vec < (u32, u32,) >, _ > > () ?, size : { let __terrane_field_argument : Option <
-        terrane_collection_support::Tuple < u32 > > = __terrane_conversion_input_1;
-        __terrane_field_argument } .map(| value | -> Result < (u32, u32,), crate
-        ::TerraneForeignError > { Ok({ let tuple_value = value; if tuple_value.length()
-        != 2 { return Err(crate ::TerraneForeignError(crate
+        ::TERRANE_NO_SITE))) ?; } let mut tuple_items = tuple_value.into_vec()
+        .into_iter(); (tuple_items.next().expect("validated projected tuple length"),
+        tuple_items.next().expect("validated projected tuple length"),) }) }).collect:: <
+        Result < Vec < (u32, u32,) >, _ > > () ?, size : { let __terrane_field_argument :
+        Option < terrane_collection_support::Tuple < u32 > > =
+        __terrane_conversion_input_1; __terrane_field_argument } .map(| value | -> Result
+        < (u32, u32,), crate ::TerraneForeignError > { Ok({ let tuple_value = value; if
+        tuple_value.length() != 2 { Err:: < (), _ > (crate ::TerraneForeignError(crate
         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
         "projected tuple length did not match its checked type", crate
-        ::TERRANE_NO_SITE))); } let mut tuple_items = tuple_value.into_vec().into_iter();
-        (tuple_items.next().expect("validated projected tuple length"), tuple_items
-        .next().expect("validated projected tuple length"),) }) }).transpose() ? .into()
-        }) } (), 6 /* terrane-site: src/main.trn:11:26-11:75 */) };
+        ::TERRANE_NO_SITE))) ?; } let mut tuple_items = tuple_value.into_vec()
+        .into_iter(); (tuple_items.next().expect("validated projected tuple length"),
+        tuple_items.next().expect("validated projected tuple length"),) }) }).transpose()
+        ? .into() }) } (), 6 /* terrane-site: src/main.trn:11:26-11:75 */) };
         __terrane_raised(nested_sum(__terrane_conversion_input_0), 7 /* terrane-site: src/main.trn:11:13-11:76 */) })
     );
     println!(
@@ -89,13 +89,13 @@ fn main() {
         Ok(terrane_recursive_descriptor_witness::Nested { rows :
         __terrane_conversion_input_0.into_iter().map(| item | -> Result < _, crate
         ::TerraneForeignError > { Ok({ let tuple_value = item; if tuple_value.length() !=
-        2 { return Err(crate ::TerraneForeignError(crate
+        2 { Err:: < (), _ > (crate ::TerraneForeignError(crate
         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
         "projected tuple length did not match its checked type", crate
-        ::TERRANE_NO_SITE))); } let mut tuple_items = tuple_value.into_vec().into_iter();
-        (tuple_items.next().expect("validated projected tuple length"), tuple_items
-        .next().expect("validated projected tuple length"),) }) }).collect:: < Result <
-        Vec < (u32, u32,) >, _ > > () ?, size : None:: < (u32, u32,) > }) } (),
+        ::TERRANE_NO_SITE))) ?; } let mut tuple_items = tuple_value.into_vec()
+        .into_iter(); (tuple_items.next().expect("validated projected tuple length"),
+        tuple_items.next().expect("validated projected tuple length"),) }) }).collect:: <
+        Result < Vec < (u32, u32,) >, _ > > () ?, size : None:: < (u32, u32,) > }) } (),
         8 /* terrane-site: src/main.trn:12:26-12:62 */) };
         __terrane_raised(nested_sum(__terrane_conversion_input_0), 9 /* terrane-site: src/main.trn:12:13-12:63 */) })
     );
@@ -109,7 +109,10 @@ fn main() {
                     size: {
                         let tuple_value = __terrane_conversion_input_0;
                         if tuple_value.length() != 2 {
-                            return Err(
+                            Err::<
+                                (),
+                                _,
+                            >(
                                 crate::TerraneForeignError(
                                     crate::TerraneError::custom_raised(
                                         crate::TERRANE_DEPENDENCY_ERROR,
@@ -117,7 +120,7 @@ fn main() {
                                         crate::TERRANE_NO_SITE,
                                     ),
                                 ),
-                            );
+                            )?;
                         }
                         let mut tuple_items = tuple_value.into_vec().into_iter();
                         (
@@ -140,12 +143,12 @@ fn main() {
         crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok((&owner).add({ let tuple_value =
-        __terrane_conversion_input_0; if tuple_value.length() != 2 { return Err(crate
-        ::TerraneForeignError(crate ::TerraneError::custom_raised(crate
+        __terrane_conversion_input_0; if tuple_value.length() != 2 { Err:: < (), _ >
+        (crate ::TerraneForeignError(crate ::TerraneError::custom_raised(crate
         ::TERRANE_DEPENDENCY_ERROR,
         "projected tuple length did not match its checked type", crate
-        ::TERRANE_NO_SITE))); } let mut tuple_items = tuple_value.into_vec().into_iter();
-        (terrane_int_support::coerce:: < u32 > (&tuple_items.next()
+        ::TERRANE_NO_SITE))) ?; } let mut tuple_items = tuple_value.into_vec()
+        .into_iter(); (terrane_int_support::coerce:: < u32 > (&tuple_items.next()
         .expect("validated projected tuple length")).map_err(| error | crate
         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
         ::TERRANE_NO_SITE))) ?, terrane_int_support::coerce:: < u32 > (&tuple_items

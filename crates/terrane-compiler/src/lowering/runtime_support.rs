@@ -549,6 +549,34 @@ pub(super) fn emit_error_support(
             Continue,
         }
     "#});
+    // Source operands already have an origin and any intervening trace frames.
+    // Raw ABI conversions and panics still need the macro invocation's site.
+    if registry.uses_macro_operand_errors.get() {
+        output.push_str(indoc! {r"
+            enum TerraneMacroError {
+                Operand(TerraneError),
+                Native(TerraneForeignError),
+            }
+            impl From<TerraneError> for TerraneMacroError {
+                fn from(error: TerraneError) -> Self {
+                    Self::Operand(error)
+                }
+            }
+            impl From<TerraneForeignError> for TerraneMacroError {
+                fn from(error: TerraneForeignError) -> Self {
+                    Self::Native(error)
+                }
+            }
+            impl TerraneRaised for TerraneMacroError {
+                fn raised(self, origin: TerraneSite) -> TerraneError {
+                    match self {
+                        Self::Operand(error) => error,
+                        Self::Native(error) => error.raised(origin),
+                    }
+                }
+            }
+        "});
+    }
     if has_dependency {
         let error_descriptor =
             registry.register_descriptor("/core/errors::dependency-error", "dependency-error");

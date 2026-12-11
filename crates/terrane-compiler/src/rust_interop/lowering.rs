@@ -1222,8 +1222,10 @@ pub(super) fn projected_argument_expression(
                 } else {
                     "into_vec"
                 };
+            // Use the same residual conversion as other checked operands,
+            // including when the enclosing macro also carries source errors.
             format!(
-                "{{ let tuple_value = {name}; if tuple_value.length() != {} {{ return Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::TERRANE_DEPENDENCY_ERROR, \"projected tuple length did not match its checked type\", crate::TERRANE_NO_SITE))); }} let mut tuple_items = tuple_value.{consume}().into_iter(); ({converted},) }}",
+                "{{ let tuple_value = {name}; if tuple_value.length() != {} {{ Err::<(), _>(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::TERRANE_DEPENDENCY_ERROR, \"projected tuple length did not match its checked type\", crate::TERRANE_NO_SITE)))?; }} let mut tuple_items = tuple_value.{consume}().into_iter(); ({converted},) }}",
                 items.len(),
             )
         }

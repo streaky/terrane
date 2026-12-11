@@ -463,6 +463,28 @@ enum TerraneCompletion<T> {
     Break,
     Continue,
 }
+enum TerraneMacroError {
+    Operand(TerraneError),
+    Native(TerraneForeignError),
+}
+impl From<TerraneError> for TerraneMacroError {
+    fn from(error: TerraneError) -> Self {
+        Self::Operand(error)
+    }
+}
+impl From<TerraneForeignError> for TerraneMacroError {
+    fn from(error: TerraneForeignError) -> Self {
+        Self::Native(error)
+    }
+}
+impl TerraneRaised for TerraneMacroError {
+    fn raised(self, origin: TerraneSite) -> TerraneError {
+        match self {
+            Self::Operand(error) => error,
+            Self::Native(error) => error.raised(origin),
+        }
+    }
+}
 #[allow(dead_code, reason = "a projected dependency may expose no Result members")]
 const TERRANE_DEPENDENCY_ERROR: DescriptorId = DescriptorId(0);
 #[allow(dead_code, reason = "panic catching may be disabled or not crossed")]
