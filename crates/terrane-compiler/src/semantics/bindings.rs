@@ -25,7 +25,8 @@ pub(super) use async_tasks::{
 };
 pub(crate) use callbacks::{callback_contract, projected_macro_for_call};
 pub(in crate::semantics) use callbacks::{
-    guard_lends_native_result, projected_argument_for_parameter, projected_function_for_call,
+    guard_lends_native_result, projected_argument_for_parameter,
+    projected_function_binding_for_call, projected_function_for_call,
     projected_receiver_chain_role, validate_native_expression_lender,
     validate_projected_callback_arguments,
 };
@@ -105,7 +106,20 @@ pub(super) fn declaration_is_constant_in_unit(unit: &SemanticUnit, span: Span) -
             .find_map(|child| find(child, span, source))
     }
 
-    span.file == unit.source.id() && find(&unit.tree.root, span, &unit.source).unwrap_or(false)
+    if span.file != unit.source.id() {
+        return false;
+    }
+    if unit.bundled && unit.namespace.starts_with("/deps/") {
+        // Projected fields are either instance storage or native associated
+        // constants. Their declaration spans have no source qualifier nodes.
+        return unit.descriptors.iter().any(|descriptor| {
+            descriptor
+                .fields
+                .iter()
+                .any(|field| field.span == span && field.is_static)
+        });
+    }
+    find(&unit.tree.root, span, &unit.source).unwrap_or(false)
 }
 
 pub(super) fn declaration_is_constant(package: &SemanticPackage, span: Span) -> bool {

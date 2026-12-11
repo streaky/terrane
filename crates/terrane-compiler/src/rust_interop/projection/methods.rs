@@ -1196,6 +1196,17 @@ pub(super) fn project_methods(
                         &method_native_owner,
                         &scoped_lifetime_substitutions,
                     ));
+                    method.checked_native = implementation.generics.where_predicates.is_empty()
+                        && implementation
+                            .generics
+                            .params
+                            .iter()
+                            .all(|parameter| match &parameter.kind {
+                                GenericParamDefKind::Lifetime { outlives } => outlives.is_empty(),
+                                GenericParamDefKind::Type { bounds, .. } => bounds.is_empty(),
+                                GenericParamDefKind::Const { .. } => false,
+                            })
+                        && super::checked_calls::eligible_signature(function, paths, &method);
                     collect_method_scoped_owner(
                         dependency,
                         function,

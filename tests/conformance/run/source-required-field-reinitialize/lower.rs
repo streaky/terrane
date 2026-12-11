@@ -36,6 +36,18 @@ fn main() {
         );
         {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(3_i128);
+            let __terrane_checked_native_input_0 = __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<u8>(&__terrane_conversion_input_0)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }(),
+                2 /* terrane-site: src/main.trn:11:22-11:23 */,
+            );
+            let __terrane_native_input_0 = &mut &mut replacement;
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
                     {
@@ -45,15 +57,8 @@ fn main() {
                                 crate::TerraneForeignError,
                             > {
                                 Ok({
-                                    let _ = replacement
-                                        .set(
-                                            terrane_int_support::coerce::<
-                                                u8,
-                                            >(&__terrane_conversion_input_0)
-                                                .map_err(|error| crate::TerraneForeignError(
-                                                    crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                                ))?,
-                                        );
+                                    let _ = __terrane_native_input_0
+                                        .set(__terrane_checked_native_input_0);
                                 })
                             }),
                         ) {
@@ -71,7 +76,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(())
                     }
                 }(),
-                2 /* terrane-site: src/main.trn:11:5-11:23 */,
+                3 /* terrane-site: src/main.trn:11:5-11:23 */,
             )
         };
         {
@@ -94,7 +99,7 @@ fn main() {
             "terrane-borrowed-future-witness",
             "terrane_borrowed_future_witness::Builder::serve"), crate
             ::TERRANE_NO_SITE))) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 3 /* terrane-site: src/main.trn:13:19-13:31 */) } }). await, 3 /* terrane-site: src/main.trn:13:19-13:31 */)),
+            __terrane_raised_err(__terrane_future. await, 4 /* terrane-site: src/main.trn:13:19-13:31 */) } }). await, 4 /* terrane-site: src/main.trn:13:19-13:31 */)),
             terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({ let
             __terrane_future = { let __terrane_call = (&* h.value.as_ref()
             .expect("required field initialized")).serve(); Box::pin(async move { match
@@ -110,7 +115,7 @@ fn main() {
             "terrane-borrowed-future-witness",
             "terrane_borrowed_future_witness::Builder::serve"), crate
             ::TERRANE_NO_SITE))) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 4 /* terrane-site: src/main.trn:13:41-13:55 */) } }). await, 4 /* terrane-site: src/main.trn:13:41-13:55 */))
+            __terrane_raised_err(__terrane_future. await, 5 /* terrane-site: src/main.trn:13:41-13:55 */) } }). await, 5 /* terrane-site: src/main.trn:13:41-13:55 */))
         );
     });
 }

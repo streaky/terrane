@@ -1,5 +1,7 @@
 namespace surface
 
 public class CloneBox of (T)
+    value T
+    function construct; value T
 
 public function make of (T) CloneBox of (T); value T

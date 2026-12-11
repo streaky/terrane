@@ -819,6 +819,10 @@ mod tests {
     fn projection(aliases: Vec<(&str, ProjectedNativeAlias)>) -> Projection {
         Projection {
             cache_identity: "alias-resolver".to_owned(),
+            native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+            checked_calls: crate::rust_interop::projection::checked_calls::Handoff::default(),
+            interface_inventory: crate::rust_interop::projection::NativeInterfaceInventory::default(
+            ),
             content_hash: String::new(),
             dependencies: vec![ProjectedDependency {
                 name: "facade".to_owned(),

@@ -118,45 +118,25 @@ fn macro_value(
     value: terrane_int_support::Int,
 ) -> Result<terrane_int_support::Int, TerraneError> {
     return Ok(
-        __terrane_raised_err(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let value = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let __terrane_macro_result: i64 = core::convert::Into::into(
-                                    terrane_recursive_descriptor_witness::native_int!(
-                                        terrane_int_support::coerce::< i64 > (&value).map_err(|
-                                        error | crate ::TerraneForeignError(crate
-                                        ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?
-                                    ),
-                                );
-                                __terrane_macro_result
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "terrane-recursive-descriptor-witness",
-                                    "terrane_recursive_descriptor_witness::native_int",
+        terrane_int_support::Int::from(
+            i128::from(
+                __terrane_raised_err(
+                    || -> Result<_, crate::TerraneForeignError> {
+                        Ok({
+                            let __terrane_macro_result: i64 = core::convert::Into::into(
+                                terrane_recursive_descriptor_witness::native_int!(
+                                    terrane_int_support::coerce::< i64 > (&value).map_err(|
+                                    error | crate ::TerraneForeignError(crate
+                                    ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?
                                 ),
                             );
-                        }
-                    };
-                    Ok::<
-                        _,
-                        crate::TerraneForeignError,
-                    >(terrane_int_support::Int::from(i128::from(value)))
-                }
-            }(),
-            5 /* terrane-site: src/main.trn:20:12-20:29 */,
-        )?,
+                            __terrane_macro_result
+                        })
+                    }(),
+                    5 /* terrane-site: src/main.trn:20:12-20:29 */,
+                )?,
+            ),
+        ),
     );
 }
 fn literal_count() -> Count {
@@ -759,26 +739,20 @@ fn main() {
             let __terrane_try_9: TerraneCompletion<()> = (|| {
                 let _ = converted
                     .insert(
-                        __terrane_raised_completion!(
-                            | | -> Result < _, crate ::TerraneForeignError > { { let
-                            value = match
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
-                            Result < _, crate ::TerraneForeignError > { Ok({ let
-                            __terrane_macro_result : i64 =
-                            core::convert::Into::into(terrane_recursive_descriptor_witness::native_int!(terrane_int_support::coerce::
-                            < i64 >
-                            (&(terrane_int_support::Int::from(9223372036854775807_i128) *
-                            terrane_int_support::Int::from(4_i128))).map_err(| error |
-                            crate ::TerraneForeignError(crate
-                            ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE)))
-                            ?)); __terrane_macro_result }) })) { Ok(result) => result ?,
-                            Err(payload) => return Err(crate
-                            ::__terrane_dependency_panic(payload,
-                            "terrane-recursive-descriptor-witness",
-                            "terrane_recursive_descriptor_witness::native_int")) }; Ok::
-                            < _, crate ::TerraneForeignError >
-                            (terrane_int_support::Int::from(i128::from(value))) } } (),
-                            39 /* terrane-site: src/main.trn:79:25-79:60 */
+                        terrane_int_support::Int::from(
+                            i128::from(
+                                __terrane_raised_completion!(
+                                    | | -> Result < _, crate ::TerraneForeignError > { Ok({ let
+                                    __terrane_macro_result : i64 =
+                                    core::convert::Into::into(terrane_recursive_descriptor_witness::native_int!(terrane_int_support::coerce::
+                                    < i64 >
+                                    (&(terrane_int_support::Int::from(9223372036854775807_i128)
+                                    * terrane_int_support::Int::from(4_i128))).map_err(| error |
+                                    crate ::TerraneForeignError(crate
+                                    ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE)))
+                                    ?)); __terrane_macro_result }) } (), 39 /* terrane-site: src/main.trn:79:25-79:60 */
+                                ),
+                            ),
                         ),
                     );
                 println!(

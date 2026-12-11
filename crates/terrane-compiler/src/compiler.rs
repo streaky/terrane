@@ -1039,7 +1039,7 @@ pub(crate) fn compile_analyzed_package(
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
         native_dependency_identity: (!semantic.projection.dependencies.is_empty())
-            .then(|| semantic.projection.cache_identity.clone()),
+            .then(|| semantic.projection.native_build_identity().to_owned()),
         authored_rust_modules: package.authored_rust_modules.clone(),
     })
 }
@@ -1512,7 +1512,7 @@ fn lower_test_tier(
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
         native_dependency_identity: (!semantic.projection.dependencies.is_empty())
-            .then(|| semantic.projection.cache_identity.clone()),
+            .then(|| semantic.projection.native_build_identity().to_owned()),
     })
 }
 

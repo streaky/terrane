@@ -25,7 +25,7 @@ use super::{
     implements_trait, macros, merge_projected_trait_operations, normalize_projected_items,
     owner_trait_namespace, partial_projection, partial_projection_references,
     project_boundary_capabilities, project_chain_owner, project_enum_payload,
-    project_function_with_generics, project_macro, project_methods, project_multi_enum_payload,
+    project_function_with_generics, project_methods, project_multi_enum_payload,
     project_struct_fields, project_type, promote_async_endpoint_methods, render_generic_bound,
     render_rust_type, resolved_nominal_id, resolved_path_name, resolved_path_type_arguments,
     rewrite_projected_function_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
@@ -1114,6 +1114,7 @@ pub(super) fn project_rustdoc(
                             )
                         });
                         static_methods.push(ProjectedFunction {
+                            checked_native: false,
                             receiver_bounds: Vec::new(),
                             native_path: None,
                             native_owner: None,
@@ -1159,6 +1160,7 @@ pub(super) fn project_rustdoc(
                             && !matches!(extraction_type, ProjectedType::Optional(_))
                         {
                             methods.push(ProjectedFunction {
+                                checked_native: false,
                                 receiver_bounds: Vec::new(),
                                 generic_parameters: Vec::new(),
                                 native_owner: None,
@@ -1189,6 +1191,7 @@ pub(super) fn project_rustdoc(
                     }
                     if data_carrying {
                         methods.push(ProjectedFunction {
+                            checked_native: false,
                             receiver_bounds: Vec::new(),
                             generic_parameters: Vec::new(),
                             native_owner: None,
@@ -1266,7 +1269,9 @@ pub(super) fn project_rustdoc(
                 || Err("item kind has no Terrane projection".to_owned()),
                 |macro_| {
                     namespace = macro_.namespace(&namespace);
-                    Ok(ProjectedKind::Macro(project_macro(&name)))
+                    Ok(ProjectedKind::Macro(
+                        terrane_interface_ir::MacroSignature::expression(),
+                    ))
                 },
             ),
         };
@@ -1400,9 +1405,10 @@ pub(super) fn project_rustdoc(
         .collect::<BTreeMap<_, _>>();
     for item in &mut items {
         match &mut item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Function(function) => {
                 normalize(function);
             }
+            ProjectedKind::Macro(_) => {}
             ProjectedKind::ForeignType {
                 fields,
                 methods,
@@ -1472,7 +1478,7 @@ pub(super) fn project_rustdoc(
     let mut retained_items = Vec::with_capacity(items.len());
     for item in items {
         let declined_bound = match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => function
+            ProjectedKind::Function(function) => function
                 .parameters
                 .iter()
                 .filter_map(|parameter| parameter.generic_interface.as_ref())

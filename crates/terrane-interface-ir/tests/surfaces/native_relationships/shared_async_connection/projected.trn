@@ -1,6 +1,0 @@
-namespace surface
-
-public class Connection
-
-public class ConnectionOptions
-    public static function new Self;

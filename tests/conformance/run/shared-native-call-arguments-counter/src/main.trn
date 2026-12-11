@@ -1,0 +1,16 @@
+namespace app
+from /core/errors import integer-conversion-overflow
+from /deps/terrane-reserve-counter-witness import ReserveCounter as reserve-counter
+
+function main;
+    counter reserve-counter = rust
+        ::terrane_reserve_counter_witness::ReserveCounter::default()
+    held = shared ref counter
+    alias = held
+    try
+        alias.reserve; (held.invocations;) - 1
+    catch integer-conversion-overflow
+        print; 'negative reserve rejected'
+    print; 'after rejected reserve: ', (held.invocations;)
+    alias.reserve; (held.invocations;)
+    print; 'after reserving zero: ', (held.invocations;)

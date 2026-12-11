@@ -2278,25 +2278,23 @@ pub(super) fn validate_object_conformance(
                             object.span,
                         ));
                     };
-                    if let Some(reason) = package
-                        .projection
-                        .interface_method(
-                            &interface.identity.namespace,
-                            &interface.identity.name,
-                            &required.name,
+                    if required.projected_provided
+                        && let Some(reason) = crate::rust_interop::projection::bound_operation(
+                            package.projection.bind_native_method(
+                                &interface.identity.namespace,
+                                &interface.identity.name,
+                                None,
+                                &required.name,
+                                required.is_static,
+                                required.is_unsafe,
+                            ),
                         )
-                        .filter(|method| method.provided)
                         .and_then(|method| {
-                            if method
-                                .function
-                                .parameters
-                                .iter()
-                                .any(|parameter| parameter.borrowed)
-                            {
+                            if method.parameters.iter().any(|parameter| parameter.borrowed) {
                                 Some("borrowed parameters are deferred")
-                            } else if method.function.error.is_some() {
+                            } else if method.error.is_some() {
                                 Some("Result-returning methods are deferred")
-                            } else if method.function.result.contains_borrowed_result() {
+                            } else if method.result.contains_borrowed_result() {
                                 Some("borrowed results require native default implementation")
                             } else {
                                 None
@@ -2472,13 +2470,21 @@ pub(super) fn validate_class_field_initializers(
         if object.identity.native_projection.is_some()
             || package
                 .projection
-                .projected_struct(&object.identity.namespace, &object.identity.name)
+                .native_record(&object.identity.namespace, &object.identity.name)
                 .is_some()
         {
             continue;
         }
         for effective in effective_object_fields(package, object) {
             let field = effective.field;
+            if effective.unit.bundled
+                && effective.unit.namespace.starts_with("/deps/")
+                && field.is_static
+            {
+                // Native associated constants are initialized by the producer's
+                // storage; there is no Terrane initializer expression to validate.
+                continue;
+            }
             if let Some(initializer_span) = field.initializer_span {
                 let initializer = find_node_by_span(&effective.unit.tree.root, initializer_span)
                     .ok_or_else(|| {
@@ -3029,14 +3035,14 @@ fn validate_closed_projected_types(package: &SemanticPackage) -> Result<(), Sema
         .filter(|unit| !unit.namespace.starts_with("/deps/"))
     {
         for parameter in unit
-            .functions
-            .iter()
+            .local_functions()
             .flat_map(|function| &function.generic_parameters)
             .chain(
                 unit.descriptors
                     .iter()
                     .flat_map(|descriptor| &descriptor.generic_parameters),
             )
+            .filter(|parameter| parameter.span.file == unit.source.id())
         {
             if let Some(name) = parameter
                 .bound
@@ -3053,7 +3059,12 @@ fn validate_closed_projected_types(package: &SemanticPackage) -> Result<(), Sema
                 ));
             }
         }
-        for field in unit.descriptors.iter().flat_map(|object| &object.fields) {
+        for field in unit
+            .descriptors
+            .iter()
+            .flat_map(|object| &object.fields)
+            .filter(|field| field.span.file == unit.source.id())
+        {
             if let Some(name) = open_interface_name(package, &field.value_type) {
                 return Err(failure(
                     &unit.source,
@@ -3063,7 +3074,7 @@ fn validate_closed_projected_types(package: &SemanticPackage) -> Result<(), Sema
                 ));
             }
         }
-        for function in &unit.functions {
+        for function in unit.local_functions() {
             let open = function
                 .parameters
                 .iter()
@@ -3488,16 +3499,15 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "Keeps the ordered type-declaration preparation pipeline together."
-)]
 pub(super) fn prepare_type_declarations(
     package: &mut SemanticPackage,
 ) -> Result<(), SemanticFailure> {
     for index in 0..package.units.len() {
         let descriptors = {
             let unit = &package.units[index];
+            if unit.bundled && unit.namespace.starts_with("/deps/") {
+                continue;
+            }
             let alias_history = descriptor_construct_alias_history(package, unit);
             let visible_objects = package
                 .namespaces
@@ -3534,18 +3544,6 @@ pub(super) fn prepare_type_declarations(
         for object in &mut unit.descriptors {
             if package
                 .projection
-                .item(&object.identity.namespace, &object.identity.name)
-                .is_some_and(|item| {
-                    matches!(
-                        item.kind,
-                        crate::rust_interop::projection::ProjectedKind::Enum { .. },
-                    )
-                })
-            {
-                object.kind = ObjectKind::Enum;
-            }
-            if package
-                .projection
                 .foreign_owns_resource(&object.identity.namespace, &object.identity.name)
             {
                 object.resource_owning = true;
@@ -3556,15 +3554,12 @@ pub(super) fn prepare_type_declarations(
     super::finite_source_types::validate(package)?;
     for index in 0..package.units.len() {
         let unit = &package.units[index];
+        if unit.bundled && unit.namespace.starts_with("/deps/") {
+            continue;
+        }
         let mut alias_history = descriptor_construct_alias_history(package, unit);
         let mut functions = Vec::new();
-        collect_type_declarations(
-            unit,
-            &unit.tree.root,
-            &mut alias_history,
-            &mut functions,
-            None,
-        )?;
+        collect_type_declarations(&package.identity, unit, &mut alias_history, &mut functions)?;
         for function in &mut functions {
             if function.owner.is_none() {
                 continue;
@@ -3586,7 +3581,6 @@ pub(super) fn prepare_type_declarations(
         package.units[index].descriptor_aliases = alias_history;
         package.units[index].functions = functions;
     }
-    apply_projected_method_contracts(&mut package.units, &package.projection);
     materialize_imported_ancestor_contracts(package);
     validate_effective_field_method_collisions(package)?;
     for unit in &mut package.units {
@@ -4794,6 +4788,7 @@ struct PendingProjectedSpecialization {
     generic_arguments: Vec<crate::rust_interop::projection::ProjectedType>,
     projected_result: crate::rust_interop::projection::ProjectedType,
     projected_parameters: Vec<crate::rust_interop::projection::ProjectedParameter>,
+    nested_macro_inputs: Option<Box<super::macros::NestedMacroInputs>>,
     projected_receiver: Option<crate::rust_interop::projection::Receiver>,
     projected_receiver_lifetime: Option<String>,
     native_target: Option<String>,
@@ -5085,9 +5080,10 @@ fn specialize_projected_result_batch(
         })
         .collect::<Vec<_>>();
     let workspace = package.root.join(".trn/dependencies");
-    let report = crate::rust_interop::ProjectionOracle::new(
+    let proof_identity = package.projection.native_proof_identity();
+    let report = crate::rust_interop::ProjectionOracle::for_program(
         &workspace,
-        &package.projection.cache_identity,
+        &proof_identity,
         package.projection.containment,
     )
     .prove_bounds(&questions)
@@ -5110,20 +5106,16 @@ fn specialize_projected_result_batch(
         .iter()
         .map(|evidence| (evidence.question.clone(), evidence.answer.clone()))
         .collect::<BTreeMap<_, _>>();
-    package.projection.probes.extend(report.evidence);
-    package.projection.probe_wall_time_ms = package
-        .projection
-        .probe_wall_time_ms
-        .saturating_add(report.wall_time_ms);
+    package.native_probe_telemetry.record_bounds(report);
     let receiver_questions = pending
         .iter()
         .flat_map(|specialization| &specialization.bounds)
         .filter_map(|bound| bound.receiver_call.clone())
         .collect::<Vec<_>>();
     if !receiver_questions.is_empty() {
-        let report = crate::rust_interop::ProjectionOracle::new(
+        let report = crate::rust_interop::ProjectionOracle::for_program(
             &workspace,
-            &package.projection.cache_identity,
+            &proof_identity,
             package.projection.containment,
         )
         .prove_calls(&receiver_questions)
@@ -5138,10 +5130,9 @@ fn specialize_projected_result_batch(
                 first_pending_site.1,
             )
         })?;
-        package.projection.probe_wall_time_ms = package
-            .projection
-            .probe_wall_time_ms
-            .saturating_add(report.wall_time_ms);
+        package
+            .native_probe_telemetry
+            .record_execution(report.compiled_probe_count, report.wall_time_ms);
         let receiver_answers = report
             .evidence
             .iter()
@@ -5179,8 +5170,14 @@ fn specialize_projected_result_batch(
             )
             && unit.invocation_scoped_result_at(node.span).is_none()
         {
-            let (expansion, result) =
-                super::macros::macro_probe(package, unit, node, &specialization.projected_result)?;
+            let (expansion, result) = super::macros::macro_probe(
+                package,
+                unit,
+                node,
+                &specialization.projected_result,
+                &specialization.projected_parameters,
+                specialization.nested_macro_inputs.as_deref(),
+            )?;
             macro_expansions.push(expansion);
             macro_questions.push(result);
             macro_sites.push((
@@ -5191,9 +5188,9 @@ fn specialize_projected_result_batch(
         }
     }
     if !macro_questions.is_empty() {
-        let oracle = crate::rust_interop::ProjectionOracle::new(
+        let oracle = crate::rust_interop::ProjectionOracle::for_program(
             &workspace,
-            &package.projection.cache_identity,
+            &proof_identity,
             package.projection.containment,
         );
         let report = oracle.prove_calls(&macro_questions).map_err(|error| {
@@ -5204,10 +5201,9 @@ fn specialize_projected_result_batch(
                 macro_sites[0].1,
             )
         })?;
-        package.projection.probe_wall_time_ms = package
-            .projection
-            .probe_wall_time_ms
-            .saturating_add(report.wall_time_ms);
+        package
+            .native_probe_telemetry
+            .record_execution(report.compiled_probe_count, report.wall_time_ms);
         let result_answers = report
             .evidence
             .iter()
@@ -5236,10 +5232,9 @@ fn specialize_projected_result_batch(
                     macro_sites[rejected[0]].1,
                 )
             })?;
-            package.projection.probe_wall_time_ms = package
-                .projection
-                .probe_wall_time_ms
-                .saturating_add(report.wall_time_ms);
+            package
+                .native_probe_telemetry
+                .record_execution(report.compiled_probe_count, report.wall_time_ms);
             report
                 .evidence
                 .iter()
@@ -5456,6 +5451,7 @@ fn specialize_projected_result_batch(
                     projected_result: specialization.projected_result,
                     value_type: specialization.value_type,
                     projected_parameters: specialization.projected_parameters,
+                    nested_macro_inputs: specialization.nested_macro_inputs,
                     projected_receiver: specialization.projected_receiver,
                     projected_receiver_lifetime: specialization.projected_receiver_lifetime,
                     native_target: specialization.native_target,
@@ -6616,6 +6612,7 @@ fn collect_projected_destination_node(
         && let [callee, arguments] = node.children.as_slice()
         && let Some(item) = projected_macro_for_call(package, unit, callee)
     {
+        let binding = super::macros::macro_binding(package, unit, item, node.span)?;
         let destination = expected.value_type.ok_or_else(|| {
             failure(
                 &unit.source,
@@ -6633,26 +6630,15 @@ fn collect_projected_destination_node(
                     node.span,
                 )
             })?;
-        let projected_parameters = arguments
-            .children
-            .iter()
-            .enumerate()
-            .map(|(index, argument)| {
-                super::macros::macro_argument(
-                    package,
-                    unit,
-                    argument.children.last().unwrap_or(argument),
-                    index,
-                    matches!(
-                        destination,
-                        ValueType::InvocationScopedNative { concrete: true, .. }
-                    ) || matches!(
-                        function_return,
-                        Some(ValueType::InvocationScopedNative { concrete: true, .. })
-                    ),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let joint_graph = matches!(
+            destination,
+            ValueType::InvocationScopedNative { concrete: true, .. }
+        ) || matches!(
+            function_return,
+            Some(ValueType::InvocationScopedNative { concrete: true, .. })
+        );
+        let (projected_parameters, nested_macro_inputs) =
+            super::macros::macro_parameters(package, unit, arguments, binding, joint_graph)?;
         pending.push(PendingProjectedSpecialization {
             unit: unit_index,
             span: node.span,
@@ -6663,6 +6649,7 @@ fn collect_projected_destination_node(
             value_type: destination.clone(),
             value_parameters: vec![None; projected_parameters.len()],
             projected_parameters,
+            nested_macro_inputs,
             projected_receiver: None,
             projected_receiver_lifetime: None,
             native_target: None,
@@ -7781,9 +7768,10 @@ fn specialize_projected_destination(
             })
             .collect();
         let native_workspace = package.root.join(".trn/dependencies");
-        let native_oracle = crate::rust_interop::ProjectionOracle::new(
+        let proof_identity = package.projection.native_proof_identity();
+        let native_oracle = crate::rust_interop::ProjectionOracle::for_program(
             &native_workspace,
-            &package.projection.cache_identity,
+            &proof_identity,
             package.projection.containment,
         );
         let joint_result = function.chain_role
@@ -8206,6 +8194,7 @@ fn specialize_projected_destination(
             substitutions: specialization_substitutions,
             projected_result,
             projected_parameters,
+            nested_macro_inputs: None,
             projected_receiver: function.receiver,
             projected_receiver_lifetime: function.receiver_lifetime.clone(),
             native_target,
@@ -8489,6 +8478,7 @@ fn specialize_projected_destination(
             value_parameters: function.parameters.iter().map(|_| None).collect(),
             bounds,
             projected_parameters,
+            nested_macro_inputs: None,
             projected_receiver: function.receiver,
             projected_receiver_lifetime: function.receiver_lifetime.clone(),
             native_target: None,
@@ -8657,13 +8647,14 @@ fn closed_projected_foreign_value_type(
             projected,
             generic_parameters,
         )?;
-    } else if let Some(constructor) = package
-        .projection
-        .projected_constructor(&identity.namespace, &identity.name)
-        && let ProjectedType::Foreign {
-            arguments: templates,
-            ..
-        } = &constructor.result
+    } else if let Some(constructor) = crate::rust_interop::projection::bound_operation(
+        package
+            .projection
+            .bind_native_constructor(&identity.namespace, &identity.name),
+    ) && let ProjectedType::Foreign {
+        arguments: templates,
+        ..
+    } = &constructor.result
     {
         let selections = templates
             .iter()
@@ -9347,13 +9338,15 @@ pub(crate) fn projected_stored_field_type(
     identity: &ObjectIdentity,
     name: &str,
 ) -> Option<crate::rust_interop::projection::ProjectedType> {
-    let (_, fields, borrowed_view) = package
+    let record = package
         .projection
-        .projected_struct(&identity.namespace, &identity.name)?;
-    let field = fields.iter().find(|field| field.name == name)?;
+        .native_record(&identity.namespace, &identity.name)?;
+    let field = record.field(name)?;
     // Borrowed descriptors also keep owned slots in their native representation.
     // Borrowed leaves instead use backing storage (String for &str, Vec for slices).
-    if borrowed_view && field.conversion.has_borrowed_leaves() {
+    if record.storage != crate::rust_interop::projection::native_nominals::RecordStorage::Native
+        && field.conversion.has_borrowed_leaves()
+    {
         return None;
     }
     let mut projected = field.ty.clone();
@@ -9485,9 +9478,11 @@ fn projected_object_with_alias_use(
         );
     }
     if !identity.native_arguments.is_empty()
-        && let Some(constructor) = package
-            .projection
-            .projected_constructor(&identity.namespace, &identity.name)
+        && let Some(constructor) = crate::rust_interop::projection::bound_operation(
+            package
+                .projection
+                .bind_native_constructor(&identity.namespace, &identity.name),
+        )
     {
         let mut projected = constructor.result.clone();
         for (name, value_type) in &identity.native_arguments {

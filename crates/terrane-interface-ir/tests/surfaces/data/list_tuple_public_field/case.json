@@ -3,9 +3,5 @@
     "run/projected-plain-tuple-fields"
   ],
   "contract": "Nested.rows accepts a list of two-element uint32 tuples and initializes its native Vec<(u32, u32)> with each row in order.",
-  "model": "unrepresented",
-  "omissions": {
-    "Nested::rows": "Vec list of Rust tuple of arity 2"
-  },
-  "gap": "The model lacks constructor field signatures and the structural tuple element needed under Vec."
+  "model": "represented"
 }

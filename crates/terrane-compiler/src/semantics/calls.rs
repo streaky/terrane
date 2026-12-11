@@ -1,4 +1,11 @@
+use super::bindings::projected_function_binding_for_call;
 use super::prelude::*;
+use crate::rust_interop::projection::ProjectedFunction;
+
+struct CallChecks<'a> {
+    contracts: &'a BTreeMap<(u32, usize, usize), &'a FunctionContract>,
+    checked: BTreeMap<(u32, usize, usize), CheckedNativeCall>,
+}
 
 pub(super) fn validate_calls(package: &SemanticPackage) -> Result<(), SemanticFailure> {
     let contracts = package
@@ -15,7 +22,15 @@ pub(super) fn validate_calls(package: &SemanticPackage) -> Result<(), SemanticFa
     let work = super::parallel::source_work(&package.units);
     super::parallel::try_for_each_unit(package.units.iter(), work, |unit| {
         let bindings = call_site_bindings(unit, None);
-        validate_call_nodes(package, unit, &unit.tree.root, &contracts, None, &bindings)
+        let mut checks = CallChecks {
+            contracts: &contracts,
+            checked: BTreeMap::new(),
+        };
+        validate_call_nodes(package, unit, &unit.tree.root, &mut checks, None, &bindings)?;
+        unit.checked_native_calls
+            .set(checks.checked)
+            .expect("check each semantic unit once");
+        Ok(())
     })?;
     super::shared_reentry::validate(package)
 }
@@ -106,11 +121,11 @@ fn assigned_value_expression(node: &SyntaxNode) -> Option<&SyntaxNode> {
     }
 }
 
-pub(super) fn validate_call_nodes<'a>(
+fn validate_call_nodes<'a>(
     package: &SemanticPackage,
     unit: &'a SemanticUnit,
     node: &SyntaxNode,
-    contracts: &BTreeMap<(u32, usize, usize), &FunctionContract>,
+    checks: &mut CallChecks<'_>,
     active_function: Option<&'a FunctionContract>,
     scoped_bindings: &[TypedBinding],
 ) -> Result<(), SemanticFailure> {
@@ -140,7 +155,7 @@ pub(super) fn validate_call_nodes<'a>(
         package,
         unit,
         node,
-        contracts,
+        checks,
         active_function,
         scoped_bindings,
     )? {
@@ -149,7 +164,7 @@ pub(super) fn validate_call_nodes<'a>(
                 package,
                 unit,
                 node,
-                contracts,
+                checks,
                 active_function,
                 scoped_bindings,
             );
@@ -159,7 +174,7 @@ pub(super) fn validate_call_nodes<'a>(
                 package,
                 unit,
                 node,
-                contracts,
+                checks,
                 active_function,
                 scoped_bindings,
             );
@@ -170,7 +185,7 @@ pub(super) fn validate_call_nodes<'a>(
         package,
         unit,
         node,
-        contracts,
+        checks,
         active_function,
         scoped_bindings,
     )? {
@@ -191,7 +206,7 @@ pub(super) fn validate_call_nodes<'a>(
                 package,
                 unit,
                 source,
-                contracts,
+                checks,
                 active_function,
                 scoped_bindings,
             )?;
@@ -201,7 +216,7 @@ pub(super) fn validate_call_nodes<'a>(
             package,
             unit,
             child,
-            contracts,
+            checks,
             active_function,
             scoped_bindings,
         )?;
@@ -247,7 +262,7 @@ fn validate_loop_calls<'a>(
     package: &SemanticPackage,
     unit: &'a SemanticUnit,
     node: &SyntaxNode,
-    contracts: &BTreeMap<(u32, usize, usize), &FunctionContract>,
+    checks: &mut CallChecks<'_>,
     active_function: Option<&'a FunctionContract>,
     scoped_bindings: &[TypedBinding],
 ) -> Result<bool, SemanticFailure> {
@@ -259,7 +274,7 @@ fn validate_loop_calls<'a>(
             package,
             unit,
             collection,
-            contracts,
+            checks,
             active_function,
             scoped_bindings,
         )?;
@@ -288,7 +303,7 @@ fn validate_loop_calls<'a>(
             package,
             unit,
             block,
-            contracts,
+            checks,
             active_function,
             &loop_bindings,
         )?;
@@ -313,7 +328,7 @@ fn validate_node_call_contracts<'a>(
     package: &SemanticPackage,
     unit: &'a SemanticUnit,
     node: &SyntaxNode,
-    contracts: &BTreeMap<(u32, usize, usize), &FunctionContract>,
+    checks: &mut CallChecks<'_>,
     active_function: Option<&'a FunctionContract>,
     scoped_bindings: &[TypedBinding],
 ) -> Result<CallTraversal, SemanticFailure> {
@@ -328,7 +343,7 @@ fn validate_node_call_contracts<'a>(
     }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, _] = node.children.as_slice()
-        && projected_macro_for_call(package, unit, callee).is_some()
+        && let Some(item) = projected_macro_for_call(package, unit, callee)
     {
         if crate::syntax::call_is_unsafe(node) {
             return Err(failure(
@@ -338,6 +353,7 @@ fn validate_node_call_contracts<'a>(
                 node.span,
             ));
         }
+        super::macros::macro_binding(package, unit, item, node.span)?;
         return Ok(CallTraversal::Macro);
     }
     if node.kind == SyntaxKind::UnaryExpression
@@ -372,7 +388,7 @@ fn validate_node_call_contracts<'a>(
             )?;
         }
     }
-    validate_resolved_assignment(package, unit, node, contracts)?;
+    validate_resolved_assignment(package, unit, node, checks.contracts)?;
     validate_numeric_coercion_call(unit, node, scoped_bindings)?;
     if node.kind == SyntaxKind::CallExpression
         && let Some(arguments) = node.children.get(1)
@@ -382,15 +398,62 @@ fn validate_node_call_contracts<'a>(
             infer_value_type(unit, value, scoped_bindings)?;
         }
     }
-    if node.kind == SyntaxKind::CallExpression {
-        validate_projected_generic_arguments(package, unit, node, scoped_bindings)?;
-    }
+    let mut selected_native = None;
     if node.kind == SyntaxKind::CallExpression
         && let Some(callee) = node.children.first()
     {
         let requested_unsafe = crate::syntax::call_is_unsafe(node);
         let selected =
             function_contract_for_call_with_safety(package, unit, callee, requested_unsafe);
+        selected_native =
+            projected_function_binding_for_call(package, unit, callee, requested_unsafe).map_err(
+                |error| {
+                    failure(
+                        &unit.source,
+                        "T0119",
+                        format!(
+                            "`{}`: {error}",
+                            selected.map_or_else(
+                                || node_text(&unit.source, callee),
+                                |contract| contract.name.as_str()
+                            )
+                        ),
+                        callee.span,
+                    )
+                },
+            )?;
+        if let (Some(contract), Some(binding), [_, arguments]) =
+            (selected, selected_native, node.children.as_slice())
+            && binding.operation.uses_checked_handoff()
+        {
+            // Declaration ingestion used the independently published scalar
+            // signature; the resolved binding supplies only its native ABI.
+            validate_call_arguments(
+                package,
+                unit,
+                arguments,
+                contract,
+                scoped_bindings,
+                Some(&binding.operation.parameters),
+                None,
+            )?;
+            checks.checked.insert(
+                (node.span.file, node.span.start, node.span.end),
+                CheckedNativeCall {
+                    operation: binding.operation.clone(),
+                    target_path: binding.target_path.cloned(),
+                    scalar_contract: Some(contract.clone()),
+                },
+            );
+            return Ok(CallTraversal::Ordinary);
+        }
+        validate_projected_generic_arguments(
+            package,
+            unit,
+            node,
+            scoped_bindings,
+            selected_native.map(|binding| binding.operation.as_ref()),
+        )?;
         let opposite =
             function_contract_for_call_with_safety(package, unit, callee, !requested_unsafe);
         if selected.is_none() && (requested_unsafe || opposite.is_some()) {
@@ -612,8 +675,8 @@ fn validate_node_call_contracts<'a>(
                 .is_none()
             && package
                 .projection
-                .projected_struct(&identity.namespace, &identity.name)
-                .is_none_or(|(_, fields, _)| fields.is_empty())
+                .native_record(&identity.namespace, &identity.name)
+                .is_none()
         {
             return Err(failure(
                 &unit.source,
@@ -721,16 +784,10 @@ fn validate_node_call_contracts<'a>(
                     }
                     selected
                 });
-            let native_function = projected_function_for_call(
-                package,
-                unit,
-                callee,
-                crate::syntax::call_is_unsafe(node),
-            );
-            let native_parameters = native_function.as_ref().map(|function| {
+            let native_parameters = selected_native.map(|binding| {
                 unit.projected_call_specializations
                     .get(&(node.span.file, node.span.start, node.span.end))
-                    .map_or(function.parameters.as_slice(), |specialization| {
+                    .map_or(binding.operation.parameters.as_slice(), |specialization| {
                         specialization.projected_parameters.as_slice()
                     })
             });
@@ -749,6 +806,16 @@ fn validate_node_call_contracts<'a>(
                 ),
             )?;
         }
+        if let Some(binding) = selected_native {
+            checks.checked.insert(
+                (node.span.file, node.span.start, node.span.end),
+                CheckedNativeCall {
+                    operation: binding.operation.clone(),
+                    target_path: binding.target_path.cloned(),
+                    scalar_contract: None,
+                },
+            );
+        }
     }
     Ok(CallTraversal::Ordinary)
 }
@@ -757,7 +824,7 @@ fn validate_macro_arguments<'a>(
     package: &SemanticPackage,
     unit: &'a SemanticUnit,
     node: &SyntaxNode,
-    contracts: &BTreeMap<(u32, usize, usize), &FunctionContract>,
+    checks: &mut CallChecks<'_>,
     active_function: Option<&'a FunctionContract>,
     scoped_bindings: &[TypedBinding],
 ) -> Result<(), SemanticFailure> {
@@ -779,7 +846,7 @@ fn validate_macro_arguments<'a>(
             package,
             unit,
             argument.children.last().unwrap_or(argument),
-            contracts,
+            checks,
             active_function,
             scoped_bindings,
         )?;
@@ -791,7 +858,7 @@ fn validate_print_arguments<'a>(
     package: &SemanticPackage,
     unit: &'a SemanticUnit,
     node: &SyntaxNode,
-    contracts: &BTreeMap<(u32, usize, usize), &FunctionContract>,
+    checks: &mut CallChecks<'_>,
     active_function: Option<&'a FunctionContract>,
     scoped_bindings: &[TypedBinding],
 ) -> Result<(), SemanticFailure> {
@@ -802,7 +869,7 @@ fn validate_print_arguments<'a>(
             package,
             unit,
             value,
-            contracts,
+            checks,
             active_function,
             scoped_bindings,
         )?;
@@ -840,13 +907,12 @@ fn validate_projected_generic_arguments(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     bindings: &[TypedBinding],
+    selected: Option<&ProjectedFunction>,
 ) -> Result<(), SemanticFailure> {
-    let [callee, arguments] = node.children.as_slice() else {
+    let [_, arguments] = node.children.as_slice() else {
         return Ok(());
     };
-    let Some(projected) =
-        projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))
-    else {
+    let Some(projected) = selected else {
         return Ok(());
     };
     // Specialization selects the native ABI, not a replacement source contract:

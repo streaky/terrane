@@ -85,7 +85,6 @@ enum ParseUnitKind {
     Authored(SourceRole),
     Dependency(SourceRole),
     Bundled,
-    Projected,
 }
 
 fn parse_unit(
@@ -95,47 +94,55 @@ fn parse_unit(
     prelude: bool,
     kind: ParseUnitKind,
 ) -> Result<SemanticUnit, SemanticFailure> {
-    let (role, bundled, generated_projection, cache_class) = match kind {
-        ParseUnitKind::Authored(role) => (role, false, false, SourceCacheClass::Authored),
-        ParseUnitKind::Dependency(role) => (role, false, false, SourceCacheClass::Dependency),
-        ParseUnitKind::Bundled => (SourceRole::Bundled, true, false, SourceCacheClass::Bundled),
-        ParseUnitKind::Projected => (
-            SourceRole::Bundled,
-            true,
-            true,
-            SourceCacheClass::Dependency,
-        ),
+    let (role, bundled, cache_class) = match kind {
+        ParseUnitKind::Authored(role) => (role, false, SourceCacheClass::Authored),
+        ParseUnitKind::Dependency(role) => (role, false, SourceCacheClass::Dependency),
+        ParseUnitKind::Bundled => (SourceRole::Bundled, true, SourceCacheClass::Bundled),
     };
     let allow_implicit_script_namespace =
         expected_namespace.is_none() && source.text().starts_with("#!");
+    let prepared = prepare_source(source, allow_implicit_script_namespace, cache_class, || {
+        prepare_source_uncached(source, allow_implicit_script_namespace)
+    })?;
+    if let Some(expected) = expected_namespace
+        && prepared.namespace != expected
+    {
+        return Err(SemanticFailure {
+            source: source.clone(),
+            diagnostics: vec![namespace_mismatch(
+                source,
+                &prepared.tree,
+                &prepared.namespace,
+                expected,
+            )],
+        });
+    }
+    Ok(new_unit(
+        source.clone(),
+        source_path,
+        prepared,
+        prelude,
+        role,
+        bundled,
+    ))
+}
+
+fn new_unit(
+    source: SourceFile,
+    source_path: String,
+    prepared: PreparedSource,
+    prelude: bool,
+    role: SourceRole,
+    bundled: bool,
+) -> SemanticUnit {
     let PreparedSource {
         tree,
         namespace,
         enclosing_function_spans,
         unsafe_rust_spans,
-    } = prepare_source(
+    } = prepared;
+    SemanticUnit {
         source,
-        generated_projection,
-        allow_implicit_script_namespace,
-        cache_class,
-        || {
-            prepare_source_uncached(
-                source,
-                generated_projection,
-                allow_implicit_script_namespace,
-            )
-        },
-    )?;
-    if let Some(expected) = expected_namespace
-        && namespace != expected
-    {
-        return Err(SemanticFailure {
-            source: source.clone(),
-            diagnostics: vec![namespace_mismatch(source, &tree, &namespace, expected)],
-        });
-    }
-    Ok(SemanticUnit {
-        source: source.clone(),
         source_path,
         tree,
         namespace,
@@ -169,6 +176,9 @@ fn parse_unit(
         projected_member_inventory: std::sync::Arc::default(),
         projected_destination_functions: BTreeSet::new(),
         projected_call_specializations: BTreeMap::new(),
+        checked_native_calls: std::sync::OnceLock::new(),
+        checked_native_enum_arms: BTreeMap::new(),
+        checked_native_enum_constructions: BTreeMap::new(),
         selected_expression_types: BTreeMap::new(),
         projected_callable_applications: BTreeMap::new(),
         flow_types: BTreeMap::new(),
@@ -186,19 +196,17 @@ fn parse_unit(
         unreachable_spans: Vec::new(),
         evaluation_steps: Vec::new(),
         selections: Vec::new(),
-    })
+    }
 }
 
 fn prepare_source_uncached(
     source: &SourceFile,
-    generated_projection: bool,
     allow_implicit_script_namespace: bool,
 ) -> Result<PreparedSource, SemanticFailure> {
-    let tree =
-        parse_syntax(source, generated_projection).map_err(|diagnostics| SemanticFailure {
-            source: source.clone(),
-            diagnostics,
-        })?;
+    let tree = parse_syntax(source).map_err(|diagnostics| SemanticFailure {
+        source: source.clone(),
+        diagnostics,
+    })?;
     let namespace = declared_namespace(source, &tree, allow_implicit_script_namespace).map_err(
         |diagnostic| SemanticFailure {
             source: source.clone(),
@@ -216,12 +224,9 @@ fn prepare_source_uncached(
     })
 }
 
-fn parse_syntax(
-    source: &SourceFile,
-    generated_projection: bool,
-) -> Result<SyntaxTree, Vec<Diagnostic>> {
+fn parse_syntax(source: &SourceFile) -> Result<SyntaxTree, Vec<Diagnostic>> {
     let lexed = lexer::lex(source)?;
-    let parsed = parser::parse_with_generated_projection(source, lexed, generated_projection);
+    let parsed = parser::parse(source, lexed);
     if parsed.diagnostics.is_empty() {
         Ok(parsed.tree)
     } else {
@@ -278,88 +283,12 @@ fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, Semantic
     Ok(units)
 }
 
-// Inventory units are only syntax-checked, not added to the semantic package.
-fn validate_projection_unit(source: &SourceFile, expected: &str) -> Result<(), Vec<Diagnostic>> {
-    let tree = parse_syntax(source, true)?;
-    let namespace =
-        declared_namespace(source, &tree, false).map_err(|diagnostic| vec![diagnostic])?;
-    if namespace != expected {
-        return Err(vec![namespace_mismatch(
-            source, &tree, &namespace, expected,
-        )]);
-    }
-    Ok(())
-}
-
-fn validate_generated_projection_units(
-    package: &Package,
-    source_units: &str,
-) -> Result<(), SemanticFailure> {
-    let units = crate::rust_interop::projection::generated_projection_units(source_units).map_err(
-        |message| {
-            failure(
-                &package.units[0].source,
-                "S2028",
-                format!("cannot materialize generated projection source units: {message}"),
-                Span::new(package.units[0].source.id(), 0, 0),
-            )
-        },
-    )?;
-    let mut source_id = package
-        .units
-        .iter()
-        .map(|unit| unit.source.id())
-        .max()
-        .unwrap_or(0)
-        .saturating_add(1);
-    for unit in units {
-        let source = SourceFile::new(
-            source_id,
-            package
-                .root
-                .join(crate::rust_interop::projection::GENERATED_PROJECTION_FILE),
-            unit.source,
-        );
-        validate_projection_unit(&source, &unit.namespace).map_err(|diagnostics| {
-            let diagnostics = diagnostics
-                .into_iter()
-                .map(|diagnostic| {
-                    let detail = diagnostic.primary.map_or_else(String::new, |span| {
-                        let (line, column) = source.line_column(span.start);
-                        let source_line = source
-                            .text()
-                            .lines()
-                            .nth(line.saturating_sub(1))
-                            .unwrap_or_default();
-                        format!(" at {line}:{column}: `{source_line}`")
-                    });
-                    Diagnostic::error(
-                        "S2028",
-                        format!(
-                            "generated projection source unit `{}` is invalid{detail}: {}",
-                            unit.namespace, diagnostic.message
-                        ),
-                        Span::new(package.units[0].source.id(), 0, 0),
-                    )
-                })
-                .collect();
-            SemanticFailure {
-                source: package.units[0].source.clone(),
-                diagnostics,
-            }
-        })?;
-        source_id = source_id.saturating_add(1);
-    }
-    Ok(())
-}
-
 fn persist_projection_inventory(
     package: &Package,
     projection: &crate::rust_interop::projection::Projection,
     demand_sites: &crate::rust_interop::projection::ProjectionDemandSites,
 ) -> Result<(), SemanticFailure> {
-    let (inventory, source_units) = projection.documented_inventory_with_units(demand_sites);
-    validate_generated_projection_units(package, &inventory[source_units])?;
+    let inventory = projection.documented_inventory(demand_sites);
     let path = package
         .root
         .join(crate::rust_interop::projection::GENERATED_PROJECTION_FILE);
@@ -381,12 +310,18 @@ fn persist_projection_inventory(
         })
 }
 
+#[derive(Default)]
+struct ProjectedNames {
+    symbols: BTreeMap<String, BTreeMap<String, Symbol>>,
+    imports: Vec<Import>,
+}
+
 fn augment_units_with_projection(
     package: &Package,
     projection: &crate::rust_interop::projection::Projection,
     units: Vec<SemanticUnit>,
     persist_inventory: bool,
-) -> Result<Vec<SemanticUnit>, SemanticFailure> {
+) -> Result<(Vec<SemanticUnit>, ProjectedNames), SemanticFailure> {
     let stage = crate::compilation_progress::start(
         "projecting dependency declarations and imports",
         package.root.display(),
@@ -407,7 +342,7 @@ fn augment_units_with_projection_inner(
     projection: &crate::rust_interop::projection::Projection,
     mut units: Vec<SemanticUnit>,
     persist_inventory: bool,
-) -> Result<Vec<SemanticUnit>, SemanticFailure> {
+) -> Result<(Vec<SemanticUnit>, ProjectedNames), SemanticFailure> {
     let mut loaded = units
         .iter()
         .map(|unit| unit.namespace.clone())
@@ -489,33 +424,54 @@ fn augment_units_with_projection_inner(
     if persist_inventory {
         persist_projection_inventory(package, projection, &demand_sites)?;
     }
-    let projected_sources = projection
-        .source_for_imports_with_members(&dependency_imports, &demanded_members)
-        .map_err(|message| SemanticFailure {
-            source: package.units[0].source.clone(),
-            diagnostics: vec![Diagnostic::error(
-                "S2028",
-                message,
-                Span::new(package.units[0].source.id(), 0, 0),
-            )],
-        })?;
-    for (namespace, text) in projected_sources {
-        if !loaded.insert(namespace.clone()) {
+    let invalid = |message| {
+        let source = &package.units[0].source;
+        failure(source, "S2028", message, Span::new(source.id(), 0, 0))
+    };
+    let (projected, demands) = projection
+        .declaration_namespaces(&dependency_imports, &demanded_members)
+        .map_err(invalid)?;
+    let mut names = ProjectedNames::default();
+    for plan in projected {
+        if !loaded.insert(plan.namespace.clone()) {
             continue;
         }
         let path = format!(
             "<terrane>/projected/{}.trn",
-            namespace.trim_start_matches('/')
+            plan.namespace.trim_start_matches('/')
         );
-        let source = SourceFile::new(next_source_id, path.clone().into(), text);
+        let published =
+            super::native_declarations::publish(projection, &plan, &demands, next_source_id, &path)
+                .map_err(invalid)?;
         next_source_id = next_source_id.saturating_add(1);
-        units.push(parse_unit(
-            &source,
+        let namespace = plan.namespace;
+        names.symbols.insert(namespace.clone(), published.symbols);
+        names.imports.extend(published.imports);
+        let span = Span::new(published.source.id(), 0, published.source.text().len());
+        let prepared = PreparedSource {
+            namespace,
+            tree: SyntaxTree {
+                lexed: terrane_lexer::tokens::LexedSource {
+                    tokens: Vec::new(),
+                    trivia: Vec::new(),
+                    logical_lines: Vec::new(),
+                },
+                root: SyntaxNode::new(SyntaxKind::CompilationUnit, span, 0..0, Vec::new()),
+            },
+            enclosing_function_spans: BTreeMap::new(),
+            unsafe_rust_spans: Vec::new(),
+        };
+        let mut unit = new_unit(
+            published.source,
             path,
-            Some(&namespace),
+            prepared,
             package.prelude,
-            ParseUnitKind::Projected,
-        )?);
+            SourceRole::Bundled,
+            true,
+        );
+        unit.functions = published.functions;
+        unit.descriptors = published.descriptors;
+        units.push(unit);
     }
     let mut index = 0;
     let mut loaded_process_signals = false;
@@ -566,8 +522,13 @@ fn augment_units_with_projection_inner(
         for item in &dependency.items {
             match &item.kind {
                 crate::rust_interop::projection::ProjectedKind::Function(function)
-                | crate::rust_interop::projection::ProjectedKind::Macro(function)
                     if function.destination_result.is_some() =>
+                {
+                    destination_functions.insert(format!("{}::{}", item.namespace, item.name));
+                }
+                crate::rust_interop::projection::ProjectedKind::Macro(signature)
+                    if signature.result
+                        == terrane_interface_ir::MacroResult::DestinationOrScoped =>
                 {
                     destination_functions.insert(format!("{}::{}", item.namespace, item.name));
                 }
@@ -596,75 +557,7 @@ fn augment_units_with_projection_inner(
         unit.projected_destination_functions
             .clone_from(&destination_functions);
     }
-    Ok(units)
-}
-pub(super) fn apply_projected_method_contracts(
-    units: &mut [SemanticUnit],
-    projection: &crate::rust_interop::projection::Projection,
-) {
-    for unit in units {
-        if !unit.namespace.starts_with("/deps/") {
-            continue;
-        }
-        for contract in &mut unit.functions {
-            let Some(owner) = contract.owner.as_deref() else {
-                continue;
-            };
-            let type_name = unit
-                .descriptors
-                .iter()
-                .find(|object| object.identity.name == owner)
-                .map_or(owner, |object| object.name.as_str());
-            let projected_interface_method =
-                projection.interface_method(&unit.namespace, type_name, &contract.name);
-            let Some(method) = projected_interface_method
-                .map(|method| &method.function)
-                .or_else(|| {
-                    projection.method(
-                        &unit.namespace,
-                        type_name,
-                        &contract.name,
-                        contract.is_static,
-                    )
-                })
-            else {
-                continue;
-            };
-            contract.throws = method.error.is_some();
-            if let crate::rust_interop::projection::ProjectedType::InvocationScoped {
-                rust_type,
-                lifetimes,
-                expression_scoped,
-                owned,
-                ..
-            } = &method.result
-                && let Some((namespace, name)) = projection.borrowed_scope_owner(owned)
-            {
-                // Keep the nominal family available before call-site selection:
-                // fluent scoped results still expose their next native method.
-                // This is a template, not permission to store or escape the view.
-                contract.return_type = Some(ValueType::InvocationScopedNative {
-                    rust_type: rust_type.clone(),
-                    concrete: false,
-                    family: ObjectIdentity::new(namespace, name),
-                    lifetimes: lifetimes.clone(),
-                    expression_scoped: *expression_scoped,
-                    region: None,
-                });
-            }
-            let invocation_mode = match method.receiver {
-                Some(receiver) if receiver.consumes() => InvocationMode::Consuming,
-                Some(crate::rust_interop::projection::Receiver::MutableBorrow) => {
-                    InvocationMode::Mutable
-                }
-                _ => InvocationMode::Shared,
-            };
-            contract.written_invocation_mode = invocation_mode;
-            contract.exact_invocation_mode = invocation_mode;
-            contract.projected_provided =
-                projected_interface_method.is_some_and(|method| method.provided);
-        }
-    }
+    Ok((units, names))
 }
 fn validate_projected_static_declines(package: &SemanticPackage) -> Result<(), SemanticFailure> {
     fn visit(
@@ -836,6 +729,14 @@ pub(crate) fn analyze_observing_projection(
     package: &Package,
     observe: Option<&mut dyn FnMut(&str)>,
 ) -> Result<SemanticPackage, SemanticFailure> {
+    analyze_retaining_projection(package, observe, None)
+}
+
+pub(crate) fn analyze_retaining_projection(
+    package: &Package,
+    observe: Option<&mut dyn FnMut(&str)>,
+    retain: Option<&mut Option<std::sync::Arc<crate::rust_interop::projection::Projection>>>,
+) -> Result<SemanticPackage, SemanticFailure> {
     let units = parse_authored_units(package)?;
     let stage = crate::compilation_progress::start(
         "resolving dependency projection",
@@ -843,7 +744,7 @@ pub(crate) fn analyze_observing_projection(
     );
     let projection = dependency_projection(package, native_runtime_demand(&units)?, observe)?;
     stage.finish();
-    analyze_parsed_with_projection(package, projection, units, true, false)
+    analyze_parsed_with_projection(package, projection, units, true, false, retain)
 }
 
 /// Prepares canonical declared signatures and metadata before generated bodies exist.
@@ -858,16 +759,23 @@ pub(crate) fn analyze_declarations_observing_projection(
 ) -> Result<SemanticPackage, SemanticFailure> {
     let units = parse_authored_units(package)?;
     let projection = dependency_projection(package, native_runtime_demand(&units)?, observe)?;
-    analyze_parsed_with_projection(package, projection, units, true, true)
+    analyze_parsed_with_projection(package, projection, units, true, true, None)
 }
 
 #[cfg(test)]
 pub(super) fn analyze_with_projection(
     package: &Package,
-    projection: crate::rust_interop::projection::Projection,
+    mut projection: crate::rust_interop::projection::Projection,
 ) -> Result<SemanticPackage, SemanticFailure> {
+    use crate::rust_interop::projection::{NativeInterfaceInventory, checked_calls::Handoff};
+    if projection.checked_calls.is_empty() {
+        projection.checked_calls = Handoff::produce(&projection);
+    }
+    if projection.interface_inventory.is_empty() {
+        projection.interface_inventory = NativeInterfaceInventory::produce(&projection);
+    }
     let units = parse_authored_units(package)?;
-    analyze_parsed_with_projection(package, projection, units, false, false)
+    analyze_parsed_with_projection(package, projection, units, false, false, None)
 }
 
 #[expect(
@@ -880,13 +788,19 @@ fn analyze_parsed_with_projection(
     units: Vec<SemanticUnit>,
     persist_inventory: bool,
     declarations_only: bool,
+    retain: Option<&mut Option<std::sync::Arc<crate::rust_interop::projection::Projection>>>,
 ) -> Result<SemanticPackage, SemanticFailure> {
     crate::rust_interop::projection::core_native::augment(&mut projection);
+    let projection = std::sync::Arc::new(projection);
+    if let Some(slot) = retain {
+        *slot = Some(std::sync::Arc::clone(&projection));
+    }
     debug_assert!(
         projection.inventories_are_sorted(),
         "resolved projection inventories must be ordered by namespace and name"
     );
-    let mut units = augment_units_with_projection(package, &projection, units, persist_inventory)?;
+    let (mut units, projected_names) =
+        augment_units_with_projection(package, &projection, units, persist_inventory)?;
     let declarations = crate::compilation_progress::start(
         "resolving namespaces, declarations, and imports",
         package.root.display(),
@@ -987,7 +901,13 @@ fn analyze_parsed_with_projection(
         ));
     }
 
-    let mut imports = Vec::new();
+    for (namespace, symbols) in projected_names.symbols {
+        namespaces
+            .get_mut(&namespace)
+            .expect("native declaration namespace assembled above")
+            .symbols = symbols;
+    }
+    let mut imports = projected_names.imports;
     let mut globals = BTreeMap::<String, Symbol>::new();
     collect_top_level_globals(&units, &mut globals)?;
     for unit in &units {
@@ -1230,6 +1150,7 @@ fn analyze_parsed_with_projection(
         units,
         descriptor_index: None,
         projection,
+        native_probe_telemetry: NativeProbeTelemetry::default(),
         native_capabilities: BTreeMap::new(),
         binding_events: BTreeMap::new(),
         metadata_constant_reads: BTreeMap::new(),
@@ -1307,7 +1228,6 @@ fn analyze_parsed_with_projection(
     super::scoped_regions::record_native_lender_owners(&mut semantic);
     infer_throwing_effects(&mut semantic)?;
     stage.finish();
-    apply_projected_method_contracts(&mut semantic.units, &semantic.projection);
     record_binding_mutability(&mut semantic);
     populate_function_aliases(&mut semantic);
     let stage =
@@ -1521,7 +1441,7 @@ pub(super) fn validate_error_clauses(package: &SemanticPackage) -> Result<(), Se
                         symbol.kind == SymbolKind::ErrorObject
                             || (symbol.kind == SymbolKind::Interface
                                 && symbol.identity == "/core/errors::throwable")
-                            || (symbol.kind == SymbolKind::Class
+                            || (matches!(symbol.kind, SymbolKind::Class | SymbolKind::Enum)
                                 && unit.projected_error_objects.contains(&ObjectIdentity::new(
                                     &symbol.namespace,
                                     &symbol.name,
@@ -2023,40 +1943,6 @@ impl SemanticPackage {
 }
 
 #[cfg(test)]
-mod projection_inventory_tests {
-    use super::*;
-
-    #[test]
-    fn rejects_invalid_units() {
-        let package = Package::implicit("main.trn", "namespace app\n".to_owned());
-        let marker = "# Generated source unit: /deps/widget\n";
-        for (source, detail) in [
-            (
-                "namespace deps/widget\nclass\n",
-                "object declaration requires a name",
-            ),
-            (
-                "namespace deps/widget\nnamespace deps/other\n",
-                "duplicate namespace declaration",
-            ),
-        ] {
-            let failure =
-                validate_generated_projection_units(&package, &format!("{marker}{source}"))
-                    .unwrap_err();
-            let diagnostic = &failure.diagnostics[0];
-            assert_eq!(diagnostic.code, "S2028");
-            assert_eq!(failure.source.path(), package.units[0].source.path());
-            assert!(
-                diagnostic.message.contains("`/deps/widget` is invalid")
-                    && diagnostic.message.contains(detail),
-                "{}",
-                diagnostic.message,
-            );
-        }
-    }
-}
-
-#[cfg(test)]
 mod check_batch_tests {
     use super::*;
     use crate::check_batch::source_hits;
@@ -2240,14 +2126,6 @@ mod check_batch_tests {
             unit(&script, None).unwrap();
             let failure = unit(&script, Some("/entry")).unwrap_err();
             assert_eq!(failure.diagnostics[0].code, "S2002");
-            parse_unit(
-                &projection_only,
-                "generated.trn".to_owned(),
-                Some("/example"),
-                true,
-                ParseUnitKind::Projected,
-            )
-            .unwrap();
             let failure = unit(&projection_only, Some("/example")).unwrap_err();
             assert!(
                 failure

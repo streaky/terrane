@@ -1,0 +1,4 @@
+namespace surface
+
+class TaggedReply
+    type int

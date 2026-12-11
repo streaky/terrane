@@ -976,10 +976,12 @@ fn lower_with_tests(
         .map(|unit| {
             if unit.bundled && unit.namespace.starts_with("/deps/") {
                 let mut emitter = Emitter::new(&registry, package, unit, debug_information);
-                for node in &unit.tree.root.children {
-                    if node.kind == SyntaxKind::InterfaceDeclaration {
-                        emitter.object(node);
-                    }
+                for object in unit.descriptors.iter().filter(|object| {
+                    object.kind == crate::semantics::ObjectKind::Interface
+                        && object.span.file == unit.source.id()
+                        && object.identity.application.is_none()
+                }) {
+                    emitter.object_contract(object, None);
                 }
                 let mut rust = emitter.output;
                 rust.push_str(&emit_dependency_unit(

@@ -338,16 +338,8 @@ impl Emitter<'_> {
                 node.span.end,
             ))
             && let Some(callee) = node.children.first()
-            && let Some(symbol) = self.package.resolve_name_at(
-                self.unit,
-                callee.span.start,
-                &self.unit.source.text()[callee.span.start..callee.span.end],
-            )
-            && let Some(item) = self
-                .package
-                .projection
-                .item(&symbol.namespace, &symbol.name)
-            && let crate::rust_interop::projection::ProjectedKind::Function(function) = &item.kind
+            && let Some(function) =
+                self.projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
         {
             declarations.extend(
                 function

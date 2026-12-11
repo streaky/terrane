@@ -315,14 +315,21 @@ impl<'unit> Emitter<'unit> {
                         let ValueType::Object(object) = value_type else {
                             return false;
                         };
-                        self.package
-                            .projection
-                            .method(&object.namespace, &object.name, self.text(member), false)
-                            .is_some_and(|method| {
-                                method.receiver.is_some_and(
-                                    crate::rust_interop::projection::Receiver::consumes,
-                                )
-                            })
+                        crate::rust_interop::projection::bound_operation(
+                            self.package.projection.bind_native_method(
+                                &object.namespace,
+                                &object.name,
+                                object.native_projection.as_deref(),
+                                self.text(member),
+                                false,
+                                false,
+                            ),
+                        )
+                        .is_some_and(|method| {
+                            method
+                                .receiver
+                                .is_some_and(crate::rust_interop::projection::Receiver::consumes)
+                        })
                     }))
         {
             return true;

@@ -304,6 +304,8 @@ fn generate_rustdoc(
     containment: Containment,
     retain_hidden_definitions: bool,
 ) -> Result<(RustdocCrate, Vec<u8>), ProjectionError> {
+    #[cfg(test)]
+    super::work::rustdoc_generation();
     let generation =
         crate::compilation_progress::start("generating Rustdoc metadata", package_spec);
     let mut rustdoc_args = vec![
@@ -432,8 +434,8 @@ impl<'a> RustdocInputs<'a> {
                     value.starts_with("registry+") || value.starts_with("sparse+")
                 }) && root.join(".cargo-ok").is_file();
                 // Do not walk path packages already included in the aggregate hash.
-                let covered_by_local_sources = package["source"].is_null()
-                    && manifest.is_some_and(|path| self.local.covers_manifest(path));
+                let covered_by_local_sources =
+                    manifest.is_some_and(|path| self.local.covers_manifest(path));
                 if !archive && !covered_by_local_sources {
                     // Build scripts and include! can read templates or other data.
                     crate::cache_identity::tree(&mut digest, root, &mut BTreeSet::new())
@@ -511,6 +513,8 @@ pub(super) fn cached_rustdoc(
         #[serde(borrow)]
         terrane_cache_identity: &'a str,
     }
+    #[cfg(test)]
+    super::work::rustdoc_acquisition();
     let workspace = inputs.workspace;
     let package = inputs
         .packages
@@ -800,7 +804,8 @@ fn signature_foreign_aliases(
     for item in items {
         let mut foreign = BTreeMap::new();
         match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Macro(_) => {}
+            ProjectedKind::Function(function) => {
                 collect_foreign_function(function, &mut foreign);
             }
             ProjectedKind::ForeignType {

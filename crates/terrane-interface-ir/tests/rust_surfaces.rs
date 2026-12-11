@@ -12,6 +12,11 @@ use terrane_interface_ir::{
     Gap, Interface, Kind, Owner, Projection, RustdocDependency, project_rustdoc_with_dependencies,
     read_artifact, read_terrane, render_terrane, write_artifact, write_gap_report,
 };
+use terrane_interface_ir::{
+    MacroEvaluation, MacroOperand, MacroResult, MacroSignature, PublicMacro,
+    native::{BindingError, ResolvedBuildId},
+    project_rustdoc_macro_bindings,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +28,7 @@ struct Spec {
     #[serde(default)]
     other_impls: Vec<String>,
     render_error: Option<String>,
+    native_macro: Option<String>,
     // Only diagnostics material to the specimen's contract, not a snapshot of every gap.
     #[serde(default)]
     omissions: BTreeMap<String, String>,
@@ -38,6 +44,7 @@ struct Spec {
 #[serde(rename_all = "lowercase")]
 enum Model {
     Represented,
+    Native,
     Unrepresented,
 }
 
@@ -182,11 +189,17 @@ fn assert_baseline(
     if !promoted && projected_file.is_file() {
         let source = fs::read_to_string(projected_file).unwrap();
         let projected = read_terrane(&source).unwrap();
-        assert_eq!(actual.interface, projected, "{context}: projected shape");
+        if spec.native_macro.is_some() {
+            let mut authored = actual.interface.clone();
+            authored.namespaces.remove("surface/macros");
+            assert_eq!(authored, projected, "{context}: projected non-macro shape");
+        } else {
+            assert_eq!(actual.interface, projected, "{context}: projected shape");
+        }
     }
 }
 
-fn project_specimen(path: &Path, name: &str) -> Projection {
+fn project_specimen(path: &Path, name: &str, spec: &Spec) -> Projection {
     let deps = path.join("deps");
     let dependencies = if deps.is_dir() {
         fs::read_dir(deps)
@@ -234,7 +247,62 @@ fn project_specimen(path: &Path, name: &str) -> Projection {
         visible.is_empty(),
         "unknown visible dependencies: {visible:?}"
     );
-    project_rustdoc_with_dependencies(&doc, "surface", &graph).unwrap()
+    let projection = project_rustdoc_with_dependencies(&doc, "surface", &graph).unwrap();
+    if let Some(macro_name) = &spec.native_macro {
+        assert_native_macro(&doc, &graph, &projection, name, macro_name);
+    }
+    projection
+}
+
+fn assert_native_macro(
+    doc: &rustdoc_types::Crate,
+    dependencies: &[RustdocDependency],
+    projection: &Projection,
+    native_root: &str,
+    name: &str,
+) {
+    const NAMESPACE: &str = "surface/macros";
+    let path = format!("/{NAMESPACE}/{name}");
+    let expected = MacroSignature {
+        evaluation: MacroEvaluation::NativeExpansion,
+        operands: [
+            MacroOperand::Expression,
+            MacroOperand::Literal,
+            MacroOperand::SharedPlace,
+            MacroOperand::MutablePlace,
+            MacroOperand::NestedExpansion,
+            MacroOperand::ScopedProducer,
+        ],
+        result: MacroResult::DestinationOrScoped,
+    };
+    assert_eq!(
+        projection.interface.namespaces[NAMESPACE].declarations[name].kind,
+        Kind::Macro(expected)
+    );
+    assert!(projection.gaps.iter().all(|gap| gap.path != path));
+    let build = ResolvedBuildId::new("selected-build");
+    let bindings =
+        project_rustdoc_macro_bindings(doc, "surface", dependencies, native_root, &build).unwrap();
+    let public = PublicMacro::new(NAMESPACE, name, expected);
+    let binding = bindings.get(&path);
+    let paired = public.bind(&build, binding).unwrap();
+    assert_eq!(paired.path(), format!("{native_root}::{name}"));
+    let other_build = ResolvedBuildId::new("other-build");
+    assert_eq!(
+        public.bind(&other_build, binding).unwrap_err(),
+        BindingError::BuildMismatch
+    );
+    assert_eq!(
+        public.bind(&build, None).unwrap_err(),
+        BindingError::Missing
+    );
+    let same_spelling_in_other_namespace = PublicMacro::new("surface", name, expected);
+    assert_eq!(
+        same_spelling_in_other_namespace
+            .bind(&build, binding)
+            .unwrap_err(),
+        BindingError::DeclarationMismatch,
+    );
 }
 
 fn expected_contract(path: &Path, spec: &Spec) -> Option<(String, Interface)> {
@@ -256,6 +324,13 @@ fn expected_contract(path: &Path, spec: &Spec) -> Option<(String, Interface)> {
             let (expected_yaml, expected_trn) = round_trip(&expected);
             expected_trn.expect("authored contracts must render to Terrane");
             Some((expected_yaml, expected))
+        }
+        Model::Native => {
+            assert!(
+                spec.native_macro.is_some(),
+                "native-only contract needs a macro oracle"
+            );
+            None
         }
         Model::Unrepresented => {
             assert!(
@@ -293,7 +368,7 @@ fn exercise(category: &str, name: &str) {
         );
     }
     let gate = selected_gate();
-    let actual = project_specimen(&path, name);
+    let actual = project_specimen(&path, name, &spec);
     let (yaml, trn) = round_trip(&actual.interface);
     assert_eq!(
         trn.as_ref().err(),
@@ -365,7 +440,7 @@ fn exercise(category: &str, name: &str) {
         } else if !promoted && actual.interface == wanted && actual.gaps.is_empty() {
             panic!("projection now matches: remove the recorded producer gap for {context}");
         }
-    } else {
+    } else if matches!(spec.model, Model::Unrepresented) {
         assert_eq!(
             gate,
             "baseline",
@@ -408,6 +483,7 @@ fn frozen_evidence_accounting() {
             .unwrap();
             let status = match (&spec.model, &spec.gap) {
                 (Model::Unrepresented, _) => "model gap",
+                (Model::Native, _) => "native-only contract tested",
                 (Model::Represented, Some(_)) => "producer gap",
                 (Model::Represented, None) if !spec.omissions.is_empty() => {
                     "contract tested; other native declarations omitted"

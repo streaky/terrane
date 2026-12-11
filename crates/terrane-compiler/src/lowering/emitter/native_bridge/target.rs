@@ -1,6 +1,7 @@
 use super::InvocationSite;
 use crate::lowering::emitter::members::GuardScope;
 use crate::lowering::prelude::*;
+use crate::rust_interop::projection::{ProjectedFunction, native_binding::NativeExecution};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallableField {
@@ -16,11 +17,11 @@ pub(super) struct TargetContext<'a> {
     pub(super) operation: Option<&'a crate::rust_interop::projection::ProjectedFunction>,
     /// Receiver-lifetime-instantiated operation for this invocation's ABI.
     pub(super) projected_function: Option<&'a crate::rust_interop::projection::ProjectedFunction>,
+    pub(super) target_path: Option<&'a str>,
     pub(super) specialization: Option<&'a crate::semantics::ProjectedCallSpecialization>,
     pub(super) shared_async_receiver: bool,
     pub(super) guarded_method_receiver: Option<&'a (String, String)>,
     pub(super) native_owned_argument_future: bool,
-    pub(super) is_unsafe: bool,
 }
 
 pub(super) struct InvocationTarget {
@@ -54,11 +55,11 @@ impl Emitter<'_> {
             callable_field,
             operation,
             projected_function,
+            target_path,
             specialization,
             shared_async_receiver,
             guarded_method_receiver,
             native_owned_argument_future,
-            is_unsafe,
         } = *context;
         let projected_static_owner = contract.as_ref().and_then(|contract| {
             let owner = contract.owner.as_deref()?;
@@ -77,22 +78,27 @@ impl Emitter<'_> {
         // context, not inside the native call's synchronous panic catcher.
         let stage_native_inputs = native_macro_path.is_none()
             && projected_function.is_some_and(|function| {
-                !function.is_async && !function.into_future && function.chain_role.is_none()
+                function.native_execution() == NativeExecution::Immediate
+                    && function.chain_role.is_none()
             })
-            && (arguments.children.iter().any(|argument| {
-                self.contains_await(argument) || self.expression_throws_synchronously(argument)
-            }) || (callee.kind == SyntaxKind::MemberExpression
-                && callee.children.first().is_some_and(|receiver| {
-                    // Keep temporary-owner borrow graphs in one expression.
-                    !matches!(
-                        self.value_type(receiver),
-                        Some(ValueType::InvocationScopedNative {
-                            expression_scoped: true,
-                            ..
-                        })
-                    ) && (self.contains_await(receiver)
-                        || self.expression_throws_synchronously(receiver))
-                })));
+            && ((guarded_method_receiver.is_none()
+                && callee.kind == SyntaxKind::MemberExpression
+                && projected_function.is_some_and(ProjectedFunction::uses_checked_handoff))
+                || arguments.children.iter().any(|argument| {
+                    self.contains_await(argument) || self.expression_throws_synchronously(argument)
+                })
+                || (callee.kind == SyntaxKind::MemberExpression
+                    && callee.children.first().is_some_and(|receiver| {
+                        // Keep temporary-owner borrow graphs in one expression.
+                        !matches!(
+                            self.value_type(receiver),
+                            Some(ValueType::InvocationScopedNative {
+                                expression_scoped: true,
+                                ..
+                            })
+                        ) && (self.contains_await(receiver)
+                            || self.expression_throws_synchronously(receiver))
+                    })));
         let mut native_input_setup = String::new();
         let mut native_receiver_setup = String::new();
         let mut native_input_index = 0;
@@ -141,21 +147,9 @@ impl Emitter<'_> {
                 target.clone()
             } else if specialization
                 .is_some_and(|specialization| specialization.direct_projected_call)
-                && let Some(item) = self
-                    .package
-                    .projection
-                    .item(&object.identity.namespace, &object.identity.name)
-                && let Some(projected) = operation
+                && let Some(path) = target_path
             {
-                projected.native_path.clone().unwrap_or_else(|| {
-                    format!(
-                        "{}::{}",
-                        crate::lowering::dependencies::rust_value_path(
-                            projected.native_owner.as_deref().unwrap_or(&item.rust_path),
-                        ),
-                        rust_name(&projected.name)
-                    )
-                })
+                rust_value_path(path)
             } else if let Some(contract) = contract
                 .as_ref()
                 .filter(|_| projected_static_owner.is_some())
@@ -275,27 +269,16 @@ impl Emitter<'_> {
         } else if let Some(contract) = &contract
             && contract.owner.is_none()
         {
-            let lookup_name = is_unsafe.then(|| format!("unsafe::{}", self.text(callee)));
-            self.package
-                .resolve_name_at(
-                    self.unit,
-                    callee.span.start,
-                    lookup_name.as_deref().unwrap_or_else(|| self.text(callee)),
-                )
-                .and_then(|symbol| {
-                    self.package
-                        .projection
-                        .item(&symbol.namespace, &symbol.name)
-                })
-                .filter(|item| {
-                    matches!(&item.kind, crate::rust_interop::projection::ProjectedKind::Function(function)
-                        if specialization.is_some_and(|specialization| specialization.direct_projected_call)
-                            || function.chain_role == Some(crate::rust_interop::projection::ChainRole::Root))
-                })
-                .map_or_else(
-                    || function_name(self.package, contract),
-                    |item| item.rust_path.clone(),
-                )
+            if (specialization.is_some_and(|specialization| specialization.direct_projected_call)
+                || operation.is_some_and(|operation| {
+                    operation.chain_role == Some(crate::rust_interop::projection::ChainRole::Root)
+                }))
+                && let Some(path) = target_path
+            {
+                rust_value_path(path)
+            } else {
+                function_name(self.package, contract)
+            }
         } else if let [receiver, _member] = callee.children.as_slice()
             && let Some(projected) = projected_function
             && let Some(identity) = self.projected_receiver_identity(receiver)
@@ -311,7 +294,7 @@ impl Emitter<'_> {
                 .is_some()
         {
             let consuming = projected
-                .receiver
+                .native_receiver()
                 .is_some_and(crate::rust_interop::projection::Receiver::consumes);
             let source = if consuming {
                 self.consuming_native_receiver_expression(receiver)
@@ -345,8 +328,7 @@ impl Emitter<'_> {
             let stage_receiver = stage_native_inputs
                 || (receiver.kind != SyntaxKind::Name
                     && projected.chain_role.is_none()
-                    && !projected.is_async
-                    && !projected.into_future
+                    && projected.native_execution() == NativeExecution::Immediate
                     && !matches!(
                         self.value_type(receiver),
                         Some(ValueType::InvocationScopedNative {
@@ -354,7 +336,7 @@ impl Emitter<'_> {
                             ..
                         })
                     ));
-            let receiver = match projected.receiver {
+            let receiver = match projected.native_receiver() {
                 Some(
                     mode @ (crate::rust_interop::projection::Receiver::Borrow
                     | crate::rust_interop::projection::Receiver::MutableBorrow),
@@ -436,7 +418,7 @@ impl Emitter<'_> {
             )
         {
             let mutable = matches!(
-                projected.receiver,
+                projected.native_receiver(),
                 Some(crate::rust_interop::projection::Receiver::MutableBorrow)
             );
             let receiver = self.native_receiver_expression(receiver, mutable);
@@ -489,27 +471,8 @@ impl Emitter<'_> {
                 })
         {
             let contract = contract.as_ref().expect("method contract exists");
-            let projected_receiver = self
-                .value_type(receiver)
-                .and_then(|value_type| match value_type {
-                    ValueType::Object(identity) => Some(identity),
-                    ValueType::Reference(item)
-                    | ValueType::MutableReference(item)
-                    | ValueType::SharedReference(item) => {
-                        let ValueType::Object(identity) = item.value_type() else {
-                            return None;
-                        };
-                        Some(identity.clone())
-                    }
-                    _ => None,
-                })
-                .and_then(|identity| {
-                    self.package
-                        .projection
-                        .method(&identity.namespace, &identity.name, &contract.name, false)
-                        .and_then(|method| method.receiver)
-                })
-                .or_else(|| projected_function.and_then(|method| method.receiver));
+            let projected_receiver =
+                projected_function.and_then(ProjectedFunction::native_receiver);
             let receiver_expression = if let Some((_, receiver)) = &guarded_method_receiver {
                 receiver.clone()
             } else if !contract.is_async
@@ -612,8 +575,9 @@ impl Emitter<'_> {
             } else {
                 receiver
             };
-            let method_name = if specialization
+            let method_name = if (specialization
                 .is_some_and(|specialization| specialization.direct_projected_call)
+                || projected_function.is_some_and(ProjectedFunction::uses_checked_handoff))
                 && let Some(projected) = projected_function
             {
                 rust_name(&projected.name)

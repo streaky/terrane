@@ -40,33 +40,13 @@ fn operation_kind(
     {
         return SelectionOperationKind::Channel;
     }
-    if callee.kind == SyntaxKind::Name
-        && package
-            .resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))
-            .and_then(|symbol| symbol.identity.rsplit_once("::"))
-            .and_then(|(namespace, name)| package.projection.item(namespace, name))
-            .is_some_and(|item| {
-                matches!(
-                    &item.kind,
-                    crate::rust_interop::projection::ProjectedKind::Function(_)
-                )
-            })
-    {
-        return SelectionOperationKind::Projected;
-    }
-    if callee.kind == SyntaxKind::MemberExpression
-        && let [receiver, member] = callee.children.as_slice()
-        && let Ok(Some(ValueType::Object(identity))) =
-            infer_value_type(unit, receiver, &unit.typed_bindings)
-        && package
-            .projection
-            .method(
-                &identity.namespace,
-                &identity.name,
-                node_text(&unit.source, member),
-                false,
-            )
-            .is_some()
+    if projected_function_for_call(
+        package,
+        unit,
+        callee,
+        crate::syntax::call_is_unsafe(operand),
+    )
+    .is_some()
     {
         return SelectionOperationKind::Projected;
     }

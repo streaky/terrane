@@ -137,6 +137,7 @@ fn target_from_document(
 
 fn owner_clone(owner: &ProjectedType) -> ProjectedFunction {
     ProjectedFunction {
+        checked_native: false,
         native_owner: Some(owner.rust_type()),
         native_path: Some(format!(
             "<{} as core::clone::Clone>::clone",

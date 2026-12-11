@@ -336,9 +336,9 @@ fn prove_native_capabilities(
         })
         .collect::<Vec<_>>();
     let workspace = package.root.join(".trn/dependencies");
-    let report = ProjectionOracle::new(
+    let report = ProjectionOracle::for_program(
         &workspace,
-        &package.projection.cache_identity,
+        &package.projection.native_proof_identity(),
         package.projection.containment,
     )
     .prove_bounds(&questions)

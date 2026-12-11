@@ -447,21 +447,20 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         object_identity: &ObjectIdentity,
         method_name: &str,
     ) -> bool {
-        package
-            .projection
-            .method(
-                &object_identity.namespace,
-                &object_identity.name,
-                method_name,
-                false,
-            )
-            .is_some_and(|method| {
-                method
-                    .receiver
-                    .is_some_and(crate::rust_interop::projection::Receiver::consumes)
-            })
-            || method_contract(package, object_identity, method_name, false)
-                .is_some_and(|method| method.written_invocation_mode == InvocationMode::Consuming)
+        crate::rust_interop::projection::bound_operation(package.projection.bind_native_method(
+            &object_identity.namespace,
+            &object_identity.name,
+            object_identity.native_projection.as_deref(),
+            method_name,
+            false,
+            false,
+        ))
+        .is_some_and(|method| {
+            method
+                .receiver
+                .is_some_and(crate::rust_interop::projection::Receiver::consumes)
+        }) || method_contract(package, object_identity, method_name, false)
+            .is_some_and(|method| method.written_invocation_mode == InvocationMode::Consuming)
     }
 
     #[derive(Default)]
@@ -1144,15 +1143,17 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 ..
             } = &receiver_type
             && method_consumes_receiver(package, object_name, node_text(&unit.source, member))
-            && package
-                .projection
-                .method(
+            && crate::rust_interop::projection::bound_operation(
+                package.projection.bind_native_method(
                     &object_name.namespace,
                     &object_name.name,
+                    object_name.native_projection.as_deref(),
                     node_text(&unit.source, member),
                     false,
-                )
-                .is_none_or(|method| method.chain_role.is_none())
+                    false,
+                ),
+            )
+            .is_none_or(|method| method.chain_role.is_none())
             && match &receiver_type {
                 ValueType::InvocationScopedNative { .. } => {
                     matches!(

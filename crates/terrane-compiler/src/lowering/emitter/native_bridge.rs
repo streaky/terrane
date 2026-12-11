@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use super::Emitter;
 use crate::{
     rust_interop::projection::{ProjectedFunction, instantiate_receiver_lifetimes},
-    semantics::{ObjectIdentity, ProjectedCallSpecialization, ValueType},
+    semantics::{FunctionContract, ObjectIdentity, ProjectedCallSpecialization, ValueType},
     syntax::{SyntaxNode, call_is_unsafe},
 };
 
@@ -25,6 +25,8 @@ pub(super) struct InvocationSite<'a> {
 pub(super) struct NativeBridgeCall<'a> {
     pub(super) operation: Option<&'a ProjectedFunction>,
     pub(super) selection: Option<&'a ProjectedCallSpecialization>,
+    checked_contract: Option<&'a FunctionContract>,
+    target_path: Option<&'a str>,
     is_unsafe: bool,
 }
 
@@ -99,19 +101,34 @@ impl Emitter<'_> {
             return binding.clone();
         }
         let is_unsafe = call_is_unsafe(node) || call_is_unsafe(callee);
-        let operation = producer
-            .map(|p| p.operation)
-            .or_else(|| self.projected_function_for_call(callee, is_unsafe));
+        let key = (node.span.file, node.span.start, node.span.end);
+        let checked = self.unit.checked_native_call_at(node.span);
+        let fallback = if checked.is_none() && producer.is_none() {
+            self.bound_projected_function_for_call(callee, is_unsafe)
+        } else {
+            None
+        };
+        let operation = checked
+            .map(|checked| checked.operation.as_ref())
+            .or_else(|| producer.map(|producer| producer.operation))
+            .or_else(|| fallback.map(|binding| binding.operation.as_ref()));
+        let checked_contract = checked.and_then(|checked| checked.scalar_contract.as_ref());
         let plan = NativeBridgeCall {
             operation,
             is_unsafe,
-            selection: self.unit.projected_call_specializations.get(&(
-                node.span.file,
-                node.span.start,
-                node.span.end,
-            )),
+            checked_contract,
+            target_path: checked
+                .and_then(|checked| checked.target_path.as_deref())
+                .or_else(|| {
+                    fallback.and_then(|binding| binding.target_path.map(std::sync::Arc::as_ref))
+                }),
+            selection: if checked_contract.is_none() {
+                self.unit.projected_call_specializations.get(&key)
+            } else {
+                None
+            },
         };
-        let region = if argument_first || producer.is_some() {
+        let region = if argument_first || producer.is_some() || checked_contract.is_some() {
             None
         } else {
             operation.and_then(|op| self.plan_native_region(callee, op))

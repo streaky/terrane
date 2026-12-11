@@ -602,6 +602,7 @@ fn terminal_method(
     bounds: Vec<String>,
 ) -> ProjectedFunction {
     ProjectedFunction {
+        checked_native: false,
         receiver_bounds: Vec::new(),
         name: name.to_owned(),
         native_owner: Some("std::option::Option".to_owned()),

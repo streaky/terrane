@@ -1,0 +1,16 @@
+namespace surface
+
+public enum CE copy clone
+    A
+    B
+    public consuming function code uint64;
+
+public enum CloneEnum clone
+    A
+    B
+    public consuming function code uint64;
+
+public enum NE
+    A
+    B
+    public consuming function code uint64;

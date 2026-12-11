@@ -50,27 +50,39 @@ pub(crate) fn descriptor_expression_category(
 }
 
 pub(super) fn collect_type_declarations(
+    package: &str,
+    unit: &SemanticUnit,
+    aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
+    functions: &mut Vec<FunctionContract>,
+) -> Result<(), SemanticFailure> {
+    for node in &unit.tree.root.children {
+        collect_type_node(unit, node, aliases, functions, None, Some(package))?;
+    }
+    Ok(())
+}
+
+fn collect_type_node(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
     functions: &mut Vec<FunctionContract>,
     scope: Option<Span>,
+    top_level_package: Option<&str>,
 ) -> Result<(), SemanticFailure> {
     if let Some((name, alias)) = descriptor_alias(unit, node, aliases, scope) {
         aliases.entry(name).or_default().push(alias);
     }
     if is_function_node(node) {
         let visible = visible_descriptor_aliases(aliases, unit.source.id(), node.span.start);
-        functions.push(analyze_function_contract(
-            unit,
-            node,
-            &visible,
-            scope.is_some(),
-        )?);
+        functions.push(if let Some(package) = top_level_package {
+            super::source_call_interface::check_top_level(package, unit, node, &visible)?
+        } else {
+            analyze_function_contract(unit, node, &visible, scope.is_some())?
+        });
     }
     let child_scope = is_function_node(node).then_some(node.span).or(scope);
     for child in &node.children {
-        collect_type_declarations(unit, child, aliases, functions, child_scope)?;
+        collect_type_node(unit, child, aliases, functions, child_scope, None)?;
     }
     Ok(())
 }
@@ -1671,50 +1683,46 @@ fn projected_contract_errors(
             .iter()
             .find(|object| object.identity.name == owner)
             .map_or(owner, |object| object.name.as_str());
-        projection
-            .method(&unit.namespace, name, &contract.name, contract.is_static)
-            .or_else(|| {
-                projection
-                    .interface_method(&unit.namespace, name, &contract.name)
-                    .map(|method| &method.function)
-            })
+        projection.bind_native_method(
+            &unit.namespace,
+            name,
+            None,
+            &contract.name,
+            contract.is_static,
+            contract.is_unsafe,
+        )
     } else {
-        projection
-            .item(&unit.namespace, &contract.name)
-            .and_then(|item| match &item.kind {
-                crate::rust_interop::projection::ProjectedKind::Function(function) => {
-                    Some(function)
-                }
-                _ => None,
-            })
+        projection.bind_native_function(&unit.namespace, &contract.name)
     };
-    Some(function.map_or_else(
-        || {
-            contract
-                .thrown_types
-                .iter()
-                .filter_map(|value| match value {
-                    ValueType::Object(identity) => Some(identity.qualified_base()),
-                    _ => None,
-                })
-                .collect()
-        },
-        |function| {
-            function
-                .error
-                .as_deref()
-                .map(|error| {
-                    projection
-                        .projected_identity_for_rust_path(error)
-                        .map_or_else(
-                            || "/core/errors::dependency-error".to_owned(),
-                            |(namespace, name)| format!("{namespace}::{name}"),
-                        )
-                })
-                .into_iter()
-                .collect()
-        },
-    ))
+    Some(
+        crate::rust_interop::projection::bound_operation(function).map_or_else(
+            || {
+                contract
+                    .thrown_types
+                    .iter()
+                    .filter_map(|value| match value {
+                        ValueType::Object(identity) => Some(identity.qualified_base()),
+                        _ => None,
+                    })
+                    .collect()
+            },
+            |function| {
+                function
+                    .error
+                    .as_deref()
+                    .map(|error| {
+                        projection
+                            .projected_identity_for_rust_path(error)
+                            .map_or_else(
+                                || "/core/errors::dependency-error".to_owned(),
+                                |(namespace, name)| format!("{namespace}::{name}"),
+                            )
+                    })
+                    .into_iter()
+                    .collect()
+            },
+        ),
+    )
 }
 
 #[expect(
@@ -1835,7 +1843,15 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
                 .get(&key(contract.span))
                 .cloned()
                 .unwrap_or_default();
-            contract.throws = !contract.escaping_throwables.is_empty();
+            // A native member's paired ABI can be infallible even when its caller-side
+            // argument conversions are not. Its declared `throws` is produced separately.
+            if !contract
+                .owner_identity
+                .as_ref()
+                .is_some_and(|owner| owner.namespace.starts_with("/deps/"))
+            {
+                contract.throws = !contract.escaping_throwables.is_empty();
+            }
         }
     }
     Ok(())

@@ -4,7 +4,7 @@
   ],
   "contract": "IpAddr::V4 takes the same Ipv4Addr as the advertised standard-library owner. The facade must neither duplicate Ipv4Addr nor expose an unrelated same-named payload.",
   "model": "unrepresented",
-  "gap": "No public alias identity and no enum declaration to connect the payload with the canonical owner.",
+  "gap": "The standard-library roots are external to this Rustdoc graph; the facade cannot connect the payload with its canonical owner.",
   "omissions": {
     "Ipv4Addr": "binding for `std::net::Ipv4Addr`",
     "IpAddr": "binding for `std::net::IpAddr`",

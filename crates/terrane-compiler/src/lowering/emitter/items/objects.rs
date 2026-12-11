@@ -368,10 +368,6 @@ impl<'a> Emitter<'a> {
         unit.bundled && unit.namespace == "/core/streams" && !advanced_streams && method.is_async
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "object lowering emits one complete, ordered Rust object contract"
-    )]
     pub(in crate::lowering::emitter) fn object(&mut self, node: &SyntaxNode) {
         let object = self
             .unit
@@ -379,6 +375,18 @@ impl<'a> Emitter<'a> {
             .iter()
             .find(|object| object.span == node.span)
             .expect("analyzed object declaration must have a semantic contract");
+        self.object_contract(object, Some(node));
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "object lowering emits one complete, ordered Rust object contract"
+    )]
+    pub(in crate::lowering::emitter) fn object_contract(
+        &mut self,
+        object: &'a DescriptorContract,
+        source_declaration: Option<&SyntaxNode>,
+    ) {
         if let Some(native) = crate::rust_interop::projection::core_native::rust_type(
             &object.identity.namespace,
             &object.identity.name,
@@ -674,7 +682,9 @@ impl<'a> Emitter<'a> {
                     }
                 }
             }
-            ObjectKind::Enum => self.enum_declaration(node),
+            ObjectKind::Enum => self.enum_declaration(
+                source_declaration.expect("a source enum has a syntax declaration"),
+            ),
             ObjectKind::Trait => {}
             ObjectKind::Type => {
                 unreachable!("compiler-owned descriptor templates have no source declaration")
@@ -1767,21 +1777,24 @@ impl<'a> Emitter<'a> {
                             };
                             write!(self.output, "{call}").unwrap();
                         } else {
-                            let projected_item = self
+                            let binding = self
                                 .package
                                 .projection
-                                .item(&interface.identity.namespace, &interface.identity.name)
-                                .expect("projected default interface");
-                            let mut projected_method = self
-                                .package
-                                .projection
-                                .interface_method(
+                                .bind_native_method(
                                     &interface.identity.namespace,
                                     &interface.identity.name,
+                                    None,
                                     &method.name,
+                                    method.is_static,
+                                    method.is_unsafe,
                                 )
-                                .cloned()
+                                .expect("validated default binding")
                                 .expect("projected default method");
+                            let (owner_rust_path, native_name) = binding
+                                .target_path
+                                .and_then(|path| path.rsplit_once("::"))
+                                .expect("qualified default method target");
+                            let mut projected_method = binding.operation.as_ref().clone();
                             if let (Some(application), Some(projected_item)) = (
                                 interface_identity.application.as_deref(),
                                 self.package
@@ -1809,22 +1822,20 @@ impl<'a> Emitter<'a> {
                                         trait_arguments: Vec::new(),
                                         member: associated.name.clone(),
                                     };
-                                for parameter in &mut projected_method.function.parameters {
+                                for parameter in &mut projected_method.parameters {
                                     parameter.ty.bind_associated(&reference, &application);
                                 }
                                 projected_method
-                                    .function
                                     .result
                                     .bind_associated(&reference, &application);
                             }
                             let rust_arguments = projected_method
-                                .function
                                 .parameters
                                 .iter()
                                 .zip(&method.parameters)
                                 .map(|(projected, parameter)| {
                                     if projected.preserves_borrowed_storage()
-                                        && !projected_method.function.is_async
+                                        && !projected_method.is_async
                                     {
                                         let name = self
                                             .parameter_source_name(&parameter.name, parameter.span);
@@ -1852,15 +1863,10 @@ impl<'a> Emitter<'a> {
                                 InvocationMode::Mutable => "&mut *self",
                                 InvocationMode::Consuming => "*self",
                             };
-                            let owner_rust_path = projected_method
-                                .owner_rust_path
-                                .as_deref()
-                                .unwrap_or(&projected_item.rust_path);
                             let call = format!(
-                                "<{class_type} as {owner_rust_path}>::{}({receiver}, {rust_arguments})",
-                                rust_name(&method.name)
+                                "<{class_type} as {owner_rust_path}>::{native_name}({receiver}, {rust_arguments})",
                             );
-                            let call = if projected_method.function.is_unsafe {
+                            let call = if projected_method.is_unsafe {
                                 format!("unsafe {{ {call} }}")
                             } else {
                                 call
@@ -1870,18 +1876,18 @@ impl<'a> Emitter<'a> {
                             } else {
                                 call
                             };
-                            let call = if projected_method.function.error.is_some() {
+                            let call = if projected_method.error.is_some() {
                                 format!(
                                     "match {call} {{ Ok(value) => value, Err(error) => return Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::TERRANE_DEPENDENCY_ERROR, format!(\"Rust dependency `{}` member `{}` failed: {{error}}\"), crate::TERRANE_NO_SITE))) }}",
-                                    projected_item.rust_path, projected_method.function.name
+                                    owner_rust_path, projected_method.name
                                 )
                             } else {
                                 call
                             };
                             let converted = projected_callback_input_expression(
                                 "__terrane_default",
-                                &projected_method.function.result,
-                                &projected_method.function.result.rust_type(),
+                                &projected_method.result,
+                                &projected_method.result.rust_type(),
                             );
                             let result_type = method.return_type.clone().map_or_else(
                                 || "()".to_owned(),

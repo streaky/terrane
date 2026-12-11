@@ -1,3 +1,5 @@
 namespace surface
 
 public class Cell of (T)
+    n0 T
+    function construct; n0 T

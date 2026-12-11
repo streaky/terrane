@@ -5,6 +5,7 @@ use rustdoc_types::{
     Path as RustdocPath, TraitBoundModifier, Type,
 };
 use serde_json::json;
+use terrane_interface_ir::native::ResolvedBuildId;
 
 use crate::rust_interop::projection::{AssociatedNormalizationError, normalize_associated_result};
 
@@ -18,6 +19,7 @@ use super::{
 };
 
 use super::test_support::{projected_foreign_type_item, projected_function_item};
+use super::{NativeInterfaceInventory, checked_calls::Handoff};
 use terrane_rust_analysis::prefer_public_path;
 
 #[test]
@@ -58,6 +60,9 @@ fn public_reexports_share_members() {
             "owner::Value".to_owned(),
         )]),
         cache_identity: "public-member-demands".to_owned(),
+        native_build_identity: ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: [("api", facade.clone()), ("owner", provider.clone())]
             .into_iter()
@@ -147,6 +152,9 @@ fn type_lookup_uses_canonical_namespace() {
     let projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "canonical-identities".to_owned(),
+        native_build_identity: ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: vec![
             ProjectedDependency {
@@ -205,6 +213,9 @@ fn declared_type_refines_only_its_owner() {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::new(),
         cache_identity: String::new(),
+        native_build_identity: ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: vec![ProjectedDependency {
             name: "client".to_owned(),
@@ -392,6 +403,9 @@ fn inventory_separates_unused_and_demanded() {
     let projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "inventory".to_owned(),
+        native_build_identity: ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: "content".to_owned(),
         dependencies: vec![ProjectedDependency {
             name: "witness".to_owned(),
@@ -544,6 +558,9 @@ fn inventory_records_admissions_and_declines() {
     let projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "members".to_owned(),
+        native_build_identity: ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: "content".to_owned(),
         dependencies: vec![ProjectedDependency {
             name: "witness".to_owned(),
@@ -689,6 +706,9 @@ fn ambiguous_types_do_not_resolve() {
     let projection = |dependencies| Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "ambiguous-identities".to_owned(),
+        native_build_identity: ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies,
         bound_dependencies: Vec::new(),
@@ -1030,6 +1050,7 @@ fn standard_aggregates_project_recursively() {
 fn method_lookup_keeps_colliding_namespaces() {
     let projection: Projection = serde_json::from_value(json!({
         "cache_identity": "test",
+        "native_build_identity": "witness-build",
         "containment": "Unavailable",
         "dependencies": [{
             "name": "witness",
@@ -1089,6 +1110,7 @@ fn method_lookup_keeps_colliding_namespaces() {
 fn signatures_distinguish_same_named_types() {
     let projection: Projection = serde_json::from_value(json!({
         "cache_identity": "test",
+        "native_build_identity": "witness-build",
         "containment": "Unavailable",
         "dependencies": [{
             "name": "witness",
@@ -1339,6 +1361,9 @@ fn associated_reply_projection() -> Projection {
     };
     Projection {
         cache_identity: "associated-output-recipes".to_owned(),
+        native_build_identity: ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: vec![ProjectedDependency {
             name: "provider".to_owned(),

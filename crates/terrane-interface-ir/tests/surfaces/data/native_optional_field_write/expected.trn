@@ -1,0 +1,4 @@
+namespace surface
+
+class NumericFields
+    ratio float64|none

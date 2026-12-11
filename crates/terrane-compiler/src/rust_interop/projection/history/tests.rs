@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use super::*;
+use crate::rust_interop::projection::checked_calls::Handoff;
 use crate::rust_interop::projection::*;
 
 #[expect(
@@ -43,6 +44,7 @@ fn checks_versions_keep_removed() {
                 cloneable: false,
                 copyable: false,
                 methods: vec![ProjectedFunction {
+                    checked_native: false,
                     receiver_bounds: Vec::new(),
                     native_owner: None,
                     native_path: None,
@@ -65,6 +67,7 @@ fn checks_versions_keep_removed() {
                     receiver: Some(Receiver::Borrow),
                 }],
                 static_methods: vec![ProjectedFunction {
+                    checked_native: false,
                     receiver_bounds: Vec::new(),
                     native_owner: None,
                     native_path: None,
@@ -94,6 +97,9 @@ fn checks_versions_keep_removed() {
         let mut old = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: "old".to_owned(),
+            native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+            checked_calls: Handoff::default(),
+            interface_inventory: NativeInterfaceInventory::default(),
             content_hash: String::new(),
             dependencies: vec![dependency("1.0.0", vec![item])],
             bound_dependencies: Vec::new(),
@@ -109,6 +115,9 @@ fn checks_versions_keep_removed() {
         let mut current = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: "current".to_owned(),
+            native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+            checked_calls: Handoff::default(),
+            interface_inventory: NativeInterfaceInventory::default(),
             content_hash: String::new(),
             dependencies: vec![dependency(version, Vec::new())],
             bound_dependencies: Vec::new(),
@@ -172,6 +181,9 @@ fn cache_hits_keep_content_origin() {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "stable-identity".to_owned(),
+        native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: Vec::new(),
         bound_dependencies: vec![ProjectedBoundDependency {
@@ -232,6 +244,9 @@ fn v3_migration_keeps_removed_members() {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "format-three-migration".to_owned(),
         content_hash: String::new(),
+        native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         dependencies: vec![ProjectedDependency {
             name: "bytes".to_owned(),
             native_alias_identities: BTreeMap::new(),
@@ -284,6 +299,9 @@ fn migration_detects_replay_drift() {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "stable-identity".to_owned(),
+        native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: Vec::new(),
         bound_dependencies: Vec::new(),
@@ -340,6 +358,9 @@ fn empty_projection() -> Projection {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "stable-identity".to_owned(),
+        native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: Vec::new(),
         bound_dependencies: Vec::new(),

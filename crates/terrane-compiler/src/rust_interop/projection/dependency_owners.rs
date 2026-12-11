@@ -230,7 +230,8 @@ pub(super) fn decline_unrepresentable_error_types(projected: &mut [ProjectedDepe
         for mut item in std::mem::take(&mut dependency.items) {
             let item_path = item.rust_path.clone();
             match &mut item.kind {
-                ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+                ProjectedKind::Macro(_) => {}
+                ProjectedKind::Function(function) => {
                     if let Some(error) =
                         unsupported_projected_error(function, &projected_error_types, &displayable)
                     {
@@ -471,7 +472,8 @@ pub(super) fn canonicalize_projected_type_names(
         .flat_map(|dependency| &mut dependency.items)
     {
         match &mut item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Macro(_) => {}
+            ProjectedKind::Function(function) => {
                 canonicalize_function(function);
             }
             ProjectedKind::ForeignType {
@@ -648,7 +650,8 @@ pub(super) fn decline_unnameable_bound_owners(
         let mut retained = Vec::new();
         for mut item in std::mem::take(&mut dependency.items) {
             match &mut item.kind {
-                ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+                ProjectedKind::Macro(_) => {}
+                ProjectedKind::Function(function) => {
                     if let Some(reason) = reason(function) {
                         dependency.declined.push(DeclinedItem {
                             rust_path: item.rust_path,
@@ -723,7 +726,8 @@ pub(super) fn projected_bound_dependencies(
         .iter()
         .flat_map(|dependency| &dependency.items)
         .flat_map(|item| match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => vec![function],
+            ProjectedKind::Function(function) => vec![function],
+            ProjectedKind::Macro(_) => Vec::new(),
             ProjectedKind::ForeignType {
                 methods,
                 static_methods,
@@ -994,27 +998,31 @@ fn item_undeclared_owner<'a>(
 ) -> Option<&'a str> {
     if error_owners_only {
         return match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Function(function) => {
                 function_error_undeclared_owner(function, declared)
             }
             ProjectedKind::Interface(interface) => interface
                 .methods
                 .iter()
                 .find_map(|method| function_error_undeclared_owner(&method.function, declared)),
-            ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. } => None,
+            ProjectedKind::ForeignType { .. }
+            | ProjectedKind::Enum { .. }
+            | ProjectedKind::Macro(_) => None,
         };
     }
     rust_path_owner(&item.rust_path)
         .filter(|owner| !owner_is_reachable(owner, declared))
         .or_else(|| match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Function(function) => {
                 function_undeclared_owner(function, declared, false)
             }
             ProjectedKind::Interface(interface) => interface
                 .methods
                 .iter()
                 .find_map(|method| function_undeclared_owner(&method.function, declared, false)),
-            ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. } => None,
+            ProjectedKind::ForeignType { .. }
+            | ProjectedKind::Enum { .. }
+            | ProjectedKind::Macro(_) => None,
         })
 }
 
@@ -1148,7 +1156,8 @@ fn item_foreign_owners(item: &ProjectedItem) -> BTreeSet<String> {
         owners.insert(owner.to_owned());
     }
     let functions = match &item.kind {
-        ProjectedKind::Function(function) | ProjectedKind::Macro(function) => vec![function],
+        ProjectedKind::Function(function) => vec![function],
+        ProjectedKind::Macro(_) => Vec::new(),
         ProjectedKind::ForeignType {
             methods,
             static_methods,
@@ -1534,7 +1543,8 @@ pub(super) fn rewrite_projected_owner_root(
     {
         rewrite_rust_bound_root_in_place(&mut item.rust_path, package_root, dependency_root);
         match &mut item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Macro(_) => {}
+            ProjectedKind::Function(function) => {
                 rewrite_projected_function_root(function, package_root, dependency_root);
             }
             ProjectedKind::ForeignType {

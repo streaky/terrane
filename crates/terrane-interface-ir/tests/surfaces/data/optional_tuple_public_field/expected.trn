@@ -1,0 +1,4 @@
+namespace surface
+
+class Nested
+    size (tuple of uint32)|none

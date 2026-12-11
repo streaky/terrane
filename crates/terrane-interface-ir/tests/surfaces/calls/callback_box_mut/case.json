@@ -3,9 +3,8 @@
     "run/retained-callback-carriers"
   ],
   "contract": "invoke_mut moves a Box<dyn FnMut(&mut MutableEvent)> through MutableListener, then reborrows the same event twice, with state changes persisting on the same callback object.",
-  "model": "unrepresented",
-  "gap": "The alias, exclusive erased callable ownership, and repeatable invocation with short exclusive event reborrows are not representable.",
+  "model": "represented",
   "omissions": {
-    "invoke_mut": "Rust `Box<dyn FnMut>` callback carrier with borrowed invocation inputs"
+    "MutableListener": "unsupported public Rust type alias"
   }
 }

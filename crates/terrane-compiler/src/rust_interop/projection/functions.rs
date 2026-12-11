@@ -942,6 +942,7 @@ pub(super) fn project_function_with_generics(
         receiver_bounds.dedup();
     }
     Ok(ProjectedFunction {
+        checked_native: false,
         receiver_bounds,
         operation_owner_generics: Vec::new(),
         name: method_name.unwrap_or_default().to_owned(),

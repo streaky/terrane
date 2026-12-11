@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
@@ -311,16 +311,16 @@ pub struct ImplProbeReport {
 #[derive(Debug, Deserialize, Serialize)]
 struct OracleCache {
     identity: String,
-    bound_reports: HashMap<String, ProbeReport>,
-    call_reports: HashMap<String, CallProbeReport>,
+    bounds: BTreeMap<String, ProbeEvidence>,
+    calls: BTreeMap<String, CallProbeEvidence>,
 }
 
 impl OracleCache {
     fn new(identity: &str) -> Self {
         Self {
             identity: identity.to_owned(),
-            bound_reports: HashMap::new(),
-            call_reports: HashMap::new(),
+            bounds: BTreeMap::new(),
+            calls: BTreeMap::new(),
         }
     }
 }
@@ -329,8 +329,21 @@ impl OracleCache {
 pub struct ProjectionOracle<'a> {
     workspace: &'a Path,
     cache_identity: &'a str,
+    cache_file: &'static str,
     containment: Containment,
     package_id: Option<&'a str>,
+}
+
+#[cfg(feature = "work-observation")]
+thread_local! {
+    static COMPILED_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Returns the number of probe targets submitted for compilation on this thread.
+#[cfg(feature = "work-observation")]
+#[must_use]
+pub fn compiled_probes() -> usize {
+    COMPILED_PROBES.get()
 }
 
 impl<'a> ProjectionOracle<'a> {
@@ -339,8 +352,22 @@ impl<'a> ProjectionOracle<'a> {
         Self {
             workspace,
             cache_identity,
+            cache_file: "oracle.json",
             containment,
             package_id: None,
+        }
+    }
+
+    /// Caller obligations live separately from declaration-production probes.
+    #[must_use]
+    pub fn for_program(
+        workspace: &'a Path,
+        cache_identity: &'a str,
+        containment: Containment,
+    ) -> Self {
+        Self {
+            cache_file: "program-oracle.json",
+            ..Self::new(workspace, cache_identity, containment)
         }
     }
 
@@ -375,19 +402,27 @@ impl<'a> ProjectionOracle<'a> {
         &self,
         questions: &[BoundQuestion],
     ) -> Result<ProbeReport, ProjectionError> {
-        let mut questions = questions.to_vec();
+        let mut questions = questions.iter().collect::<Vec<_>>();
         questions.sort();
         questions.dedup();
         if questions.is_empty() {
             return Ok(ProbeReport::default());
         }
         let _workspace_lock = self.lock_workspace()?;
-        let batch_identity = batch_identity(self.cache_identity, &questions)?;
-        let cache_path = self.workspace.join("oracle.json");
+        let cache_path = self.workspace.join(self.cache_file);
         let mut cache = load_cache(&cache_path, self.cache_identity)?;
-        if let Some(report) = cache.bound_reports.get(&batch_identity) {
+        let (mut evidence, missing) = split_questions(
+            questions,
+            &cache.bounds,
+            "bound-exact-target-v5",
+            self.package_id,
+        )?;
+        if missing.is_empty() {
             remove_legacy_caches(self.workspace)?;
-            return Ok(report.clone());
+            return Ok(ProbeReport {
+                evidence,
+                ..ProbeReport::default()
+            });
         }
 
         let started = Instant::now();
@@ -399,13 +434,15 @@ impl<'a> ProjectionOracle<'a> {
         fs::create_dir_all(&bin_directory)
             .map_err(io_error("create projection probe directory"))?;
         let mut names = BTreeMap::new();
-        for (index, question) in questions.iter().enumerate() {
+        for (index, (_, question)) in missing.iter().enumerate() {
             let name = format!("terrane_probe_{index}");
             names.insert(name.clone(), Target::call(index));
             let source = bound_probe_source(question);
             write_if_changed(&bin_directory.join(format!("{name}.rs")), source.as_bytes())?;
         }
 
+        #[cfg(feature = "work-observation")]
+        COMPILED_PROBES.set(COMPILED_PROBES.get() + names.len());
         let output = cargo_output(
             self.workspace,
             &[
@@ -419,22 +456,32 @@ impl<'a> ProjectionOracle<'a> {
             self.containment,
         )?;
         let answers = classify_probe_answers(&output, self.workspace, self.package_id, &names)?;
-        let report = ProbeReport {
-            evidence: questions
+        let mut changed = false;
+        evidence.extend(
+            missing
                 .into_iter()
                 .zip(answers)
-                .map(|(question, observed)| ProbeEvidence {
-                    question,
-                    answer: observed.answer(),
-                })
-                .collect(),
+                .map(|((key, question), observed)| {
+                    let item = ProbeEvidence {
+                        question: question.clone(),
+                        answer: observed.answer(),
+                    };
+                    if item.answer.is_known() {
+                        cache.bounds.insert(key, item.clone());
+                        changed = true;
+                    }
+                    item
+                }),
+        );
+        if changed {
+            save_cache(&cache_path, &cache)?;
+        }
+        evidence.sort_by(|a, b| a.question.cmp(&b.question));
+        let report = ProbeReport {
+            evidence,
             compiled_probe_count: names.len(),
             wall_time_ms: started.elapsed().as_millis(),
         };
-        if report.evidence.iter().all(|item| item.answer.is_known()) {
-            cache.bound_reports.insert(batch_identity, report.clone());
-            save_cache(&cache_path, &cache)?;
-        }
         remove_legacy_caches(self.workspace)?;
         Ok(report)
     }
@@ -453,19 +500,27 @@ impl<'a> ProjectionOracle<'a> {
         &self,
         questions: &[CallQuestion],
     ) -> Result<CallProbeReport, ProjectionError> {
-        let mut questions = questions.to_vec();
+        let mut questions = questions.iter().collect::<Vec<_>>();
         questions.sort();
         questions.dedup();
         if questions.is_empty() {
             return Ok(CallProbeReport::default());
         }
         let _workspace_lock = self.lock_workspace()?;
-        let batch_identity = call_batch_identity(self.cache_identity, self.package_id, &questions)?;
-        let cache_path = self.workspace.join("oracle.json");
+        let cache_path = self.workspace.join(self.cache_file);
         let mut cache = load_cache(&cache_path, self.cache_identity)?;
-        if let Some(report) = cache.call_reports.get(&batch_identity) {
+        let (mut evidence, missing) = split_questions(
+            questions,
+            &cache.calls,
+            "calls-observed-future-evidence-v9",
+            self.package_id,
+        )?;
+        if missing.is_empty() {
             remove_legacy_caches(self.workspace)?;
-            return Ok(report.clone());
+            return Ok(CallProbeReport {
+                evidence,
+                ..CallProbeReport::default()
+            });
         }
 
         let started = Instant::now();
@@ -478,11 +533,11 @@ impl<'a> ProjectionOracle<'a> {
             .map_err(io_error("create projection probe directory"))?;
         let mut names = BTreeMap::new();
         let mut controls = BTreeMap::new();
-        for (index, question) in questions.iter().enumerate() {
+        for (index, (_, question)) in missing.iter().enumerate() {
             let name = format!("{CALL_PROBE_PREFIX}{index}");
             let mut target = Target::call(index);
             if let Some(future) = &question.future {
-                let next_control = questions.len() + controls.len();
+                let next_control = missing.len() + controls.len();
                 let spans = AliasSpans::new(&future.obligation);
                 let (control, _) = *controls
                     .entry(&future.control_source)
@@ -519,6 +574,8 @@ impl<'a> ProjectionOracle<'a> {
         } else {
             None
         };
+        #[cfg(feature = "work-observation")]
+        COMPILED_PROBES.set(COMPILED_PROBES.get() + names.len());
         let output = cargo_output(
             self.workspace,
             &[
@@ -534,19 +591,15 @@ impl<'a> ProjectionOracle<'a> {
         let package_id = self.package_id.or(package_id.as_deref());
         let answers = classify_probe_answers(&output, self.workspace, package_id, &names)?;
 
+        if record_call_evidence(&mut cache.calls, &mut evidence, missing, answers) {
+            save_cache(&cache_path, &cache)?;
+        }
+        evidence.sort_by(|a, b| a.question.cmp(&b.question));
         let report = CallProbeReport {
-            evidence: questions
-                .into_iter()
-                .zip(answers)
-                .map(|(question, observed)| observed.call_evidence(question))
-                .collect(),
+            evidence,
             compiled_probe_count: names.len(),
             wall_time_ms: started.elapsed().as_millis(),
         };
-        if report.evidence.iter().all(|item| item.answer.is_known()) {
-            cache.call_reports.insert(batch_identity, report.clone());
-            save_cache(&cache_path, &cache)?;
-        }
         remove_legacy_caches(self.workspace)?;
         Ok(report)
     }
@@ -573,11 +626,16 @@ impl<'a> ProjectionOracle<'a> {
             })
             .collect::<Vec<_>>();
         let report = self.prove_calls(&calls)?;
+        let answers = report
+            .evidence
+            .into_iter()
+            .map(|evidence| (evidence.question, evidence.answer))
+            .collect::<BTreeMap<_, _>>();
         Ok(ImplProbeReport {
             evidence: questions
                 .iter()
                 .cloned()
-                .zip(report.evidence.into_iter().map(|evidence| evidence.answer))
+                .zip(calls.iter().map(|question| answers[question].clone()))
                 .map(|(question, answer)| ImplProbeEvidence { question, answer })
                 .collect(),
             compiled_probe_count: report.compiled_probe_count,
@@ -1086,33 +1144,56 @@ fn probe_execution_error(output: &std::process::Output) -> ProjectionError {
     }
 }
 
-fn batch_identity(identity: &str, questions: &[BoundQuestion]) -> Result<String, ProjectionError> {
-    let encoded = serde_json::to_vec(questions).map_err(|error| ProjectionError {
-        message: format!("cannot encode projection probe identity: {error}"),
-    })?;
-    let mut hash = Sha256::new();
-    hash.update(identity.as_bytes());
-    hash.update([0]);
-    hash.update(b"bound-exact-target-v5");
-    hash.update(encoded);
-    Ok(format!("{:x}", hash.finalize()))
+fn record_call_evidence(
+    cache: &mut BTreeMap<String, CallProbeEvidence>,
+    evidence: &mut Vec<CallProbeEvidence>,
+    missing: Vec<(String, &CallQuestion)>,
+    observations: Vec<Observation>,
+) -> bool {
+    let before = cache.len();
+    evidence.extend(
+        missing
+            .into_iter()
+            .zip(observations)
+            .map(|((key, question), observed)| {
+                let item = observed.call_evidence(question.clone());
+                if item.answer.is_known() {
+                    cache.insert(key, item.clone());
+                }
+                item
+            }),
+    );
+    cache.len() != before
 }
 
-fn call_batch_identity(
-    identity: &str,
+type UncachedQuestions<'a, Q, E> = (Vec<E>, Vec<(String, &'a Q)>);
+
+fn split_questions<'a, Q: Serialize, E: Clone>(
+    questions: Vec<&'a Q>,
+    cache: &BTreeMap<String, E>,
+    protocol: &str,
     package_id: Option<&str>,
-    questions: &[CallQuestion],
-) -> Result<String, ProjectionError> {
-    let encoded = serde_json::to_vec(questions).map_err(|error| ProjectionError {
-        message: format!("cannot encode projection call probe identity: {error}"),
-    })?;
-    let mut hash = Sha256::new();
-    hash.update(identity.as_bytes());
-    hash.update(b"calls-observed-future-evidence-v9");
-    hash.update(package_id.unwrap_or_default().as_bytes());
-    hash.update([0]);
-    hash.update(encoded);
-    Ok(format!("{:x}", hash.finalize()))
+) -> Result<UncachedQuestions<'a, Q, E>, ProjectionError> {
+    let mut base = Sha256::new();
+    base.update(protocol.as_bytes());
+    base.update([0]);
+    base.update(package_id.unwrap_or_default().as_bytes());
+    base.update([0]);
+    let mut evidence = Vec::new();
+    let mut missing = Vec::new();
+    for question in questions {
+        let mut hash = base.clone();
+        serde_json::to_writer(&mut hash, question).map_err(|error| ProjectionError {
+            message: format!("cannot encode projection probe identity: {error}"),
+        })?;
+        let key = format!("{:x}", hash.finalize());
+        if let Some(cached) = cache.get(&key) {
+            evidence.push(cached.clone());
+        } else {
+            missing.push((key, question));
+        }
+    }
+    Ok((evidence, missing))
 }
 
 pub(crate) fn cargo_output(
@@ -1350,6 +1431,7 @@ mod tests {
 
         fs::write(workspace.join("src/lib.rs"), "pub struct Missing;\n").unwrap();
         let second = oracle.prove_bounds(&questions).unwrap();
+        assert_eq!(second.compiled_probe_count, 1);
         assert_eq!(
             second
                 .evidence
@@ -1505,7 +1587,8 @@ mod tests {
             assert!(evidence.matches_future(package_id));
         }
         let cached = oracle.prove_calls(&questions).unwrap();
-        assert_eq!(cached, report);
+        assert_eq!(cached.evidence, report.evidence);
+        assert_eq!(cached.compiled_probe_count, 0);
     }
 
     #[test]
@@ -1555,7 +1638,15 @@ mod tests {
         ));
         assert!(missing.future.is_none());
         assert_eq!(evidence(sibling).answer, ProbeAnswer::Yes);
-        assert!(!workspace.join("oracle.json").exists());
+        let cache: OracleCache =
+            serde_json::from_slice(&fs::read(workspace.join("oracle.json")).unwrap()).unwrap();
+        assert_eq!(cache.calls.len(), 2);
+        assert!(
+            cache
+                .calls
+                .values()
+                .all(|item| item.question != missing.question)
+        );
     }
 
     #[test]
@@ -1790,6 +1881,14 @@ mod tests {
         );
         let first_call = oracle.prove_calls(std::slice::from_ref(&call)).unwrap();
         assert_eq!(first_call.evidence[0].answer, ProbeAnswer::No);
+        let extra_call = CallQuestion::new(
+            "byte implements Copy".to_owned(),
+            "fn require<T: Copy>() {} fn main() { require::<u8>(); }".to_owned(),
+        );
+        let extended = oracle.prove_calls(&[extra_call, call.clone()]).unwrap();
+        assert_eq!(extended.compiled_probe_count, 1);
+        assert_eq!(extended.evidence[0], first_call.evidence[0]);
+        assert_eq!(extended.evidence[1].answer, ProbeAnswer::Yes);
         let batch_two = BoundQuestion {
             rust_type: "String".to_owned(),
             rust_bound: "Copy".to_owned(),
@@ -1802,16 +1901,14 @@ mod tests {
             "pub struct Local;\npub trait Marker {}\nimpl Marker for Local {}\n",
         )
         .unwrap();
-        assert_eq!(
-            oracle
-                .prove_bounds(std::slice::from_ref(&question))
-                .unwrap(),
-            first
-        );
-        assert_eq!(
-            oracle.prove_calls(std::slice::from_ref(&call)).unwrap(),
-            first_call
-        );
+        let replayed = oracle
+            .prove_bounds(std::slice::from_ref(&question))
+            .unwrap();
+        assert_eq!(replayed.evidence, first.evidence);
+        assert_eq!(replayed.compiled_probe_count, 0);
+        let replayed = oracle.prove_calls(std::slice::from_ref(&call)).unwrap();
+        assert_eq!(replayed.evidence, first_call.evidence);
+        assert_eq!(replayed.compiled_probe_count, 0);
         fs::write(workspace.join("oracle.json"), b"not json").unwrap();
         let regenerated = oracle
             .prove_bounds(std::slice::from_ref(&question))
@@ -1926,8 +2023,8 @@ mod tests {
         });
         let cache: OracleCache =
             serde_json::from_slice(&fs::read(workspace.join("oracle.json")).unwrap()).unwrap();
-        assert_eq!(cache.bound_reports.len(), 1);
-        assert_eq!(cache.call_reports.len(), 1);
+        assert_eq!(cache.bounds.len(), 1);
+        assert_eq!(cache.calls.len(), 1);
         fs::remove_dir_all(workspace).unwrap();
     }
 

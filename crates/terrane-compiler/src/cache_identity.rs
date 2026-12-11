@@ -76,13 +76,14 @@ pub(crate) fn local_rust_inputs(workspace: &Path) -> Result<LocalRustInputs, Str
         .ok_or("Cargo metadata has no packages")?;
     let mut manifests = packages
         .iter()
-        .filter(|package| {
-            package
-                .get("source")
-                .is_some_and(serde_json::Value::is_null)
+        .filter_map(|package| {
+            let path = Path::new(package.get("manifest_path")?.as_str()?);
+            let directory = path.parent()?;
+            let archive = package["source"].as_str().is_some_and(|source| {
+                source.starts_with("registry+") || source.starts_with("sparse+")
+            }) && directory.join(".cargo-ok").is_file();
+            (!archive && Some(directory) != manifest.parent()).then(|| path.to_path_buf())
         })
-        .filter_map(|package| package.get("manifest_path")?.as_str().map(PathBuf::from))
-        .filter(|path| path.parent() != manifest.parent())
         .collect::<Vec<_>>();
     manifests.sort();
     let mut hash = HashWriter::new();

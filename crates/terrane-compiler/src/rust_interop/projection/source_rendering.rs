@@ -26,14 +26,9 @@ pub(super) fn render_callable_declaration(
         ProjectedKind::Function(function) => {
             render_function(output, function, true, 0, aliases, None);
         }
-        ProjectedKind::Macro(function) => {
-            writeln!(
-                output,
-                "function {}; arguments {} ...\n",
-                function.name,
-                ProjectedType::Generic("__MacroArgument".to_owned()).terrane_name()
-            )
-            .expect("writing to a string cannot fail");
+        ProjectedKind::Macro(_) => {
+            writeln!(output, "# Native expression macro `{}`\n", item.name)
+                .expect("writing to a string cannot fail");
         }
         _ => {}
     }
@@ -41,7 +36,8 @@ pub(super) fn render_callable_declaration(
 
 pub(super) fn projected_item_functions(item: &ProjectedItem) -> Vec<&ProjectedFunction> {
     match &item.kind {
-        ProjectedKind::Function(function) | ProjectedKind::Macro(function) => vec![function],
+        ProjectedKind::Function(function) => vec![function],
+        ProjectedKind::Macro(_) => Vec::new(),
         ProjectedKind::ForeignType {
             methods,
             static_methods,
@@ -389,7 +385,224 @@ pub(super) fn render_demand_sites(output: &mut String, sites: Option<&BTreeSet<S
     }
 }
 
-fn projected_member_is_demanded(
+/// Demand-selected declaration graph. Inventory rendering is one view of this graph,
+/// not a serialization format for the checker.
+pub(crate) struct ProjectedNamespace<'a> {
+    pub(crate) namespace: String,
+    pub(crate) aliases: BTreeMap<String, String>,
+    pub(crate) nominals: Vec<(String, Option<&'a ProjectedItem>)>,
+    pub(crate) callables: Vec<&'a ProjectedItem>,
+    pub(crate) reexports: Vec<(&'a str, &'a ProjectedItem)>,
+}
+
+#[derive(Default)]
+pub(crate) struct BindingNominals<'a> {
+    by_path: Vec<&'a ProjectedItem>,
+    by_name: Vec<&'a ProjectedItem>,
+}
+
+impl<'a> BindingNominals<'a> {
+    pub(crate) fn new(projection: &'a Projection) -> Self {
+        let mut by_path = projection
+            .dependencies
+            .iter()
+            .flat_map(|dependency| &dependency.items)
+            .filter(|item| !item.namespace.starts_with("/core/"))
+            .collect::<Vec<_>>();
+        let mut by_name = by_path.clone();
+        by_path.sort_by_key(|item| item.rust_path.as_str());
+        by_name.sort_unstable_by_key(|item| item.name.as_str());
+        Self { by_path, by_name }
+    }
+
+    fn path(&self, rust_path: &str) -> &[&'a ProjectedItem] {
+        let start = self
+            .by_path
+            .partition_point(|item| item.rust_path.as_str() < rust_path);
+        let suffix = &self.by_path[start..];
+        &suffix[..suffix.partition_point(|item| item.rust_path == rust_path)]
+    }
+
+    pub(crate) fn find(&self, rust_path: &str, name: &str) -> Option<&'a ProjectedItem> {
+        let path = self.path(rust_path);
+        path.iter()
+            .copied()
+            .find(|item| item.name == name)
+            .or_else(|| path.first().copied())
+            .or_else(|| {
+                let start = self
+                    .by_name
+                    .partition_point(|item| item.name.as_str() < name);
+                best_projected_prefix(
+                    self.by_name[start..]
+                        .iter()
+                        .copied()
+                        .take_while(|item| item.name == name),
+                    rust_path,
+                )
+            })
+    }
+}
+
+/// Select just the nominal names that participate in an operation's public
+/// type. Bindings use the same type conversion as checker declaration intake.
+pub(crate) fn binding_namespace<'a>(
+    nominals: &std::cell::OnceCell<BindingNominals<'a>>,
+    projection: &'a Projection,
+    owner: &ProjectedItem,
+    function: &ProjectedFunction,
+) -> ProjectedNamespace<'a> {
+    let mut foreign = BTreeMap::new();
+    collect_foreign_function(function, &mut foreign);
+    binding_type_namespace(nominals, projection, owner, foreign)
+}
+
+pub(crate) fn binding_nominal_namespace<'a, 't>(
+    nominals: &std::cell::OnceCell<BindingNominals<'a>>,
+    projection: &'a Projection,
+    owner: &ProjectedItem,
+    fields: impl Iterator<Item = &'t ProjectedType>,
+) -> ProjectedNamespace<'a> {
+    let mut foreign = BTreeMap::new();
+    for field in fields {
+        collect_foreign_type(field, &mut foreign);
+    }
+    binding_type_namespace(nominals, projection, owner, foreign)
+}
+
+fn binding_type_namespace<'a>(
+    nominals: &std::cell::OnceCell<BindingNominals<'a>>,
+    projection: &'a Projection,
+    owner: &ProjectedItem,
+    mut foreign: BTreeMap<String, String>,
+) -> ProjectedNamespace<'a> {
+    let (aliases, declarations) = if foreign.is_empty() {
+        (BTreeMap::new(), Vec::new())
+    } else {
+        let lookup = nominals.get_or_init(|| BindingNominals::new(projection));
+        for (path, name) in &mut foreign {
+            if let Some(item) = lookup.path(path).last() {
+                name.clone_from(&item.name);
+            }
+        }
+        let aliases = source_foreign_aliases_with(&foreign, &owner.namespace, |path, name| {
+            lookup.find(path, name)
+        });
+        let declarations = foreign
+            .iter()
+            .map(|(path, name)| (aliases[path].clone(), lookup.find(path, name)))
+            .collect();
+        (aliases, declarations)
+    };
+    ProjectedNamespace {
+        namespace: owner.namespace.clone(),
+        aliases,
+        nominals: declarations,
+        callables: Vec::new(),
+        reexports: Vec::new(),
+    }
+}
+
+pub(super) fn projected_namespaces<'a>(
+    projection: &'a Projection,
+    imports: &BTreeMap<String, BTreeSet<String>>,
+    demands: &ProjectedMemberDemands,
+) -> Result<(Vec<ProjectedNamespace<'a>>, ProjectedMemberDemands), String> {
+    let all_items = projection
+        .dependencies
+        .iter()
+        .flat_map(|dependency| &dependency.items)
+        // Bundled core carriers must not redirect an advertised native declaration.
+        .filter(|item| !item.namespace.starts_with("/core/"))
+        .collect::<Vec<_>>();
+    let demands = source_member_demands(projection, &all_items, demands);
+    let imports = expanded_source_imports(&all_items, imports, &demands);
+    let mut units = Vec::new();
+    for (namespace, names) in imports {
+        for name in &names {
+            if let Some(details) = projection.item_ambiguity(&namespace, name) {
+                return Err(format!(
+                    "projected import `{namespace}::{name}` is ambiguous: {details}"
+                ));
+            }
+        }
+        let selected = all_items
+            .iter()
+            .copied()
+            .filter(|item| item.namespace == namespace && names.contains(&item.name))
+            .collect::<Vec<_>>();
+        if selected.is_empty() {
+            continue;
+        }
+        let foreign = collect_source_foreign(&all_items, &selected, &demands);
+        let aliases = source_foreign_aliases(&foreign, &all_items, &namespace);
+        let mut ordered = foreign.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|(path, name)| {
+            let item = projected_item_for_foreign(&all_items, path, name);
+            let cross_namespace = item.is_some_and(|item| item.namespace != namespace);
+            let dependency_count = all_items
+                .iter()
+                .find(|item| item.rust_path == **path)
+                .and_then(|item| match &item.kind {
+                    ProjectedKind::ForeignType {
+                        methods,
+                        static_methods,
+                        ..
+                    } => Some(
+                        methods
+                            .iter()
+                            .chain(static_methods)
+                            .map(|method| foreign_function_dependency_count(method, name))
+                            .sum::<usize>(),
+                    ),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            (!cross_namespace, dependency_count, aliases.get(*path))
+        });
+        let mut unique = BTreeSet::new();
+        let nominals = ordered
+            .into_iter()
+            .filter_map(|(path, name)| {
+                let item = projected_item_for_foreign(&all_items, path, name);
+                let canonical_path = item.map_or(path.as_str(), |item| item.rust_path.as_str());
+                unique
+                    .insert(canonical_path)
+                    .then(|| (aliases[path].clone(), item))
+            })
+            .collect();
+        let mut callables = Vec::new();
+        let mut reexports = Vec::new();
+        for item in selected {
+            if matches!(
+                item.kind,
+                ProjectedKind::Function(_) | ProjectedKind::Macro(_)
+            ) {
+                callables.push(item);
+            } else if aliases
+                .get(&item.rust_path)
+                .is_some_and(|name| name != &item.name)
+                && let Some(canonical) = projected_item_for_foreign(
+                    &all_items,
+                    &item.rust_path,
+                    &foreign[&item.rust_path],
+                )
+            {
+                reexports.push((item.name.as_str(), canonical));
+            }
+        }
+        units.push(ProjectedNamespace {
+            namespace,
+            aliases,
+            nominals,
+            callables,
+            reexports,
+        });
+    }
+    Ok((units, demands))
+}
+
+pub(crate) fn projected_member_is_demanded(
     namespace: &str,
     owner: &str,
     member: &str,
@@ -463,23 +676,8 @@ pub(super) fn expanded_source_imports(
     }
 }
 
-pub(super) fn projected_source_dependencies(
-    ordered_foreign: &[(&String, &String)],
-    all_items: &[&ProjectedItem],
-    namespace: &str,
-) -> BTreeSet<String> {
-    ordered_foreign
-        .iter()
-        .filter_map(|(rust_path, name)| {
-            projected_item_for_foreign(all_items, rust_path, name)
-                .filter(|item| item.namespace != namespace)
-                .map(|item| item.namespace.clone())
-        })
-        .collect()
-}
-
 pub(super) fn projected_item_for_foreign<'a>(
-    all_items: &'a [&ProjectedItem],
+    all_items: &[&'a ProjectedItem],
     rust_path: &str,
     name: &str,
 ) -> Option<&'a ProjectedItem> {
@@ -497,23 +695,35 @@ pub(super) fn projected_item_for_foreign<'a>(
     {
         return Some(exact);
     }
-    let mut candidates = all_items
-        .iter()
-        .copied()
-        .filter(|item| item.name == name)
-        .filter_map(|item| {
-            let parent = item.rust_path.rsplit_once("::")?.0;
-            rust_path
-                .starts_with(&format!("{parent}::"))
-                .then_some((parent.len(), item))
-        })
-        .collect::<Vec<_>>();
-    candidates.sort_by_key(|(prefix_len, _)| std::cmp::Reverse(*prefix_len));
-    let (best_len, best) = candidates.first().copied()?;
-    (candidates
-        .get(1)
-        .is_none_or(|(next_len, _)| *next_len < best_len))
-    .then_some(best)
+    best_projected_prefix(
+        all_items.iter().copied().filter(|item| item.name == name),
+        rust_path,
+    )
+}
+
+fn best_projected_prefix<'a>(
+    items: impl Iterator<Item = &'a ProjectedItem>,
+    rust_path: &str,
+) -> Option<&'a ProjectedItem> {
+    let mut best = None::<(usize, &ProjectedItem)>;
+    let mut tied = false;
+    for item in items {
+        if let Some((parent, _)) = item.rust_path.rsplit_once("::")
+            && rust_path
+                .strip_prefix(parent)
+                .is_some_and(|suffix| suffix.starts_with("::"))
+        {
+            match best {
+                Some((rank, _)) if rank > parent.len() => {}
+                Some((rank, _)) if rank == parent.len() => tied = true,
+                _ => {
+                    best = Some((parent.len(), item));
+                    tied = false;
+                }
+            }
+        }
+    }
+    best.filter(|_| !tied).map(|(_, item)| item)
 }
 
 #[expect(
@@ -528,11 +738,14 @@ pub(super) fn collect_source_foreign(
     let mut foreign = BTreeMap::<String, String>::new();
     for item in selected {
         match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Macro(_) => {}
+            ProjectedKind::Function(function) => {
                 collect_foreign_function(function, &mut foreign);
             }
             ProjectedKind::ForeignType {
                 fields,
+                constants,
+                constructor,
                 methods,
                 static_methods,
                 ..
@@ -540,6 +753,14 @@ pub(super) fn collect_source_foreign(
                 foreign.insert(item.rust_path.clone(), item.name.clone());
                 for field in fields {
                     collect_foreign_type(&field.ty, &mut foreign);
+                }
+                for constant in constants {
+                    collect_foreign_type(&constant.ty, &mut foreign);
+                }
+                if let Some(constructor) = constructor {
+                    for parameter in &constructor.parameters {
+                        collect_foreign_type(&parameter.ty, &mut foreign);
+                    }
                 }
                 for method in methods.iter().chain(static_methods).filter(|method| {
                     projected_member_is_demanded(
@@ -553,11 +774,15 @@ pub(super) fn collect_source_foreign(
                 }
             }
             ProjectedKind::Enum {
+                constants,
                 methods,
                 static_methods,
                 ..
             } => {
                 foreign.insert(item.rust_path.clone(), item.name.clone());
+                for constant in constants {
+                    collect_foreign_type(&constant.ty, &mut foreign);
+                }
                 for method in methods.iter().chain(static_methods).filter(|method| {
                     projected_member_is_demanded(
                         &item.namespace,
@@ -600,27 +825,42 @@ pub(super) fn collect_source_foreign(
                 }
                 continue;
             }
-            if let ProjectedKind::ForeignType { fields, .. } = &item.kind {
+            if let ProjectedKind::ForeignType {
+                fields,
+                constructor,
+                ..
+            } = &item.kind
+            {
                 for field in fields {
                     collect_foreign_type(&field.ty, &mut foreign);
+                }
+                if let Some(constructor) = constructor {
+                    for parameter in &constructor.parameters {
+                        collect_foreign_type(&parameter.ty, &mut foreign);
+                    }
                 }
             }
             let methods = match &item.kind {
                 ProjectedKind::ForeignType {
                     methods,
                     static_methods,
+                    constants,
                     ..
                 }
                 | ProjectedKind::Enum {
                     methods,
                     static_methods,
+                    constants,
                     ..
-                } => Some((methods, static_methods)),
+                } => Some((methods, static_methods, constants)),
                 _ => None,
             };
-            let Some((methods, static_methods)) = methods else {
+            let Some((methods, static_methods, constants)) = methods else {
                 continue;
             };
+            for constant in constants {
+                collect_foreign_type(&constant.ty, &mut foreign);
+            }
             for method in methods.iter().chain(static_methods).filter(|method| {
                 projected_member_is_demanded(
                     &item.namespace,
@@ -648,6 +888,16 @@ pub(super) fn source_foreign_aliases(
     all_items: &[&ProjectedItem],
     namespace: &str,
 ) -> BTreeMap<String, String> {
+    source_foreign_aliases_with(foreign, namespace, |path, name| {
+        projected_item_for_foreign(all_items, path, name)
+    })
+}
+
+fn source_foreign_aliases_with<'a>(
+    foreign: &BTreeMap<String, String>,
+    namespace: &str,
+    find_item: impl Fn(&str, &str) -> Option<&'a ProjectedItem>,
+) -> BTreeMap<String, String> {
     let is_generic = |item: &ProjectedItem| {
         matches!(
             &item.kind,
@@ -658,7 +908,7 @@ pub(super) fn source_foreign_aliases(
     };
     let mut declarations = BTreeMap::new();
     for (rust_path, name) in foreign {
-        if let Some(item) = projected_item_for_foreign(all_items, rust_path, name)
+        if let Some(item) = find_item(rust_path, name)
             && is_generic(item)
         {
             declarations.insert(item.rust_path.clone(), item.name.clone());
@@ -669,7 +919,7 @@ pub(super) fn source_foreign_aliases(
     let names = foreign_aliases(&declarations);
     let mut aliases = BTreeMap::new();
     for (rust_path, name) in foreign {
-        let item = projected_item_for_foreign(all_items, rust_path, name);
+        let item = find_item(rust_path, name);
         let alias = match item {
             Some(item) if item.namespace == namespace => item.name.clone(),
             Some(item) => names
@@ -783,14 +1033,13 @@ pub(super) fn collect_foreign_function(
     function: &ProjectedFunction,
     foreign: &mut BTreeMap<String, String>,
 ) {
-    for ty in function
-        .parameters
-        .iter()
-        .map(|parameter| &parameter.ty)
-        .chain(std::iter::once(&function.result))
-    {
-        collect_foreign_type(ty, foreign);
+    for parameter in &function.parameters {
+        collect_foreign_type(&parameter.ty, foreign);
+        if let Some(associated) = &parameter.associated_type {
+            collect_foreign_type(&associated.ty, foreign);
+        }
     }
+    collect_foreign_type(&function.result, foreign);
 }
 
 pub(super) fn collect_foreign_type(ty: &ProjectedType, foreign: &mut BTreeMap<String, String>) {

@@ -1,6 +1,6 @@
 namespace app
 
-from /deps/terrane-payload-enum-witness import Event, Event-Named, Event-Optional, Event-Pair, HiddenEvent, NonClonePayload, OpenEvent, OwnedEvent, consume_payload, future_event, hidden_event, non_clone_payload
+from /deps/terrane-payload-enum-witness import Event, Event-EmptyNamed, Event-EmptyTuple, Event-Named, Event-Optional, Event-Pair, HiddenEvent, NonClonePayload, OpenEvent, OwnedEvent, consume_payload, future_event, hidden_event, non_clone_payload
 
 function main;
   text = Event::Text; 'hello'
@@ -15,6 +15,17 @@ function main;
     print; binary-value.length
   ping = Event::Ping;
   print; (ping.variant-name;)
+  tuple-payload Event-EmptyTuple = instance Event-EmptyTuple;
+  tuple Event = Event::EmptyTuple; tuple-payload
+  if (tuple.into-EmptyTuple;) != none
+    print; 'empty tuple'
+  named-empty-payload Event-EmptyNamed = instance Event-EmptyNamed;
+  named-empty Event = instance Event::EmptyNamed; named-empty-payload
+  match named-empty
+    case Event::EmptyNamed
+      print; 'empty named'
+    case else
+      print; 'wrong case'
   pair-payload Event-Pair = instance Event-Pair; item-n0 = 20, item-n1 = 22
   print; pair-payload.item-n0 + pair-payload.item-n1
   pair Event = Event::Pair; pair-payload

@@ -306,12 +306,15 @@ fn validate_projected_borrowed_async_call(
                 && binding.is_visible_at(unit.source.id(), receiver.span.start)
         })
         && let ValueType::Object(identity) = &binding.value_type
-        && let Some(method) = package.projection.method(
-            &identity.namespace,
-            &identity.name,
-            node_text(&unit.source, member),
-            false,
-        )
+        && let Some(method) =
+            crate::rust_interop::projection::bound_operation(package.projection.bind_native_method(
+                &identity.namespace,
+                &identity.name,
+                identity.native_projection.as_deref(),
+                node_text(&unit.source, member),
+                false,
+                false,
+            ))
         && method.is_async
         && matches!(
             method.receiver,
@@ -512,6 +515,9 @@ pub(crate) fn projected_macro_for_call<'a>(
     }
     let symbol =
         package.resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))?;
+    if symbol.kind != crate::semantics::SymbolKind::Macro {
+        return None;
+    }
     package
         .projection
         .item(&symbol.namespace, &symbol.name)
@@ -529,57 +535,85 @@ pub(in crate::semantics) fn projected_function_for_call<'a>(
     callee: &SyntaxNode,
     is_unsafe: bool,
 ) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
+    projected_function_binding_for_call(package, unit, callee, is_unsafe)
+        .ok()
+        .flatten()
+        .map(|binding| binding.operation.as_ref())
+}
+
+pub(in crate::semantics) fn projected_function_binding_for_call<'a>(
+    package: &'a SemanticPackage,
+    unit: &SemanticUnit,
+    callee: &SyntaxNode,
+    is_unsafe: bool,
+) -> crate::rust_interop::projection::BoundOperation<'a> {
     let is_unsafe = is_unsafe || crate::syntax::call_is_unsafe(callee);
-    let callee = callee.type_designator_head()?;
+    let Some(callee) = callee.type_designator_head() else {
+        return Ok(None);
+    };
     if callee.kind == SyntaxKind::ConstructionExpression {
-        let identity = class_designator_identity(unit, callee.children.first()?)?;
+        let Some(identity) = callee
+            .children
+            .first()
+            .and_then(|class| class_designator_identity(unit, class))
+        else {
+            return Ok(None);
+        };
         return package
             .projection
-            .projected_constructor(&identity.namespace, &identity.name);
+            .bind_native_constructor(&identity.namespace, &identity.name);
     }
     if callee.kind == SyntaxKind::Name {
+        let name = node_text(&unit.source, callee);
         let lookup_name = if is_unsafe {
-            format!("unsafe::{}", node_text(&unit.source, callee))
+            std::borrow::Cow::Owned(format!("unsafe::{name}"))
         } else {
-            node_text(&unit.source, callee).to_owned()
+            std::borrow::Cow::Borrowed(name)
         };
-        let symbol = package.resolve_name_at(unit, callee.span.start, &lookup_name)?;
+        let Some(symbol) = package
+            .resolve_name_at(unit, callee.span.start, &lookup_name)
+            .filter(|symbol| symbol.kind == crate::semantics::SymbolKind::Function)
+        else {
+            return Ok(None);
+        };
         return package
             .projection
-            .item(&symbol.namespace, &symbol.name)
-            .and_then(|item| match &item.kind {
-                crate::rust_interop::projection::ProjectedKind::Function(function)
-                | crate::rust_interop::projection::ProjectedKind::Macro(function) => Some(function),
-                _ => None,
-            });
+            .bind_native_function(&symbol.namespace, &symbol.name);
     }
     let [receiver, member] = callee.children.as_slice() else {
-        return None;
+        return Ok(None);
     };
-    let (identity, is_static) = if callee.kind == SyntaxKind::StaticMemberExpression {
-        (class_designator_identity(unit, receiver)?, true)
+    let is_static = callee.kind == SyntaxKind::StaticMemberExpression;
+    let identity = if is_static {
+        class_designator_identity(unit, receiver)
     } else {
-        let receiver_type = infer_value_type(unit, receiver, &unit.typed_bindings)
+        let Some(receiver_type) = infer_value_type(unit, receiver, &unit.typed_bindings)
             .ok()
-            .flatten()?;
-        let identity = match receiver_type {
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        match receiver_type {
             ValueType::Object(identity)
             | ValueType::InvocationScopedNative {
                 family: identity, ..
-            } => identity,
+            } => Some(identity),
             ValueType::Reference(inner)
             | ValueType::MutableReference(inner)
             | ValueType::SharedReference(inner) => {
-                let ValueType::Object(identity) = inner.value_type() else {
-                    return None;
-                };
-                identity
+                if let ValueType::Object(identity) = inner.value_type() {
+                    Some(identity)
+                } else {
+                    None
+                }
             }
-            _ => return None,
-        };
-        (identity, false)
+            _ => None,
+        }
     };
-    package.projection.method_for_native(
+    let Some(identity) = identity else {
+        return Ok(None);
+    };
+    package.projection.bind_native_method(
         &identity.namespace,
         &identity.name,
         identity.native_projection.as_deref(),

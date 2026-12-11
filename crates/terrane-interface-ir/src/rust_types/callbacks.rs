@@ -2,8 +2,13 @@ use rustdoc_types::{GenericBound, Generics, Impl, ItemKind, Path, Trait, Type};
 use terrane_ir_interop::binders::{self, TypeParameter};
 use terrane_ir_interop::callback::{self, CallShape, Capture, CaptureMarker, DirectResult};
 use terrane_ir_interop::futures::future_bound;
+use terrane_ir_interop::loans::{ErasedInputLoans, contains_reference};
+
+use crate::{CallableMode, CallableType, Type as InterfaceType};
 
 use super::{Converter, native_path_label, native_type_label};
+
+pub(super) mod binders_projection;
 
 impl Converter<'_> {
     pub(super) fn capture_marker(&self, path: &Path) -> Option<CaptureMarker> {
@@ -16,6 +21,44 @@ impl Converter<'_> {
 
     fn capture<'a>(&self, bounds: impl IntoIterator<Item = &'a GenericBound>) -> Capture {
         callback::capture(bounds, |path| self.capture_marker(path))
+    }
+
+    pub(super) fn project_callback_shape(
+        &self,
+        shape: CallShape<'_>,
+        scope: Option<&Generics>,
+        output: Option<&Type>,
+        is_async: bool,
+    ) -> Result<InterfaceType, String> {
+        if !shape.binders.is_empty() {
+            return Err("higher-ranked callback lifetimes have no interface representation".into());
+        }
+        if is_async && shape.inputs.iter().any(contains_reference) {
+            return Err("borrowed inputs of async callbacks need an invocation lender".into());
+        }
+        if let Some(gap) = output.and_then(callback::owning_result_syntax_gap) {
+            return Err(gap.into());
+        }
+        // Invocation loans belong to the callable value, not the outer function.
+        let mut loans = ErasedInputLoans::default();
+        let parameters = shape
+            .inputs
+            .iter()
+            .map(|ty| self.project_input_type("callback argument", ty, scope, &mut loans))
+            .collect::<Result<_, _>>()?;
+        let (result, throws) = self.project_output(output, scope, None)?;
+        let mode = match shape.invocation {
+            callback::Invocation::Shared => CallableMode::Shared,
+            callback::Invocation::Mutable => CallableMode::Mutable,
+            callback::Invocation::Consuming => CallableMode::Once,
+        };
+        Ok(InterfaceType::Callable(Box::new(CallableType {
+            parameters,
+            result,
+            throws,
+            mode,
+            is_async,
+        })))
     }
 
     pub(super) fn callback_bound_gap(

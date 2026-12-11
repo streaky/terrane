@@ -3,10 +3,5 @@
     "run/native-query-computed-lender-bound"
   ],
   "contract": "ConnectionOptions::connect asynchronously borrows its receiver and returns an owned Connection distinct from its typed QueryError; the operation does not consume options or borrow them into the successful result.",
-  "model": "unrepresented",
-  "omissions": {
-    "ConnectionOptions::connect": "Rust type `QueryError` has no projected declaration",
-    "QueryError": "interface model cannot represent a closed Rust enum"
-  },
-  "gap": "The owned success and shared async receiver fit, but the whole surface cannot express the re-exported native QueryError enum as the thrown identity."
+  "model": "represented"
 }

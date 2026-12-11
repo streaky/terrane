@@ -90,6 +90,7 @@ pub(super) fn add_from(item: &mut ProjectedItem) {
     }
     let owner = super::canonicalize_rust_path(&item.rust_path);
     static_methods.push(ProjectedFunction {
+        checked_native: false,
         native_path: Some(from_target(&owner, SOURCE)),
         native_owner: Some(owner),
         name: NativeFrom::MEMBER.to_owned(),

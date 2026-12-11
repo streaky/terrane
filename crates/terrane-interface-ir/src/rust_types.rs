@@ -221,7 +221,13 @@ impl<'a> Converter<'a> {
         {
             return Err("receiver Self predicate has no interface representation".to_owned());
         }
-        let generics = self.project_generics(&function.generics, true)?;
+        let callbacks = self.direct_callbacks(function, inputs);
+        let generics = self.project_generics(
+            callbacks
+                .as_ref()
+                .map_or(&function.generics, |plan| &plan.remaining),
+            true,
+        )?;
         let mut loans = ErasedInputLoans::default();
         let receiver = match self_type {
             Some(ty) => match classify(ty, &self.document.paths) {
@@ -257,9 +263,22 @@ impl<'a> Converter<'a> {
         boundary
             .validate_completion(function.sig.output.as_ref().is_some_and(contains_reference))?;
 
+        let mut callback_inputs = callbacks.map_or_else(BTreeMap::new, |plan| plan.inputs);
         let params = inputs
             .iter()
-            .map(|(name, ty)| self.project_parameter(name, ty, scope, &mut loans))
+            .map(|(name, ty)| {
+                if let rust::Type::Generic(binder) = ty
+                    && let Some(ty) = callback_inputs.remove(binder.as_str())
+                    && declaration_name(name)
+                {
+                    Ok(Param {
+                        name: name.clone(),
+                        ty,
+                    })
+                } else {
+                    self.project_parameter(name, ty, scope, &mut loans)
+                }
+            })
             .collect::<Result<_, _>>()?;
         let (result, throws) =
             self.project_output(function.sig.output.as_ref(), scope, loans.lender())?;
@@ -286,6 +305,26 @@ impl<'a> Converter<'a> {
                 "parameter `{name}` is not a representable binding name"
             ));
         }
+        let ty = if let rust::Type::ResolvedPath(path) = ty
+            && let Some(projected) = self.owning_callback(path, scope, true)
+        {
+            projected?
+        } else {
+            self.project_input_type(name, ty, scope, loans)?
+        };
+        Ok(Param {
+            name: name.to_owned(),
+            ty,
+        })
+    }
+
+    fn project_input_type<'r>(
+        &self,
+        name: &str,
+        ty: &'r rust::Type,
+        scope: Option<&Generics>,
+        loans: &mut ErasedInputLoans<'r>,
+    ) -> Result<Type, String> {
         let reference = Reference::direct(ty);
         if let Some(reference) = reference.or_else(|| match ty {
             rust::Type::ResolvedPath(path) => Reference::direct(self.plain_alias_target(path)?),
@@ -305,15 +344,11 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        let ty = if pointer_integer(ty) {
-            named("int")
+        if pointer_integer(ty) {
+            Ok(named("int"))
         } else {
-            self.convert(ty, scope, &mut Borrows::Input(loans, reference.is_some()))?
-        };
-        Ok(Param {
-            name: name.to_owned(),
-            ty,
-        })
+            self.convert(ty, scope, &mut Borrows::Input(loans, reference.is_some()))
+        }
     }
 
     fn project_output<'r>(
@@ -386,6 +421,49 @@ impl<'a> Converter<'a> {
             return Ok(named(DEPENDENCY_ERROR));
         }
         converted
+    }
+
+    pub(crate) fn enum_payload_type(&self, ty: &rust::Type) -> Result<Type, String> {
+        use terrane_ir_interop::variants::{Scalar, owned_scalar};
+
+        if is_unit(ty) {
+            return Ok(named("none"));
+        }
+        match owned_scalar(ty, &self.document.paths) {
+            Some(Scalar::String) => return Ok(named("string")),
+            Some(Scalar::Bytes) => return Ok(named("bytes")),
+            None => {}
+        }
+        if let rust::Type::ResolvedPath(path) = ty
+            && self.native(path) == Some(Native::Option)
+            && let [GenericArg::Type(inner)] = path_args(path.args.as_deref())?
+        {
+            let inner = self.enum_payload_type(inner)?;
+            if matches!(inner, Type::Optional(_)) || inner == named("none") {
+                return Err(
+                    "enum payload Option distinguishes absence states that Terrane cannot express"
+                        .into(),
+                );
+            }
+            return Ok(Type::Optional(Box::new(inner)));
+        }
+        if pointer_integer(ty) {
+            return Ok(named("int"));
+        }
+        if let Some(spelling) = result_only_scalar(ty) {
+            return Ok(named(spelling));
+        }
+        self.convert(ty, self.owner_generics(), &mut Borrows::Forbidden)
+    }
+
+    pub(crate) fn descriptor_leaf_type(&self, ty: &rust::Type) -> Result<Type, String> {
+        self.convert(ty, self.owner_generics(), &mut Borrows::Forbidden)
+    }
+
+    pub(crate) fn descriptor_generics(&self, generics: &Generics) -> Result<Vec<Generic>, String> {
+        // A materialized descriptor owns the storage for its native lifetime
+        // slots. Only ordinary, unbounded region slots can be erased here.
+        self.project_generics(generics, true)
     }
 
     fn convert_result<'r>(
@@ -495,9 +573,89 @@ impl<'a> Converter<'a> {
         .then_some(&alias.type_)
     }
 
-    // Diagnose callback carriers behind transparent, non-generic aliases without
-    // promising general type alias projection or emitting a weaker signature.
-    fn owning_callback_gap<'r>(&'r self, mut path: &'r Path) -> Option<String> {
+    // Only direct owned argument slots have an owning callback adapter.
+    // Inspect transparent aliases without projecting unrelated Rust aliases.
+    fn owning_callback<'r>(
+        &'r self,
+        path: &'r Path,
+        scope: Option<&Generics>,
+        parameter: bool,
+    ) -> Option<Result<Type, String>> {
+        let (carrier, dynamic, optional) = self.owning_callback_carrier(path)?;
+        let (call_trait, invocation) = dynamic
+            .traits
+            .iter()
+            .find_map(|poly| Some((poly, self.call_trait(&poly.trait_)?)))?;
+        if let Err(reason) = traits::require_owned_object_lifetime(dynamic) {
+            return Some(Err(format!(
+                "Rust trait object cannot be represented: {reason}"
+            )));
+        }
+        if !carrier.permits(invocation) {
+            return Some(Err(format!(
+                "Rust `Arc<dyn {}>` callback requires an exclusive owning carrier",
+                invocation.trait_name()
+            )));
+        }
+        let capture = callback::object_capture(dynamic, &self.document.index, |path| {
+            self.capture_marker(path)
+        });
+        let send = if capture.send { " + Send" } else { "" };
+        let sync = if capture.sync { " + Sync" } else { "" };
+        let shape =
+            callback::CallShape::new(&call_trait.trait_, &call_trait.generic_params, invocation);
+        let projection_error = if parameter
+            && let Some(shape) = shape
+            && dynamic.traits.iter().all(|poly| {
+                std::ptr::eq(poly, call_trait)
+                    || (poly.generic_params.is_empty()
+                        && matches!(
+                            self.capture_marker(&poly.trait_),
+                            Some(callback::CaptureMarker::Send | callback::CaptureMarker::Sync)
+                        ))
+            }) {
+            match self.project_callback_shape(shape, scope, shape.output, false) {
+                Ok(ty) => {
+                    return Some(Ok(if optional {
+                        Type::Optional(Box::new(ty))
+                    } else {
+                        ty
+                    }));
+                }
+                Err(error) => Some(error),
+            }
+        } else {
+            None
+        };
+        let optional = if optional { "optional " } else { "" };
+        let loans = if shape.is_some_and(|shape| shape.borrowed_inputs(true).any(|borrow| borrow)) {
+            " with borrowed invocation inputs"
+        } else {
+            ""
+        };
+        let mut reason = format!(
+            "Rust {optional}`{}<dyn {}{send}{sync}>` callback carrier{loans} has no lossless interface representation",
+            carrier.name(),
+            invocation.trait_name()
+        );
+        if let Some(shape) = shape {
+            reason.push_str(": ");
+            reason.push_str(&self.describe_call(shape, None, callback::Capture::default()));
+            if let Some(rejection) = projection_error
+                .as_deref()
+                .or_else(|| shape.output.and_then(callback::owning_result_syntax_gap))
+            {
+                reason.push_str("; ");
+                reason.push_str(rejection);
+            }
+        }
+        Some(Err(reason))
+    }
+
+    fn owning_callback_carrier<'r>(
+        &'r self,
+        mut path: &'r Path,
+    ) -> Option<(OwningCarrier, &'r rust::DynTrait, bool)> {
         let mut aliases = BTreeSet::new();
         let mut optional = false;
         loop {
@@ -520,6 +678,9 @@ impl<'a> Converter<'a> {
                 && StandardOwner::from_path(segments()) == Some(StandardOwner::Option)
                 && let rust::Type::ResolvedPath(inner) = pointee
             {
+                if optional {
+                    return None;
+                }
                 optional = true;
                 path = inner;
                 continue;
@@ -538,52 +699,7 @@ impl<'a> Converter<'a> {
             let rust::Type::DynTrait(dynamic) = pointee else {
                 return None;
             };
-            let (call_trait, invocation) = dynamic
-                .traits
-                .iter()
-                .find_map(|poly| Some((poly, self.call_trait(&poly.trait_)?)))?;
-            if let Err(reason) = traits::require_owned_object_lifetime(dynamic) {
-                return Some(format!("Rust trait object cannot be represented: {reason}"));
-            }
-            if !carrier.permits(invocation) {
-                return Some(format!(
-                    "Rust `Arc<dyn {}>` callback requires an exclusive owning carrier",
-                    invocation.trait_name()
-                ));
-            }
-            let capture = callback::object_capture(dynamic, &self.document.index, |path| {
-                self.capture_marker(path)
-            });
-            let send = if capture.send { " + Send" } else { "" };
-            let sync = if capture.sync { " + Sync" } else { "" };
-            let optional = if optional { "optional " } else { "" };
-            let shape = callback::CallShape::new(
-                &call_trait.trait_,
-                &call_trait.generic_params,
-                invocation,
-            );
-            let loans =
-                if shape.is_some_and(|shape| shape.borrowed_inputs(true).any(|borrow| borrow)) {
-                    " with borrowed invocation inputs"
-                } else {
-                    ""
-                };
-            let mut reason = format!(
-                "Rust {optional}`{}<dyn {}{send}{sync}>` callback carrier{loans} has no lossless interface representation",
-                carrier.name(),
-                invocation.trait_name()
-            );
-            if let Some(shape) = shape {
-                reason.push_str(": ");
-                reason.push_str(&self.describe_call(shape, None, callback::Capture::default()));
-                if let Some(output) = shape.output
-                    && let Some(rejection) = callback::owning_result_syntax_gap(output)
-                {
-                    reason.push_str("; ");
-                    reason.push_str(rejection);
-                }
-            }
-            return Some(reason);
+            return Some((carrier, dynamic, optional));
         }
     }
 
@@ -774,8 +890,8 @@ impl<'a> Converter<'a> {
             ));
         }
         let args = path_args(path.args.as_deref())?;
-        if let Some(reason) = self.owning_callback_gap(path) {
-            return Err(reason);
+        if let Some(projected) = self.owning_callback(path, scope, false) {
+            return projected;
         }
         if let [GenericArg::Type(rust::Type::DynTrait(dynamic))] = args
             && let Some(summary) = self.native_summary(path)
@@ -989,6 +1105,7 @@ impl<'a> Converter<'a> {
         match &self.document.index.get(&self.owner?)?.inner {
             ItemEnum::Struct(owner) => Some(&owner.generics),
             ItemEnum::Trait(owner) => Some(&owner.generics),
+            ItemEnum::Enum(owner) => Some(&owner.generics),
             _ => None,
         }
     }

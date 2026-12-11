@@ -728,6 +728,18 @@ fn main() {
     );
     {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
+        let __terrane_checked_native_input_0 = __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                )
+            }(),
+            25 /* terrane-site: src/main.trn:85:35-85:36 */,
+        );
+        let __terrane_native_input_0 = &mut host.base_mut();
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 {
@@ -737,16 +749,8 @@ fn main() {
                             crate::TerraneForeignError,
                         > {
                             Ok({
-                                let _ = host
-                                    .base_mut()
-                                    .draw_circle(
-                                        terrane_int_support::coerce::<
-                                            i64,
-                                        >(&__terrane_conversion_input_0)
-                                            .map_err(|error| crate::TerraneForeignError(
-                                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                            ))?,
-                                    );
+                                let _ = __terrane_native_input_0
+                                    .draw_circle(__terrane_checked_native_input_0);
                             })
                         }),
                     ) {
@@ -764,11 +768,23 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(())
                 }
             }(),
-            25 /* terrane-site: src/main.trn:85:5-85:36 */,
+            26 /* terrane-site: src/main.trn:85:5-85:36 */,
         )
     };
     {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(11_i128);
+        let __terrane_checked_native_input_0 = __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                )
+            }(),
+            27 /* terrane-site: src/main.trn:86:35-86:37 */,
+        );
+        let __terrane_native_input_0 = &mut host.base_mut();
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 {
@@ -778,16 +794,8 @@ fn main() {
                             crate::TerraneForeignError,
                         > {
                             Ok({
-                                let _ = host
-                                    .base_mut()
-                                    .draw_circle(
-                                        terrane_int_support::coerce::<
-                                            i64,
-                                        >(&__terrane_conversion_input_0)
-                                            .map_err(|error| crate::TerraneForeignError(
-                                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                            ))?,
-                                    );
+                                let _ = __terrane_native_input_0
+                                    .draw_circle(__terrane_checked_native_input_0);
                             })
                         }),
                     ) {
@@ -805,7 +813,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(())
                 }
             }(),
-            26 /* terrane-site: src/main.trn:86:5-86:37 */,
+            28 /* terrane-site: src/main.trn:86:5-86:37 */,
         )
     };
     println!(
@@ -816,7 +824,7 @@ fn main() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-borrowed-interior-witness", "witness::Host::total")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 27 /* terrane-site: src/main.trn:87:13-87:24 */))
+        (), 29 /* terrane-site: src/main.trn:87:13-87:24 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
@@ -825,29 +833,29 @@ fn main() {
         ::TerraneForeignError > { Ok((&{ let __terrane_conversion_input_0 =
         terrane_int_support::Int::from(43_i128);
         __terrane_raised(terrane_static_trn_54657272616e654e73446570735769746e657373526571756573744964656e74697479324636343635373037333246373736393734364536353733373330303532363537313735363537333734_new(__terrane_conversion_input_0),
-        28 /* terrane-site: src/main.trn:88:16-88:32 */) }).extensions().entry()
+        30 /* terrane-site: src/main.trn:88:16-88:32 */) }).extensions().entry()
         .value()) })) { Ok(result) => result ?, Err(payload) => return Err(crate
         ::__terrane_dependency_panic(payload, "terrane-borrowed-interior-witness",
         "witness::Entry::value")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        29 /* terrane-site: src/main.trn:88:13-88:61 */))
+        31 /* terrane-site: src/main.trn:88:13-88:61 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(root_count(),
-        30 /* terrane-site: src/main.trn:89:13-89:24 */))
+        32 /* terrane-site: src/main.trn:89:13-89:24 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         request_view; __terrane_raised(render(&request, __terrane_conversion_input_1),
-        31 /* terrane-site: src/main.trn:90:13-90:42 */) })
+        33 /* terrane-site: src/main.trn:90:13-90:42 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(clone_count(),
-        32 /* terrane-site: src/main.trn:91:13-91:25 */))
+        34 /* terrane-site: src/main.trn:91:13-91:25 */))
     );
     headers = __terrane_raised(
         terrane_static_trn_4865616465724d6170_new(),
-        33 /* terrane-site: src/main.trn:93:15-93:30 */,
+        35 /* terrane-site: src/main.trn:93:15-93:30 */,
     );
     missing = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -888,16 +896,16 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        34 /* terrane-site: src/main.trn:94:25-94:75 */,
+        36 /* terrane-site: src/main.trn:94:25-94:75 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&(&missing).is_none()));
     name = __terrane_raised(
         terrane_static_trn_4865616465724e616d65_from_str("forwarded"),
-        35 /* terrane-site: src/main.trn:96:12-96:45 */,
+        37 /* terrane-site: src/main.trn:96:12-96:45 */,
     );
     value = __terrane_raised(
         terrane_static_trn_48656164657256616c7565_from_str("initial"),
-        36 /* terrane-site: src/main.trn:97:13-97:45 */,
+        38 /* terrane-site: src/main.trn:97:13-97:45 */,
     );
     {
         let __terrane_conversion_input_0 = name;
@@ -933,7 +941,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(())
                 }
             }(),
-            37 /* terrane-site: src/main.trn:98:5-98:32 */,
+            39 /* terrane-site: src/main.trn:98:5-98:32 */,
         )
     };
     before = __terrane_raised(
@@ -975,7 +983,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        38 /* terrane-site: src/main.trn:99:24-99:70 */,
+        40 /* terrane-site: src/main.trn:99:24-99:70 */,
     );
     if (&before).is_some() {
         println!(
@@ -1022,7 +1030,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        39 /* terrane-site: src/main.trn:102:24-102:74 */,
+        41 /* terrane-site: src/main.trn:102:24-102:74 */,
     );
     if (&marked).is_some() {
         println!(
@@ -1069,7 +1077,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        40 /* terrane-site: src/main.trn:105:33-105:84 */,
+        42 /* terrane-site: src/main.trn:105:33-105:84 */,
     );
     if (&anonymous_reset).is_some() {
         println!(
@@ -1109,7 +1117,7 @@ fn main() {
                             Ok::<_, crate::TerraneForeignError>(())
                         }
                     }(),
-                    41 /* terrane-site: src/main.trn:109:9-109:35 */,
+                    43 /* terrane-site: src/main.trn:109:9-109:35 */,
                 )
             };
             return true;
@@ -1155,7 +1163,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        42 /* terrane-site: src/main.trn:111:34-111:86 */,
+        44 /* terrane-site: src/main.trn:111:34-111:86 */,
     );
     if (&anonymous_result).is_some() {
         println!(
@@ -1202,7 +1210,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        43 /* terrane-site: src/main.trn:114:36-114:82 */,
+        45 /* terrane-site: src/main.trn:114:36-114:82 */,
     );
     if (&anonymous_observed).is_some() {
         println!(
@@ -1233,7 +1241,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        44 /* terrane-site: src/main.trn:117:33-117:71 */,
+        46 /* terrane-site: src/main.trn:117:33-117:71 */,
     );
     cleared = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -1274,7 +1282,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        45 /* terrane-site: src/main.trn:118:25-118:76 */,
+        47 /* terrane-site: src/main.trn:118:25-118:76 */,
     );
     if (&cleared).is_some() {
         println!(
@@ -1321,7 +1329,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        46 /* terrane-site: src/main.trn:121:23-121:69 */,
+        48 /* terrane-site: src/main.trn:121:23-121:69 */,
     );
     anonymous_read = {
         std::sync::Arc::new(move |header: &HeaderValue| -> bool {
@@ -1348,7 +1356,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                47 /* terrane-site: src/main.trn:123:16-123:36 */,
+                49 /* terrane-site: src/main.trn:123:16-123:36 */,
             );
         })
     };
@@ -1392,7 +1400,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        48 /* terrane-site: src/main.trn:124:39-124:85 */,
+        50 /* terrane-site: src/main.trn:124:39-124:85 */,
     );
     if (&anonymous_read_result).is_some() {
         println!(
@@ -1440,7 +1448,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        49 /* terrane-site: src/main.trn:127:30-127:80 */,
+        51 /* terrane-site: src/main.trn:127:30-127:80 */,
     );
     if (&mutable_read).is_some() {
         println!(
@@ -1488,7 +1496,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(())
                     }
                 }(),
-                50 /* terrane-site: src/main.trn:133:9-133:38 */,
+                52 /* terrane-site: src/main.trn:133:9-133:38 */,
             )
         };
         println!(
@@ -1500,7 +1508,7 @@ fn main() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "http",
             "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate ::TerraneForeignError
-            > (value) } } (), 51 /* terrane-site: src/main.trn:134:17-134:39 */))
+            > (value) } } (), 53 /* terrane-site: src/main.trn:134:17-134:39 */))
         );
     }
     __terrane_raised(
@@ -1542,7 +1550,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(())
             }
         }(),
-        52 /* terrane-site: src/main.trn:135:5-135:55 */,
+        54 /* terrane-site: src/main.trn:135:5-135:55 */,
     );
     empty = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -1585,7 +1593,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        53 /* terrane-site: src/main.trn:136:23-136:88 */,
+        55 /* terrane-site: src/main.trn:136:23-136:88 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&(&empty).is_none()));
     __trn_66696e616c = __terrane_raised(
@@ -1627,7 +1635,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        54 /* terrane-site: src/main.trn:138:23-138:69 */,
+        56 /* terrane-site: src/main.trn:138:23-138:69 */,
     );
     if (&__trn_66696e616c).is_some() {
         println!(
@@ -1637,7 +1645,7 @@ fn main() {
     }
     direct = __terrane_raised(
         terrane_static_trn_48656164657256616c7565_from_str("direct"),
-        55 /* terrane-site: src/main.trn:142:14-142:45 */,
+        57 /* terrane-site: src/main.trn:142:14-142:45 */,
     );
     anonymous_update(&mut direct);
     println!(
@@ -1647,7 +1655,7 @@ fn main() {
         ::TerraneForeignError > { Ok((&direct).is_sensitive()) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload, "http",
         "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate ::TerraneForeignError >
-        (value) } } (), 56 /* terrane-site: src/main.trn:144:13-144:33 */))
+        (value) } } (), 58 /* terrane-site: src/main.trn:144:13-144:33 */))
     );
     println!("{}", terrane_scalar_support::scalar_text(&anonymous_read(&direct)));
     println!(
@@ -1658,7 +1666,7 @@ fn main() {
     aliased_update = anonymous_update.clone();
     aliased = __terrane_raised(
         terrane_static_trn_48656164657256616c7565_from_str("aliased"),
-        57 /* terrane-site: src/main.trn:148:15-148:47 */,
+        59 /* terrane-site: src/main.trn:148:15-148:47 */,
     );
     aliased_update(&mut aliased);
     println!(
@@ -1668,12 +1676,12 @@ fn main() {
         ::TerraneForeignError > { Ok((&aliased).is_sensitive()) })) { Ok(result) =>
         result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "http", "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 58 /* terrane-site: src/main.trn:150:13-150:34 */))
+        ::TerraneForeignError > (value) } } (), 60 /* terrane-site: src/main.trn:150:13-150:34 */))
     );
     named_update = std::sync::Arc::new(mark_sensitive);
     named_target = __terrane_raised(
         terrane_static_trn_48656164657256616c7565_from_str("named"),
-        59 /* terrane-site: src/main.trn:152:20-152:50 */,
+        61 /* terrane-site: src/main.trn:152:20-152:50 */,
     );
     named_update(&mut named_target);
     println!(
@@ -1683,7 +1691,7 @@ fn main() {
         ::TerraneForeignError > { Ok((&named_target).is_sensitive()) })) { Ok(result) =>
         result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "http", "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 60 /* terrane-site: src/main.trn:154:13-154:39 */))
+        ::TerraneForeignError > (value) } } (), 62 /* terrane-site: src/main.trn:154:13-154:39 */))
     );
     observers = terrane_collection_support::List::<
         std::sync::Arc<dyn Fn(&HeaderValue) -> bool + Send + Sync>,
@@ -1708,13 +1716,13 @@ fn main() {
             terrane_collection_support::index_from_int(
                 &terrane_int_support::Int::from(0_i128),
             ),
-            61 /* terrane-site: src/main.trn:159:5-159:37 */,
+            63 /* terrane-site: src/main.trn:159:5-159:37 */,
         );
         let __terrane_collection_argument_1 = std::sync::Arc::new(read_sensitive);
         __terrane_raised(
             observers
                 .set(__terrane_collection_argument_0, __terrane_collection_argument_1),
-            61 /* terrane-site: src/main.trn:159:5-159:37 */,
+            63 /* terrane-site: src/main.trn:159:5-159:37 */,
         );
     };
     {
@@ -1722,12 +1730,12 @@ fn main() {
             terrane_collection_support::index_from_int(
                 &terrane_int_support::Int::from(0_i128),
             ),
-            62 /* terrane-site: src/main.trn:160:5-160:34 */,
+            64 /* terrane-site: src/main.trn:160:5-160:34 */,
         );
         let __terrane_value = std::sync::Arc::new(read_sensitive);
         let _ = __terrane_raised(
             observers.set(__terrane_index, __terrane_value),
-            62 /* terrane-site: src/main.trn:160:5-160:34 */,
+            64 /* terrane-site: src/main.trn:160:5-160:34 */,
         );
     }
     let __terrane_iterable_1 = observers;
@@ -1743,12 +1751,12 @@ fn main() {
     }
     root = __terrane_raised(
         root_only(),
-        63 /* terrane-site: src/main.trn:163:12-163:22 */,
+        65 /* terrane-site: src/main.trn:163:12-163:22 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&root_value(&mut root)));
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(clone_count(),
-        64 /* terrane-site: src/main.trn:165:13-165:25 */))
+        66 /* terrane-site: src/main.trn:165:13-165:25 */))
     );
     source_root = TerraneNsAppRootAliasIdentity2F61707000726F6F742D616C696173::terrane_construct();
     println!("{}", terrane_scalar_support::scalar_text(&source_root.value));
@@ -1764,13 +1772,13 @@ fn main() {
     default_request = {
         let __terrane_conversion_input_0 = __terrane_raised(
             terrane_static_trn_426f6479_empty(),
-            65 /* terrane-site: src/main.trn:174:49-174:65 */,
+            67 /* terrane-site: src/main.trn:174:49-174:65 */,
         );
         __terrane_raised(
             terrane_static_trn_54657272616e654e73446570734178756d436f726545787472616374526571756573744964656e746974793246363436353730373332463631373837353644324436333646373236353246363537383734373236313633373430303532363537313735363537333734_new::<
                 axum_core::body::Body,
             >(__terrane_conversion_input_0),
-            66 /* terrane-site: src/main.trn:174:23-174:66 */,
+            68 /* terrane-site: src/main.trn:174:23-174:66 */,
         )
     };
     println!(
@@ -1780,19 +1788,19 @@ fn main() {
     default_response = {
         let __terrane_conversion_input_0 = __terrane_raised(
             terrane_static_trn_426f6479_empty(),
-            67 /* terrane-site: src/main.trn:176:51-176:67 */,
+            69 /* terrane-site: src/main.trn:176:51-176:67 */,
         );
         __terrane_raised(
             terrane_static_trn_54657272616e654e73446570734178756d436f7265526573706f6e7365526573706f6e73654964656e74697479324636343635373037333246363137383735364432443633364637323635324637323635373337303646364537333635303035323635373337303646364537333635_new::<
                 axum_core::body::Body,
             >(__terrane_conversion_input_0),
-            68 /* terrane-site: src/main.trn:176:24-176:68 */,
+            70 /* terrane-site: src/main.trn:176:24-176:68 */,
         )
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced(default_http_status(&mut
-        default_response), 69 /* terrane-site: src/main.trn:177:13-177:50 */))
+        default_response), 71 /* terrane-site: src/main.trn:177:13-177:50 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&default_http_peer(&default_request)

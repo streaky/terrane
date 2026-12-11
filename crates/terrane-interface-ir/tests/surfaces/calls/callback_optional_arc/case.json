@@ -3,9 +3,5 @@
     "run/optional-callback-carriers"
   ],
   "contract": "invoke_optional_direct either receives no callback or moves an Arc<dyn Fn(&Event) -> bool + Send + Sync> handle and invokes through a shared loan of the event.",
-  "model": "unrepresented",
-  "gap": "Option is representable, but its shared erased Fn payload and scoped event argument are not.",
-  "omissions": {
-    "invoke_optional_direct": "Rust optional `Arc<dyn Fn + Send + Sync>` callback carrier with borrowed invocation inputs"
-  }
+  "model": "represented"
 }

@@ -1,0 +1,7 @@
+namespace surface
+
+public enum Mode comparable
+    First
+    Last
+
+public function mode Mode|none; present bool

@@ -599,43 +599,52 @@ fn shared_snapshot_serves_navigation_formatting_and_utf8_positions() {
     assert!(child.wait().unwrap().success());
 }
 
-fn assert_generated_native_bridge(stdin: &mut ChildStdin, stdout: &mut BufReader<ChildStdout>) {
-    use std::{fs, path::Path};
+struct NativeFixture(std::path::PathBuf);
 
-    struct FixtureCopy(std::path::PathBuf);
-    impl Drop for FixtureCopy {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+impl Drop for NativeFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+fn stage_native_fixture(source: &str, files: &[&str]) -> NativeFixture {
+    use std::{fs, path::Path};
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
     fs::create_dir_all(root).unwrap();
     let pid = std::process::id();
     let fixture = (0..)
         .find_map(|attempt| {
-            let path = root.join(format!("terrane-lsp-native-bridge-{pid}-{attempt}"));
+            let path = root.join(format!("terrane-lsp-native-{pid}-{attempt}"));
             match fs::create_dir(&path) {
-                Ok(()) => Some(FixtureCopy(path)),
+                Ok(()) => Some(NativeFixture(path)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
-                Err(error) => panic!(
-                    "cannot stage native bridge fixture at {}: {error}",
-                    path.display()
-                ),
+                Err(error) => panic!("cannot stage native fixture at {}: {error}", path.display()),
             }
         })
         .unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/conformance/reject/native-guarded-iterator-escape");
-    for relative in [
-        "package.toml",
-        ".cargo/config.toml",
-        "fixture-registry/terrane-query-witness-0.1.0/Cargo.toml",
-        "fixture-registry/terrane-query-witness-0.1.0/src/lib.rs",
-    ] {
+        .join("../../tests/conformance")
+        .join(source);
+    for relative in ["package.toml", ".cargo/config.toml"]
+        .into_iter()
+        .chain(files.iter().copied())
+    {
         let destination = fixture.0.join(relative);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(source.join(relative), destination).unwrap();
     }
+    fixture
+}
+
+fn assert_generated_native_bridge(stdin: &mut ChildStdin, stdout: &mut BufReader<ChildStdout>) {
+    use std::{fs, path::Path};
+    let fixture = stage_native_fixture(
+        "reject/native-guarded-iterator-escape",
+        &[
+            "fixture-registry/terrane-query-witness-0.1.0/Cargo.toml",
+            "fixture-registry/terrane-query-witness-0.1.0/src/lib.rs",
+        ],
+    );
     let text = "namespace app\nfrom /deps/terrane-query-witness import TypedRecord, MetadataText, FromText\n\nfunction own-text string; value ref MetadataText\n    return value.contents;\n\nfunction main;\n    record = shared ref (TypedRecord::new; 'label')\n    key = 'label'\n    text string|none = (record.find; key).map; own-text\n    print; text != none\n    converted = convert-text; key\n    print; (converted.text;)\n\nfunction convert-text FromText; text ref string\n    return FromText::from; text\n";
     let path = fixture.0.join("src/main.trn");
     fs::create_dir(path.parent().unwrap()).unwrap();
@@ -975,10 +984,16 @@ function main;
 )]
 #[test]
 fn projected_constructor_selection_serves_semantic_hover() {
-    let source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/conformance/run/projected-constructor-selected-native/src/main.trn")
-        .canonicalize()
-        .unwrap();
+    let fixture = stage_native_fixture(
+        "run/projected-constructor-selected-native",
+        &[
+            "terrane-dependencies.lock",
+            "src/main.trn",
+            "fixture-registry/terrane-constructor-selected-witness-0.1.1/Cargo.toml",
+            "fixture-registry/terrane-constructor-selected-witness-0.1.1/src/lib.rs",
+        ],
+    );
+    let source_path = fixture.0.join("src/main.trn");
     let uri = format!("file://{}", source_path.display());
     let text = std::fs::read_to_string(&source_path)
         .unwrap()
@@ -1111,6 +1126,7 @@ fn projected_constructor_selection_serves_semantic_hover() {
         "{hints}"
     );
     assert_projected_documentation_protocol(&mut stdin, &mut stdout, &uri, &text);
+    assert_incomplete_native_interface(&mut stdin, &mut stdout, &uri, &text);
     send(
         &mut stdin,
         &json!({"jsonrpc":"2.0","id":5,"method":"shutdown","params":null}),
@@ -1122,6 +1138,66 @@ fn projected_constructor_selection_serves_semantic_hover() {
     );
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+fn assert_incomplete_native_interface(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    uri: &str,
+    text: &str,
+) {
+    // An unresolved argument prevents caller checking, but does not erase the
+    // declaration imported under Packet, or make its Rust ABI an editor input.
+    let text = text.replace(
+        "envelope Packet = instance Packet; payload = address",
+        "envelope Packet = instance Packet; payload = unfinished",
+    );
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","method":"textDocument/didChange",
+            "params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text}]}
+        }),
+    );
+    let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
+    assert_ne!(
+        diagnostics["params"]["diagnostics"],
+        json!([]),
+        "{diagnostics}"
+    );
+    let (line, call) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("payload = unfinished"))
+        .unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":25,"method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":call.find("unfinished").unwrap()+1}}
+        }),
+    );
+    let signature = receive_response(stdout, 25);
+    assert_eq!(signature["result"]["activeParameter"], 0, "{signature}");
+    assert_eq!(
+        signature["result"]["signatures"][0]["parameters"],
+        json!([{"label":"payload inferred"}]),
+        "{signature}"
+    );
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":26,"method":"textDocument/hover",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":call.find("instance Packet").unwrap()+"instance ".len()+1}}
+        }),
+    );
+    let hover = receive_response(stdout, 26);
+    assert!(
+        hover["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("witness::Envelope")),
+        "{hover}"
+    );
 }
 
 #[expect(

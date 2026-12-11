@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{
-    Attribute, Crate, Enum, Id, Impl, Item, ItemEnum, Module, Struct, StructKind, Type as RustType,
-    Use, Visibility,
+    Attribute, Crate, Id, Impl, Item, ItemEnum, Module, Struct, StructKind, Type as RustType, Use,
+    Visibility,
 };
 use terrane_ir_interop::{
     binders,
@@ -12,9 +12,8 @@ use terrane_ir_interop::{
         ExpressionMacro, NativeFrom, alias_parameters, expands_descendants, external_target,
         is_documented_public, is_module, prefers_public_path,
     },
-    standard::{StandardOwner, network_owner},
+    standard::network_owner,
     traits::{InterfaceMethod, Member},
-    variants::{self, Layout, Scalar},
     views::{
         BorrowedIteratorItem, borrowed_iterator_items, implements_unconditionally_copy,
         lifetime_parameters,
@@ -24,12 +23,14 @@ use terrane_ir_interop::{
 use crate::rust_types::{Converter, DEPENDENCY_ERROR, ExternalImports, native_type_label};
 use crate::terrane::{declaration_name, function_name, identifier, namespace_path, type_name};
 use crate::{
-    Declaration, Function, Gap, Generic, Kind, Method, Owner, Projection, RustdocDependency, Type,
+    Declaration, Function, Gap, Generic, Kind, MacroSignature, Method, NativeMacroBinding, Owner,
+    Projection, RustdocDependency, Type, native::ResolvedBuildId,
 };
 
 mod descriptor_fields;
 pub(crate) mod documents;
 use documents::{Documents, ItemKey};
+mod enumeration;
 mod rust_traits;
 use rust_traits::project_trait;
 pub(crate) mod protocols;
@@ -86,6 +87,7 @@ pub fn project_rustdoc_with_dependencies(
     protocols::project_deref_receivers(doc, &names, &mut projection.interface);
     // Do not count signatures that will not be published against an owner's budget.
     remove_unavailable_dependencies(&mut projection, &documents);
+    enumeration::publish_payload_records(&mut projection);
     let gaps_before_depth = projection.gaps.len();
     crate::yaml_model::remove_over_depth_declarations(&mut projection);
     if projection.gaps.len() != gaps_before_depth {
@@ -108,6 +110,54 @@ pub fn project_rustdoc_with_dependencies(
         projection.gaps.sort_unstable_by(compare_gaps);
     }
     Ok(projection)
+}
+
+/// Project macro bindings separately for the exact native build. The native
+/// root is the resolved Rust path under which the caller can use this crate.
+///
+/// # Errors
+/// Rejects invalid Rustdoc metadata, namespace, or an empty native root.
+pub fn project_rustdoc_macro_bindings(
+    doc: &Crate,
+    namespace: &str,
+    dependencies: &[RustdocDependency],
+    native_root: &str,
+    build: &ResolvedBuildId,
+) -> Result<BTreeMap<String, NativeMacroBinding>, String> {
+    if !namespace_path(namespace) || native_root.is_empty() {
+        return Err(format!(
+            "invalid macro binding roots: {namespace:?}, {native_root:?}"
+        ));
+    }
+    let documents = Documents::new(doc, dependencies)?;
+    let mut gaps = Vec::new();
+    let mut surface = Surface::new(&documents, &mut gaps);
+    surface.walk(0, documents.root(0), namespace, true, &mut BTreeSet::new());
+    Ok(surface
+        .items
+        .into_iter()
+        .filter_map(|(path, export)| {
+            expression_macro_export(documents.document(export.slot), export.item)?;
+            let (public_namespace, name) = path[1..].rsplit_once('/')?;
+            // The walk followed the resolved public native module/use edges.
+            // Keep that export spelling, not the item's canonical defining path.
+            let parent = public_namespace
+                .strip_suffix("/macros")?
+                .strip_prefix(namespace)?;
+            let mut target = native_root.to_owned();
+            for segment in parent
+                .split('/')
+                .filter(|segment| !segment.is_empty())
+                .chain([name])
+            {
+                target.push_str("::");
+                target.push_str(segment);
+            }
+            let binding =
+                NativeMacroBinding::expression(public_namespace, name, build.clone(), target);
+            Some((path, binding))
+        })
+        .collect())
 }
 
 type PathIdentities = Vec<(String, ItemKey)>;
@@ -231,7 +281,12 @@ fn project_export(
         ItemEnum::Function(_) => {
             project_function(converter, export.item, false).map(Kind::Function)
         }
-        ItemEnum::Struct(_) | ItemEnum::Trait(_) if canonical[&export.key()] != *path => {
+        _ if expression_macro_export(doc, export.item).is_some() => {
+            Ok(Kind::Macro(MacroSignature::expression()))
+        }
+        ItemEnum::Struct(_) | ItemEnum::Trait(_) | ItemEnum::Enum(_)
+            if canonical[&export.key()] != *path =>
+        {
             Err(format!(
                 "public type re-export alias of {} has no interface representation",
                 canonical[&export.key()]
@@ -251,8 +306,8 @@ fn project_export(
             project_trait(doc, converter, export.item.id, trait_, path, gaps).map(Kind::Interface)
         }
         ItemEnum::Enum(enumeration) => {
-            report_enum_gaps(doc, export.item, enumeration, path, gaps);
-            return None;
+            enumeration::project(doc, converter, export.item, enumeration, path, gaps)
+                .map(Kind::Enum)
         }
         ItemEnum::TypeAlias(alias) => Err(alias_parameters(alias)
             .flatten()
@@ -289,7 +344,10 @@ fn canonical_names(
     let mut canonical = BTreeMap::<ItemKey, (bool, &str)>::new();
     for (path, export) in exports {
         if in_slot.is_some_and(|slot| slot != export.slot)
-            || !matches!(&export.item.inner, ItemEnum::Struct(_) | ItemEnum::Trait(_))
+            || !matches!(
+                &export.item.inner,
+                ItemEnum::Struct(_) | ItemEnum::Trait(_) | ItemEnum::Enum(_)
+            )
         {
             continue;
         }
@@ -334,129 +392,6 @@ fn names_in_document(
         }
     }
     names
-}
-
-// The interface schema has no enum declaration or enum operations. Keep the
-// native evidence in the report rather than turning variants into class methods.
-fn report_enum_gaps(doc: &Crate, item: &Item, enumeration: &Enum, path: &str, gaps: &mut Vec<Gap>) {
-    let openness = if variants::exhaustive(enumeration, &item.attrs, &doc.index) {
-        "closed"
-    } else {
-        "open"
-    };
-    let generics = if enumeration.generics.params.is_empty() {
-        ""
-    } else {
-        " with owner generics"
-    };
-    let mut reason = format!("interface model cannot represent a {openness} Rust enum{generics}");
-    if variants::is_comparable(enumeration, &doc.index, &doc.paths) {
-        reason.push_str("; native value equality via PartialEq is not represented");
-    }
-    if variants::is_copyable(enumeration, &doc.index, &doc.paths) {
-        reason.push_str("; native Copy capability is not represented");
-    } else if terrane_ir_interop::traits::declared_impls_of(
-        &enumeration.impls,
-        &doc.index,
-        &doc.paths,
-        "core::clone::Clone",
-    )
-    .next()
-    .is_some()
-    {
-        reason.push_str("; documented native Clone capability is not represented");
-    }
-    gap(gaps, path, reason);
-    for (_, name, layout) in variants::documented_variants(enumeration, &doc.index) {
-        let reason = match layout {
-            Layout::Unit => "interface model cannot represent a unit variant".to_owned(),
-            Layout::Single(field) => match variants::single_field(field, &doc.index) {
-                Ok(ty) => single_payload_gap(doc, ty),
-                Err(error) => error.reason().to_owned(),
-            },
-            layout @ Layout::Positional(fields) => layout
-                .fields()
-                .find_map(|slot| slot.resolve(&doc.index).err())
-                .map_or_else(
-                    || format!("interface model cannot represent a positional payload with {} ordered fields", fields.len()),
-                    |error| error.reason().to_owned(),
-                ),
-            Layout::Named { stripped: true, .. } => "payload enum variant has stripped named fields".to_owned(),
-            layout @ Layout::Named { .. } => named_payload_gap(doc, layout),
-        };
-        gap(gaps, &format!("{path}::{name}"), reason);
-    }
-}
-
-fn single_payload_gap(doc: &Crate, ty: &RustType) -> String {
-    use std::fmt::Write as _;
-
-    if let Some(scalar) = variants::owned_scalar(ty, &doc.paths) {
-        let scalar = match scalar {
-            Scalar::String => "string",
-            Scalar::Bytes => "bytes",
-        };
-        return format!(
-            "interface model cannot represent a single positional {scalar} payload and its consuming extraction"
-        );
-    }
-    if let RustType::Generic(name) = ty {
-        return format!(
-            "interface model cannot bind a single positional variant field to the owner generic `{name}`"
-        );
-    }
-    if is_native_option(doc, ty) {
-        return "interface model cannot represent an optional single positional payload".to_owned();
-    }
-    if matches!(ty, RustType::Tuple(fields) if fields.is_empty()) {
-        return "interface model cannot represent a single positional payload of native unit type"
-            .to_owned();
-    }
-    let mut reason =
-        "interface model cannot represent a single positional payload and its consuming extraction"
-            .to_owned();
-    // Trait declarations are evidence of a possible native conversion, not
-    // proof that the complete compiler projection of this enum succeeds.
-    let conversions = variants::boundary_conversions(ty, &doc.index, &doc.paths);
-    if let Some(scalar) = conversions.constructor() {
-        write!(reason, "; native constructor conversion from {scalar:?}")
-            .expect("writing cannot fail");
-    }
-    if let Some((scalar, edge)) = conversions.extraction() {
-        write!(
-            reason,
-            "; native extraction conversion to {scalar:?} via {edge:?}"
-        )
-        .expect("writing cannot fail");
-    }
-    reason
-}
-
-fn named_payload_gap(doc: &Crate, layout: Layout<'_>) -> String {
-    use std::fmt::Write as _;
-    let mut reason = "interface model cannot represent a named payload".to_owned();
-    for slot in layout.fields() {
-        let field = match slot.resolve(&doc.index) {
-            Ok(item) => item,
-            Err(error) => return error.reason().to_owned(),
-        };
-        let name = field.name.expect("named field has a name");
-        write!(reason, " with field `{name}`").expect("writing cannot fail");
-        match field.ty {
-            RustType::Generic(name) => {
-                write!(reason, " bound to owner generic `{name}`").expect("writing cannot fail");
-            }
-            ty if is_native_option(doc, ty) => reason.push_str(" of native Option type"),
-            _ => {}
-        }
-    }
-    reason
-}
-
-fn is_native_option(doc: &Crate, ty: &RustType) -> bool {
-    matches!(ty, RustType::ResolvedPath(path) if doc.paths.get(&path.id).is_some_and(|summary| {
-        StandardOwner::from_path(summary.path.iter().map(String::as_str)) == Some(StandardOwner::Option)
-    }))
 }
 
 #[derive(Clone, Copy)]
@@ -521,17 +456,16 @@ impl<'a> Surface<'a, '_> {
             }
             let mut module = None;
             let mut declaration = None;
+            let mut expression_macro = None;
+            let mut macro_collision = false;
             let mut module_collision = false;
             let mut declaration_collision = false;
             let mut type_declaration = false;
             for mut export in exports.into_values() {
                 export.direct &= direct;
-                if let Some(macro_) = ExpressionMacro::declaration(export.item) {
-                    gap(
-                        self.gaps,
-                        &format!("/{}/{name}", macro_.namespace(namespace)),
-                        macro_.interface_gap(),
-                    );
+                let document = self.documents.document(export.slot);
+                if let Some(macro_) = expression_macro_export(document, export.item) {
+                    macro_collision |= expression_macro.replace((macro_, export)).is_some();
                 } else if is_module(export.item) {
                     module_collision |= module.replace(export).is_some();
                 } else {
@@ -539,6 +473,20 @@ impl<'a> Surface<'a, '_> {
                         rust_namespace(self.documents.document(export.slot), export.item) & 0b001
                             != 0;
                     declaration_collision |= declaration.replace(export).is_some();
+                }
+            }
+            if let Some((macro_, export)) = expression_macro {
+                let macro_namespace = macro_.namespace(namespace);
+                let macro_path = format!("/{macro_namespace}/{name}");
+                if macro_collision || self.items.contains_key(&macro_path) {
+                    gap(
+                        self.gaps,
+                        &macro_path,
+                        "multiple Rust exports collide at this Terrane name",
+                    );
+                } else {
+                    self.modules.insert(macro_namespace);
+                    self.items.insert(macro_path, export);
                 }
             }
             // A module and a value use different Terrane maps. Native type-slot
@@ -563,7 +511,9 @@ impl<'a> Surface<'a, '_> {
             {
                 let accepted = match export.item.inner {
                     ItemEnum::Function(_) => function_name(&name),
-                    ItemEnum::Struct(_) | ItemEnum::Trait(_) => declaration_name(&name),
+                    ItemEnum::Struct(_) | ItemEnum::Trait(_) | ItemEnum::Enum(_) => {
+                        declaration_name(&name)
+                    }
                     _ => true,
                 };
                 if accepted {
@@ -634,21 +584,21 @@ impl<'a> Surface<'a, '_> {
                             docs: child.docs.as_deref(),
                         },
                     ),
+                    Err(_) if ExpressionMacro::reexport(doc, import).is_some() => add_export(
+                        &mut direct,
+                        &import.name,
+                        Export {
+                            slot,
+                            item: child,
+                            direct: false,
+                            docs: None,
+                        },
+                    ),
                     result => {
-                        if result.is_err()
-                            && let Some(macro_) = ExpressionMacro::reexport(doc, import)
-                        {
-                            gap(
-                                self.gaps,
-                                &format!("/{}/{}", macro_.namespace(namespace), import.name),
-                                macro_.interface_gap(),
-                            );
-                        } else {
-                            let reason = result.err().unwrap_or_else(|| {
-                                "re-export target is not documented as public".into()
-                            });
-                            gap(self.gaps, &format!("/{namespace}/{}", import.name), reason);
-                        }
+                        let reason = result.err().unwrap_or_else(|| {
+                            "re-export target is not documented as public".into()
+                        });
+                        gap(self.gaps, &format!("/{namespace}/{}", import.name), reason);
                     }
                 }
             } else if let Some(name) = child.name.as_deref() {
@@ -809,6 +759,13 @@ fn add_export<'a>(exports: &mut Exports<'a>, name: &str, export: Export<'a>) {
     }
 }
 
+fn expression_macro_export(doc: &Crate, item: &Item) -> Option<ExpressionMacro> {
+    match &item.inner {
+        ItemEnum::Use(import) => ExpressionMacro::reexport(doc, import),
+        _ => ExpressionMacro::declaration(item),
+    }
+}
+
 fn rust_namespace(doc: &Crate, item: &Item) -> u8 {
     // An accessible tuple/unit struct constructor also occupies the value namespace.
     match &item.inner {
@@ -830,6 +787,7 @@ fn rust_namespace(doc: &Crate, item: &Item) -> u8 {
         }
         ItemEnum::Function(_) | ItemEnum::Constant { .. } | ItemEnum::Static(_) => 0b010,
         ItemEnum::Macro(_) | ItemEnum::ProcMacro(_) => 0b100,
+        ItemEnum::Use(import) if ExpressionMacro::reexport(doc, import).is_some() => 0b100,
         _ => 0b001,
     }
 }
@@ -909,6 +867,58 @@ fn unrepresentable_native_view(doc: &Crate, id: Id, structure: &Struct) -> Optio
     .then_some("lifetime-bearing Copy view has no interface representation")
 }
 
+fn project_struct_storage(
+    doc: &Crate,
+    converter: &Converter<'_>,
+    id: Id,
+    structure: &Struct,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) -> Result<Owner, String> {
+    let fields = descriptor_fields::project(doc, converter, id, structure);
+    let materialized = matches!(&fields, Ok((fields, _)) if !fields.is_empty())
+        && terrane_ir_interop::fields::record_has_lifetime(structure);
+    let generics = if materialized {
+        converter.descriptor_generics(&structure.generics)
+    } else {
+        converter.generics(&structure.generics)
+    };
+    let generics = match generics {
+        Ok(generics) => generics,
+        Err(reason) => {
+            let field_reason = fields.as_ref().err().unwrap_or(&reason);
+            descriptor_fields::report(doc, converter, structure, path, field_reason, gaps);
+            report_omitted_owner_constants(doc, structure, path, gaps);
+            return Err(
+                unrepresentable_native_view(doc, id, structure).map_or(reason, str::to_owned)
+            );
+        }
+    };
+    let (fields, nested_loan) = match fields {
+        Ok(projected) => projected,
+        Err(reason) => {
+            descriptor_fields::report(doc, converter, structure, path, &reason, gaps);
+            (Vec::new(), false)
+        }
+    };
+    let constructor = if nested_loan && !generics.is_empty() {
+        gap(
+            gaps,
+            &member_path(path, "construct"),
+            "nested borrowed parameter cannot cross a projected constructor boundary",
+        );
+        None
+    } else {
+        descriptor_fields::constructor(&fields, !generics.is_empty())
+    };
+    Ok(Owner {
+        generics,
+        fields,
+        constructor,
+        ..Owner::default()
+    })
+}
+
 fn project_struct<'a>(
     doc: &'a Crate,
     converter: &Converter<'a>,
@@ -919,20 +929,7 @@ fn project_struct<'a>(
     gaps: &mut Vec<Gap>,
 ) -> Result<Owner, String> {
     let converter = converter.with_owner(id);
-    descriptor_fields::report(doc, &converter, structure, path, gaps);
-    let generics = match converter.generics(&structure.generics) {
-        Ok(generics) => generics,
-        Err(reason) => {
-            report_omitted_owner_constants(doc, structure, path, gaps);
-            return Err(
-                unrepresentable_native_view(doc, id, structure).map_or(reason, str::to_owned)
-            );
-        }
-    };
-    let mut owner = Owner {
-        generics,
-        ..Owner::default()
-    };
+    let mut owner = project_struct_storage(doc, &converter, id, structure, path, gaps)?;
     let mut methods = BTreeMap::new();
     let mut origins = Vec::new();
     let mut conversions = Vec::new();
@@ -1307,7 +1304,21 @@ fn visit_type_mut(ty: &mut Type, visit: &mut impl FnMut(&mut String)) {
         | Type::List(base) => {
             visit_type_mut(base, visit);
         }
+        Type::Callable(callable) => callable
+            .parameters
+            .iter_mut()
+            .chain(callable.result.as_mut())
+            .chain(callable.throws.as_mut())
+            .for_each(|ty| visit_type_mut(ty, visit)),
     }
+}
+
+fn callable_types(callable: &crate::CallableType) -> impl Iterator<Item = &Type> {
+    callable
+        .parameters
+        .iter()
+        .chain(callable.result.as_ref())
+        .chain(callable.throws.as_ref())
 }
 
 fn function_types(function: &Function) -> impl Iterator<Item = &Type> {
@@ -1366,6 +1377,8 @@ fn check_type(
         Type::Ref(inner) | Type::MutRef(inner) | Type::Optional(inner) | Type::List(inner) => {
             check_type(inner, declaration_exists, associated)
         }
+        Type::Callable(callable) => callable_types(callable)
+            .try_for_each(|ty| check_type(ty, declaration_exists, associated)),
         Type::Named(_) => Ok(()),
     }
 }
@@ -1380,7 +1393,9 @@ fn remove_unavailable_dependencies(projection: &mut Projection, documents: &Docu
                 module
                     .declarations
                     .iter()
-                    .filter(|(_, declaration)| !matches!(&declaration.kind, Kind::Function(_)))
+                    .filter(|(_, declaration)| {
+                        !matches!(&declaration.kind, Kind::Function(_) | Kind::Macro(_))
+                    })
                     .map(move |(name, _)| format!("/{namespace}/{name}"))
             })
             .collect();
@@ -1394,6 +1409,7 @@ fn remove_unavailable_dependencies(projection: &mut Projection, documents: &Docu
                     for_each_function_type(function, |ty| check_type(ty, &exists, associated))
                 };
                 let owner = match &mut declaration.kind {
+                    Kind::Macro(_) => return true,
                     Kind::Function(function) => {
                         if let Err(reason) = check_function(function, &BTreeSet::new()) {
                             gap(
@@ -1405,40 +1421,109 @@ fn remove_unavailable_dependencies(projection: &mut Projection, documents: &Docu
                         }
                         return true;
                     }
+                    Kind::Enum(enumeration) => {
+                        let path = format!("/{namespace}/{name}");
+                        let associated = BTreeSet::new();
+                        let check = |ty| check_type(ty, &exists, &associated);
+                        if let Err(reason) = enumeration
+                            .generics
+                            .iter()
+                            .flat_map(|generic| &generic.bounds)
+                            .try_for_each(check)
+                        {
+                            gap(&mut projection.gaps, &path, reason);
+                            owner_removed = true;
+                            return false;
+                        }
+                        let count = enumeration.variants.len();
+                        enumeration.variants.retain(|variant| {
+                            if let Err(reason) = variant
+                                .shape
+                                .types()
+                                .chain(&variant.payload_record)
+                                .try_for_each(|ty| check_type(ty, &exists, &associated))
+                            {
+                                gap(
+                                    &mut projection.gaps,
+                                    &member_path(&path, &variant.name),
+                                    reason,
+                                );
+                                return false;
+                            }
+                            true
+                        });
+                        enumeration.open |= enumeration.variants.len() != count;
+                        enumeration.methods.retain(|name, method| {
+                            if let Err(reason) = check_function(&method.function, &associated) {
+                                gap(&mut projection.gaps, &member_path(&path, name), reason);
+                                return false;
+                            }
+                            true
+                        });
+                        return true;
+                    }
                     Kind::Class(owner) | Kind::Interface(owner) => owner,
                 };
-                if let Err(reason) = owner
-                    .generics
-                    .iter()
-                    .flat_map(|generic| &generic.bounds)
-                    .try_for_each(|ty| check_type(ty, &exists, &owner.associated))
-                {
-                    gap(
-                        &mut projection.gaps,
-                        &format!("/{namespace}/{name}"),
-                        reason,
-                    );
-                    owner_removed = true;
-                    return false;
-                }
-                owner.methods.retain(|method_name, method| {
-                    if let Err(reason) = check_function(&method.function, &owner.associated) {
-                        gap(
-                            &mut projection.gaps,
-                            &member_path(&format!("/{namespace}/{name}"), method_name),
-                            reason,
-                        );
-                        return false;
-                    }
-                    true
-                });
-                true
+                let retained = prune_owner_dependencies(
+                    owner,
+                    (namespace, name),
+                    &exists,
+                    &mut projection.gaps,
+                );
+                owner_removed |= !retained;
+                retained
             });
         }
         if !owner_removed {
             break;
         }
     }
+}
+
+fn prune_owner_dependencies(
+    owner: &mut Owner,
+    (namespace, name): (&str, &str),
+    exists: &impl Fn(&str) -> bool,
+    gaps: &mut Vec<Gap>,
+) -> bool {
+    if let Err(reason) = owner
+        .generics
+        .iter()
+        .flat_map(|generic| &generic.bounds)
+        .try_for_each(|ty| check_type(ty, exists, &owner.associated))
+    {
+        gap(gaps, &format!("/{namespace}/{name}"), reason);
+        return false;
+    }
+    let check = |ty: &Type| check_type(ty, exists, &owner.associated);
+    if let Err(reason) = owner
+        .fields
+        .iter()
+        .map(|field| &field.ty)
+        .try_for_each(check)
+    {
+        gap(gaps, &format!("/{namespace}/{name}"), reason);
+        owner.fields.clear();
+        owner.constructor = None;
+    } else if let Some(constructor) = &owner.constructor
+        && let Err(reason) = constructor
+            .params
+            .iter()
+            .map(|param| &param.ty)
+            .chain(&constructor.throws)
+            .try_for_each(check)
+    {
+        gap(gaps, &format!("/{namespace}/{name}::construct"), reason);
+        owner.constructor = None;
+    }
+    owner.methods.retain(|method_name, method| {
+        if let Err(reason) = for_each_function_type(&method.function, check) {
+            gap(gaps, &format!("/{namespace}/{name}::{method_name}"), reason);
+            return false;
+        }
+        true
+    });
+    true
 }
 
 fn localize_type_paths(projection: &mut Projection, imports: &ExternalImports) {
@@ -1490,6 +1575,8 @@ fn localize_type_paths(projection: &mut Projection, imports: &ExternalImports) {
         for declaration in module.declarations.values_mut() {
             match &mut declaration.kind {
                 Kind::Function(function) => localize_function(function, &[], &mut localize),
+                Kind::Macro(_) => {}
+                Kind::Enum(enumeration) => localize_enum(enumeration, &mut localize),
                 Kind::Class(owner) | Kind::Interface(owner) => {
                     let names: Vec<_> = owner
                         .generics
@@ -1504,12 +1591,56 @@ fn localize_type_paths(projection: &mut Projection, imports: &ExternalImports) {
                     {
                         localize(bound, &|name| names.iter().any(|generic| generic == name));
                     }
+                    let shadowed = |name: &str| names.iter().any(|generic| generic == name);
+                    for field in &mut owner.fields {
+                        localize(&mut field.ty, &shadowed);
+                    }
+                    if let Some(constructor) = &mut owner.constructor {
+                        for ty in constructor
+                            .params
+                            .iter_mut()
+                            .map(|param| &mut param.ty)
+                            .chain(&mut constructor.throws)
+                        {
+                            localize(ty, &shadowed);
+                        }
+                    }
                     for method in owner.methods.values_mut() {
                         localize_function(&mut method.function, &names, &mut localize);
                     }
                 }
             }
         }
+    }
+}
+
+fn localize_enum(
+    enumeration: &mut crate::Enum,
+    localize: &mut impl FnMut(&mut Type, &dyn Fn(&str) -> bool),
+) {
+    let names: Vec<_> = enumeration
+        .generics
+        .iter()
+        .map(|generic| generic.name.clone())
+        .collect();
+    let shadowed = |name: &str| names.iter().any(|generic| generic == name);
+    for bound in enumeration
+        .generics
+        .iter_mut()
+        .flat_map(|generic| &mut generic.bounds)
+    {
+        localize(bound, &shadowed);
+    }
+    for variant in &mut enumeration.variants {
+        variant
+            .shape
+            .for_each_type_mut(|ty| localize(ty, &shadowed));
+        if let Some(payload) = &mut variant.payload_record {
+            localize(payload, &shadowed);
+        }
+    }
+    for method in enumeration.methods.values_mut() {
+        localize_function(&mut method.function, &names, localize);
     }
 }
 

@@ -1,7 +1,9 @@
 use super::{
-    BTreeSet, Command, Containment, Digest, PROJECTION_SCHEMA, Path, ProjectionError,
-    RUSTDOC_TOOLCHAIN, RustDependency, Sha256, fs,
+    BTreeSet, Command, Containment, PROJECTION_SCHEMA, Path, ProjectedBoundDependency,
+    ProjectionError, RUSTDOC_TOOLCHAIN, RustDependency, fs,
 };
+use terrane_interface_ir::native::ResolvedBuildId;
+
 fn projection_lock_identity(lock: &[u8]) -> Result<Vec<u8>, ProjectionError> {
     let Ok(text) = std::str::from_utf8(lock) else {
         return Ok(lock.to_vec());
@@ -23,43 +25,88 @@ fn projection_lock_identity(lock: &[u8]) -> Result<Vec<u8>, ProjectionError> {
     Ok(parsed.to_string().into_bytes())
 }
 
-pub(super) fn cache_identity(
-    root: &Path,
+pub(super) fn native_input_identity(
     workspace: &Path,
-    dependencies: &[RustDependency],
-    demands: Option<&BTreeSet<(String, String)>>,
-    containment: Containment,
+    local_sources: &str,
 ) -> Result<(String, String), ProjectionError> {
     // The base Cargo workspace already reflects the effective native inputs.
     // A different declaration selection or route does not change that graph.
     let manifest = fs::read(workspace.join("Cargo.toml"))
         .map_err(super::io_error("read generated dependency manifest"))?;
     let lock = fs::read(workspace.join("Cargo.lock"))
-        .or_else(|_| fs::read(root.join("Cargo.lock")))
-        .unwrap_or_default();
+        .map_err(super::io_error("read resolved native lockfile"))?;
     let lock = projection_lock_identity(&lock)?;
     let rustc_verbose = stable_rustc_verbose()?;
     let target = selected_target(workspace, &rustc_verbose)?;
-    let rustdoc_format = rustdoc_types::FORMAT_VERSION.to_string();
-    let mut hash = Sha256::new();
+    let target_spec = if Path::new(&target)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    {
+        fs::read(&target).map_err(super::io_error("read native target specification"))?
+    } else {
+        Vec::new()
+    };
+    let mut hash = crate::cache_io::HashWriter::new();
     for (label, bytes) in [
         ("native-manifest", manifest.as_slice()),
         ("lock", lock.as_slice()),
-        ("inputs", format!("{dependencies:?}").as_bytes()),
+        ("local-inputs", local_sources.as_bytes()),
         ("target", target.as_bytes()),
-        ("source-demands", format!("{demands:?}").as_bytes()),
+        ("target-specification", target_spec.as_slice()),
         ("build-toolchain", crate::BUILD_TOOLCHAIN.as_bytes()),
-        ("rustdoc-toolchain", RUSTDOC_TOOLCHAIN.as_bytes()),
-        ("rustdoc-format", rustdoc_format.as_bytes()),
-        ("schema", PROJECTION_SCHEMA.as_bytes()),
-        ("containment", format!("{containment:?}").as_bytes()),
+        ("rustc-version", rustc_verbose.as_bytes()),
     ] {
-        hash.update(label.len().to_le_bytes());
-        hash.update(label.as_bytes());
-        hash.update(bytes.len().to_le_bytes());
-        hash.update(bytes);
+        hash.part(label.as_bytes());
+        hash.part(bytes);
     }
-    Ok((format!("{:x}", hash.finalize()), target))
+    Ok((hash.finish_hex(), target))
+}
+
+pub(super) fn projection_cache_identity(
+    native_inputs: &str,
+    dependencies: &[RustDependency],
+    demands: Option<&BTreeSet<(String, String)>>,
+    containment: Containment,
+) -> String {
+    let mut hash = crate::cache_io::HashWriter::new();
+    // These are interface-production inputs, not independently resolved native builds.
+    for input in [
+        native_inputs.as_bytes(),
+        format!("{dependencies:?}").as_bytes(),
+        format!("{demands:?}").as_bytes(),
+        RUSTDOC_TOOLCHAIN.as_bytes(),
+        rustdoc_types::FORMAT_VERSION.to_string().as_bytes(),
+        PROJECTION_SCHEMA.as_bytes(),
+        format!("{containment:?}").as_bytes(),
+    ] {
+        hash.part(input);
+    }
+    hash.finish_hex()
+}
+
+pub(super) fn binding_build_identity(
+    native_inputs: &str,
+    bound_dependencies: &[ProjectedBoundDependency],
+) -> ResolvedBuildId {
+    let mut hash = crate::cache_io::HashWriter::new();
+    hash.part(native_inputs.as_bytes());
+    // The base lock already covers these owners. The binding also depends on
+    // the exact direct aliases and feature additions used to make them nameable.
+    hash.part(format!("{bound_dependencies:?}").as_bytes());
+    ResolvedBuildId::new(hash.finish_hex())
+}
+
+pub(super) fn proof_graph_identity(
+    native_inputs: &str,
+    containment: Containment,
+    additional_dependencies: &[ProjectedBoundDependency],
+) -> String {
+    let mut hash = crate::cache_io::HashWriter::new();
+    hash.part(native_inputs.as_bytes());
+    hash.part(RUSTDOC_TOOLCHAIN.as_bytes());
+    hash.part(format!("{containment:?}").as_bytes());
+    hash.part(format!("{additional_dependencies:?}").as_bytes());
+    hash.finish_hex()
 }
 
 pub(super) fn selected_target(

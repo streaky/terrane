@@ -4,13 +4,23 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod descriptor;
+mod macros;
+pub mod native;
 mod rust_surface;
 mod rust_types;
 mod terrane;
 mod yaml_emit;
 mod yaml_model;
 mod yaml_parse;
-pub use rust_surface::{project_rustdoc, project_rustdoc_with_dependencies};
+pub use descriptor::{Constructor, Field, FieldAccess};
+pub use macros::{
+    BoundMacro, MacroEvaluation, MacroOperand, MacroResult, MacroSignature, NativeMacroBinding,
+    PublicMacro,
+};
+pub use rust_surface::{
+    project_rustdoc, project_rustdoc_macro_bindings, project_rustdoc_with_dependencies,
+};
 pub use terrane::{read_terrane, render_terrane};
 
 /// One defining document from the root's resolved native graph. Providing the
@@ -30,7 +40,7 @@ pub struct Interface {
 }
 
 impl Interface {
-    /// Remove optional source bodies from all functions and methods in place.
+    /// Remove optional source bodies from functions, methods, and constructors.
     ///
     /// Call this on both interfaces before comparing their contracts. Ordinary
     /// equality includes source bodies.
@@ -39,8 +49,17 @@ impl Interface {
             for declaration in namespace.declarations.values_mut() {
                 match &mut declaration.kind {
                     Kind::Function(function) => function.body = None,
+                    Kind::Macro(_) => {}
                     Kind::Class(owner) | Kind::Interface(owner) => {
+                        if let Some(constructor) = &mut owner.constructor {
+                            constructor.body = None;
+                        }
                         for method in owner.methods.values_mut() {
+                            method.function.body = None;
+                        }
+                    }
+                    Kind::Enum(enumeration) => {
+                        for method in enumeration.methods.values_mut() {
                             method.function.body = None;
                         }
                     }
@@ -69,8 +88,168 @@ pub struct Declaration {
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Function(Function),
+    Macro(MacroSignature),
     Class(Owner),
     Interface(Owner),
+    Enum(Enum),
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "openness and native capabilities are independent interface facts"
+)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Enum {
+    pub generics: Vec<Generic>,
+    /// Matching must include a fallback when the public cases are not exhaustive.
+    pub open: bool,
+    pub comparable: bool,
+    pub copyable: bool,
+    pub cloneable: bool,
+    pub displayable: bool,
+    /// Declaration order, independent of the cases' spellings.
+    pub variants: Vec<EnumVariant>,
+    pub methods: BTreeMap<String, Method>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnumVariant {
+    pub name: String,
+    pub docs: Option<String>,
+    pub shape: EnumVariantShape,
+    /// The nominal wrapper accepted and returned by the projected variant operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_record: Option<Type>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum EnumVariantShape {
+    /// A case literal, not an integer discriminant or a zero-field payload record.
+    Unit,
+    Tuple {
+        fields: Vec<Type>,
+        /// Single-field constructor input when different from the matched field.
+        construct_from: Option<Type>,
+        /// Single-field consuming extraction when different from the matched field.
+        extract_as: Option<Type>,
+    },
+    Named(Vec<Param>),
+}
+
+impl EnumVariantShape {
+    pub(crate) fn types(&self) -> impl Iterator<Item = &Type> {
+        let (positional, named, construct_from, extract_as) = match self {
+            Self::Unit => (&[][..], &[][..], None, None),
+            Self::Tuple {
+                fields,
+                construct_from,
+                extract_as,
+            } => (
+                fields.as_slice(),
+                &[][..],
+                construct_from.as_ref(),
+                extract_as.as_ref(),
+            ),
+            Self::Named(fields) => (&[][..], fields.as_slice(), None, None),
+        };
+        positional
+            .iter()
+            .chain(named.iter().map(|field| &field.ty))
+            .chain(construct_from)
+            .chain(extract_as)
+    }
+
+    pub(crate) fn for_each_type_mut(&mut self, mut visit: impl FnMut(&mut Type)) {
+        match self {
+            Self::Unit => {}
+            Self::Tuple {
+                fields,
+                construct_from,
+                extract_as,
+            } => {
+                fields
+                    .iter_mut()
+                    .chain(construct_from)
+                    .chain(extract_as)
+                    .for_each(visit);
+            }
+            Self::Named(fields) => fields.iter_mut().for_each(|field| visit(&mut field.ty)),
+        }
+    }
+}
+
+impl Enum {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let mut parameters = BTreeSet::new();
+        for generic in &self.generics {
+            if !terrane::declaration_name(&generic.name) || !parameters.insert(&generic.name) {
+                return Err(format!(
+                    "invalid or duplicate enum generic `{}`",
+                    generic.name
+                ));
+            }
+        }
+        let mut names = BTreeSet::new();
+        for variant in &self.variants {
+            if !terrane::declaration_name(&variant.name) || !names.insert(variant.name.as_str()) {
+                return Err(format!(
+                    "invalid or duplicate enum variant `{}`",
+                    variant.name
+                ));
+            }
+            if let Some(record) = &variant.payload_record {
+                let aggregate = match &variant.shape {
+                    EnumVariantShape::Unit => false,
+                    EnumVariantShape::Tuple { fields, .. } => fields.len() != 1,
+                    EnumVariantShape::Named(_) => true,
+                };
+                if !aggregate || !matches!(record, Type::Named(_) | Type::Apply(_, _)) {
+                    return Err(format!(
+                        "enum variant `{}`: only aggregate payloads may have a nominal payload record",
+                        variant.name
+                    ));
+                }
+            }
+            match &variant.shape {
+                EnumVariantShape::Tuple {
+                    fields,
+                    construct_from,
+                    extract_as,
+                } if fields.len() != 1 && (construct_from.is_some() || extract_as.is_some()) => {
+                    return Err(format!(
+                        "enum variant `{}`: boundary types require exactly one positional field",
+                        variant.name
+                    ));
+                }
+                EnumVariantShape::Named(fields) => {
+                    let mut names = BTreeSet::new();
+                    for field in fields {
+                        if !terrane::declaration_name(&field.name)
+                            || !names.insert(field.name.as_str())
+                        {
+                            return Err(format!(
+                                "enum variant `{}`: invalid or duplicate field `{}`",
+                                variant.name, field.name
+                            ));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (name, method) in &self.methods {
+            if !terrane::function_name(name)
+                || method.function.receiver == Receiver::Free
+                || (method.function.receiver == Receiver::Static && names.contains(name.as_str()))
+            {
+                return Err(format!("invalid or conflicting enum method `{name}`"));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +258,12 @@ pub struct Owner {
     pub implements: Vec<Type>,
     pub generics: Vec<Generic>,
     pub associated: BTreeSet<String>,
+    /// Exposed storage in public declaration order; never keyed by field name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<Field>,
+    /// Explicit construction, when present; not an ordinary method.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constructor: Option<Constructor>,
     pub methods: BTreeMap<String, Method>,
 }
 
@@ -139,6 +324,26 @@ pub enum Type {
     MutRef(Box<Type>),
     Optional(Box<Type>),
     List(Box<Type>),
+    Callable(Box<CallableType>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallableType {
+    pub parameters: Vec<Type>,
+    pub result: Option<Type>,
+    pub throws: Option<Type>,
+    pub mode: CallableMode,
+    pub is_async: bool,
+}
+
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CallableMode {
+    #[default]
+    Shared,
+    Mutable,
+    Once,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]

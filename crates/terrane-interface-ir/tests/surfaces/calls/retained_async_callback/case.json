@@ -3,9 +3,5 @@
     "run/rust-dependency-callbacks"
   ],
   "contract": "invoke_retained owns a transferable Fn(i64) -> Fut across suspension and retains the started invocation until its Rust Future completes or is cancelled and dropped.",
-  "model": "unrepresented",
-  "gap": "The model has no separate owned callback environment, retained invocation future, or cancellation/drop boundary.",
-  "omissions": {
-    "invoke_retained": "Fn(i64) -> Fut + Send + Sync + 'static where Fut: Future<Output = i64> + Send + 'static"
-  }
+  "model": "represented"
 }
