@@ -58,6 +58,23 @@ def active_measurement() -> list[dict]:
 
 
 class CompleteWorkspaceRunTests(unittest.TestCase):
+    def test_published_command_omits_local_paths(self) -> None:
+        root = SCRIPT.resolve().parent.parent
+        for args, expected in (
+            (["--target-dir", str(root / "target/run")], ["--target-dir", "target/run"]),
+            ([f"--target-dir={root}/target/run"], ["--target-dir=target/run"]),
+            (["--target-dir", str(root) + "-other/run"], ["--target-dir", "<external-path>"]),
+            (["--target-dir", "target/run"], ["--target-dir", "target/run"]),
+        ):
+            with self.subTest(args=args):
+                command = ["cargo", "test", *args, "--", "--test-threads=8"]
+                original = command.copy()
+                run = MEASURE.update_scoreboard(
+                    MEASURE.base_scoreboard(), active_measurement(), command, 1.0, 0
+                )["runs"][-1]
+                self.assertEqual(run["command"], ["cargo", "test", *expected, "--", "--test-threads=8"])
+                self.assertEqual(command, original)
+
     def test_only_unfiltered_complete_workspace_run_prunes_absent_tests(self) -> None:
         command = ["cargo", "test", "--workspace", "--", "--test-threads=8"]
         updated = MEASURE.update_scoreboard(

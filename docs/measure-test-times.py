@@ -271,6 +271,20 @@ def is_complete_workspace_run(
     )
 
 
+def publication_command(command: list[str]) -> list[str]:
+    root = Path(__file__).resolve().parent.parent
+    recorded = []
+    for argument in command:
+        key, sep, value = argument.partition("=") if argument.startswith("-") else ("", "", argument)
+        if not value.startswith("/"):
+            recorded.append(argument)
+            continue
+        path = Path(os.path.normpath(value))
+        spelling = str(path.relative_to(root)) if path.is_relative_to(root) else "<external-path>"
+        recorded.append(key + sep + spelling)
+    return recorded
+
+
 def update_scoreboard(
     data: dict[str, Any],
     measured: list[dict[str, Any]],
@@ -310,7 +324,7 @@ def update_scoreboard(
     tests = sorted(prior.values(), key=lambda test: test["id"])
     summary = {
         "measured_at": measured_at,
-        "command": command,
+        "command": publication_command(command),
         "environment": {
             "host": platform.node(),
             "platform": platform.platform(),

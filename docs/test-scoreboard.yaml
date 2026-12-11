@@ -226,7 +226,7 @@ runs:
   - test
   - --workspace
   - --target-dir
-  - /home/streaky/projects/terrane/target/review-round8/cargo
+  - target/review-round8/cargo
   - --
   - --test-threads=8
   environment:
