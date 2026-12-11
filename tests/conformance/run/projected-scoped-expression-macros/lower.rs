@@ -116,7 +116,8 @@ fn main() {
         )
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(inspect(&state,
-        render), 6 /* terrane-site: src/main.trn:15:13-15:35 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
+        render; __terrane_raised(inspect(&state, __terrane_conversion_input_1),
+        6 /* terrane-site: src/main.trn:15:13-15:35 */) })
     );
 }

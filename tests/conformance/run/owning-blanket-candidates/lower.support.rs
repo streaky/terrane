@@ -538,7 +538,7 @@ pub fn invoke_good(
         let callback = callback;
         move |callback_argument_0: &terrane_owning_review_witness::Event| {
             match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(&*callback_argument_0);
+                let callback_value = callback(callback_argument_0);
                 Ok(
                     terrane_int_support::coerce::<i64>(&callback_value)
                         .map_err(|error| crate::TerraneForeignError(
