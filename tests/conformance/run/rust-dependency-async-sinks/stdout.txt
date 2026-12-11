@@ -7,3 +7,4 @@ true
 truefalse
 1
 different
+truefalse42

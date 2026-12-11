@@ -1,5 +1,5 @@
 namespace app
-from /deps/terrane-sequence-witness import SequenceError, make_tcp_sequence, make_tokio_sequence, make_failing_tokio_sequence, make_pending_tokio_sequence, make_queue_sequence, make_failing_queue_sequence, make_pending_queue_sequence, TokioSequence, TcpSequence, QueueSequence
+from /deps/terrane-sequence-witness import SequenceError, make_tcp_sequence, make_tokio_sequence, make_failing_tokio_sequence, make_pending_tokio_sequence, make_queue_sequence, make_failing_queue_sequence, make_pending_queue_sequence, keyed_next, configured_close, TokioSequence, TcpSequence, QueueSequence
 
 
 async function drain-network bool; sequence TcpSequence
@@ -80,3 +80,15 @@ async function main;
   queue-scope.cancel;
   queue-outcome = await queue-scope.join; queue-child
   print; queue-outcome.cancelled
+  keyed = keyed_next;
+  found int|none = await keyed.next; 23
+  missing int|none = await keyed.next; 0
+  if found != none
+    print; found, missing == none
+  keyed.close;
+  configured = configured_close;
+  item int|none = await configured.next;
+  if item != none
+    print; item
+  mode int = configured.close; 42
+  print; mode

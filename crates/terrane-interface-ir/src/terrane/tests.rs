@@ -330,6 +330,95 @@ fn finds_bodies_after_multiline_signature_comments() {
 }
 
 #[test]
+fn block_strings_roundtrip_as_raw_body_text() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "public function banner string;\n",
+        "    heading = >>\n",
+        "\n",
+        "        # literal heading  \n",
+        "        /* literal opener\n",
+        "      /* A shallower prefix ends the text block.\n",
+        "function hidden;\n",
+        "      */\n",
+        "    format; \"{label; \"/*\"}\", >>\n",
+        "        // literal argument\n",
+        "        /* also literal\n",
+        "    return >>\n",
+        "        first\n",
+        "      \n",
+        "            # literal indented text\n",
+        "        /* not a comment\n",
+        "\n",
+        "public function following int;\n",
+        "    return 1\n",
+    ))
+    .unwrap();
+    let declarations = &ir.namespaces["ns"].declarations;
+    assert!(!declarations.contains_key("hidden"));
+    let Kind::Function(banner) = &declarations["banner"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        banner.body.as_deref(),
+        Some(concat!(
+            "heading = >>\n",
+            "\n",
+            "    # literal heading  \n",
+            "    /* literal opener\n",
+            "  /* A shallower prefix ends the text block.\n",
+            "function hidden;\n",
+            "  */\n",
+            "format; \"{label; \"/*\"}\", >>\n",
+            "    // literal argument\n",
+            "    /* also literal\n",
+            "return >>\n",
+            "    first\n",
+            "  \n",
+            "        # literal indented text\n",
+            "    /* not a comment",
+        ))
+    );
+    let Kind::Function(following) = &declarations["following"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(following.body.as_deref(), Some("return 1"));
+    let artifact = crate::write_artifact(&ir).unwrap();
+    let reopened = crate::read_artifact(&artifact).unwrap();
+    assert_eq!(
+        read_terrane(&render_terrane(&reopened).unwrap()).unwrap(),
+        ir
+    );
+}
+
+#[test]
+fn non_string_suffixes_do_not_hide_block_comments() {
+    for line in [
+        "value >>",
+        "return >tail >>",
+        "trace; \"quoted >>\" # >>",
+        "return >> ",
+    ] {
+        let ir = read_terrane(&format!(
+            concat!(
+                "namespace ns\n",
+                "function first;\n",
+                "    {}\n",
+                "        /* A real block comment.\n",
+                "function hidden;\n",
+                "*/ function last;\n",
+            ),
+            line,
+        ))
+        .unwrap();
+        let declarations = &ir.namespaces["ns"].declarations;
+        assert!(declarations.contains_key("last"), "{line}");
+        assert!(!declarations.contains_key("hidden"), "{line}");
+        assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+    }
+}
+
+#[test]
 fn reports_interface_bodies_after_multiline_signature_comments() {
     let error = read_terrane(concat!(
         "namespace ns\n",

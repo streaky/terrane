@@ -1,5 +1,7 @@
+use std::fmt::Display;
 use std::future::{ready, IntoFuture, Ready};
 use std::io;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static CONSTRUCTIONS: AtomicU32 = AtomicU32::new(0);
@@ -49,4 +51,148 @@ pub fn construction_count() -> u32 {
 
 pub fn conversion_count() -> u32 {
     CONVERSIONS.load(Ordering::SeqCst)
+}
+
+pub struct Specialized<T>(T);
+
+impl IntoFuture for Specialized<u8> {
+    type Output = u32;
+    type IntoFuture = Ready<u32>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        CONVERSIONS.fetch_add(1, Ordering::SeqCst);
+        ready(u32::from(self.0))
+    }
+}
+
+pub fn specialized_byte() -> Specialized<u8> {
+    Specialized(17)
+}
+
+pub fn specialized_flag() -> Specialized<bool> {
+    Specialized(true)
+}
+
+pub fn read_specialized(value: Specialized<bool>) -> bool {
+    value.0
+}
+
+pub struct CopyGate<T>(T);
+
+impl<T: Copy + Display> IntoFuture for CopyGate<T> {
+    type Output = T;
+    type IntoFuture = Ready<T>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        CONVERSIONS.fetch_add(1, Ordering::SeqCst);
+        ready(self.0)
+    }
+}
+
+pub fn copy_gate_number() -> CopyGate<i64> {
+    CopyGate(19)
+}
+
+pub fn copy_gate_text() -> CopyGate<String> {
+    CopyGate(String::from("not-copy"))
+}
+
+pub fn read_copy_gate(value: CopyGate<String>) -> String {
+    value.0
+}
+
+pub struct ScopedValue<'a>(u32, PhantomData<&'a ()>);
+
+impl<'a: 'static> IntoFuture for ScopedValue<'a> {
+    type Output = u32;
+    type IntoFuture = Ready<u32>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        CONVERSIONS.fetch_add(1, Ordering::SeqCst);
+        ready(self.0)
+    }
+}
+
+pub fn scoped_value() -> ScopedValue<'static> {
+    ScopedValue(21, PhantomData)
+}
+
+pub struct UnsizedText(pub str);
+
+pub struct SizedGate<T: ?Sized>(u32, PhantomData<T>);
+
+impl<T> IntoFuture for SizedGate<T> {
+    type Output = u32;
+    type IntoFuture = Ready<u32>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        CONVERSIONS.fetch_add(1, Ordering::SeqCst);
+        ready(self.0)
+    }
+}
+
+pub fn sized_gate_byte() -> SizedGate<u8> {
+    SizedGate(23, PhantomData)
+}
+
+pub fn sized_gate_text() -> SizedGate<UnsizedText> {
+    SizedGate(29, PhantomData)
+}
+
+pub fn read_sized_gate(value: SizedGate<UnsizedText>) -> u32 {
+    value.0
+}
+
+pub struct RelaxedGate<T: ?Sized>(u32, PhantomData<T>);
+
+impl<T: ?Sized> IntoFuture for RelaxedGate<T> {
+    type Output = u32;
+    type IntoFuture = Ready<u32>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        CONVERSIONS.fetch_add(1, Ordering::SeqCst);
+        ready(self.0)
+    }
+}
+
+pub fn relaxed_gate_str() -> RelaxedGate<str> {
+    RelaxedGate(31, PhantomData)
+}
+
+pub enum ReadyFlag {
+    Raised,
+    Lowered,
+}
+
+impl IntoFuture for ReadyFlag {
+    type Output = bool;
+    type IntoFuture = Ready<bool>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        CONVERSIONS.fetch_add(1, Ordering::SeqCst);
+        ready(matches!(self, Self::Raised))
+    }
+}
+
+pub fn ready_flag() -> ReadyFlag {
+    ReadyFlag::Raised
+}
+
+pub async fn take_flag_once() -> ReadyFlag {
+    ReadyFlag::Lowered
+}
+
+pub fn read_flag(value: ReadyFlag) -> u32 {
+    match value {
+        ReadyFlag::Raised => 37,
+        ReadyFlag::Lowered => 41,
+    }
+}
+
+pub async fn take_value_once() -> ReadyValue<u32> {
+    ReadyValue(43)
+}
+
+pub fn read_ready_value(value: ReadyValue<u32>) -> u32 {
+    value.0
 }

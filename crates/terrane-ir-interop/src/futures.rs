@@ -32,6 +32,8 @@ pub enum Awaitable<'a> {
     Boxed(Option<&'a Type>),
     Opaque(&'a Type),
     Concrete(ConcreteFuture<'a>),
+    /// The owner has a candidate, but the return signature does not prove it applies.
+    Unproven(&'a Path),
 }
 
 #[derive(Clone)]
@@ -50,6 +52,13 @@ impl<'a> Boundary<'a> {
         paths: &Paths,
         enclosing_generics: Option<&'a Generics>,
     ) -> Self {
+        if function.header.is_async {
+            // Rustdoc already describes the result of the declaration's await.
+            return Self {
+                declared_async: true,
+                awaitable: None,
+            };
+        }
         let awaitable = function.sig.output.as_ref().and_then(|ty| match ty {
             Type::ImplTrait(bounds) => {
                 bounds
@@ -67,12 +76,11 @@ impl<'a> Boundary<'a> {
                 index,
                 paths,
                 [Some(&function.generics), enclosing_generics],
-            )
-            .map(Awaitable::Concrete),
+            ),
             _ => None,
         });
         Self {
-            declared_async: function.header.is_async,
+            declared_async: false,
             awaitable,
         }
     }
@@ -80,7 +88,8 @@ impl<'a> Boundary<'a> {
     /// The compiler projects completion of either an async call or a future factory.
     #[must_use]
     pub fn awaits_completion(&self) -> bool {
-        self.declared_async || self.awaitable.is_some()
+        self.declared_async
+            || self.awaitable.is_some() && !matches!(self.awaitable, Some(Awaitable::Unproven(_)))
     }
 
     /// The current projections have no representation for an escaping loan in
@@ -103,6 +112,9 @@ impl Awaitable<'_> {
     #[must_use]
     pub fn interface_gap(&self) -> &'static str {
         match self {
+            Self::Unproven(_) => {
+                "cannot prove Rust future implementation applies to this return type"
+            }
             Self::Opaque(_) => "opaque Rust Future return has no lossless interface representation",
             Self::Boxed(_) => "Rust BoxFuture return has no lossless interface representation",
             Self::Concrete(future) if future.into_future => {
@@ -178,13 +190,14 @@ fn concrete_future<'a>(
     index: &'a Index,
     paths: &Paths,
     scopes: [Option<&'a Generics>; 2],
-) -> Option<ConcreteFuture<'a>> {
+) -> Option<Awaitable<'a>> {
     let impls = match &index.get(&path.id)?.inner {
         ItemEnum::Struct(owner) => &owner.impls,
         ItemEnum::Enum(owner) => &owner.impls,
         ItemEnum::Union(owner) => &owner.impls,
         _ => return None,
     };
+    let mut unproven = false;
     for id in impls {
         let Some(ItemEnum::Impl(implementation)) = index.get(id).map(|item| &item.inner) else {
             continue;
@@ -210,9 +223,13 @@ fn concrete_future<'a>(
         {
             continue;
         }
-        let Some(bindings) = applicability::applicable(implementation, path, scopes, index, paths)
-        else {
-            continue;
+        let bindings = match applicability::applicable(implementation, path, scopes, index, paths) {
+            applicability::Applicability::Proven(bindings) => bindings,
+            applicability::Applicability::Inapplicable => continue,
+            applicability::Applicability::Unknown => {
+                unproven = true;
+                continue;
+            }
         };
         for id in &implementation.items {
             if let Some(Item {
@@ -226,16 +243,18 @@ fn concrete_future<'a>(
             }) = index.get(id)
                 && name == "Output"
             {
-                return Some(ConcreteFuture {
+                return Some(Awaitable::Concrete(ConcreteFuture {
                     output,
                     path,
                     bindings,
                     into_future,
-                });
+                }));
             }
         }
+        // Awaitability with no documented Output is also not projectable.
+        unproven = true;
     }
-    None
+    unproven.then_some(Awaitable::Unproven(path))
 }
 
 fn is_box_future(path: &Path, paths: &Paths) -> bool {

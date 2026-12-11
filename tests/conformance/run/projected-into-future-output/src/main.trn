@@ -1,6 +1,9 @@
 namespace app
 
 from /deps/terrane-into-future-witness import construction_count, conversion_count, ready_result, ready_value
+from /deps/terrane-into-future-witness import specialized_byte, specialized_flag, read_specialized, copy_gate_number, copy_gate_text, read_copy_gate
+from /deps/terrane-into-future-witness import scoped_value, sized_gate_byte, sized_gate_text, read_sized_gate, relaxed_gate_str
+from /deps/terrane-into-future-witness import ReadyFlag, ReadyValue, ready_flag, take_flag_once, read_flag, take_value_once, read_ready_value
 from /core/errors import dependency-error
 
 async function main;
@@ -13,4 +16,28 @@ async function main;
   catch dependency-error as failure
     print; failure.message
   print; (construction_count;)
+  print; (conversion_count;)
+
+  # Only a matching impl head and satisfied bounds make these factories async.
+  byte-result uint32 = await specialized_byte;
+  print; byte-result
+  print; (read_specialized; (specialized_flag;))
+  copied int64 = await copy_gate_number;
+  print; copied
+  print; (read_copy_gate; (copy_gate_text;))
+  scoped-result uint32 = await scoped_value;
+  print; scoped-result
+  sized-result uint32 = await sized_gate_byte;
+  print; sized-result
+  print; (read_sized_gate; (sized_gate_text;))
+  relaxed-result uint32 = await relaxed_gate_str;
+  print; relaxed-result
+
+  # A synchronous enum factory converts its owner; a declared async call does not.
+  flag-result bool = await ready_flag;
+  print; flag-result
+  flag-owner ReadyFlag = await take_flag_once;
+  print; (read_flag; flag-owner)
+  value-owner ReadyValue of (uint32) = await take_value_once;
+  print; (read_ready_value; value-owner)
   print; (conversion_count;)

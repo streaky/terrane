@@ -119,3 +119,19 @@ pub fn queue_sink() -> QueueSink {
         values: VecDeque::new(),
     }
 }
+
+pub struct ConfiguredSink;
+
+impl ConfiguredSink {
+    pub async fn send(&mut self, value: String) -> Result<bool, SinkError> {
+        Ok(!value.is_empty())
+    }
+
+    pub fn close(self, mode: i64) -> i64 {
+        mode
+    }
+}
+
+pub fn configured_sink() -> ConfiguredSink {
+    ConfiguredSink
+}

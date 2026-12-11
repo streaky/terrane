@@ -509,21 +509,65 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 7] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:7:24-7:53) */
-        { Site { function: 0, file: 0, line: 7, column: 24, end_line: 7, end_column: 53 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:9:29-9:47) */
-        { Site { function: 0, file: 0, line: 9, column: 29, end_line: 9, end_column: 47 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:9:23-9:47) */
-        { Site { function: 0, file: 0, line: 9, column: 23, end_line: 9, end_column: 47 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:12:22-12:41) */
-        { Site { function: 0, file: 0, line: 12, column: 22, end_line: 12, end_column: 41 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:12:16-12:41) */
-        { Site { function: 0, file: 0, line: 12, column: 16, end_line: 12, end_column: 41 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:15:11-15:30) */
-        { Site { function: 0, file: 0, line: 15, column: 11, end_line: 15, end_column: 30 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:16:11-16:28) */
-        { Site { function: 0, file: 0, line: 16, column: 11, end_line: 16, end_column: 28 } },
+    pub static SITES: [Site; 29] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:10:24-10:53) */
+        { Site { function: 0, file: 0, line: 10, column: 24, end_line: 10, end_column: 53 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:12:29-12:47) */
+        { Site { function: 0, file: 0, line: 12, column: 29, end_line: 12, end_column: 47 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:12:23-12:47) */
+        { Site { function: 0, file: 0, line: 12, column: 23, end_line: 12, end_column: 47 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:15:22-15:41) */
+        { Site { function: 0, file: 0, line: 15, column: 22, end_line: 15, end_column: 41 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:15:16-15:41) */
+        { Site { function: 0, file: 0, line: 15, column: 16, end_line: 15, end_column: 41 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:18:11-18:30) */
+        { Site { function: 0, file: 0, line: 18, column: 11, end_line: 18, end_column: 30 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:19:11-19:28) */
+        { Site { function: 0, file: 0, line: 19, column: 11, end_line: 19, end_column: 28 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:22:30-22:47) */
+        { Site { function: 0, file: 0, line: 22, column: 30, end_line: 22, end_column: 47 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:22:24-22:47) */
+        { Site { function: 0, file: 0, line: 22, column: 24, end_line: 22, end_column: 47 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:24:30-24:47) */
+        { Site { function: 0, file: 0, line: 24, column: 30, end_line: 24, end_column: 47 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:24:11-24:48) */
+        { Site { function: 0, file: 0, line: 24, column: 11, end_line: 24, end_column: 48 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:25:24-25:41) */
+        { Site { function: 0, file: 0, line: 25, column: 24, end_line: 25, end_column: 41 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:25:18-25:41) */
+        { Site { function: 0, file: 0, line: 25, column: 18, end_line: 25, end_column: 41 } },
+        /* terrane-site-row: site 13: /app::main (src/main.trn:27:28-27:43) */
+        { Site { function: 0, file: 0, line: 27, column: 28, end_line: 27, end_column: 43 } },
+        /* terrane-site-row: site 14: /app::main (src/main.trn:27:11-27:44) */
+        { Site { function: 0, file: 0, line: 27, column: 11, end_line: 27, end_column: 44 } },
+        /* terrane-site-row: site 15: /app::main (src/main.trn:28:32-28:45) */
+        { Site { function: 0, file: 0, line: 28, column: 32, end_line: 28, end_column: 45 } },
+        /* terrane-site-row: site 16: /app::main (src/main.trn:28:26-28:45) */
+        { Site { function: 0, file: 0, line: 28, column: 26, end_line: 28, end_column: 45 } },
+        /* terrane-site-row: site 17: /app::main (src/main.trn:30:31-30:47) */
+        { Site { function: 0, file: 0, line: 30, column: 31, end_line: 30, end_column: 47 } },
+        /* terrane-site-row: site 18: /app::main (src/main.trn:30:25-30:47) */
+        { Site { function: 0, file: 0, line: 30, column: 25, end_line: 30, end_column: 47 } },
+        /* terrane-site-row: site 19: /app::main (src/main.trn:32:29-32:45) */
+        { Site { function: 0, file: 0, line: 32, column: 29, end_line: 32, end_column: 45 } },
+        /* terrane-site-row: site 20: /app::main (src/main.trn:32:11-32:46) */
+        { Site { function: 0, file: 0, line: 32, column: 11, end_line: 32, end_column: 46 } },
+        /* terrane-site-row: site 21: /app::main (src/main.trn:33:33-33:50) */
+        { Site { function: 0, file: 0, line: 33, column: 33, end_line: 33, end_column: 50 } },
+        /* terrane-site-row: site 22: /app::main (src/main.trn:33:27-33:50) */
+        { Site { function: 0, file: 0, line: 33, column: 27, end_line: 33, end_column: 50 } },
+        /* terrane-site-row: site 23: /app::main (src/main.trn:37:28-37:39) */
+        { Site { function: 0, file: 0, line: 37, column: 28, end_line: 37, end_column: 39 } },
+        /* terrane-site-row: site 24: /app::main (src/main.trn:39:32-39:47) */
+        { Site { function: 0, file: 0, line: 39, column: 32, end_line: 39, end_column: 47 } },
+        /* terrane-site-row: site 25: /app::main (src/main.trn:40:11-40:32) */
+        { Site { function: 0, file: 0, line: 40, column: 11, end_line: 40, end_column: 32 } },
+        /* terrane-site-row: site 26: /app::main (src/main.trn:41:46-41:62) */
+        { Site { function: 0, file: 0, line: 41, column: 46, end_line: 41, end_column: 62 } },
+        /* terrane-site-row: site 27: /app::main (src/main.trn:42:11-42:40) */
+        { Site { function: 0, file: 0, line: 42, column: 11, end_line: 42, end_column: 40 } },
+        /* terrane-site-row: site 28: /app::main (src/main.trn:43:11-43:28) */
+        { Site { function: 0, file: 0, line: 43, column: 11, end_line: 43, end_column: 28 } },
     ];
     #[cold]
     #[inline(never)]
@@ -750,6 +794,12 @@ async fn __terrane_dependency_await_unwind<F: Future>(
 }
 // Source: <terrane>/projected/deps/terrane-into-future-witness.trn
 // Namespace: deps/terrane-into-future-witness
+pub use terrane_into_future_witness::CopyGate;
+pub use terrane_into_future_witness::ReadyFlag;
+pub use terrane_into_future_witness::ReadyValue;
+pub use terrane_into_future_witness::SizedGate;
+pub use terrane_into_future_witness::Specialized;
+pub use terrane_into_future_witness::UnsizedText;
 pub fn construction_count() -> Result<
     terrane_int_support::Int,
     crate::TerraneForeignError,
@@ -788,6 +838,173 @@ pub fn conversion_count() -> Result<
         }
     }
 }
+pub async fn copy_gate_number() -> Result<
+    terrane_int_support::Int,
+    crate::TerraneForeignError,
+> {
+    match crate::__terrane_dependency_await_unwind(
+            std::future::IntoFuture::into_future(
+                terrane_into_future_witness::copy_gate_number(),
+            ),
+        )
+        .await
+    {
+        Ok(value) => Ok(terrane_int_support::Int::from(i128::from(value))),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::copy_gate_number",
+                ),
+            )
+        }
+    }
+}
+pub fn copy_gate_text() -> Result<
+    terrane_into_future_witness::CopyGate<String>,
+    crate::TerraneForeignError,
+> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::copy_gate_text()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::copy_gate_text",
+                ),
+            )
+        }
+    }
+}
+pub fn read_copy_gate(
+    value: terrane_into_future_witness::CopyGate<String>,
+) -> Result<String, crate::TerraneForeignError> {
+    let value = value;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::read_copy_gate(
+            value,
+        )),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::read_copy_gate",
+                ),
+            )
+        }
+    }
+}
+pub fn read_flag(
+    value: ReadyFlag,
+) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
+    let value = value;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::read_flag(value)),
+    ) {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::read_flag",
+                ),
+            )
+        }
+    }
+}
+pub fn read_ready_value(
+    value: terrane_into_future_witness::ReadyValue<u32>,
+) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
+    let value = value;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::read_ready_value(
+            value,
+        )),
+    ) {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::read_ready_value",
+                ),
+            )
+        }
+    }
+}
+pub fn read_sized_gate(
+    value: terrane_into_future_witness::SizedGate<
+        terrane_into_future_witness::UnsizedText,
+    >,
+) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
+    let value = value;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::read_sized_gate(
+            value,
+        )),
+    ) {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::read_sized_gate",
+                ),
+            )
+        }
+    }
+}
+pub fn read_specialized(
+    value: terrane_into_future_witness::Specialized<bool>,
+) -> Result<bool, crate::TerraneForeignError> {
+    let value = value;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::read_specialized(
+            value,
+        )),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::read_specialized",
+                ),
+            )
+        }
+    }
+}
+pub async fn ready_flag() -> Result<bool, crate::TerraneForeignError> {
+    match crate::__terrane_dependency_await_unwind(
+            std::future::IntoFuture::into_future(
+                terrane_into_future_witness::ready_flag(),
+            ),
+        )
+        .await
+    {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::ready_flag",
+                ),
+            )
+        }
+    }
+}
 pub async fn ready_result(
     succeed: bool,
 ) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
@@ -821,6 +1038,175 @@ pub async fn ready_result(
                     payload,
                     "terrane-into-future-witness",
                     "terrane_into_future_witness::ready_result",
+                ),
+            )
+        }
+    }
+}
+pub async fn relaxed_gate_str() -> Result<
+    terrane_int_support::Int,
+    crate::TerraneForeignError,
+> {
+    match crate::__terrane_dependency_await_unwind(
+            std::future::IntoFuture::into_future(
+                terrane_into_future_witness::relaxed_gate_str(),
+            ),
+        )
+        .await
+    {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::relaxed_gate_str",
+                ),
+            )
+        }
+    }
+}
+pub async fn scoped_value() -> Result<
+    terrane_int_support::Int,
+    crate::TerraneForeignError,
+> {
+    match crate::__terrane_dependency_await_unwind(
+            std::future::IntoFuture::into_future(
+                terrane_into_future_witness::scoped_value(),
+            ),
+        )
+        .await
+    {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::scoped_value",
+                ),
+            )
+        }
+    }
+}
+pub async fn sized_gate_byte() -> Result<
+    terrane_int_support::Int,
+    crate::TerraneForeignError,
+> {
+    match crate::__terrane_dependency_await_unwind(
+            std::future::IntoFuture::into_future(
+                terrane_into_future_witness::sized_gate_byte(),
+            ),
+        )
+        .await
+    {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::sized_gate_byte",
+                ),
+            )
+        }
+    }
+}
+pub fn sized_gate_text() -> Result<
+    terrane_into_future_witness::SizedGate<terrane_into_future_witness::UnsizedText>,
+    crate::TerraneForeignError,
+> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::sized_gate_text()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::sized_gate_text",
+                ),
+            )
+        }
+    }
+}
+pub async fn specialized_byte() -> Result<
+    terrane_int_support::Int,
+    crate::TerraneForeignError,
+> {
+    match crate::__terrane_dependency_await_unwind(
+            std::future::IntoFuture::into_future(
+                terrane_into_future_witness::specialized_byte(),
+            ),
+        )
+        .await
+    {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::specialized_byte",
+                ),
+            )
+        }
+    }
+}
+pub fn specialized_flag() -> Result<
+    terrane_into_future_witness::Specialized<bool>,
+    crate::TerraneForeignError,
+> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_into_future_witness::specialized_flag()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::specialized_flag",
+                ),
+            )
+        }
+    }
+}
+pub async fn take_flag_once() -> Result<ReadyFlag, crate::TerraneForeignError> {
+    match crate::__terrane_dependency_await_unwind(
+            terrane_into_future_witness::take_flag_once(),
+        )
+        .await
+    {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::take_flag_once",
+                ),
+            )
+        }
+    }
+}
+pub async fn take_value_once() -> Result<
+    terrane_into_future_witness::ReadyValue<u32>,
+    crate::TerraneForeignError,
+> {
+    match crate::__terrane_dependency_await_unwind(
+            terrane_into_future_witness::take_value_once(),
+        )
+        .await
+    {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-into-future-witness",
+                    "terrane_into_future_witness::take_value_once",
                 ),
             )
         }

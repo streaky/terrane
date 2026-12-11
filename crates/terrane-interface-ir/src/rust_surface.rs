@@ -58,13 +58,13 @@ pub fn project_rustdoc_with_dependencies(
     if !namespace_path(namespace) {
         return Err(format!("invalid Terrane namespace {namespace:?}"));
     }
-    let references = dependency_references(&documents);
     let mut projection = Projection::default();
     let mut surface = Surface::new(&documents, &mut projection.gaps);
     surface.walk(0, documents.root(0), namespace, true, &mut BTreeSet::new());
     let Surface { items, modules, .. } = surface;
     let canonical = canonical_names(&items, None);
-    check_path_identities(&references, &canonical, &items)?;
+    let (references, dependency_functions) = dependency_paths(&documents);
+    check_path_identities(&references, &dependency_functions, &canonical, &items)?;
     documents.set_references(references);
     projection.interface.namespaces = modules
         .into_iter()
@@ -82,8 +82,13 @@ pub fn project_rustdoc_with_dependencies(
         &mut projection,
     );
     protocols::project_deref_receivers(doc, &names, &mut projection.interface);
-    crate::yaml_model::remove_over_depth_declarations(&mut projection);
+    // Do not count signatures that will not be published against an owner's budget.
     remove_unavailable_dependencies(&mut projection, &documents);
+    let gaps_before_depth = projection.gaps.len();
+    crate::yaml_model::remove_over_depth_declarations(&mut projection);
+    if projection.gaps.len() != gaps_before_depth {
+        remove_unavailable_dependencies(&mut projection, &documents);
+    }
     rust_traits::finish_impl_edges(&documents, &canonical, &mut projection);
     localize_type_paths(&mut projection, &imports);
     projection
@@ -93,8 +98,11 @@ pub fn project_rustdoc_with_dependencies(
     Ok(projection)
 }
 
-fn dependency_references(documents: &Documents<'_>) -> BTreeMap<ItemKey, String> {
+type PathIdentities = Vec<(String, ItemKey)>;
+
+fn dependency_paths(documents: &Documents<'_>) -> (BTreeMap<ItemKey, String>, PathIdentities) {
     let mut references = BTreeMap::new();
+    let mut functions = Vec::new();
     let mut ignored = Vec::new();
     for (slot, namespace) in documents.visible() {
         ignored.clear();
@@ -107,16 +115,22 @@ fn dependency_references(documents: &Documents<'_>) -> BTreeMap<ItemKey, String>
             &mut BTreeSet::new(),
         );
         references.extend(canonical_names(&surface.items, Some(slot)));
+        // Unlike nominal types, callable re-exports are declarations at every
+        // exported spelling. Track their paths without making them type references.
+        functions.extend(surface.items.into_iter().filter_map(|(path, export)| {
+            matches!(export.item.inner, ItemEnum::Function(_)).then(|| (path, export.key()))
+        }));
     }
-    references
+    (references, functions)
 }
 
 fn check_path_identities(
     references: &BTreeMap<ItemKey, String>,
+    dependency_functions: &[(String, ItemKey)],
     canonical: &BTreeMap<ItemKey, String>,
     items: &BTreeMap<String, Export<'_>>,
 ) -> Result<(), String> {
-    if references.is_empty() {
+    if references.is_empty() && dependency_functions.is_empty() {
         return Ok(());
     }
     let mut by_path = BTreeMap::new();
@@ -128,7 +142,8 @@ fn check_path_identities(
         .iter()
         .filter(|(_, export)| matches!(export.item.inner, ItemEnum::Function(_)))
         .map(|(path, export)| (path, export.key()));
-    for (path, key) in nominal.chain(functions) {
+    let dependency_functions = dependency_functions.iter().map(|(path, key)| (path, *key));
+    for (path, key) in nominal.chain(functions).chain(dependency_functions) {
         if by_path
             .insert(path, key)
             .is_some_and(|previous| previous != key)

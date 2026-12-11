@@ -835,7 +835,7 @@ pub(super) fn project_external_provided_trait_methods(
                     trait_paths,
                     trait_signature_public_paths,
                     Some(method_name),
-                    (&supplied, None),
+                    (&supplied, Some(&trait_declaration.generics)),
                     false,
                 ) {
                     Ok(method) => method,

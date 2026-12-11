@@ -518,7 +518,7 @@ mod __terrane_trace {
         "/app::custom-async-panic-attributed",
         "/app::main",
     ];
-    pub static SITES: [Site; 25] = [
+    pub static SITES: [Site; 26] = [
         /* terrane-site-row: site 0: /app::update-twice (src/main.trn:8:29-8:30) */
         { Site { function: 0, file: 0, line: 8, column: 29, end_line: 8, end_column: 30 } },
         /* terrane-site-row: site 1: /app::update-twice (src/main.trn:8:13-8:30) */
@@ -561,14 +561,16 @@ mod __terrane_trace {
         { Site { function: 7, file: 0, line: 66, column: 32, end_line: 66, end_column: 52 } },
         /* terrane-site-row: site 20: /app::main (src/main.trn:67:67-67:84) */
         { Site { function: 7, file: 0, line: 67, column: 67, end_line: 67, end_column: 84 } },
-        /* terrane-site-row: site 21: /app::main (src/main.trn:69:15-69:31) */
-        { Site { function: 7, file: 0, line: 69, column: 15, end_line: 69, end_column: 31 } },
-        /* terrane-site-row: site 22: /app::main (src/main.trn:70:13-70:34) */
-        { Site { function: 7, file: 0, line: 70, column: 13, end_line: 70, end_column: 34 } },
-        /* terrane-site-row: site 23: /app::main (src/main.trn:72:25-72:26) */
-        { Site { function: 7, file: 0, line: 72, column: 25, end_line: 72, end_column: 26 } },
-        /* terrane-site-row: site 24: /app::main (src/main.trn:72:9-72:26) */
-        { Site { function: 7, file: 0, line: 72, column: 9, end_line: 72, end_column: 26 } },
+        /* terrane-site-row: site 21: /app::main (src/main.trn:68:27-68:55) */
+        { Site { function: 7, file: 0, line: 68, column: 27, end_line: 68, end_column: 55 } },
+        /* terrane-site-row: site 22: /app::main (src/main.trn:71:15-71:31) */
+        { Site { function: 7, file: 0, line: 71, column: 15, end_line: 71, end_column: 31 } },
+        /* terrane-site-row: site 23: /app::main (src/main.trn:72:13-72:34) */
+        { Site { function: 7, file: 0, line: 72, column: 13, end_line: 72, end_column: 34 } },
+        /* terrane-site-row: site 24: /app::main (src/main.trn:74:25-74:26) */
+        { Site { function: 7, file: 0, line: 74, column: 25, end_line: 74, end_column: 26 } },
+        /* terrane-site-row: site 25: /app::main (src/main.trn:74:9-74:26) */
+        { Site { function: 7, file: 0, line: 74, column: 9, end_line: 74, end_column: 26 } },
     ];
     #[cold]
     #[inline(never)]

@@ -517,7 +517,7 @@ mod __terrane_trace {
         "/app::wait-pending-queue",
         "/app::main",
     ];
-    pub static SITES: [Site; 28] = [
+    pub static SITES: [Site; 37] = [
         /* terrane-site-row: site 0: /app::drain-network (src/main.trn:6:17-6:31) */
         { Site { function: 0, file: 0, line: 6, column: 17, end_line: 6, end_column: 31 } },
         /* terrane-site-row: site 1: /app::drain-network (src/main.trn:10:18-10:32) */
@@ -574,6 +574,24 @@ mod __terrane_trace {
         { Site { function: 5, file: 0, line: 78, column: 19, end_line: 78, end_column: 47 } },
         /* terrane-site-row: site 27: /app::main (src/main.trn:79:37-79:70) */
         { Site { function: 5, file: 0, line: 79, column: 37, end_line: 79, end_column: 70 } },
+        /* terrane-site-row: site 28: /app::main (src/main.trn:83:11-83:22) */
+        { Site { function: 5, file: 0, line: 83, column: 11, end_line: 83, end_column: 22 } },
+        /* terrane-site-row: site 29: /app::main (src/main.trn:84:38-84:40) */
+        { Site { function: 5, file: 0, line: 84, column: 38, end_line: 84, end_column: 40 } },
+        /* terrane-site-row: site 30: /app::main (src/main.trn:84:26-84:40) */
+        { Site { function: 5, file: 0, line: 84, column: 26, end_line: 84, end_column: 40 } },
+        /* terrane-site-row: site 31: /app::main (src/main.trn:85:40-85:41) */
+        { Site { function: 5, file: 0, line: 85, column: 40, end_line: 85, end_column: 41 } },
+        /* terrane-site-row: site 32: /app::main (src/main.trn:85:28-85:41) */
+        { Site { function: 5, file: 0, line: 85, column: 28, end_line: 85, end_column: 41 } },
+        /* terrane-site-row: site 33: /app::main (src/main.trn:88:3-88:15) */
+        { Site { function: 5, file: 0, line: 88, column: 3, end_line: 88, end_column: 15 } },
+        /* terrane-site-row: site 34: /app::main (src/main.trn:89:16-89:33) */
+        { Site { function: 5, file: 0, line: 89, column: 16, end_line: 89, end_column: 33 } },
+        /* terrane-site-row: site 35: /app::main (src/main.trn:90:25-90:41) */
+        { Site { function: 5, file: 0, line: 90, column: 25, end_line: 90, end_column: 41 } },
+        /* terrane-site-row: site 36: /app::main (src/main.trn:93:14-93:34) */
+        { Site { function: 5, file: 0, line: 93, column: 14, end_line: 93, end_column: 34 } },
     ];
     #[cold]
     #[inline(never)]
@@ -1695,9 +1713,43 @@ async fn terrane_time_sleep_until(_target: terrane_int_support::Int) {
 }
 // Source: <terrane>/projected/deps/terrane-sequence-witness.trn
 // Namespace: deps/terrane-sequence-witness
+pub use terrane_sequence_witness::ConfiguredClose;
+pub use terrane_sequence_witness::KeyedNext;
 pub use terrane_sequence_witness::QueueSequence;
 pub use terrane_sequence_witness::TcpSequence;
 pub use terrane_sequence_witness::TokioSequence;
+pub fn configured_close() -> Result<ConfiguredClose, crate::TerraneForeignError> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_sequence_witness::configured_close()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-sequence-witness",
+                    "terrane_sequence_witness::configured_close",
+                ),
+            )
+        }
+    }
+}
+pub fn keyed_next() -> Result<KeyedNext, crate::TerraneForeignError> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_sequence_witness::keyed_next()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-sequence-witness",
+                    "terrane_sequence_witness::keyed_next",
+                ),
+            )
+        }
+    }
+}
 pub fn make_failing_queue_sequence() -> Result<
     QueueSequence,
     crate::TerraneForeignError,

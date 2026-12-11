@@ -83,6 +83,113 @@ pub(super) fn first_code<'a>(
     })
 }
 
+// Only inspect expression tokens on lines that can end in a block marker.
+// In particular, an infix `>>`, a line comment, and a tail string can all
+// end in the same bytes without starting a block string.
+fn starts_block_string(mut rest: &str) -> bool {
+    if !rest.ends_with(">>") {
+        return false;
+    }
+    let mut first = true;
+    let mut expression_start = true;
+    loop {
+        rest = rest.trim_start_matches([' ', '\t']);
+        let bytes = rest.as_bytes();
+        match bytes {
+            b">>" => return expression_start,
+            [] | [b'#', ..] | [b'/', b'/', ..] => return false,
+            [b'>', ..] if expression_start => return false,
+            [b'/', b'*', ..] => {
+                let Some((_, tail)) = rest[2..].split_once("*/") else {
+                    return false;
+                };
+                rest = tail;
+                continue;
+            }
+            _ => {}
+        }
+        let word = identifier_end(bytes);
+        let (len, starts_expression) = if word != 0 {
+            (word, first && &rest[..word] == "return")
+        } else {
+            match bytes {
+                [quote @ (b'\'' | b'"'), ..] => {
+                    let Some(tail) = after_quote(bytes, *quote, 0) else {
+                        return false;
+                    };
+                    (bytes.len() - tail.len(), false)
+                }
+                [b'+', b'+', ..] | [b'-', b'-', ..] => (2, false),
+                [b'<', b'<', ..] | [b'>', b'>', ..] => (2, true),
+                [
+                    b'=' | b';' | b',' | b'(' | b'[' | b'{' | b'!' | b'/' | b'<' | b'>' | b'%'
+                    | b'&' | b'^' | b'~' | b'@' | b'+' | b'-' | b'*',
+                    ..,
+                ] => (1, true),
+                _ => (rest.chars().next().unwrap().len_utf8(), false),
+            }
+        };
+        first = false;
+        expression_start = starts_expression;
+        rest = &rest[len..];
+    }
+}
+
+fn after_quote(mut bytes: &[u8], quote: u8, depth: u8) -> Option<&[u8]> {
+    bytes = &bytes[1..];
+    loop {
+        bytes = match bytes {
+            [end, tail @ ..] if *end == quote => return Some(tail),
+            [b'\\', b'u', b'{', tail @ ..] if quote == b'"' => {
+                &tail[tail.iter().position(|&byte| byte == b'}')? + 1..]
+            }
+            [b'{', b'{', tail @ ..] if quote == b'"' => tail,
+            [b'{', tail @ ..] if quote == b'"' && depth < 2 => {
+                after_interpolation(tail, depth + 1)?
+            }
+            [b'{', ..] if quote == b'"' => return None,
+            [b'\\', _, tail @ ..] | [_, tail @ ..] => tail,
+            [] => return None,
+        };
+    }
+}
+
+fn after_interpolation(mut bytes: &[u8], depth: u8) -> Option<&[u8]> {
+    let mut braces = 0;
+    loop {
+        bytes = match bytes {
+            [quote @ (b'\'' | b'"'), ..] => after_quote(bytes, *quote, depth)?,
+            [b'/', b'*', tail @ ..] => {
+                let mut tail = tail;
+                let mut comments = 1;
+                while comments != 0 {
+                    let boundary = tail
+                        .windows(2)
+                        .position(|pair| matches!(pair, b"/*" | b"*/"))?;
+                    if tail[boundary] == b'/' {
+                        comments += 1;
+                    } else {
+                        comments -= 1;
+                    }
+                    tail = &tail[boundary + 2..];
+                }
+                tail
+            }
+            [b'{', tail @ ..] => {
+                braces += 1;
+                tail
+            }
+            [b'}', tail @ ..] if braces == 0 => return Some(tail),
+            [b'}', tail @ ..] => {
+                braces -= 1;
+                tail
+            }
+            [] | [b'#', ..] | [b'/', b'/', ..] => return None,
+            [_, tail @ ..] => tail,
+        };
+    }
+}
+
 fn documentation<'a>(
     suffix: &'a str,
     prefix: &str,
@@ -141,6 +248,11 @@ fn documentation<'a>(
     Err(at.error("multiline documentation is missing its closing `]`"))
 }
 
+enum BlockString<'a> {
+    Marker(usize),
+    Content(&'a str),
+}
+
 pub(super) struct Lexer<'a> {
     lines: Peekable<Enumerate<Lines<'a>>>,
     last_line: usize,
@@ -174,13 +286,34 @@ impl<'a> Lexer<'a> {
         let mut content_end = 0;
         let mut started = false;
         let mut outside_block = self.comment.is_some();
+        let mut block_string = None;
         while let Some(&(index, line)) = self.lines.peek() {
             let prefix = indent(line);
             let blank = blank(line);
             let keep_continuation =
                 self.comment.is_some() && !outside_block && text.len() == content_end;
             let mut comment = self.comment;
-            let code = code_offset(index, line, prefix.len(), &mut comment) < line.len() && !blank;
+            // The first nonblank payload line fixes the exact indentation
+            // prefix. A shorter prefix ends the literal even when the line
+            // is still deeper than the marker.
+            let in_block_string = match block_string {
+                Some(_) if blank => true,
+                Some(BlockString::Marker(marker)) if prefix.len() > marker => {
+                    block_string = Some(BlockString::Content(prefix));
+                    true
+                }
+                Some(BlockString::Content(content)) if prefix.starts_with(content) => true,
+                _ => {
+                    block_string = None;
+                    false
+                }
+            };
+            let offset = if in_block_string {
+                prefix.len()
+            } else {
+                code_offset(index, line, prefix.len(), &mut comment)
+            };
+            let code = offset < line.len() && !blank;
             let stripped = line.strip_prefix(base);
             if code && stripped.is_none() {
                 if header.starts_with(prefix) {
@@ -192,6 +325,9 @@ impl<'a> Lexer<'a> {
                     break;
                 }
                 return Err(location(index, prefix.len()).error("invalid function body dedent"));
+            }
+            if code && !in_block_string && starts_block_string(&line[offset..]) {
+                block_string = Some(BlockString::Marker(prefix.len()));
             }
             let relative = if outside_block {
                 // Text that continues a comment outside the body isn't body

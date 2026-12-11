@@ -34,6 +34,8 @@ impl NativeValue for Overridden {
     }
 }
 
+impl native_default_provider::Maker<bool> for Overridden {}
+
 pub struct Mutator {
     value: u8,
 }

@@ -65,6 +65,8 @@ async function main;
     explicit-owner uint8 = overridden.owner_value;
     explicit-selected uint16 = overridden.selected;
     print; '' + explicit-owner + ':' + explicit-selected + ':' + (overridden.label;)
+    provided bool = await overridden.ready_value; true
+    print; provided
 
     mutator = Mutator::new; 10
     print; (update-twice; mutator)

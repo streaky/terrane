@@ -771,6 +771,12 @@ fn main() {
         let pending_queue: QueueSequence;
         let queue_child: TerraneScopedTask<()>;
         let queue_outcome: TerraneTaskOutcome<()>;
+        let mut keyed: KeyedNext;
+        let found: Option<terrane_int_support::Int>;
+        let missing: Option<terrane_int_support::Int>;
+        let mut configured: ConfiguredClose;
+        let item: Option<terrane_int_support::Int>;
+        let mode: terrane_int_support::Int;
         network_drained = __terrane_traced(
             __terrane_await(
                     drain_network(
@@ -1026,5 +1032,280 @@ fn main() {
         queue_scope.cancel();
         queue_outcome = __terrane_await(queue_scope.join(queue_child)).await;
         println!("{}", terrane_scalar_support::scalar_text(&queue_outcome.cancelled));
+        keyed = __terrane_raised(
+            keyed_next(),
+            28 /* terrane-site: src/main.trn:83:11-83:22 */,
+        );
+        found = __terrane_traced(
+            __terrane_await({
+                    let __terrane_source_input_0 = terrane_int_support::Int::from(
+                        23_i128,
+                    );
+                    {
+                        let __terrane_future = {
+                            let __terrane_call = (&mut keyed)
+                                .next(
+                                    __terrane_raised(
+                                        || -> Result<_, crate::TerraneForeignError> {
+                                            Ok(
+                                                terrane_int_support::coerce::<
+                                                    i64,
+                                                >(&__terrane_source_input_0)
+                                                    .map_err(|error| crate::TerraneForeignError(
+                                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                                    ))?,
+                                            )
+                                        }(),
+                                        29 /* terrane-site: src/main.trn:84:38-84:40 */,
+                                    ),
+                                );
+                            Box::pin(async move {
+                                match crate::__terrane_dependency_await_unwind(
+                                        __terrane_call,
+                                    )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-sequence-witness",
+                                        "terrane_sequence_witness::KeyedNext::next",
+                                    ))?
+                                {
+                                    Ok(value) => {
+                                        Ok(
+                                            value
+                                                .map(|value| terrane_int_support::Int::from(
+                                                    i128::from(value),
+                                                )),
+                                        )
+                                    }
+                                    Err(error) => {
+                                        Err(
+                                            crate::TerraneForeignError(
+                                                crate::TerraneError::custom_raised(
+                                                    crate::DescriptorId(2),
+                                                    error.to_string(),
+                                                    crate::TERRANE_NO_SITE,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                }
+                            })
+                        };
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                30 /* terrane-site: src/main.trn:84:26-84:40 */,
+                            )
+                        }
+                    }
+                })
+                .await,
+            30 /* terrane-site: src/main.trn:84:26-84:40 */,
+        );
+        missing = __terrane_traced(
+            __terrane_await({
+                    let __terrane_source_input_0 = terrane_int_support::Int::from(
+                        0_i128,
+                    );
+                    {
+                        let __terrane_future = {
+                            let __terrane_call = (&mut keyed)
+                                .next(
+                                    __terrane_raised(
+                                        || -> Result<_, crate::TerraneForeignError> {
+                                            Ok(
+                                                terrane_int_support::coerce::<
+                                                    i64,
+                                                >(&__terrane_source_input_0)
+                                                    .map_err(|error| crate::TerraneForeignError(
+                                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                                    ))?,
+                                            )
+                                        }(),
+                                        31 /* terrane-site: src/main.trn:85:40-85:41 */,
+                                    ),
+                                );
+                            Box::pin(async move {
+                                match crate::__terrane_dependency_await_unwind(
+                                        __terrane_call,
+                                    )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-sequence-witness",
+                                        "terrane_sequence_witness::KeyedNext::next",
+                                    ))?
+                                {
+                                    Ok(value) => {
+                                        Ok(
+                                            value
+                                                .map(|value| terrane_int_support::Int::from(
+                                                    i128::from(value),
+                                                )),
+                                        )
+                                    }
+                                    Err(error) => {
+                                        Err(
+                                            crate::TerraneForeignError(
+                                                crate::TerraneError::custom_raised(
+                                                    crate::DescriptorId(2),
+                                                    error.to_string(),
+                                                    crate::TERRANE_NO_SITE,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                }
+                            })
+                        };
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                32 /* terrane-site: src/main.trn:85:28-85:41 */,
+                            )
+                        }
+                    }
+                })
+                .await,
+            32 /* terrane-site: src/main.trn:85:28-85:41 */,
+        );
+        if (&found).is_some() {
+            println!(
+                "{}{}", terrane_scalar_support::scalar_text(&match &found { Some(value)
+                => value, _ => unreachable!("flow-proven storage refinement") }),
+                terrane_scalar_support::scalar_text(&(&missing).is_none())
+            );
+        }
+        __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let _ = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > {
+                            Ok({
+                                let _ = keyed.close();
+                            })
+                        }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-sequence-witness",
+                                    "terrane_sequence_witness::KeyedNext::close",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(())
+                }
+            }(),
+            33 /* terrane-site: src/main.trn:88:3-88:15 */,
+        );
+        configured = __terrane_raised(
+            configured_close(),
+            34 /* terrane-site: src/main.trn:89:16-89:33 */,
+        );
+        item = __terrane_traced(
+            __terrane_await({
+                    let __terrane_future = {
+                        let __terrane_call = (&mut configured).next();
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-sequence-witness",
+                                    "terrane_sequence_witness::ConfiguredClose::next",
+                                ))?
+                            {
+                                Ok(value) => {
+                                    Ok(
+                                        value
+                                            .map(|value| terrane_int_support::Int::from(
+                                                i128::from(value),
+                                            )),
+                                    )
+                                }
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::DescriptorId(2),
+                                                error.to_string(),
+                                                crate::TERRANE_NO_SITE,
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            35 /* terrane-site: src/main.trn:90:25-90:41 */,
+                        )
+                    }
+                })
+                .await,
+            35 /* terrane-site: src/main.trn:90:25-90:41 */,
+        );
+        if (&item).is_some() {
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&match &item { Some(value) =>
+                value, _ => unreachable!("flow-proven storage refinement") })
+            );
+        }
+        mode = {
+            let __terrane_conversion_input_0 = terrane_int_support::Int::from(42_i128);
+            __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    {
+                        let value = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > {
+                                Ok(
+                                    configured
+                                        .close(
+                                            terrane_int_support::coerce::<
+                                                i64,
+                                            >(&__terrane_conversion_input_0)
+                                                .map_err(|error| crate::TerraneForeignError(
+                                                    crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                                ))?,
+                                        ),
+                                )
+                            }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-sequence-witness",
+                                        "terrane_sequence_witness::ConfiguredClose::close",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<
+                            _,
+                            crate::TerraneForeignError,
+                        >(terrane_int_support::Int::from(i128::from(value)))
+                    }
+                }(),
+                36 /* terrane-site: src/main.trn:93:14-93:34 */,
+            )
+        };
+        println!("{}", terrane_scalar_support::scalar_text(&mode));
     });
 }

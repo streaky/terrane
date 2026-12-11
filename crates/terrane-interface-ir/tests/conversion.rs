@@ -51,6 +51,47 @@ fn deeply_nested_native_items_do_not_hide_projectable_siblings() {
 }
 
 #[test]
+fn trait_impl_gaps_identify_omitted_owners_and_applications() {
+    let fixture = Fixture::build("impl_gaps");
+    let doc = serde_json::from_slice(&fs::read(fixture.0.join("impl_gaps.json")).unwrap()).unwrap();
+    let projection = project_rustdoc(&doc, "impl_gaps").unwrap();
+    let declarations = &projection.interface.namespaces["impl_gaps"].declarations;
+    assert!(declarations.contains_key("Marker"));
+    assert!(declarations.contains_key("Applied"));
+    assert!(!declarations.contains_key("Defaulted"));
+    let gaps: Vec<_> = projection
+        .gaps
+        .iter()
+        .map(|gap| (gap.path.as_str(), gap.reason.as_str()))
+        .collect();
+    assert_eq!(
+        gaps,
+        [
+            (
+                "/impl_gaps/Applied",
+                "trait implementation of `impl_gaps::Applied<bool>` on owner `bool` is not represented",
+            ),
+            (
+                "/impl_gaps/Applied",
+                "trait implementation of `impl_gaps::Applied<i64>` on owner `bool` is not represented",
+            ),
+            (
+                "/impl_gaps/Defaulted",
+                "default or synthetic Rust generic `T`"
+            ),
+            (
+                "/impl_gaps/Marker",
+                "trait implementation on owner `bool` is not represented",
+            ),
+            (
+                "/impl_gaps/Marker",
+                "trait implementation on owner `impl_gaps::Defaulted<bool>` is not represented",
+            ),
+        ]
+    );
+}
+
+#[test]
 fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
     const DEPTH_ERROR: &str = "YAML depth limit of 128 exceeded";
     let fixture = Fixture::build("depth");
@@ -66,10 +107,32 @@ fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
         "{}",
         String::from_utf8_lossy(&partial.stderr)
     );
-    let report = write_gap_report(&[Gap {
-        path: "/depth/beyond_limit".into(),
-        reason: DEPTH_ERROR.into(),
-    }])
+    let report = write_gap_report(
+        &[
+            (
+                "/depth/Marker",
+                "trait implementation on owner `depth::TooDeep` is not represented",
+            ),
+            (
+                "/depth/Retained::unavailable",
+                "references type /depth/Unavailable which could not be projected",
+            ),
+            ("/depth/TooDeep", DEPTH_ERROR),
+            (
+                "/depth/Unavailable",
+                "default or synthetic Rust generic `T`",
+            ),
+            ("/depth/beyond_limit", DEPTH_ERROR),
+            (
+                "/depth/uses_too_deep",
+                "references type /depth/TooDeep which could not be projected",
+            ),
+        ]
+        .map(|(path, reason)| Gap {
+            path: path.into(),
+            reason: reason.into(),
+        }),
+    )
     .unwrap();
     assert_eq!(std::str::from_utf8(&partial.stderr).unwrap(), report);
     assert!(!strict.status.success());
@@ -89,7 +152,7 @@ fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
     let declarations = &artifact.namespaces["depth"].declarations;
     assert_eq!(
         declarations.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["at_limit", "sibling"]
+        ["Marker", "Retained", "at_limit", "sibling"]
     );
     let result = |name: &str| {
         let Kind::Function(function) = &declarations[name].kind else {
@@ -98,6 +161,15 @@ fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
         function.result.as_ref()
     };
     let boolean = Type::Named("bool".into());
+    let Kind::Class(retained) = &declarations["Retained"].kind else {
+        panic!("expected class Retained");
+    };
+    assert_eq!(retained.implements, [Type::Named("Marker".into())]);
+    assert!(!retained.methods.contains_key("unavailable"));
+    assert_eq!(
+        retained.methods["shallow"].function.result.as_ref(),
+        Some(&boolean)
+    );
     let nested = (0..123).fold(boolean.clone(), |ty, _| Type::List(Box::new(ty)));
     assert_eq!(result("at_limit"), Some(&nested));
     assert_eq!(result("sibling"), Some(&boolean));

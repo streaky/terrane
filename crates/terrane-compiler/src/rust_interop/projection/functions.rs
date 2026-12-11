@@ -648,17 +648,20 @@ pub(super) fn project_function_inner(
             associated_type,
         });
     }
-    let mut boundary = Boundary::classify(function, index, paths, enclosing_generics);
+    let boundary = Boundary::classify(function, index, paths, enclosing_generics);
     let (effective_output, output_generic_types) = match &boundary.awaitable {
         Some(Awaitable::Boxed(output)) => (output.cloned(), generic_types.clone()),
         Some(Awaitable::Opaque(output)) => (Some((*output).clone()), generic_types.clone()),
+        Some(Awaitable::Unproven(path)) => {
+            return Err(format!(
+                "cannot prove Rust future implementation applies to return type `{}`",
+                resolved_path_name(path, paths)
+            ));
+        }
         Some(Awaitable::Concrete(future)) => {
-            if let Some(generics) = concrete_future_generics(future, index, paths, &generic_types) {
-                (Some(future.output.clone()), generics)
-            } else {
-                boundary.awaitable = None;
-                (function.sig.output.clone(), generic_types.clone())
-            }
+            let generics = concrete_future_generics(future, index, paths, &generic_types)
+                .ok_or_else(|| "cannot project Rust future Output type arguments".to_owned())?;
+            (Some(future.output.clone()), generics)
         }
         None => (function.sig.output.clone(), generic_types.clone()),
     };
@@ -1168,6 +1171,115 @@ mod tests {
         let spoofed = project(&ordinary);
         assert!(!spoofed.is_async);
         assert_eq!(spoofed.result, ProjectedType::Bool);
+    }
+
+    fn item(id: u32, name: Option<&str>, inner: ItemEnum) -> (Id, Item) {
+        let id = Id(id);
+        (
+            id,
+            Item {
+                id,
+                crate_id: 0,
+                name: name.map(str::to_owned),
+                span: None,
+                visibility: rustdoc_types::Visibility::Public,
+                docs: None,
+                links: HashMap::new(),
+                attrs: vec![],
+                deprecation: None,
+                const_stability: None,
+                stability: None,
+                inner,
+            },
+        )
+    }
+
+    #[test]
+    fn unproven_future_reports_gap() {
+        use rustdoc_types::{
+            GenericArgs, GenericParamDef, Impl, ItemKind, Path, Struct, StructKind,
+        };
+
+        let owner = |argument| Path {
+            id: Id(1),
+            path: "fixture::Value".into(),
+            args: Some(Box::new(GenericArgs::AngleBracketed {
+                args: vec![GenericArg::Type(argument)],
+                constraints: vec![],
+            })),
+        };
+        let trait_path = |id, path: &str| Path {
+            id: Id(id),
+            path: path.to_owned(),
+            args: None,
+        };
+        let summary = |kind, path: &str| ItemSummary {
+            kind,
+            crate_id: 1,
+            path: path.split("::").map(str::to_owned).collect(),
+        };
+        let function = output_function(Type::ResolvedPath(owner(Type::Primitive("i64".into()))));
+        let mut generics = function.generics.clone();
+        generics.params.push(GenericParamDef {
+            name: "T".into(),
+            kind: GenericParamDefKind::Type {
+                bounds: vec![GenericBound::TraitBound {
+                    trait_: trait_path(5, "dependency::Condition"),
+                    generic_params: vec![],
+                    modifier: rustdoc_types::TraitBoundModifier::None,
+                }],
+                default: None,
+                is_synthetic: false,
+            },
+        });
+        let index = HashMap::from([
+            item(
+                1,
+                Some("Value"),
+                ItemEnum::Struct(Struct {
+                    kind: StructKind::Unit,
+                    generics: generics.clone(),
+                    impls: vec![Id(2)],
+                }),
+            ),
+            item(
+                2,
+                None,
+                ItemEnum::Impl(Impl {
+                    is_unsafe: false,
+                    generics,
+                    provided_trait_methods: vec![],
+                    trait_: Some(trait_path(4, "IntoFuture")),
+                    for_: Type::ResolvedPath(owner(Type::Generic("T".into()))),
+                    items: vec![Id(3)],
+                    is_negative: false,
+                    is_synthetic: false,
+                    blanket_impl: None,
+                }),
+            ),
+            item(
+                3,
+                Some("Output"),
+                ItemEnum::AssocType {
+                    generics: function.generics.clone(),
+                    bounds: vec![],
+                    type_: Some(Type::Primitive("bool".into())),
+                    default_unstable: None,
+                },
+            ),
+        ]);
+        let paths = HashMap::from([
+            (Id(1), summary(ItemKind::Struct, "fixture::Value")),
+            (
+                Id(4),
+                summary(ItemKind::Trait, "core::future::into_future::IntoFuture"),
+            ),
+            (Id(5), summary(ItemKind::Trait, "dependency::Condition")),
+        ]);
+        assert_eq!(
+            project_function(&function, &index, &paths, &BTreeMap::new(), None, false).unwrap_err(),
+            "cannot prove Rust future implementation applies to return type `fixture::Value`"
+        );
     }
 
     #[test]

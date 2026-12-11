@@ -442,8 +442,21 @@ fn renderer_name_rules_match_projection_contexts() {
             .push((name.into(), RustType::Primitive("bool".into())));
         item
     };
+    let with_generic = |name: &str, output| {
+        let mut item = function(output);
+        let ItemEnum::Function(function) = &mut item else {
+            unreachable!()
+        };
+        function.generics = generics(Some(name));
+        item
+    };
     let doc = document([
-        module(0, "native", Visibility::Public, &[1, 2, 3, 4, 5, 6]),
+        module(
+            0,
+            "native",
+            Visibility::Public,
+            &[1, 2, 3, 4, 5, 6, 12, 13, 14],
+        ),
         public_item(1, "from", function(None)),
         module(2, "from", Visibility::Public, &[7, 11]),
         public_item(3, "instance", structure(None, &[])),
@@ -455,6 +468,13 @@ fn renderer_name_rules_match_projection_contexts() {
         public_item(9, "to", function(None)),
         public_item(10, "get", function(None)),
         public_item(11, "async", structure(None, &[])),
+        public_item(12, "marker", with_generic("mutable", None)),
+        public_item(
+            13,
+            "bad_reference",
+            with_generic("mutable", Some(RustType::Generic("mutable".into()))),
+        ),
+        public_item(14, "bad_binder", with_generic("this", None)),
     ]);
     let projection = project_rustdoc(&doc, "api").unwrap();
     assert_eq!(
@@ -465,14 +485,23 @@ fn renderer_name_rules_match_projection_contexts() {
             .collect::<Vec<_>>(),
         [
             "/api/Owner::to",
+            "/api/bad_binder",
             "/api/bad_parameter",
+            "/api/bad_reference",
             "/api/from",
             "/api/instance"
         ],
     );
+    assert!(projection.gaps.iter().any(|gap| {
+        gap.path == "/api/bad_reference"
+            && gap
+                .reason
+                .contains("`mutable` cannot be referenced as a Terrane type")
+    }));
     let source = crate::render_terrane(&projection.interface).unwrap();
     assert!(source.contains("public function accepted; from bool"));
     assert!(source.contains("public function read /api/from/async;"));
+    assert!(source.contains("public function marker of (mutable);"));
     assert!(source.contains("public static function get;"));
     assert_eq!(crate::read_terrane(&source).unwrap(), projection.interface);
 }
@@ -539,4 +568,62 @@ fn visible_dependencies_cannot_share_another_types_path() {
         panic!("expected fetch")
     };
     assert_eq!(fetch.result, Some(Type::Named("Token".into())));
+}
+
+#[test]
+fn visible_dependency_functions_cannot_share_another_path() {
+    use rustdoc_types::{ExternalCrate, ItemKind, ItemSummary};
+
+    let mut facade = document([
+        module(0, "facade", Visibility::Public, &[1, 2]),
+        module(1, "nested", Visibility::Public, &[3]),
+        public_item(2, "nested", function(None)),
+        public_item(3, "run", function(None)),
+    ]);
+    facade.external_crates.insert(
+        1,
+        ExternalCrate {
+            name: "dep".into(),
+            html_root_url: None,
+            path: "dep.rlib".into(),
+        },
+    );
+    let summary = ItemSummary {
+        crate_id: 0,
+        path: vec!["dep".into(), "original".into()],
+        kind: ItemKind::Function,
+    };
+    facade.paths.insert(
+        Id(4),
+        ItemSummary {
+            crate_id: 1,
+            ..summary.clone()
+        },
+    );
+    let mut dependency = document([
+        module(0, "dep", Visibility::Public, &[1, 2]),
+        public_item(1, "original", function(None)),
+        import(2, "run", "dep::original", 1, false),
+    ]);
+    dependency.paths.insert(Id(1), summary);
+    let graph = [RustdocDependency {
+        crate_id: 1,
+        document: dependency,
+        namespace: Some("/api/nested".into()),
+    }];
+
+    let error = project_rustdoc_with_dependencies(&facade, "api", &graph).unwrap_err();
+    assert!(error.contains("distinct Rustdoc identities share Terrane path `/api/nested/run`"));
+
+    // The nested namespace can coexist with the outer function, and the
+    // declarations at the shared path can both refer to the same function.
+    facade
+        .index
+        .insert(Id(3), import(3, "run", "dep::original", 4, false));
+    let projection = project_rustdoc_with_dependencies(&facade, "api", &graph).unwrap();
+    assert!(projection.gaps.is_empty(), "{:?}", projection.gaps);
+    let source = crate::render_terrane(&projection.interface).unwrap();
+    assert!(source.contains("public function nested;"));
+    assert!(source.contains("namespace api/nested\n\npublic function run;"));
+    assert!(!source.contains("public function original;"));
 }

@@ -183,6 +183,16 @@ impl<'a> Converter<'a> {
         self.generic_renames?.get(name)
     }
 
+    fn generic_reference(&self, name: &str) -> Result<Type, String> {
+        let name = self.generic_rename(name).map_or(name, String::as_str);
+        if !type_name(name) {
+            return Err(format!(
+                "generic parameter `{name}` cannot be referenced as a Terrane type"
+            ));
+        }
+        Ok(named(name))
+    }
+
     pub(crate) fn function(
         &self,
         function: &rust::Function,
@@ -239,9 +249,7 @@ impl<'a> Converter<'a> {
             &self.document.paths,
             self.impl_generics,
         );
-        if !boundary.declared_async
-            && let Some(awaitable) = &boundary.awaitable
-        {
+        if let Some(awaitable) = &boundary.awaitable {
             return Err(awaitable.interface_gap().to_owned());
         }
         // Rustdoc already reports the settled output of a declared `async fn`.
@@ -421,7 +429,7 @@ impl<'a> Converter<'a> {
             .into_iter()
             .map(|InterfaceParameter { name, bounds }| {
                 let name = self.generic_rename(&name).cloned().unwrap_or(name);
-                if !declaration_name(&name) || !type_name(&name) {
+                if !declaration_name(&name) {
                     return Err(format!(
                         "generic parameter `{name}` is not a representable type binding"
                     ));
@@ -586,9 +594,7 @@ impl<'a> Converter<'a> {
         borrows: &mut Borrows<'_, 'r>,
     ) -> Result<Type, String> {
         match ty {
-            rust::Type::Generic(name) => Ok(Type::Named(
-                self.generic_rename(name).unwrap_or(name).clone(),
-            )),
+            rust::Type::Generic(name) => self.generic_reference(name),
             rust::Type::Primitive(name) => named_primitive(name, Primitive::exact_spelling),
             rust::Type::ResolvedPath(_)
                 if matches!(borrows, Borrows::Output(_))
@@ -683,7 +689,7 @@ impl<'a> Converter<'a> {
             ));
         }
         Ok(Type::Associated(
-            Box::new(named(self.generic_rename(base).unwrap_or(base))),
+            Box::new(self.generic_reference(base)?),
             name.to_owned(),
         ))
     }

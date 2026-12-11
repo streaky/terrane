@@ -84,7 +84,6 @@ pub(super) fn project_trait(
             }
         }
     }
-    report_trait_impl_gaps(doc, trait_, path, gaps);
     owner.methods = project_methods(&converter, methods, &[], &owner, path, gaps);
     Ok(owner)
 }
@@ -244,20 +243,28 @@ pub(super) fn finish_impl_edges(
 ) {
     // A local declaration can survive with some members omitted. That is
     // useful as a partial signature, but it cannot anchor these class edges.
+    let interface = &projection.interface;
+    let projected_kind = |path: &str| {
+        let (namespace, name) = path[1..].rsplit_once('/')?;
+        let module = interface.namespaces.get(namespace)?;
+        Some(&module.declarations.get(name)?.kind)
+    };
     let unavailable: BTreeSet<_> = canonical
         .iter()
         .filter_map(|(&(slot, id), path)| {
-            let declaration = traits::declaration(&documents.document(slot).index, id)?;
-            let (namespace, name) = path[1..].rsplit_once('/')?;
-            let complete = projection
-                .interface
-                .namespaces
-                .get(namespace)
-                .and_then(|module| module.declarations.get(name))
-                .is_some_and(|item| {
-                    matches!(&item.kind, Kind::Interface(owner)
-                        if owner.methods.len() == declaration.items.len())
-                });
+            let doc = documents.document(slot);
+            let declaration = traits::declaration(&doc.index, id)?;
+            let complete = match projected_kind(path) {
+                Some(Kind::Interface(owner)) => {
+                    report_trait_impl_gaps(doc, declaration, path, &mut projection.gaps, |id| {
+                        canonical.get(&(slot, id)).is_some_and(|path| {
+                            matches!(projected_kind(path), Some(Kind::Class(_)))
+                        })
+                    });
+                    owner.methods.len() == declaration.items.len()
+                }
+                _ => false,
+            };
             (!complete).then_some(path.as_str())
         })
         .collect();
@@ -367,7 +374,13 @@ fn report_concrete_trait_impl(
     }
 }
 
-fn report_trait_impl_gaps(doc: &Crate, trait_: &Trait, path: &str, gaps: &mut Vec<Gap>) {
+fn report_trait_impl_gaps(
+    doc: &Crate,
+    trait_: &Trait,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+    class_published: impl Fn(Id) -> bool,
+) {
     let local_crate = doc.index[&doc.root].crate_id;
     for id in &trait_.implementations {
         let Some(item) = doc
@@ -383,72 +396,84 @@ fn report_trait_impl_gaps(doc: &Crate, trait_: &Trait, path: &str, gaps: &mut Ve
         if !traits::is_explicit_impl(implementation) || implementation.blanket_impl.is_some() {
             continue;
         }
-        let owner_kind =
-            if let RustType::ResolvedPath(owner) = &implementation.for_ {
-                if doc.paths.get(&owner.id).is_some_and(|summary| summary.crate_id != local_crate) {
+        let owner_kind = if let RustType::ResolvedPath(owner) = &implementation.for_ {
+            if doc
+                .paths
+                .get(&owner.id)
+                .is_some_and(|summary| summary.crate_id != local_crate)
+            {
                 "foreign owner"
-            } else if doc.index.get(&owner.id).is_some_and(|item| {
-                matches!(&item.inner, ItemEnum::Struct(owner) if owner.impls.contains(id))
-            }) {
-                // Documented class impls are handled from the class's own impl list.
+            } else if class_published(owner.id)
+                && doc.index.get(&owner.id).is_some_and(
+                    |item| matches!(&item.inner, ItemEnum::Struct(owner) if owner.impls.contains(id)),
+                )
+            {
+                // Published classes already handle their own recorded impls.
                 continue;
             } else {
                 "owner"
             }
-            } else {
-                "owner"
-            };
+        } else {
+            "owner"
+        };
         let owner = impl_owner_label(doc, &implementation.for_);
-        gap(
-            gaps,
-            path,
-            format!("trait implementation on {owner_kind} `{owner}` is not represented"),
-        );
+        let reason = match implementation
+            .trait_
+            .as_ref()
+            .filter(|path| !unapplied(path))
+        {
+            Some(trait_) => format!(
+                "trait implementation of `{}` on {owner_kind} `{owner}` is not represented",
+                impl_path_label(doc, trait_)
+            ),
+            None => format!("trait implementation on {owner_kind} `{owner}` is not represented"),
+        };
+        gap(gaps, path, reason);
     }
 }
 
-// Use the defining path and all applied arguments. Two specialized native
-// implementations must not collapse into one diagnostic at the trait path.
-fn impl_owner_label(doc: &Crate, ty: &RustType) -> String {
+// Use the defining path and all applied arguments so distinct native impls
+// cannot collapse into one diagnostic at the trait path.
+fn impl_path_label(doc: &Crate, path: &Path) -> String {
     use rustdoc_types::GenericArg;
+    use std::fmt::Write as _;
 
+    let mut name = doc
+        .paths
+        .get(&path.id)
+        .map_or_else(|| path.path.clone(), |summary| summary.path.join("::"));
+    match path.args.as_deref() {
+        None => {}
+        Some(GenericArgs::AngleBracketed { args, constraints }) if constraints.is_empty() => {
+            if !args.is_empty() {
+                let args = args
+                    .iter()
+                    .map(|arg| match arg {
+                        GenericArg::Type(ty) => impl_owner_label(doc, ty),
+                        GenericArg::Lifetime(lifetime) => lifetime.clone(),
+                        GenericArg::Const(constant) => {
+                            constant.value.as_ref().unwrap_or(&constant.expr).clone()
+                        }
+                        GenericArg::Infer => "_".to_owned(),
+                    })
+                    .collect::<Vec<_>>();
+                name.push('<');
+                name.push_str(&args.join(", "));
+                name.push('>');
+            }
+        }
+        Some(args) => {
+            write!(name, "<{args:?}>").expect("writing cannot fail");
+        }
+    }
+    name
+}
+
+fn impl_owner_label(doc: &Crate, ty: &RustType) -> String {
     let nested = |ty| impl_owner_label(doc, ty);
     match ty {
         RustType::Generic(name) | RustType::Primitive(name) => name.clone(),
-        RustType::ResolvedPath(path) => {
-            let mut name = doc
-                .paths
-                .get(&path.id)
-                .map_or_else(|| path.path.clone(), |summary| summary.path.join("::"));
-            match path.args.as_deref() {
-                None => {}
-                Some(GenericArgs::AngleBracketed { args, constraints })
-                    if constraints.is_empty() =>
-                {
-                    if !args.is_empty() {
-                        let args = args
-                            .iter()
-                            .map(|arg| match arg {
-                                GenericArg::Type(ty) => nested(ty),
-                                GenericArg::Lifetime(lifetime) => lifetime.clone(),
-                                GenericArg::Const(constant) => {
-                                    constant.value.as_ref().unwrap_or(&constant.expr).clone()
-                                }
-                                GenericArg::Infer => "_".to_owned(),
-                            })
-                            .collect::<Vec<_>>();
-                        name.push('<');
-                        name.push_str(&args.join(", "));
-                        name.push('>');
-                    }
-                }
-                Some(args) => {
-                    use std::fmt::Write as _;
-                    write!(name, "<{args:?}>").expect("writing cannot fail");
-                }
-            }
-            name
-        }
+        RustType::ResolvedPath(path) => impl_path_label(doc, path),
         RustType::BorrowedRef {
             lifetime,
             is_mutable,

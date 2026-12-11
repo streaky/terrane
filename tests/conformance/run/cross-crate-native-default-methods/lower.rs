@@ -623,6 +623,7 @@ fn main() {
         let overridden: Overridden;
         let explicit_owner: u8;
         let explicit_selected: u16;
+        let provided: bool;
         let mut mutator: Mutator;
         let mut error: Option<TerraneError> = None;
         seed = 9;
@@ -807,16 +808,48 @@ fn main() {
             "native-default-witness", "witness::Overridden::label")) }; Ok:: < _, crate
             ::TerraneForeignError > (value.to_owned()) } } (), 20 /* terrane-site: src/main.trn:67:67-67:84 */), &mut __terrane_text); __terrane_text })
         );
+        provided = __terrane_traced(
+            __terrane_await({
+                    let __terrane_future = {
+                        let __terrane_call = <witness::Overridden as provider::Maker<
+                            bool,
+                        >>::ready_value(&overridden, true);
+                        Box::pin(async move {
+                            {
+                                let value = crate::__terrane_dependency_await_unwind(
+                                        std::future::IntoFuture::into_future(__terrane_call),
+                                    )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "native-default-witness",
+                                        "witness::Overridden::ready_value",
+                                    ))?;
+                                Ok::<_, crate::TerraneForeignError>(value)
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            21 /* terrane-site: src/main.trn:68:27-68:55 */,
+                        )
+                    }
+                })
+                .await,
+            21 /* terrane-site: src/main.trn:68:27-68:55 */,
+        );
+        println!("{}", terrane_scalar_support::scalar_text(&provided));
         mutator = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(10_i128);
             __terrane_raised(
                 terrane_static_trn_4d757461746f72_new(__terrane_conversion_input_0),
-                21 /* terrane-site: src/main.trn:69:15-69:31 */,
+                22 /* terrane-site: src/main.trn:71:15-71:31 */,
             )
         };
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(update_twice(&mut
-            mutator), 22 /* terrane-site: src/main.trn:70:13-70:34 */))
+            mutator), 23 /* terrane-site: src/main.trn:72:13-72:34 */))
         );
         let __terrane_completion_6: TerraneCompletion<()> = (|| {
             let __terrane_try_6: TerraneCompletion<()> = (|| {
@@ -829,7 +862,7 @@ fn main() {
                         Ok(terrane_int_support::coerce:: < u8 >
                         (&__terrane_conversion_input_0).map_err(| error | crate
                         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                        ::TERRANE_NO_SITE))) ?) } (), 23 /* terrane-site: src/main.trn:72:25-72:26 */
+                        ::TERRANE_NO_SITE))) ?) } (), 24 /* terrane-site: src/main.trn:74:25-74:26 */
                     );
                     __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > { match match
@@ -845,7 +878,7 @@ fn main() {
                         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
                         format!("Rust dependency `{}` member `{}` failed: {error}",
                         "native-default-witness", "witness::Mutator::update"), crate
-                        ::TERRANE_NO_SITE))) } } (), 24 /* terrane-site: src/main.trn:72:9-72:26 */
+                        ::TERRANE_NO_SITE))) } } (), 25 /* terrane-site: src/main.trn:74:9-74:26 */
                     )
                 };
                 TerraneCompletion::Normal

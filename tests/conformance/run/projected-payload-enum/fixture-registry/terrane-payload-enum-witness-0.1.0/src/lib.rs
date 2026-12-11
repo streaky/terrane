@@ -28,7 +28,6 @@ pub fn consume_payload(value: NonClonePayload) -> String {
     value.0
 }
 
-#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenEvent {
     Known(String),
