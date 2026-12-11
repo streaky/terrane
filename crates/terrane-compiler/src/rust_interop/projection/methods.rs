@@ -1,6 +1,7 @@
 //! Rustdoc method, chain-owner, and output-alias projection decisions.
 
 use quote::ToTokens as _;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rustdoc_types::{
@@ -189,7 +190,7 @@ fn project_method_function(
     paths: &HashMap<Id, ItemSummary>,
     public_paths: &BTreeMap<Id, String>,
     name: Option<&str>,
-    generics: &BTreeMap<String, ProjectedType>,
+    generic_scope: super::functions::FunctionGenerics<'_>,
     allow_lifetime_output: bool,
 ) -> Result<ProjectedFunction, String> {
     match project_function_with_generics(
@@ -198,15 +199,16 @@ fn project_method_function(
         paths,
         public_paths,
         name,
-        generics,
+        generic_scope,
         allow_lifetime_output,
     ) {
         Ok(function) => Ok(function),
         Err(reason) => {
             let lifetime_bearing_output = function.sig.output.as_ref().is_some_and(|output| {
-                expand_output_alias(output.clone(), index, paths, generics.clone()).is_ok_and(
-                    |(effective_output, _)| type_contains_lifetime_argument(&effective_output),
-                )
+                expand_output_alias(output.clone(), index, paths, generic_scope.0.clone())
+                    .is_ok_and(|(effective_output, _)| {
+                        type_contains_lifetime_argument(&effective_output)
+                    })
             });
             if allow_lifetime_output || !lifetime_bearing_output {
                 return Err(reason);
@@ -217,7 +219,7 @@ fn project_method_function(
                 paths,
                 public_paths,
                 name,
-                generics,
+                generic_scope,
                 true,
             )?;
             if !matches!(scoped.result, ProjectedType::InvocationScoped { .. }) {
@@ -1027,7 +1029,7 @@ pub(super) fn project_methods(
                     paths,
                     public_paths,
                     Some(name),
-                    &implementation_generics,
+                    (&implementation_generics, Some(&implementation.generics)),
                     allow_lifetime_output,
                 ) {
                     Ok(mut method) => {
@@ -1152,7 +1154,7 @@ pub(super) fn project_methods(
                 paths,
                 public_paths,
                 Some(name),
-                &method_generics,
+                (&method_generics, Some(&implementation.generics)),
                 allow_lifetime_output,
             ) {
                 Ok(mut method) => {
@@ -1645,28 +1647,31 @@ pub(super) fn resolved_nominal_id(ty: &Type, index: &HashMap<Id, Item>) -> Optio
     }
 }
 
-pub(super) fn alias_type_substitutions(
-    ty: &Type,
+pub(super) fn alias_type_substitutions<'a>(
+    path: &rustdoc_types::Path,
     parameters: &[GenericParamDef],
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
-    generics: &BTreeMap<String, ProjectedType>,
-) -> Result<BTreeMap<String, ProjectedType>, String> {
-    let path = match ty {
-        Type::ResolvedPath(path) => Some(path),
-        _ => None,
-    };
-    alias_type_substitutions_with_borrowed_output(path, parameters, index, paths, generics, false)
+    generics: &'a BTreeMap<String, ProjectedType>,
+) -> Result<Cow<'a, BTreeMap<String, ProjectedType>>, String> {
+    alias_type_substitutions_with_borrowed_output(
+        path,
+        parameters,
+        index,
+        paths,
+        Cow::Borrowed(generics),
+        false,
+    )
 }
 
-fn alias_type_substitutions_with_borrowed_output(
-    path: Option<&rustdoc_types::Path>,
+fn alias_type_substitutions_with_borrowed_output<'a>(
+    path: &rustdoc_types::Path,
     parameters: &[GenericParamDef],
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
-    generics: &BTreeMap<String, ProjectedType>,
+    generics: Cow<'a, BTreeMap<String, ProjectedType>>,
     borrowed_output: bool,
-) -> Result<BTreeMap<String, ProjectedType>, String> {
+) -> Result<Cow<'a, BTreeMap<String, ProjectedType>>, String> {
     let project_alias_type = |ty: &Type, substitutions: &BTreeMap<String, ProjectedType>| {
         if borrowed_output
             && super::types::type_contains_borrowed_ref_after_aliases(
@@ -1683,8 +1688,7 @@ fn alias_type_substitutions_with_borrowed_output(
     };
     terrane_ir_interop::public_bindings::bind_alias_application(
         parameters,
-        path.into_iter()
-            .flat_map(terrane_ir_interop::binders::path_type_arguments),
+        terrane_ir_interop::binders::path_type_arguments(path),
         generics,
         project_alias_type,
     )
@@ -1700,10 +1704,10 @@ pub(super) fn expand_output_alias(
         &output,
         index,
         paths,
-        generics,
+        Cow::Owned(generics),
         |path, alias, bindings| {
             alias_type_substitutions_with_borrowed_output(
-                Some(path),
+                path,
                 &alias.generics.params,
                 index,
                 paths,
@@ -1712,12 +1716,12 @@ pub(super) fn expand_output_alias(
             )
         },
     )?;
-    let output = if std::ptr::eq(expanded, &output) {
+    let output = if std::ptr::eq(expanded, &raw const output) {
         output
     } else {
         expanded.clone()
     };
-    Ok((output, generics))
+    Ok((output, generics.into_owned()))
 }
 #[cfg(test)]
 mod tests;

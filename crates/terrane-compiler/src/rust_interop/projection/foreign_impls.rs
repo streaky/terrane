@@ -115,13 +115,7 @@ pub(super) fn project_foreign_owner_impls(
                 continue;
             };
             let paths = paths.get_or_init(|| {
-                let mut paths = document.paths.clone();
-                for summary in paths.values_mut() {
-                    if let Some(path) = aliases.get(&summary.path.join("::")) {
-                        summary.path = path.split("::").map(str::to_owned).collect();
-                    }
-                }
-                paths
+                super::rustdoc_support::facade_projection_paths(&document.paths, aliases)
             });
             let owner = project_type(
                 &implementation.for_,

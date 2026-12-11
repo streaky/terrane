@@ -20,6 +20,8 @@ cargo test --offline -p terrane-interface-ir --test rust_surfaces
 | `model` | Every reviewed obligation has a specimen and an independently representable contract. Producer gaps may remain. |
 | `projection` | Every actual declaration matches the expected interface, renders as Terrane, and has no reported native gaps. |
 
+Keep the frozen baseline in the default workspace suite. Its Rustdoc invocations have a measurable standalone cost, but that timing is not the marginal cost of a parallel workspace run. Revisit test placement after the compiler refactor, using measured workspace impact rather than the isolated binary time.
+
 Set `TERRANE_SURFACE_OUTPUT` to a fresh directory to keep `coverage.md` and per-specimen `actual.ir.yaml`, `actual.trn`, `gaps.yaml`, and (when representable) `expected.ir.yaml`. A known rendering error is recorded in `render-error.txt` instead of `.trn`. A declaration can match while unrelated native impls are omitted; these are accounted for separately and still block the projection gate.
 
 Fixtures may supply defining Rust crates under `deps/`. Their documents permit resolving a facade re-export, but by default the caller cannot name those packages directly. `dependencies.json` maps directly visible Rust crate names to their Terrane dependency namespaces; it describes the input graph, not expected output.
@@ -27,6 +29,8 @@ Fixtures may supply defining Rust crates under `deps/`. Their documents permit r
 ## Scope
 
 Extract a compiler crossing rule only against a frozen surface and an existing compiler witness. Put the rule and its classification tests in [`terrane-ir-interop`](../terrane-ir-interop/src/lib.rs); keep the authored interface here and the executing caller in compiler conformance. Recognition does not imply representability: both consumers recognize `Box<Self>`, for example, but the interface producer must not publish that method as consuming plain `Self`. Package graph discovery, concrete obligation proofs, guard placement and emitted calls are separate questions. Even a green projection gate does not retire their compiler tests.
+
+Legacy compiler descriptor fields recognize `Option`, `Vec`, `HashMap`, and `BTreeMap` by leaf name. This is a compatibility exception for that compiler path, not a shared identity rule. New producers must use defining identities. Tightening the old path would be a separate behavior change and needs compiler conformance evidence for same-named user types.
 
 The [compiler extraction ledger](EXTRACTION.md) accounts for the frozen specimens by native rule and compiler responsibility. Use it to find the implementation or the reason a decision stays at a call site. Use the gates above, not the ledger, to determine whether the standalone producer emits a faithful interface.
 

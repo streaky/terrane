@@ -11,6 +11,7 @@ use terrane_ir_interop::binders::TypeParameter;
 use terrane_ir_interop::fields::{can_construct_record, record_has_lifetime};
 use terrane_ir_interop::public_bindings::ExpressionMacro;
 use terrane_ir_interop::variants::{self, Layout};
+use terrane_ir_interop::views::{implements_unconditionally_copy, type_contains_lifetime_argument};
 
 use super::types::project_type_template;
 
@@ -21,15 +22,14 @@ use super::{
     ProjectedKind, ProjectedParameter, ProjectedTraitOperation, ProjectedType, Receiver,
     RustDependency, RustdocPath, SourceConstantCache, borrowed_graph, callable,
     canonicalize_rust_path, data, dependency_namespace, enum_payload, extern_rust_path,
-    implements_trait, implements_unconditionally_copy, macros, merge_projected_trait_operations,
-    normalize_projected_items, owner_trait_namespace, partial_projection,
-    partial_projection_references, project_boundary_capabilities, project_chain_owner,
-    project_enum_payload, project_function, project_interface, project_macro, project_methods,
-    project_multi_enum_payload, project_struct_fields, project_type,
-    promote_async_endpoint_methods, render_generic_bound, render_rust_type, resolved_nominal_id,
-    resolved_path_name, resolved_path_type_arguments, rewrite_projected_function_root,
-    rewrite_projected_rust_root, rewrite_rust_bound_root, rust_lifetimes, trait_fallback_namespace,
-    trait_operation_docs, type_contains_lifetime_argument,
+    implements_trait, macros, merge_projected_trait_operations, normalize_projected_items,
+    owner_trait_namespace, partial_projection, partial_projection_references,
+    project_boundary_capabilities, project_chain_owner, project_enum_payload, project_function,
+    project_interface, project_macro, project_methods, project_multi_enum_payload,
+    project_struct_fields, project_type, promote_async_endpoint_methods, render_generic_bound,
+    render_rust_type, resolved_nominal_id, resolved_path_name, resolved_path_type_arguments,
+    rewrite_projected_function_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
+    rust_lifetimes, trait_fallback_namespace, trait_operation_docs,
 };
 
 pub(super) fn projected_nominal_generic_parameters(
@@ -322,12 +322,8 @@ pub(super) fn project_rustdoc(
 ) -> ProjectedDependency {
     let index = &document.index;
     let original_paths = &document.paths;
-    let mut canonical_paths = original_paths.clone();
-    for summary in canonical_paths.values_mut() {
-        if let Some(public_path) = canonical_public_paths.get(&summary.path.join("::")) {
-            summary.path = public_path.split("::").map(str::to_owned).collect();
-        }
-    }
+    let canonical_paths =
+        super::rustdoc_support::facade_projection_paths(original_paths, canonical_public_paths);
     let paths = &canonical_paths;
     let mut items = Vec::new();
     let mut declined = Vec::new();
@@ -681,10 +677,11 @@ pub(super) fn project_rustdoc(
                         }
                     };
                 let has_lifetime = record_has_lifetime(structure);
-                let field_projection = if !can_construct_record(&item.attrs) {
-                    Err("non-exhaustive struct cannot be constructed outside its crate".to_owned())
-                } else {
+                let can_construct = can_construct_record(&item.attrs);
+                let field_projection = if can_construct {
                     project_struct_fields(structure, index, paths, &owner_generics)
+                } else {
+                    Err("non-exhaustive struct cannot be constructed outside its crate".to_owned())
                 };
                 let (fields, borrowed_view) = match field_projection {
                     Ok(projected) => projected,
@@ -742,13 +739,7 @@ pub(super) fn project_rustdoc(
                     .values()
                     .any(|ty| matches!(ty, ProjectedType::Generic(_)))
                 {
-                    if !can_construct_record(&item.attrs) {
-                        declined.push(DeclinedItem {
-                            rust_path: rust_path.clone(),
-                            reason: "non-exhaustive native structs cannot be constructed outside their defining crate".to_owned(),
-                        });
-                        None
-                    } else {
+                    if can_construct {
                         match data::project_struct_constructor(
                             structure,
                             &fields,
@@ -766,6 +757,12 @@ pub(super) fn project_rustdoc(
                                 None
                             }
                         }
+                    } else {
+                        declined.push(DeclinedItem {
+                            rust_path: rust_path.clone(),
+                            reason: "non-exhaustive native structs cannot be constructed outside their defining crate".to_owned(),
+                        });
+                        None
                     }
                 } else {
                     None
@@ -1020,7 +1017,7 @@ pub(super) fn project_rustdoc(
                     let mut variant_names = Vec::new();
                     let mut variants = Vec::new();
                     let mut data_carrying = false;
-                    let exhaustive = variants::exhaustive(enumeration, &item.attrs);
+                    let exhaustive = variants::exhaustive(enumeration, &item.attrs, index);
                     for (variant_item, variant_name, layout) in
                         variants::documented_variants(enumeration, index)
                     {

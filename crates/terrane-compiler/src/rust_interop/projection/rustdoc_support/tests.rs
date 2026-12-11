@@ -1,6 +1,7 @@
-use super::*;
 use crate::{RUSTDOC_TOOLCHAIN, RustDependency};
 use serde_json::json;
+use terrane_ir_interop::protocols::normalize_shared_owner_path;
+
 fn parse_rustdoc(
     dependency: &RustDependency,
     bytes: &[u8],

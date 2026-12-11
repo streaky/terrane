@@ -11,8 +11,12 @@
   },
   "partial_declarations": {
     "Sample": [
-      "trait implementation on foreign owner `alloc::collections::btree::map::BTreeMap`",
-      "trait implementation on foreign owner `alloc::vec::Vec`"
+      "trait implementation on owner `i64` is not represented",
+      "trait implementation on foreign owner `core::option::Option<i64>` is not represented",
+      "trait implementation on foreign owner `alloc::vec::Vec<u8>` is not represented",
+      "trait implementation on foreign owner `alloc::vec::Vec<i64>` is not represented",
+      "trait implementation on foreign owner `alloc::collections::btree::map::BTreeMap<alloc::string::String, i64>` is not represented",
+      "trait implementation on foreign owner `alloc::collections::btree::set::BTreeSet<alloc::string::String>` is not represented"
     ]
   }
 }

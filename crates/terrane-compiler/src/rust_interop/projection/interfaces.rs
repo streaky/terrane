@@ -183,7 +183,7 @@ fn project_interface_inner(
             paths,
             &BTreeMap::new(),
             Some(name),
-            &supplied,
+            (&supplied, Some(&declaration.generics)),
             false,
         ) {
             Ok(projected) => projected,
@@ -672,13 +672,7 @@ pub(super) fn project_external_provided_trait_methods(
             }
             let paths = paths.get_or_init(|| {
                 let aliases = &canonical_public_paths[dependency_index];
-                let mut paths = document.paths.clone();
-                for summary in paths.values_mut() {
-                    if let Some(public_path) = aliases.get(&summary.path.join("::")) {
-                        summary.path = public_path.split("::").map(str::to_owned).collect();
-                    }
-                }
-                paths
+                super::rustdoc_support::facade_projection_paths(&document.paths, aliases)
             });
             let Ok(mut owner) = project_type(
                 &implementation.for_,
@@ -768,12 +762,10 @@ pub(super) fn project_external_provided_trait_methods(
             let (trait_paths, trait_signature_public_paths) =
                 signature_maps[trait_dependency_index].get_or_init(|| {
                     let aliases = &canonical_public_paths[trait_dependency_index];
-                    let mut paths = trait_document.paths.clone();
-                    for summary in paths.values_mut() {
-                        if let Some(public) = aliases.get(&summary.path.join("::")) {
-                            summary.path = public.split("::").map(str::to_owned).collect();
-                        }
-                    }
+                    let paths = super::rustdoc_support::facade_projection_paths(
+                        &trait_document.paths,
+                        aliases,
+                    );
                     let mut public_paths = trait_public_paths.clone();
                     for (id, public) in &mut public_paths {
                         if let Some(summary) = trait_document.paths.get(id)
@@ -843,7 +835,7 @@ pub(super) fn project_external_provided_trait_methods(
                     trait_paths,
                     trait_signature_public_paths,
                     Some(method_name),
-                    &supplied,
+                    (&supplied, None),
                     false,
                 ) {
                     Ok(method) => method,

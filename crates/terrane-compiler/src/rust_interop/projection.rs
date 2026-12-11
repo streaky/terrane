@@ -99,9 +99,8 @@ use cache_identity::cache_identity;
 use callable::{
     GenericMonomorphisations, generic_bounds, generic_monomorphisations,
     project_callable_adapter_bounds, render_generic_bound, render_generic_bounds,
-    resolved_path_type_arguments, rust_bound_roots, rust_lifetimes, trait_bound_name,
+    resolved_path_type_arguments, rust_bound_roots, rust_lifetimes,
 };
-use terrane_ir_interop::views::{implements_unconditionally_copy, type_contains_lifetime_argument};
 #[path = "projection/deref.rs"]
 mod deref;
 #[path = "projection/descriptor_owners.rs"]
@@ -147,7 +146,7 @@ use reexports::{
     ReexportRustdoc, external_reexport_rustdocs, prefer_alias, provider_fragment_public_paths,
 };
 use rustdoc_support::{
-    descriptive_rust_identity, impl_trait_bounds, implementation_trait_path, implements_trait,
+    descriptive_rust_identity, implementation_trait_path, implements_trait,
     project_boundary_capabilities, receiver_kind, resolved_path_name,
 };
 use source_rendering::{

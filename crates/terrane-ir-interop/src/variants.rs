@@ -122,12 +122,18 @@ pub fn single_field(
     }
 }
 
+/// Every variant must be documented and the enum must allow exhaustive matching.
 #[must_use]
-pub fn exhaustive(enumeration: &Enum, attrs: &[Attribute]) -> bool {
+pub fn exhaustive(
+    enumeration: &Enum,
+    attrs: &[Attribute],
+    index: &HashMap<Id, Item, impl std::hash::BuildHasher>,
+) -> bool {
     !enumeration.has_stripped_variants
         && !attrs
             .iter()
             .any(|attribute| matches!(attribute, Attribute::NonExhaustive))
+        && documented_variants(enumeration, index).count() == enumeration.variants.len()
 }
 
 /// Retain native variant identity, declaration order and field layout together.
@@ -137,6 +143,9 @@ pub fn documented_variants<'a>(
 ) -> impl Iterator<Item = (&'a Item, &'a str, Layout<'a>)> + 'a {
     enumeration.variants.iter().filter_map(move |id| {
         let item = index.get(id)?;
+        if crate::public_bindings::is_doc_hidden(item) {
+            return None;
+        }
         let ItemEnum::Variant(variant) = &item.inner else {
             return None;
         };
@@ -208,7 +217,7 @@ impl BoundaryConversions {
         }
     }
 
-    /// Prefer string over bytes; for a given target prefer AsRef over Deref.
+    /// Prefer string over bytes; for a given target prefer `AsRef` over `Deref`.
     #[must_use]
     pub fn extraction(self) -> Option<(Scalar, Extraction)> {
         self.to_string
@@ -229,7 +238,10 @@ fn scalar_view(ty: &Type) -> Option<Scalar> {
 
 /// Recognize the concrete standard owned inputs used by native conversion impls.
 #[must_use]
-pub fn owned_scalar(ty: &Type, paths: &HashMap<Id, ItemSummary>) -> Option<Scalar> {
+pub fn owned_scalar(
+    ty: &Type,
+    paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
+) -> Option<Scalar> {
     let Type::ResolvedPath(path) = ty else {
         return None;
     };
@@ -277,8 +289,8 @@ fn owned_scalar_at<'a>(
 #[must_use]
 pub fn boundary_conversions(
     ty: &Type,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
+    index: &HashMap<Id, Item, impl std::hash::BuildHasher>,
+    paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
 ) -> BoundaryConversions {
     let mut result = BoundaryConversions::default();
     let Type::ResolvedPath(path) = ty else {
@@ -399,30 +411,28 @@ pub fn borrowed_slice_variants<'a>(
     {
         return None;
     }
-    Some(enumeration.variants.iter().filter_map(move |id| {
-        let variant = index.get(id)?;
-        let ItemEnum::Variant(variant_data) = &variant.inner else {
-            return None;
-        };
-        let Layout::Single(slot) = Layout::classify(&variant_data.kind) else {
-            return None;
-        };
-        let field = single_field(slot, index).ok()?;
-        let field = if let Type::Generic(name) = field {
-            let ordinal = parameters
-                .iter()
-                .position(|parameter| &parameter.name == name)?;
-            crate::standard::type_entries(path.args.as_deref()).nth(ordinal)?
-        } else {
-            field
-        };
-        let element = crate::loans::Reference::direct(field)?.shared_slice()?;
-        Some(BorrowedSliceVariant {
-            name: variant.name.as_deref()?,
-            field,
-            element,
-        })
-    }))
+    Some(
+        documented_variants(enumeration, index).filter_map(move |(_, name, layout)| {
+            let Layout::Single(slot) = layout else {
+                return None;
+            };
+            let field = single_field(slot, index).ok()?;
+            let field = if let Type::Generic(name) = field {
+                let ordinal = parameters
+                    .iter()
+                    .position(|parameter| &parameter.name == name)?;
+                crate::standard::type_entries(path.args.as_deref()).nth(ordinal)?
+            } else {
+                field
+            };
+            let element = crate::loans::Reference::direct(field)?.shared_slice()?;
+            Some(BorrowedSliceVariant {
+                name,
+                field,
+                element,
+            })
+        }),
+    )
 }
 
 /// A borrowed slice selector feeds a cloned element terminal. Projection
@@ -512,6 +522,79 @@ fn selector_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::item;
+    use rustdoc_types::{Generics, Path, Variant};
+
+    #[test]
+    fn hidden_variants_make_the_documented_enum_open() {
+        let (sum, visible, hidden, field) = (Id(0), Id(1), Id(2), Id(3));
+        let enumeration = Enum {
+            generics: Generics {
+                params: vec![],
+                where_predicates: vec![],
+            },
+            has_stripped_variants: false,
+            variants: vec![hidden, visible],
+            impls: vec![],
+        };
+        let sum_type = Type::ResolvedPath(Path {
+            id: sum,
+            path: "Sum".into(),
+            args: None,
+        });
+        let variant = |id, name| {
+            item(
+                id,
+                name,
+                ItemEnum::Variant(Variant {
+                    kind: VariantKind::Tuple(vec![Some(field)]),
+                    discriminant: None,
+                }),
+            )
+        };
+        let slice = Type::BorrowedRef {
+            lifetime: None,
+            is_mutable: false,
+            type_: Box::new(Type::Slice(Box::new(Type::Primitive("u8".into())))),
+        };
+        let mut index = HashMap::from([
+            (visible, variant(visible, "Visible")),
+            (hidden, variant(hidden, "Hidden")),
+            (field, item(field, "0", ItemEnum::StructField(slice))),
+            (sum, item(sum, "Sum", ItemEnum::Enum(enumeration.clone()))),
+        ]);
+        assert!(exhaustive(&enumeration, &[], &index));
+        assert!(!exhaustive(
+            &enumeration,
+            &[Attribute::NonExhaustive],
+            &index
+        ));
+
+        index
+            .get_mut(&hidden)
+            .unwrap()
+            .attrs
+            .push(Attribute::Other("#[doc(hidden)]".into()));
+        assert!(!exhaustive(&enumeration, &[], &index));
+        let documented: Vec<_> = documented_variants(&enumeration, &index)
+            .map(|(_, name, _)| name)
+            .collect();
+        assert_eq!(documented, ["Visible"]);
+        let selectors: Vec<_> = borrowed_slice_variants(&sum_type, &index)
+            .unwrap()
+            .map(|variant| variant.name)
+            .collect();
+        assert_eq!(selectors, ["Visible"]);
+
+        index.remove(&hidden);
+        assert!(!exhaustive(&enumeration, &[], &index));
+        let stripped = Enum {
+            has_stripped_variants: true,
+            variants: vec![visible],
+            ..enumeration
+        };
+        assert!(!exhaustive(&stripped, &[], &index));
+    }
 
     #[test]
     fn borrowed_selectors_reserve_natural_names() {

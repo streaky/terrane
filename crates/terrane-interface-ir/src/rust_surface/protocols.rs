@@ -26,11 +26,13 @@ fn mode(receiver: Receiver) -> Option<ReceiverMode> {
 }
 
 pub(super) fn project_endpoint_adaptations(owner: &mut Owner, path: &str, gaps: &mut Vec<Gap>) {
-    if !owner
-        .methods
-        .iter()
-        .any(|(name, method)| is_endpoint_close(name, mode(method.function.receiver)))
-    {
+    if !owner.methods.iter().any(|(name, method)| {
+        is_endpoint_close(
+            name,
+            mode(method.function.receiver),
+            method.function.params.len(),
+        )
+    }) {
         return;
     }
     for (name, method) in &mut owner.methods {

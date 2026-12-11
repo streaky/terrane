@@ -35,8 +35,12 @@ pub enum EndpointPromotion {
 /// Sync and async close both establish the owning endpoint contract. Flush
 /// keeps its own signature; it is never used to infer send/receive authority.
 #[must_use]
-pub fn is_endpoint_close(name: &str, receiver: Option<ReceiverMode>) -> bool {
-    name == "close" && receiver.is_some_and(ReceiverMode::consumes)
+pub fn is_endpoint_close(
+    name: &str,
+    receiver: Option<ReceiverMode>,
+    parameter_count: usize,
+) -> bool {
+    name == "close" && parameter_count == 0 && receiver.is_some_and(ReceiverMode::consumes)
 }
 
 /// Call only for an owner with a consuming close. Match the admitted function
@@ -57,7 +61,9 @@ pub fn endpoint_promotion(
         return None;
     }
     match (name, result) {
-        ("next", EndpointResult::Optional) => Some(EndpointPromotion::IterationStep),
+        ("next", EndpointResult::Optional) if parameter_count == 0 => {
+            Some(EndpointPromotion::IterationStep)
+        }
         ("send", EndpointResult::Boolean) if parameter_count == 1 => {
             Some(EndpointPromotion::SendOutcome)
         }

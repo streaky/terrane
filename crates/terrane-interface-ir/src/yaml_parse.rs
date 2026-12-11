@@ -42,7 +42,7 @@ pub(crate) fn parse(input: &str) -> Result<Value, String> {
     let mut frames = Vec::new();
     let mut root = None;
     loop {
-        let (event, marker) = parser.next_token().map_err(parser_error)?;
+        let (event, marker) = parser.next_token().map_err(|error| parser_error(&error))?;
         let value = match event {
             Event::StreamStart | Event::DocumentEnd => continue,
             Event::DocumentStart => {
@@ -130,7 +130,7 @@ fn check_properties(marker: Marker, anchor: usize, tagged: bool) -> Result<(), S
     Ok(())
 }
 
-fn parser_error(error: ScanError) -> String {
+fn parser_error(error: &ScanError) -> String {
     // The parser errors before emitting an Alias event when no anchor is defined.
     if error.info() == "while parsing node, found unknown anchor" {
         at(*error.marker(), "YAML aliases are not supported")

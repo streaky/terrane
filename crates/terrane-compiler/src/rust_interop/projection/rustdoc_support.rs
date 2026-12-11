@@ -1,4 +1,7 @@
-pub(super) use terrane_ir_interop::bounds::anonymous_argument as impl_trait_bounds;
+use std::collections::BTreeMap;
+
+use terrane_ir_interop::futures::{BOX_FUTURE_PATH, is_box_future_alias};
+use terrane_ir_interop::protocols::normalize_shared_owner_path;
 use terrane_ir_interop::traits::declared_impls_of;
 use terrane_ir_interop::variants::{Scalar, boundary_conversions};
 
@@ -64,8 +67,6 @@ pub(super) fn implements_trait(
         .is_some()
 }
 
-pub(super) use terrane_ir_interop::protocols::normalize_shared_owner_path;
-
 pub(super) fn resolved_path_name(path: &RustdocPath, paths: &HashMap<Id, ItemSummary>) -> String {
     let mut name = paths
         .get(&path.id)
@@ -95,6 +96,30 @@ pub(super) fn project_boundary_capabilities(
         bytes_extraction: conversions
             .to_bytes
             .map(|edge| projected_extraction(Scalar::Bytes, edge)),
+    }
+}
+
+pub(super) fn facade_projection_paths(
+    defining_paths: &HashMap<Id, ItemSummary>,
+    public_paths: &BTreeMap<String, String>,
+) -> HashMap<Id, ItemSummary> {
+    let mut paths = defining_paths.clone();
+    for summary in paths.values_mut() {
+        let defining = summary.path.join("::");
+        if let Some(public) = public_paths.get(&defining) {
+            rewrite_facade_projection_path(summary, public);
+        }
+    }
+    paths
+}
+
+pub(super) fn rewrite_facade_projection_path(summary: &mut ItemSummary, public: &str) {
+    // Keep the alias used by future classification separate from the
+    // facade spelling. Genuine callable paths have their own IDs.
+    if !is_box_future_alias(summary)
+        && (summary.kind != rustdoc_types::ItemKind::TypeAlias || public != BOX_FUTURE_PATH)
+    {
+        summary.path = public.split("::").map(str::to_owned).collect();
     }
 }
 

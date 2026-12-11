@@ -154,23 +154,33 @@ pub struct Gap {
 }
 
 /// Write the ordered native path/reason records using the same YAML scalar rules as interfaces.
+///
+/// # Errors
+///
+/// Returns an error if the gap records cannot be encoded in the YAML profile.
 pub fn write_gap_report(gaps: &[Gap]) -> Result<String, String> {
     let records = serde_json::to_value(gaps).map_err(|err| err.to_string())?;
     yaml_emit::emit(&records)
 }
 
 /// Write the deterministic, human-readable Terrane interface YAML profile.
+///
+/// # Errors
+///
+/// Returns an error if the interface cannot be encoded in the YAML profile.
 pub fn write_artifact(ir: &Interface) -> Result<String, String> {
     yaml_emit::emit(&yaml_model::encode(ir)?)
 }
 
 /// Read one strict YAML interface document. Scalar meaning comes from the IR field,
 /// not implicit YAML scalar resolution. Native gap reports are separate.
+///
+/// # Errors
+///
+/// Returns an error for malformed YAML, unsupported YAML features, or invalid interface data.
 pub fn read_artifact(input: &str) -> Result<Interface, String> {
     yaml_model::decode(yaml_parse::parse(input)?)
 }
-
-pub(crate) use terrane::identifier as valid_ident;
 
 pub(crate) fn has_non_lf_line_breaks(text: &str) -> bool {
     text.contains(['\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'])
@@ -183,12 +193,11 @@ pub(crate) fn validate_body(body: &str) -> Result<(), String> {
     if body.ends_with('\n') {
         return Err("source body must not end with LF".into());
     }
-    let first = body
-        .split('\n')
-        .find(|line| !line.trim().is_empty())
-        .ok_or_else(|| "source body must not be empty or whitespace-only".to_owned())?;
-    if first.starts_with([' ', '\t']) {
-        return Err("source body's first nonblank line must be unindented".into());
+    let indented = terrane::leading_body_code_is_indented(body).ok_or_else(|| {
+        "source body must not be empty or whitespace-only or contain only comments".to_owned()
+    })?;
+    if indented {
+        return Err("source body's first code line must be unindented".into());
     }
     Ok(())
 }

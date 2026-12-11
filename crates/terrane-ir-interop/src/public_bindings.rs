@@ -1,5 +1,6 @@
 //! Public Rust binding identity, callable admission and expression-macro contracts.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Display};
 
@@ -114,29 +115,49 @@ pub fn bind_alias_declaration<V>(
 
 /// Apply the document's type slots in order. Explicit arguments are evaluated
 /// in the caller's scope; defaults can refer to already bound alias slots.
+/// Applications without type slots keep the caller's scope untouched. An
+/// owned scope can be reused when installing new bindings.
 ///
 /// # Errors
 /// Returns an error for a missing required slot or when the producer cannot
 /// project the selected argument or default.
-pub fn bind_alias_application<'a, V: Clone>(
+pub fn bind_alias_application<'bindings, 'native, V: Clone>(
     parameters: &[GenericParamDef],
-    mut arguments: impl Iterator<Item = &'a Type>,
-    caller: &BTreeMap<String, V>,
+    arguments: impl Iterator<Item = &'native Type>,
+    mut bindings: Cow<'bindings, BTreeMap<String, V>>,
     mut project: impl FnMut(&Type, &BTreeMap<String, V>) -> Result<V, String>,
-) -> Result<BTreeMap<String, V>, String> {
-    let mut bindings = caller.clone();
-    for parameter in parameters.iter().filter_map(TypeParameter::from_parameter) {
-        let value = if let Some(argument) = arguments.next() {
-            project(argument, caller)?
-        } else if let Some(default) = parameter.default {
-            project(default, &bindings)?
-        } else {
-            return Err(format!(
+) -> Result<Cow<'bindings, BTreeMap<String, V>>, String> {
+    let mut parameters = parameters
+        .iter()
+        .filter_map(TypeParameter::from_parameter)
+        .peekable();
+    let mut arguments = arguments.fuse();
+    // Stage explicit arguments before any shadowing. Keep the common single
+    // argument inline; do not allocate a staging buffer for zero or one.
+    let mut explicit = std::iter::from_fn(|| {
+        parameters.peek()?;
+        let argument = arguments.next()?;
+        let name = parameters.next()?.name;
+        Some(project(argument, &bindings).map(|value| (name, value)))
+    });
+    if let Some((name, value)) = explicit.next().transpose()? {
+        let rest = explicit.collect::<Result<Vec<_>, _>>()?;
+        let bindings = bindings.to_mut();
+        bindings.insert(name.to_owned(), value);
+        bindings.extend(
+            rest.into_iter()
+                .map(|(name, value)| (name.to_owned(), value)),
+        );
+    }
+    for parameter in parameters {
+        let default = parameter.default.ok_or_else(|| {
+            format!(
                 "type alias parameter `{}` has no argument or default",
                 parameter.name
-            ));
-        };
-        bindings.insert(parameter.name.to_owned(), value);
+            )
+        })?;
+        let value = project(default, &bindings)?;
+        bindings.to_mut().insert(parameter.name.to_owned(), value);
     }
     Ok(bindings)
 }
@@ -152,7 +173,7 @@ pub fn expand_output_alias<'a, V>(
     index: &'a HashMap<Id, Item, impl std::hash::BuildHasher>,
     paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
     mut bindings: V,
-    mut bind: impl FnMut(&Path, &TypeAlias, &V) -> Result<V, String>,
+    mut bind: impl FnMut(&Path, &TypeAlias, V) -> Result<V, String>,
 ) -> Result<(&'a Type, V), String> {
     let mut visited = BTreeSet::new();
     while let Type::ResolvedPath(path) = output {
@@ -178,7 +199,7 @@ pub fn expand_output_alias<'a, V>(
         if !visited.insert(path.id) {
             return Err("recursive Rust type alias in projected output".to_owned());
         }
-        bindings = bind(path, alias, &bindings)?;
+        bindings = bind(path, alias, bindings)?;
         output = &alias.type_;
     }
     Ok((output, bindings))
@@ -329,5 +350,66 @@ impl ExpressionMacro {
         native_producer: impl FnOnce() -> bool,
     ) -> bool {
         nested_macro || (joint_graph && native_producer())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aliases_bind_explicit_in_caller_and_defaults_in_alias() {
+        let generic = |name: &str| Type::Generic(name.to_owned());
+        let parameter = |name: &str, default| GenericParamDef {
+            name: name.to_owned(),
+            kind: rustdoc_types::GenericParamDefKind::Type {
+                bounds: Vec::new(),
+                default,
+                is_synthetic: false,
+            },
+        };
+        let parameters = [
+            parameter("T", None),
+            parameter("U", None),
+            parameter("V", Some(generic("T"))),
+        ];
+        let arguments = [Type::Primitive("bool".to_owned()), generic("T")];
+        let caller = BTreeMap::from([("T".to_owned(), "i64")]);
+        let project = |ty: &Type, scope: &BTreeMap<String, &'static str>| match ty {
+            Type::Primitive(name) if name == "bool" => Ok("bool"),
+            Type::Generic(name) => scope.get(name).copied().ok_or_else(|| name.clone()),
+            _ => Err("unexpected alias argument".to_owned()),
+        };
+        let bindings = bind_alias_application(
+            &parameters,
+            arguments.iter(),
+            Cow::Borrowed(&caller),
+            project,
+        )
+        .unwrap();
+        assert_eq!(
+            (bindings["T"], bindings["U"], bindings["V"]),
+            ("bool", "i64", "bool")
+        );
+        assert_eq!(caller["T"], "i64");
+    }
+
+    #[test]
+    fn alias_without_type_slots_keeps_borrowed_scope() {
+        let caller = BTreeMap::from([("T".to_owned(), 7)]);
+        let lifetime = GenericParamDef {
+            name: "'a".to_owned(),
+            kind: rustdoc_types::GenericParamDefKind::Lifetime {
+                outlives: Vec::new(),
+            },
+        };
+        let bindings = bind_alias_application(
+            &[lifetime],
+            std::iter::empty(),
+            Cow::Borrowed(&caller),
+            |_, _| unreachable!("a lifetime does not bind a type slot"),
+        )
+        .unwrap();
+        assert!(matches!(bindings, Cow::Borrowed(scope) if scope["T"] == 7));
     }
 }

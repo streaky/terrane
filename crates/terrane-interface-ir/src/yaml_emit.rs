@@ -247,6 +247,18 @@ impl Emitter {
     }
 }
 
+pub(crate) fn validate_depth(value: &Value) -> Result<(), String> {
+    fn visit(value: &Value, depth: usize) -> Result<(), String> {
+        check_depth(value, depth)?;
+        match value {
+            Value::Object(map) => map.values().try_for_each(|child| visit(child, depth + 1)),
+            Value::Array(items) => items.iter().try_for_each(|child| visit(child, depth + 1)),
+            _ => Ok(()),
+        }
+    }
+    visit(value, 0)
+}
+
 fn check_depth(value: &Value, depth: usize) -> Result<(), String> {
     if depth >= crate::yaml_parse::MAX_DEPTH && (value.is_array() || value.is_object()) {
         return Err(format!(

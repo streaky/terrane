@@ -362,12 +362,8 @@ pub(super) fn project_closed_alias_members(
         .map(|(_, document, _)| document)
         .chain(reexports.iter().map(|owner| &owner.document))
         .map(|document| {
-            let mut paths = document.paths.clone();
-            for summary in paths.values_mut() {
-                if let Some(public) = public_types.get(&summary.path.join("::")) {
-                    summary.path = public.split("::").map(str::to_owned).collect();
-                }
-            }
+            let paths =
+                super::rustdoc_support::facade_projection_paths(&document.paths, public_types);
             (document, paths, rustdoc_public_paths(document))
         })
         .collect::<Vec<_>>();

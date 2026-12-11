@@ -41,6 +41,48 @@ fn location(line: usize, offset: usize) -> Location {
     }
 }
 
+// Stop at the first code byte, leaving block-comment state ready for the next
+// line. Body discovery calls this only on the prefix, never inside expressions.
+fn code_offset(
+    index: usize,
+    line: &str,
+    mut offset: usize,
+    comment: &mut Option<Location>,
+) -> usize {
+    loop {
+        let rest = &line[offset..];
+        if comment.is_some() {
+            let Some(close) = rest.find("*/") else {
+                return line.len();
+            };
+            offset += close + 2;
+            *comment = None;
+            continue;
+        }
+        let rest = rest.trim_start_matches([' ', '\t']);
+        offset = line.len() - rest.len();
+        if rest.starts_with('#') || rest.starts_with("//") {
+            return line.len();
+        }
+        if rest.starts_with("/*") {
+            *comment = Some(location(index, offset));
+            offset += 2;
+        } else {
+            return offset;
+        }
+    }
+}
+
+pub(super) fn first_code<'a>(
+    mut lines: impl Iterator<Item = (usize, &'a str)>,
+    mut comment: Option<Location>,
+) -> Option<(usize, &'a str, usize)> {
+    lines.find_map(|(index, line)| {
+        let offset = code_offset(index, line, indent(line).len(), &mut comment);
+        (!blank(line) && offset < line.len()).then_some((index, line, offset))
+    })
+}
+
 fn documentation<'a>(
     suffix: &'a str,
     prefix: &str,
@@ -117,44 +159,66 @@ impl<'a> Lexer<'a> {
     // Inspect raw lines only after the parser has consumed a complete signature.
     // Declaration tokenization must never interpret docs or comments in a body.
     pub fn body(&mut self, header: &str, allowed: bool) -> Result<Option<String>, String> {
-        if self.comment.is_some() {
-            return Ok(None);
-        }
-        let Some((index, first)) = self.lines.clone().find(|(_, line)| !blank(line)) else {
+        let Some((index, first, offset)) = first_code(self.lines.clone(), self.comment) else {
             return Ok(None);
         };
         let base = indent(first);
         if base == header || !base.starts_with(header) {
             return Ok(None);
         }
-        let at = location(index, base.len());
+        let at = location(index, offset);
         if !allowed {
             return Err(at.error("interface methods do not support source bodies"));
         }
         let mut text = String::new();
         let mut content_end = 0;
         let mut started = false;
+        let mut outside_block = self.comment.is_some();
         while let Some(&(index, line)) = self.lines.peek() {
             let prefix = indent(line);
             let blank = blank(line);
+            let keep_continuation =
+                self.comment.is_some() && !outside_block && text.len() == content_end;
+            let mut comment = self.comment;
+            let code = code_offset(index, line, prefix.len(), &mut comment) < line.len() && !blank;
             let stripped = line.strip_prefix(base);
-            let relative = match stripped {
-                Some(relative) => relative,
-                None if blank => line,
-                None if header.starts_with(prefix) => break,
-                None => {
-                    return Err(location(index, prefix.len()).error("invalid function body dedent"));
+            if code && stripped.is_none() {
+                if header.starts_with(prefix) {
+                    if keep_continuation && let Some(close) = line.find("*/") {
+                        text.push('\n');
+                        text.push_str(&line[..close + 2]);
+                        content_end = text.len();
+                    }
+                    break;
                 }
+                return Err(location(index, prefix.len()).error("invalid function body dedent"));
+            }
+            let relative = if outside_block {
+                // Text that continues a comment outside the body isn't body
+                // text. Code after the closing delimiter can still start it.
+                line.split_once("*/")
+                    .map(|(_, tail)| tail.trim_start_matches([' ', '\t']))
+                    .filter(|tail| !tail.is_empty() && (code || stripped.is_some()))
+            } else if started || stripped.is_some() || (!blank && !header.starts_with(prefix)) {
+                Some(stripped.unwrap_or(line))
+            } else {
+                None
             };
-            if started || stripped.is_some() {
+            outside_block = comment.is_some() && relative.is_none();
+            self.comment = comment;
+            if let Some(relative) = relative {
                 if started {
                     text.push('\n');
                 }
                 started = true;
                 text.push_str(relative);
-                // An unprefixed trailing blank line separates declarations.
-                // Keep explicitly indented whitespace only if it adds content.
-                if !blank || (stripped.is_some() && !relative.is_empty()) {
+                // Keep the closing delimiter of a retained block even when it
+                // is outdented. Other outdented trivia is kept only between
+                // lines of body text, not as a trailing declaration separator.
+                if keep_continuation
+                    || stripped.is_some_and(|_| !blank || !relative.is_empty())
+                    || (!blank && !header.starts_with(prefix))
+                {
                     content_end = text.len();
                 }
             }
@@ -194,27 +258,13 @@ impl<'a> Lexer<'a> {
             });
             end = doc_end;
         } else {
-            while offset < line.len() {
-                let rest = &line[offset..];
-                if self.comment.is_some() {
-                    let Some(close) = rest.find("*/") else { break };
-                    offset += close + 2;
-                    self.comment = None;
-                    continue;
-                }
-                if rest.starts_with([' ', '\t']) {
-                    offset += 1;
-                    continue;
-                }
-                if rest.starts_with('#') || rest.starts_with("//") {
+            loop {
+                offset = code_offset(index, line, offset, &mut self.comment);
+                if offset == line.len() {
                     break;
                 }
+                let rest = &line[offset..];
                 let at = location(index, offset);
-                if rest.starts_with("/*") {
-                    self.comment = Some(at);
-                    offset += 2;
-                    continue;
-                }
                 let word = identifier_end(rest.as_bytes());
                 let len = if word != 0 {
                     word

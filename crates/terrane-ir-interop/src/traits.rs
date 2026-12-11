@@ -1,5 +1,5 @@
 //! Rustdoc trait identity, inherited declarations and selected method bodies.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::BuildHasher;
 
 use rustdoc_types::{
@@ -233,11 +233,17 @@ pub fn has_nominal_self(
     index: &HashMap<Id, Item, impl BuildHasher>,
 ) -> bool {
     let mut ty = &implementation.for_;
+    let mut visited = BTreeSet::new();
     loop {
         match ty {
             Type::BorrowedRef { type_, .. } => ty = type_,
             Type::ResolvedPath(path) => match index.get(&path.id).map(|item| &item.inner) {
-                Some(ItemEnum::TypeAlias(alias)) => ty = &alias.type_,
+                Some(ItemEnum::TypeAlias(alias)) => {
+                    if !visited.insert(path.id) {
+                        return false;
+                    }
+                    ty = &alias.type_;
+                }
                 _ => return true,
             },
             Type::Generic(_) | Type::QualifiedPath { .. } => return true,
@@ -368,4 +374,64 @@ pub fn object<'a>(
         declaration,
         auto_traits,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::item;
+    use rustdoc_types::{Generics, TypeAlias};
+
+    #[test]
+    fn cyclic_aliases_are_not_nominal_self_types() {
+        let named = |id| {
+            Type::ResolvedPath(Path {
+                path: "Alias".into(),
+                id,
+                args: None,
+            })
+        };
+        let borrowed = |ty| Type::BorrowedRef {
+            lifetime: None,
+            is_mutable: false,
+            type_: Box::new(ty),
+        };
+        let generics = || Generics {
+            params: vec![],
+            where_predicates: vec![],
+        };
+        let alias = |id, type_| {
+            item(
+                id,
+                "Alias",
+                ItemEnum::TypeAlias(TypeAlias {
+                    type_,
+                    generics: generics(),
+                }),
+            )
+        };
+        let (first, second, nominal) = (Id(0), Id(1), Id(2));
+        let implementation = Impl {
+            is_unsafe: false,
+            generics: generics(),
+            provided_trait_methods: vec![],
+            trait_: None,
+            for_: named(first),
+            items: vec![],
+            is_negative: false,
+            is_synthetic: false,
+            blanket_impl: None,
+        };
+        let mut index = HashMap::from([
+            (first, alias(first, borrowed(named(second)))),
+            (second, alias(second, named(nominal))),
+        ]);
+        assert!(has_nominal_self(&implementation, &index));
+
+        index.insert(second, alias(second, named(first)));
+        assert!(!has_nominal_self(&implementation, &index));
+
+        index.insert(first, alias(first, named(first)));
+        assert!(!has_nominal_self(&implementation, &index));
+    }
 }

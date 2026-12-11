@@ -7,9 +7,9 @@ static CONVERSIONS: AtomicU32 = AtomicU32::new(0);
 
 pub struct ReadyValue<T>(T);
 
-impl<T> IntoFuture for ReadyValue<T> {
-    type Output = T;
-    type IntoFuture = Ready<T>;
+impl<Output> IntoFuture for ReadyValue<Output> {
+    type Output = Output;
+    type IntoFuture = Ready<Output>;
 
     fn into_future(self) -> Self::IntoFuture {
         CONVERSIONS.fetch_add(1, Ordering::SeqCst);

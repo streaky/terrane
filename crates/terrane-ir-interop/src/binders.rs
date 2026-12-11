@@ -122,6 +122,10 @@ impl<'a> BinderScope<'a> {
 /// Select omitted arguments left to right in a fresh declaration scope.
 /// Explicit values are already resolved by the caller's outer scope; defaults
 /// may refer only to slots that have been selected before them.
+///
+/// # Errors
+///
+/// Returns the first error from `slots` or `select_default`.
 pub fn bind_application<'a, D, V, E>(
     slots: impl IntoIterator<Item = Result<(&'a str, D), E>>,
     supplied: impl IntoIterator<Item = V>,
@@ -218,6 +222,11 @@ pub struct InterfaceParameter<B> {
 /// A binder collector for formats that cannot express defaults, synthetic
 /// parameters, owner lifetimes, or conjunctive bounds. Project bounds with the
 /// caller's own type model and native identity resolution.
+///
+/// # Errors
+///
+/// Returns an error for an unrepresentable parameter or bound, or propagates
+/// the error from `project_bounds`.
 pub fn interface_parameters<B: PartialEq>(
     generics: &Generics,
     callable: bool,
@@ -227,16 +236,19 @@ pub fn interface_parameters<B: PartialEq>(
     let mut projected = Vec::new();
     for parameter in &generics.params {
         match &parameter.kind {
-            GenericParamDefKind::Type { .. } => {
-                let ty = TypeParameter::from_parameter(parameter).expect("type parameter");
-                if ty.is_synthetic || ty.default.is_some() {
-                    return Err(callback_gap(ty.bounds).unwrap_or_else(|| {
-                        format!("default or synthetic Rust generic `{}`", ty.name)
+            GenericParamDefKind::Type {
+                bounds,
+                default,
+                is_synthetic,
+            } => {
+                if *is_synthetic || default.is_some() {
+                    return Err(callback_gap(bounds).unwrap_or_else(|| {
+                        format!("default or synthetic Rust generic `{}`", parameter.name)
                     }));
                 }
                 projected.push(InterfaceParameter {
                     name: parameter.name.clone(),
-                    bounds: project_bounds(ty.bounds)?,
+                    bounds: project_bounds(bounds)?,
                 });
             }
             GenericParamDefKind::Lifetime { outlives } if callable && outlives.is_empty() => {}
@@ -283,9 +295,14 @@ pub fn interface_parameters<B: PartialEq>(
 /// A flat owner can advertise an inherent member only when the implementation
 /// covers every owner application and has no additional bound. Reject a partial
 /// or conditional implementation rather than widening the member's domain.
+///
+/// # Errors
+///
+/// Returns an error if the implementation does not cover the entire owner
+/// domain or its generic parameters cannot be projected.
 pub fn interface_impl_renames<'a, B: PartialEq + 'a>(
     id: Id,
-    owners: impl IntoIterator<Item = (&'a str, &'a [B])> + Clone,
+    owners: impl Iterator<Item = (&'a str, &'a [B])> + Clone,
     implementation: &Impl,
     project_parameters: impl FnOnce(&Generics) -> Result<Vec<InterfaceParameter<B>>, String>,
     rename_bound: impl Fn(&mut B, &BTreeMap<String, String>),
@@ -303,34 +320,29 @@ pub fn interface_impl_renames<'a, B: PartialEq + 'a>(
     };
     let mut parameters = project_parameters(&implementation.generics)
         .map_err(|reason| format!("unsupported inherent impl constraints: {reason}"))?;
-    let owner_count = owners.clone().into_iter().count();
+    let owner_count = owners.clone().count();
     if arguments.len() != owner_count || parameters.len() != owner_count {
         return Err("inherent impl does not cover every owner type argument".into());
     }
-    if arguments
+    let applied = arguments
         .iter()
-        .any(|arg| !matches!(arg, GenericArg::Type(Type::Generic(_))))
-    {
-        return Err("specialized inherent impl is not represented".into());
-    }
+        .zip(owners)
+        .map(|(argument, (owner, bounds))| match argument {
+            GenericArg::Type(Type::Generic(binder)) => Ok((binder, owner, bounds)),
+            _ => Err("specialized inherent impl is not represented"),
+        });
     let mut names = BTreeMap::new();
-    for (binder, owner) in positional_binders(
-        owners.clone().into_iter().map(|(name, _)| name),
-        path_type_arguments(target),
-    ) {
-        if !parameters.iter().any(|parameter| parameter.name == binder)
-            || names.insert(binder.to_owned(), owner.to_owned()).is_some()
-        {
+    for slot in applied.clone() {
+        let (binder, owner, _) = slot?;
+        if names.insert(binder.clone(), owner.to_owned()).is_some() {
             return Err("inherent impl restricts owner type arguments".into());
         }
     }
-    for parameter in &mut parameters {
-        let owner_name = &names[&parameter.name];
-        let (_, owner_bounds) = owners
-            .clone()
-            .into_iter()
-            .find(|(name, _)| *name == owner_name)
-            .expect("mapped owner generic");
+    for slot in applied {
+        let (binder, _, owner_bounds) = slot?;
+        let Some(parameter) = parameters.iter_mut().find(|param| &param.name == binder) else {
+            return Err("inherent impl restricts owner type arguments".into());
+        };
         for bound in &mut parameter.bounds {
             rename_bound(bound, &names);
             if !owner_bounds.contains(bound) {

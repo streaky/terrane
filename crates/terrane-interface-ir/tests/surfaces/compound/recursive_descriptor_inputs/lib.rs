@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ffi::OsStr, path::PathBuf, time::Duration};
+use std::{collections::HashMap, ffi::OsStr as SystemOsStr, path::PathBuf, time::Duration};
 
 pub struct Descriptor<'a> {
     pub window_size: Option<(u32, u32)>,
@@ -6,7 +6,7 @@ pub struct Descriptor<'a> {
     pub path: PathBuf,
     pub timeout: Duration,
     pub labels: Option<HashMap<String, String>>,
-    pub args: Vec<&'a OsStr>,
+    pub args: Vec<&'a SystemOsStr>,
     pub names: Vec<&'a str>,
     pub note: Option<&'a str>,
     pub strings: &'a [String],
@@ -43,3 +43,15 @@ pub fn take_unique(value: UniqueDescriptor<'_>) -> String { value.text.to_owned(
 pub fn inspect_unique(value: &UniqueDescriptor<'_>) -> String { value.text.to_owned() }
 pub fn ticket_drops() -> usize { TICKET_DROPS.load(std::sync::atomic::Ordering::SeqCst) }
 pub fn fail_unique(_value: UniqueDescriptor<'_>) -> Result<(), std::io::Error> { Err(std::io::Error::other("unique failure")) }
+
+pub mod lookalike {
+    pub struct OsStr;
+    pub struct Vec<T>(pub T);
+    pub enum Option<T> { Some(T), None }
+}
+
+pub struct Lookalikes<'a> {
+    pub os: &'a lookalike::OsStr,
+    pub sequence: lookalike::Vec<i64>,
+    pub optional: lookalike::Option<i64>,
+}

@@ -11,9 +11,7 @@ use terrane_ir_interop::binders::{self, InterfaceParameter};
 use terrane_ir_interop::bounds;
 use terrane_ir_interop::callback::{self, Invocation, OwningCarrier};
 use terrane_ir_interop::collections::{Collection, Payload, tuple_description};
-use terrane_ir_interop::errors::{
-    INTERFACE_RESULT_VALUE_GAP, interface_parts, is_interface_result,
-};
+use terrane_ir_interop::errors::{interface_parts, is_interface_result};
 use terrane_ir_interop::futures::Boundary;
 use terrane_ir_interop::loans::{
     ErasedInputLoans, Loan, Reference, ReferenceTarget, contains_reference,
@@ -25,7 +23,8 @@ use terrane_ir_interop::standard::{StandardOwner, TypeArguments};
 use terrane_ir_interop::traits;
 
 use crate::rust_surface::documents::Documents;
-use crate::{Function, Generic, Param, Receiver, Type, valid_ident};
+use crate::terrane::{declaration_name, type_name};
+use crate::{Function, Generic, Param, Receiver, Type};
 
 mod callbacks;
 mod result_aliases;
@@ -38,6 +37,8 @@ enum Native {
 }
 
 pub(crate) const DEPENDENCY_ERROR: &str = "/core/errors/dependency-error";
+const INTERFACE_RESULT_VALUE_GAP: &str =
+    "Rust Result requires a function return boundary, directly or immediately inside Option";
 
 /// Import candidates remain separate from native type identity until local
 /// shadowing and surviving declarations are known.
@@ -144,7 +145,7 @@ impl<'a> Converter<'a> {
             return;
         }
         let alias = path.path.rsplit("::").next().unwrap_or(&path.path);
-        if valid_ident(alias) {
+        if declaration_name(alias) && type_name(alias) {
             imports
                 .0
                 .borrow_mut()
@@ -232,9 +233,14 @@ impl<'a> Converter<'a> {
             None => Receiver::Free,
         };
 
-        let boundary = Boundary::classify(function, &self.document.index, &self.document.paths);
+        let boundary = Boundary::classify(
+            function,
+            &self.document.index,
+            &self.document.paths,
+            self.impl_generics,
+        );
         if !boundary.declared_async
-            && let Some(awaitable) = boundary.awaitable
+            && let Some(awaitable) = &boundary.awaitable
         {
             return Err(awaitable.interface_gap().to_owned());
         }
@@ -243,47 +249,73 @@ impl<'a> Converter<'a> {
         boundary
             .validate_completion(function.sig.output.as_ref().is_some_and(contains_reference))?;
 
-        let mut params = Vec::with_capacity(inputs.len());
-        for (name, ty) in inputs {
-            if name == "_" || !valid_ident(name) {
-                return Err(format!(
-                    "parameter `{name}` is not a representable binding name"
-                ));
-            }
-            let reference = Reference::direct(ty);
-            if let Some(reference) = reference.or_else(|| match ty {
-                rust::Type::ResolvedPath(path) => Reference::direct(self.plain_alias_target(path)?),
-                _ => None,
-            }) {
-                match StaticInput::classify(reference, |path| self.plain_alias_target(path)) {
-                    StaticInput::Ordinary => {}
-                    StaticInput::TextLiteral => {
-                        return Err(format!(
-                            "parameter `{name}` requires a static text literal, not an ordinary text loan"
-                        ));
-                    }
-                    StaticInput::UnsupportedReference => {
-                        return Err(format!(
-                            "parameter `{name}` requires a static reference, not an ordinary loan"
-                        ));
-                    }
+        let params = inputs
+            .iter()
+            .map(|(name, ty)| self.project_parameter(name, ty, scope, &mut loans))
+            .collect::<Result<_, _>>()?;
+        let (result, throws) =
+            self.project_output(function.sig.output.as_ref(), scope, loans.lender())?;
+        Ok(Function {
+            receiver,
+            generics,
+            params,
+            result,
+            throws,
+            is_async: boundary.declared_async,
+            body: None,
+        })
+    }
+
+    fn project_parameter<'r>(
+        &self,
+        name: &str,
+        ty: &'r rust::Type,
+        scope: Option<&Generics>,
+        loans: &mut ErasedInputLoans<'r>,
+    ) -> Result<Param, String> {
+        if !declaration_name(name) {
+            return Err(format!(
+                "parameter `{name}` is not a representable binding name"
+            ));
+        }
+        let reference = Reference::direct(ty);
+        if let Some(reference) = reference.or_else(|| match ty {
+            rust::Type::ResolvedPath(path) => Reference::direct(self.plain_alias_target(path)?),
+            _ => None,
+        }) {
+            match StaticInput::classify(reference, |path| self.plain_alias_target(path)) {
+                StaticInput::Ordinary => {}
+                StaticInput::TextLiteral => {
+                    return Err(format!(
+                        "parameter `{name}` requires a static text literal, not an ordinary text loan"
+                    ));
+                }
+                StaticInput::UnsupportedReference => {
+                    return Err(format!(
+                        "parameter `{name}` requires a static reference, not an ordinary loan"
+                    ));
                 }
             }
-            let direct = reference.is_some();
-            let ty = if pointer_integer(ty) {
-                named("int")
-            } else {
-                self.convert(ty, scope, &mut Borrows::Input(&mut loans, direct))?
-            };
-            params.push(Param {
-                name: name.clone(),
-                ty,
-            });
         }
+        let ty = if pointer_integer(ty) {
+            named("int")
+        } else {
+            self.convert(ty, scope, &mut Borrows::Input(loans, reference.is_some()))?
+        };
+        Ok(Param {
+            name: name.to_owned(),
+            ty,
+        })
+    }
 
-        let output = function.sig.output.as_ref();
+    fn project_output<'r>(
+        &self,
+        output: Option<&'r rust::Type>,
+        scope: Option<&Generics>,
+        lender: Option<Loan<'r>>,
+    ) -> Result<(Option<Type>, Option<Type>), String> {
         let result_alias = output.and_then(|ty| self.project_result_alias(ty, scope));
-        let (result, throws) = if let Some(alias) = result_alias {
+        Ok(if let Some(alias) = result_alias {
             let (result, error) = alias?;
             (result, Some(error))
         } else if let Some(rust::Type::ResolvedPath(option)) = output
@@ -319,18 +351,9 @@ impl<'a> Converter<'a> {
             let result = match output {
                 None => None,
                 Some(ty) if is_unit(ty) => None,
-                Some(ty) => Some(self.convert_result(ty, scope, loans.lender())?),
+                Some(ty) => Some(self.convert_result(ty, scope, lender)?),
             };
             (result, throws)
-        };
-        Ok(Function {
-            receiver,
-            generics,
-            params,
-            result,
-            throws,
-            is_async: boundary.declared_async,
-            body: None,
         })
     }
 
@@ -394,16 +417,18 @@ impl<'a> Converter<'a> {
         generics: &Generics,
         callable: bool,
     ) -> Result<Vec<Generic>, String> {
-        self.interface_parameters(generics, callable)
-            .map(|parameters| {
-                parameters
-                    .into_iter()
-                    .map(|InterfaceParameter { name, bounds }| Generic {
-                        name: self.generic_rename(&name).cloned().unwrap_or(name),
-                        bounds,
-                    })
-                    .collect()
+        self.interface_parameters(generics, callable)?
+            .into_iter()
+            .map(|InterfaceParameter { name, bounds }| {
+                let name = self.generic_rename(&name).cloned().unwrap_or(name);
+                if !declaration_name(&name) || !type_name(&name) {
+                    return Err(format!(
+                        "generic parameter `{name}` is not a representable type binding"
+                    ));
+                }
+                Ok(Generic { name, bounds })
             })
+            .collect()
     }
 
     pub(crate) fn interface_parameters(
@@ -600,40 +625,7 @@ impl<'a> Converter<'a> {
                     Type::Ref(target)
                 })
             }
-            rust::Type::QualifiedPath { .. } => {
-                let reference = associated::Reference::of(ty).expect("associated reference");
-                let associated::Reference {
-                    name,
-                    base,
-                    trait_,
-                    has_arguments,
-                } = reference;
-                if has_arguments {
-                    return Err(format!(
-                        "generic associated type `{name}` cannot be represented"
-                    ));
-                }
-                let (rust::Type::Generic(base), Some(trait_)) = (base, trait_) else {
-                    return Err(format!(
-                        "associated type `{name}` lacks a representable trait-bound base"
-                    ));
-                };
-                let owner_generics = self.owner_generics();
-                if !associated::qualifier_can_be_omitted(
-                    base,
-                    trait_,
-                    self.owner.zip(owner_generics),
-                    [scope, self.impl_generics.or(owner_generics)]
-                        .into_iter()
-                        .flatten(),
-                    |id| self.trait_has_associated(id, name),
-                ) {
-                    return Err(format!(
-                        "cannot preserve the defining trait of `{base}::{name}`"
-                    ));
-                }
-                Ok(Type::Associated(Box::new(named(base)), name.to_owned()))
-            }
+            rust::Type::QualifiedPath { .. } => self.convert_associated(ty, scope),
             rust::Type::DynTrait(dynamic) => Err(self.trait_object_gap(dynamic, None)),
             rust::Type::FunctionPointer(_) => {
                 Err("Rust function pointers cannot be represented".to_owned())
@@ -653,6 +645,47 @@ impl<'a> Converter<'a> {
                 Err("Rust raw pointers cannot be represented".to_owned())
             }
         }
+    }
+
+    fn convert_associated(
+        &self,
+        ty: &rust::Type,
+        scope: Option<&Generics>,
+    ) -> Result<Type, String> {
+        let associated::Reference {
+            name,
+            base,
+            trait_,
+            has_arguments,
+        } = associated::Reference::of(ty).expect("associated reference");
+        if has_arguments {
+            return Err(format!(
+                "generic associated type `{name}` cannot be represented"
+            ));
+        }
+        let (rust::Type::Generic(base), Some(trait_)) = (base, trait_) else {
+            return Err(format!(
+                "associated type `{name}` lacks a representable trait-bound base"
+            ));
+        };
+        let owner_generics = self.owner_generics();
+        if !associated::qualifier_can_be_omitted(
+            base,
+            trait_,
+            self.owner.zip(owner_generics),
+            [scope, self.impl_generics.or(owner_generics)]
+                .into_iter()
+                .flatten(),
+            |id| self.trait_has_associated(id, name),
+        ) {
+            return Err(format!(
+                "cannot preserve the defining trait of `{base}::{name}`"
+            ));
+        }
+        Ok(Type::Associated(
+            Box::new(named(self.generic_rename(base).unwrap_or(base))),
+            name.to_owned(),
+        ))
     }
 
     fn trait_object_gap(&self, dynamic: &rust::DynTrait, carrier: Option<OwningCarrier>) -> String {
@@ -970,7 +1003,7 @@ impl<'a> Converter<'a> {
         trait_.items.iter().any(|id| {
             document.index.get(id).is_some_and(|item| {
                 item.name.as_deref() == Some(name)
-                    && valid_ident(name)
+                    && declaration_name(name)
                     && matches!(item.visibility, Visibility::Public | Visibility::Default)
                     && !item.attrs.iter().any(
                         |attr| matches!(attr, Attribute::Other(text) if text == "#[doc(hidden)]"),
@@ -1149,421 +1182,4 @@ impl<'a> Borrows<'_, 'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rust::{Abi, GenericParamDefKind, TraitBoundModifier};
-
-    fn document() -> rust::Crate {
-        rust::Crate {
-            root: Id(0),
-            crate_version: None,
-            includes_private: false,
-            index: Default::default(),
-            paths: Default::default(),
-            external_crates: Default::default(),
-            target: rust::Target {
-                triple: "test".into(),
-                target_features: Vec::new(),
-            },
-            format_version: rust::FORMAT_VERSION,
-        }
-    }
-
-    fn callable(inputs: Vec<(String, rust::Type)>, output: rust::Type) -> rust::Function {
-        rust::Function {
-            sig: rust::FunctionSignature {
-                inputs,
-                output: Some(output),
-                is_c_variadic: false,
-            },
-            generics: Generics {
-                params: Vec::new(),
-                where_predicates: Vec::new(),
-            },
-            header: rust::FunctionHeader {
-                is_const: false,
-                is_unsafe: false,
-                is_async: false,
-                abi: Abi::Rust,
-            },
-            has_body: true,
-            default_unstable: None,
-        }
-    }
-
-    #[test]
-    fn fixed_c_abi_does_not_admit_a_variadic_tail() {
-        let doc = document();
-        let names = BTreeMap::new();
-        let converter = Converter::new(&doc, &names);
-        let i32_type = rust::Type::Primitive("i32".into());
-        let mut native = callable(vec![("value".into(), i32_type.clone())], i32_type);
-        native.header.abi = Abi::C { unwind: false };
-        let fixed = converter.function(&native, false).unwrap();
-        assert_eq!(fixed.params[0].ty, Type::Named("int32".into()));
-        assert_eq!(fixed.result, Some(Type::Named("int32".into())));
-
-        native.sig.is_c_variadic = true;
-        assert!(
-            converter
-                .function(&native, false)
-                .unwrap_err()
-                .contains("variadic")
-        );
-    }
-
-    fn path(id: Id, name: &str, arguments: Vec<rust::Type>) -> rust::Type {
-        rust::Type::ResolvedPath(Path {
-            id,
-            path: name.to_owned(),
-            args: Some(Box::new(GenericArgs::AngleBracketed {
-                args: arguments.into_iter().map(GenericArg::Type).collect(),
-                constraints: Vec::new(),
-            })),
-        })
-    }
-
-    fn summary(path: [&str; 3], kind: ItemKind) -> rust::ItemSummary {
-        rust::ItemSummary {
-            crate_id: 1,
-            path: path.map(str::to_owned).to_vec(),
-            kind,
-        }
-    }
-
-    #[test]
-    fn a_user_trait_named_fn_remains_an_ordinary_bound() {
-        let mut doc = document();
-        doc.paths.insert(
-            Id(1),
-            summary(["sample", "operations", "Fn"], ItemKind::Trait),
-        );
-        let names = BTreeMap::from([(Id(1), "/sample/Fn".to_owned())]);
-        let converter = Converter::new(&doc, &names);
-        let mut function = callable(
-            vec![("value".to_owned(), rust::Type::Generic("F".to_owned()))],
-            rust::Type::Primitive("bool".to_owned()),
-        );
-        function.generics.params.push(rust::GenericParamDef {
-            name: "F".to_owned(),
-            kind: GenericParamDefKind::Type {
-                bounds: vec![GenericBound::TraitBound {
-                    trait_: Path {
-                        path: "Fn".to_owned(),
-                        id: Id(1),
-                        args: None,
-                    },
-                    generic_params: Vec::new(),
-                    modifier: TraitBoundModifier::None,
-                }],
-                default: None,
-                is_synthetic: false,
-            },
-        });
-        let projected = converter.function(&function, false).unwrap();
-        assert_eq!(projected.generics[0].bounds, vec![named("/sample/Fn")]);
-    }
-
-    #[test]
-    fn rustdoc_identity_separates_aliased_native_and_user_result() {
-        let mut doc = document();
-        doc.paths
-            .insert(Id(1), summary(["core", "result", "Result"], ItemKind::Enum));
-        doc.paths.insert(
-            Id(2),
-            summary(["sample", "result", "Result"], ItemKind::Enum),
-        );
-        doc.paths
-            .insert(Id(3), summary(["alloc", "vec", "Vec"], ItemKind::Struct));
-        let names = BTreeMap::from([(Id(2), "/sample/Result".to_owned())]);
-        let converter = Converter::new(&doc, &names);
-        let ok = path(
-            Id(3),
-            "Items",
-            vec![rust::Type::Primitive("i64".to_owned())],
-        );
-        let args = vec![ok, rust::Type::Primitive("u32".to_owned())];
-
-        let native = callable(Vec::new(), path(Id(1), "Outcome", args.clone()));
-        let projected = converter.function(&native, false).unwrap();
-        let list = Type::List(Box::new(named("int64")));
-        assert_eq!(projected.result, Some(list.clone()));
-        assert_eq!(projected.throws, Some(named("uint32")));
-
-        let local = callable(Vec::new(), path(Id(2), "Result", args));
-        let projected = converter.function(&local, false).unwrap();
-        assert_eq!(
-            projected.result,
-            Some(Type::Apply(
-                "/sample/Result".to_owned(),
-                vec![list, named("uint32")]
-            ))
-        );
-        assert_eq!(projected.throws, None);
-    }
-
-    #[test]
-    fn nested_option_cannot_lose_a_distinct_absence_state() {
-        let mut doc = document();
-        doc.paths
-            .insert(Id(1), summary(["core", "option", "Option"], ItemKind::Enum));
-        let names = BTreeMap::new();
-        let converter = Converter::new(&doc, &names);
-        let inner = path(
-            Id(1),
-            "Option",
-            vec![rust::Type::Primitive("bool".to_owned())],
-        );
-        let signature = callable(Vec::new(), path(Id(1), "Maybe", vec![inner]));
-        assert!(
-            converter
-                .function(&signature, false)
-                .unwrap_err()
-                .contains("absence states")
-        );
-    }
-
-    #[test]
-    fn optional_success_and_option_of_result_are_distinct() {
-        let mut doc = document();
-        doc.paths
-            .insert(Id(1), summary(["std", "option", "Option"], ItemKind::Enum));
-        doc.paths
-            .insert(Id(2), summary(["std", "result", "Result"], ItemKind::Enum));
-        doc.paths.insert(
-            Id(3),
-            summary(["std", "string", "String"], ItemKind::Struct),
-        );
-        let names = BTreeMap::new();
-        let converter = Converter::new(&doc, &names);
-        let optional = |value| path(Id(1), "Maybe", vec![value]);
-        let result = |value| {
-            path(
-                Id(2),
-                "Outcome",
-                vec![value, rust::Type::Primitive("u32".to_owned())],
-            )
-        };
-        let text = path(Id(3), "OwnedText", Vec::new());
-        let direct = callable(Vec::new(), result(optional(text.clone())));
-        let projected = converter.function(&direct, false).unwrap();
-        assert_eq!(
-            projected.result,
-            Some(Type::Optional(Box::new(named("string"))))
-        );
-        assert_eq!(projected.throws, Some(named("uint32")));
-
-        let nested = callable(Vec::new(), optional(result(text.clone())));
-        let nested = converter.function(&nested, false).unwrap();
-        assert_eq!(nested.result, projected.result);
-        assert_eq!(nested.throws, projected.throws);
-
-        let borrowed = optional(result(borrow("'a", false, text.clone())));
-        let two_absences = optional(result(optional(text.clone())));
-        for (output, reason) in [
-            (borrowed, "borrowed nested result"),
-            (two_absences, "two absence states"),
-        ] {
-            let function = callable(Vec::new(), output);
-            assert!(
-                converter
-                    .function(&function, false)
-                    .unwrap_err()
-                    .contains(reason)
-            );
-        }
-        for nested in [
-            optional(optional(result(text.clone()))),
-            result(result(text)),
-        ] {
-            let nested = callable(Vec::new(), nested);
-            assert!(
-                converter
-                    .function(&nested, false)
-                    .unwrap_err()
-                    .contains(INTERFACE_RESULT_VALUE_GAP)
-            );
-        }
-    }
-
-    #[test]
-    fn pointer_width_adaptation_does_not_retype_storage() {
-        let mut doc = document();
-        doc.paths
-            .insert(Id(1), summary(["alloc", "vec", "Vec"], ItemKind::Struct));
-        let names = BTreeMap::new();
-        let converter = Converter::new(&doc, &names);
-        for scalar in ["usize", "isize"] {
-            let width = rust::Type::Primitive(scalar.into());
-            let signature = |input| callable(vec![("value".into(), input)], width.clone());
-            let adapted = converter
-                .function(&signature(width.clone()), false)
-                .unwrap();
-            assert_eq!(adapted.params[0].ty, named("int"));
-            assert_eq!(adapted.result, Some(named("int")));
-            for storage in [
-                borrow("'_", true, width.clone()),
-                path(Id(1), "Vec", vec![width.clone()]),
-            ] {
-                assert!(
-                    converter
-                        .function(&signature(storage), false)
-                        .unwrap_err()
-                        .contains("native width")
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn char_adaptation_is_limited_to_owned_success_values() {
-        let mut doc = document();
-        doc.paths
-            .insert(Id(1), summary(["core", "option", "Option"], ItemKind::Enum));
-        doc.paths
-            .insert(Id(2), summary(["core", "result", "Result"], ItemKind::Enum));
-        doc.paths.insert(
-            Id(3),
-            summary(["sample", "option", "Option"], ItemKind::Struct),
-        );
-        let names = BTreeMap::from([(Id(3), "/sample/Option".to_owned())]);
-        let converter = Converter::new(&doc, &names);
-        let char_ = rust::Type::Primitive("char".to_owned());
-        let optional = path(Id(1), "Maybe", vec![char_.clone()]);
-        let bool_ = rust::Type::Primitive("bool".to_owned());
-        let result = path(Id(2), "Outcome", vec![optional.clone(), bool_.clone()]);
-        for (output, expected) in [
-            (char_.clone(), named("string")),
-            (optional.clone(), Type::Optional(Box::new(named("string")))),
-            (result, Type::Optional(Box::new(named("string")))),
-        ] {
-            let projected = converter
-                .function(&callable(Vec::new(), output), false)
-                .unwrap();
-            assert_eq!(projected.result, Some(expected));
-        }
-
-        for input in [char_.clone(), optional] {
-            let signature = callable(vec![("value".to_owned(), input)], char_.clone());
-            assert!(
-                converter
-                    .function(&signature, false)
-                    .unwrap_err()
-                    .contains("primitive `char`")
-            );
-        }
-
-        let lender = vec![("value".to_owned(), borrow("'_", true, bool_.clone()))];
-        for output in [
-            path(Id(2), "Outcome", vec![bool_, char_.clone()]),
-            path(Id(3), "Option", vec![char_.clone()]),
-            borrow("'_", false, char_.clone()),
-            borrow("'_", true, char_),
-        ] {
-            let signature = callable(lender.clone(), output);
-            assert!(
-                converter
-                    .function(&signature, false)
-                    .unwrap_err()
-                    .contains("primitive `char`")
-            );
-        }
-    }
-
-    fn borrow(lifetime: &str, is_mutable: bool, pointee: rust::Type) -> rust::Type {
-        rust::Type::BorrowedRef {
-            lifetime: Some(lifetime.to_owned()),
-            is_mutable,
-            type_: Box::new(pointee),
-        }
-    }
-
-    #[test]
-    fn only_a_unique_matching_loan_can_escape_the_signature() {
-        let doc = document();
-        let names = BTreeMap::new();
-        let converter = Converter::new(&doc, &names);
-        let scalar = rust::Type::Primitive("u8".to_owned());
-        let output = borrow("'a", true, scalar.clone());
-        let inputs = vec![("lender".to_owned(), output.clone())];
-        let mut signature = callable(inputs, output);
-        signature.generics.params.push(rust::GenericParamDef {
-            name: "'a".to_owned(),
-            kind: GenericParamDefKind::Lifetime {
-                outlives: Vec::new(),
-            },
-        });
-        let projected = converter.function(&signature, false).unwrap();
-        assert_eq!(
-            projected.result,
-            Some(Type::MutRef(Box::new(named("uint8"))))
-        );
-
-        signature
-            .sig
-            .inputs
-            .push(("other".to_owned(), borrow("'_", false, scalar.clone())));
-        assert!(
-            converter
-                .function(&signature, false)
-                .unwrap_err()
-                .contains("lender")
-        );
-
-        signature.sig.inputs.pop();
-        signature.sig.inputs[0].1 = borrow("'a", false, scalar.clone());
-        assert!(
-            converter
-                .function(&signature, false)
-                .unwrap_err()
-                .contains("matching input or receiver lender")
-        );
-
-        signature.sig.output = Some(borrow("'static", false, scalar));
-        assert!(
-            converter
-                .function(&signature, false)
-                .unwrap_err()
-                .contains("static borrowed Rust results")
-        );
-    }
-
-    #[test]
-    fn self_placeholder_lifetime_is_elided_without_losing_mutability() {
-        let doc = document();
-        let names = BTreeMap::new();
-        let converter = Converter::new(&doc, &names);
-        let signature = callable(
-            vec![(
-                "self".to_owned(),
-                borrow("'_", true, rust::Type::Generic("Self".to_owned())),
-            )],
-            borrow("'_", false, rust::Type::Primitive("str".to_owned())),
-        );
-        let projected = converter.function(&signature, true).unwrap();
-        assert_eq!(projected.receiver, Receiver::Mutable);
-        assert_eq!(projected.result, Some(Type::Ref(Box::new(named("string")))));
-    }
-
-    #[test]
-    fn async_completion_does_not_export_a_receiver_loan() {
-        let doc = document();
-        let names = BTreeMap::new();
-        let converter = Converter::new(&doc, &names);
-        let mut signature = callable(
-            vec![(
-                "self".to_owned(),
-                borrow("'_", false, rust::Type::Generic("Self".to_owned())),
-            )],
-            borrow("'_", false, rust::Type::Primitive("str".to_owned())),
-        );
-        let sync = converter.function(&signature, true).unwrap();
-        assert_eq!(sync.result, Some(Type::Ref(Box::new(named("string")))));
-
-        signature.header.is_async = true;
-        assert_eq!(
-            converter.function(&signature, true).unwrap_err(),
-            "borrowed result values cannot cross a projected boundary",
-        );
-    }
-}
+mod tests;

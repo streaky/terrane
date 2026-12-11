@@ -1,6 +1,5 @@
 use terrane_ir_interop::binders::{self, TypeParameter, type_mentions_generic};
-use terrane_ir_interop::bounds;
-pub(super) use terrane_ir_interop::bounds::trait_bound as trait_bound_name;
+use terrane_ir_interop::bounds::{self, trait_bound};
 use terrane_ir_interop::callback::{self, CaptureMarker, DirectResult, Invocation};
 use terrane_ir_interop::futures::future_bound;
 
@@ -420,9 +419,9 @@ fn has_callable_spelling(trait_: &RustdocPath) -> bool {
 }
 
 pub(super) fn is_callback_parameter(parameter: &GenericParamDef, function: &Function) -> bool {
-    generic_bounds(parameter, function).iter().any(|bound| {
-        trait_bound_name(bound).is_some_and(|(trait_, _)| has_callable_spelling(trait_))
-    })
+    generic_bounds(parameter, function)
+        .iter()
+        .any(|bound| trait_bound(bound).is_some_and(|(trait_, _)| has_callable_spelling(trait_)))
 }
 pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> bool {
     let future_bound = function
@@ -432,7 +431,7 @@ pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> b
         .find(|parameter| parameter.name == name)
         .is_some_and(|parameter| {
             generic_bounds(parameter, function).iter().any(|bound| {
-                trait_bound_name(bound)
+                trait_bound(bound)
                     .is_some_and(|(trait_, _)| trait_.path.rsplit("::").next() == Some("Future"))
             })
         });
@@ -442,7 +441,7 @@ pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> b
     function.generics.params.iter().any(|parameter| {
         let bounds = generic_bounds(parameter, function);
         bounds.iter().any(|bound| {
-            let Some((trait_, _)) = trait_bound_name(bound) else {
+            let Some((trait_, _)) = trait_bound(bound) else {
                 return false;
             };
             has_callable_spelling(trait_)
@@ -504,7 +503,7 @@ pub(super) fn project_callable_adapter_bounds(
     let mut candidates = Vec::new();
     let mut unsupported_owning_blanket = false;
     for bound in bounds {
-        let Some((requested_trait, requested_higher_ranked)) = trait_bound_name(bound) else {
+        let Some((requested_trait, requested_higher_ranked)) = trait_bound(bound) else {
             continue;
         };
         let Some(Item {

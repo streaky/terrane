@@ -10,7 +10,7 @@ use terrane_ir_interop::{
     fields::{can_construct_record, struct_field_slots},
     public_bindings::{
         ExpressionMacro, NativeFrom, alias_parameters, expands_descendants, external_target,
-        is_doc_hidden as is_hidden, is_documented_public as public, is_module, prefers_public_path,
+        is_documented_public, is_module, prefers_public_path,
     },
     standard::{StandardOwner, network_owner},
     traits::{InterfaceMethod, Member},
@@ -22,9 +22,9 @@ use terrane_ir_interop::{
 };
 
 use crate::rust_types::{Converter, DEPENDENCY_ERROR, ExternalImports, native_type_label};
+use crate::terrane::{declaration_name, function_name, identifier, namespace_path, type_name};
 use crate::{
     Declaration, Function, Gap, Generic, Kind, Method, Owner, Projection, RustdocDependency, Type,
-    valid_ident,
 };
 
 mod descriptor_fields;
@@ -36,25 +36,69 @@ pub(crate) mod protocols;
 
 /// Project the documented public paths of one crate into a Terrane interface.
 /// Names are resolved by Rustdoc identity, not by the spelling in a signature.
+///
+/// # Errors
+/// Rejects invalid Rustdoc metadata or a namespace that cannot be spelled in Terrane.
 pub fn project_rustdoc(doc: &Crate, namespace: &str) -> Result<Projection, String> {
     project_rustdoc_with_dependencies(doc, namespace, &[])
 }
 
 /// Project a facade using the supplied defining documents for its dependency edges.
 /// A loaded document need not be directly visible to Terrane callers.
+///
+/// # Errors
+/// Rejects invalid Rustdoc metadata, invalid namespaces, or conflicting native
+/// identities assigned to the same Terrane declaration path.
 pub fn project_rustdoc_with_dependencies(
     doc: &Crate,
     namespace: &str,
     dependencies: &[RustdocDependency],
 ) -> Result<Projection, String> {
     let mut documents = Documents::new(doc, dependencies)?;
-    if !namespace.split('/').all(valid_ident) {
+    if !namespace_path(namespace) {
         return Err(format!("invalid Terrane namespace {namespace:?}"));
     }
+    let references = dependency_references(&documents);
+    let mut projection = Projection::default();
+    let mut surface = Surface::new(&documents, &mut projection.gaps);
+    surface.walk(0, documents.root(0), namespace, true, &mut BTreeSet::new());
+    let Surface { items, modules, .. } = surface;
+    let canonical = canonical_names(&items, None);
+    check_path_identities(&references, &canonical, &items)?;
+    documents.set_references(references);
+    projection.interface.namespaces = modules
+        .into_iter()
+        .map(|namespace| (namespace, crate::Namespace::default()))
+        .collect();
+
+    let names = names_in_document(&documents, 0, &canonical);
+    let imports = ExternalImports::default();
+    project_exports(
+        &documents,
+        &items,
+        &canonical,
+        &names,
+        &imports,
+        &mut projection,
+    );
+    protocols::project_deref_receivers(doc, &names, &mut projection.interface);
+    crate::yaml_model::remove_over_depth_declarations(&mut projection);
+    remove_unavailable_dependencies(&mut projection, &documents);
+    rust_traits::finish_impl_edges(&documents, &canonical, &mut projection);
+    localize_type_paths(&mut projection, &imports);
+    projection
+        .gaps
+        .sort_unstable_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
+    projection.gaps.dedup();
+    Ok(projection)
+}
+
+fn dependency_references(documents: &Documents<'_>) -> BTreeMap<ItemKey, String> {
     let mut references = BTreeMap::new();
+    let mut ignored = Vec::new();
     for (slot, namespace) in documents.visible() {
-        let mut ignored = Vec::new();
-        let mut surface = Surface::new(&documents, &mut ignored);
+        ignored.clear();
+        let mut surface = Surface::new(documents, &mut ignored);
         surface.walk(
             slot,
             documents.root(slot),
@@ -64,106 +108,134 @@ pub fn project_rustdoc_with_dependencies(
         );
         references.extend(canonical_names(&surface.items, Some(slot)));
     }
-    documents.set_references(references);
+    references
+}
 
-    let mut projection = Projection::default();
-    let mut exports = Surface::new(&documents, &mut projection.gaps);
-    exports.walk(0, documents.root(0), namespace, true, &mut BTreeSet::new());
-    let canonical = canonical_names(&exports.items, None);
-    let names = names_in_document(&documents, 0, &canonical);
-    let mut foreign_names = BTreeMap::new();
-    for export in exports.items.values() {
-        if export.slot != 0 {
-            foreign_names
-                .entry(export.slot)
-                .or_insert_with(|| names_in_document(&documents, export.slot, &canonical));
+fn check_path_identities(
+    references: &BTreeMap<ItemKey, String>,
+    canonical: &BTreeMap<ItemKey, String>,
+    items: &BTreeMap<String, Export<'_>>,
+) -> Result<(), String> {
+    if references.is_empty() {
+        return Ok(());
+    }
+    let mut by_path = BTreeMap::new();
+    let nominal = references
+        .iter()
+        .chain(canonical)
+        .map(|(&key, path)| (path, key));
+    let functions = items
+        .iter()
+        .filter(|(_, export)| matches!(export.item.inner, ItemEnum::Function(_)))
+        .map(|(path, export)| (path, export.key()));
+    for (path, key) in nominal.chain(functions) {
+        if by_path
+            .insert(path, key)
+            .is_some_and(|previous| previous != key)
+        {
+            return Err(format!(
+                "distinct Rustdoc identities share Terrane path `{path}`"
+            ));
         }
     }
-    let imports = ExternalImports::default();
-    for namespace in &exports.modules {
-        projection
-            .interface
-            .namespaces
-            .entry(namespace.clone())
-            .or_default();
-    }
-    for (path, export) in &exports.items {
+    Ok(())
+}
+
+fn project_exports(
+    documents: &Documents<'_>,
+    items: &BTreeMap<String, Export<'_>>,
+    canonical: &BTreeMap<ItemKey, String>,
+    names: &BTreeMap<Id, String>,
+    imports: &ExternalImports,
+    projection: &mut Projection,
+) {
+    let mut foreign_names = BTreeMap::new();
+    for (path, export) in items {
         let doc = documents.document(export.slot);
         let doc_names = if export.slot == 0 {
-            &names
+            names
         } else {
-            &foreign_names[&export.slot]
+            foreign_names
+                .entry(export.slot)
+                .or_insert_with(|| names_in_document(documents, export.slot, canonical))
         };
-        let converter = Converter::new(doc, doc_names).with_documents(&documents, &imports);
-        let kind = match &export.item.inner {
-            ItemEnum::Function(_) => {
-                project_function(&converter, export.item, false).map(Kind::Function)
-            }
-            ItemEnum::Struct(_) | ItemEnum::Trait(_) if canonical[&export.key()] != *path => {
-                Err(format!(
-                    "public type re-export alias of {} has no interface representation",
-                    canonical[&export.key()]
-                ))
-            }
-            ItemEnum::Struct(structure) => project_struct(
-                doc,
-                &converter,
-                export.item.id,
-                structure,
-                path,
-                exports.gaps,
-            )
-            .map(Kind::Class),
-            ItemEnum::Trait(trait_) => {
-                project_trait(doc, &converter, export.item.id, trait_, path, exports.gaps)
-                    .map(Kind::Interface)
-            }
-            ItemEnum::Enum(enumeration) => {
-                report_enum_gaps(doc, export.item, enumeration, path, exports.gaps);
-                continue;
-            }
-            ItemEnum::TypeAlias(alias) => Err(alias_parameters(alias)
-                .flatten()
-                .find(|parameter| parameter.default.is_some())
-                .map_or_else(
-                    || "unsupported public Rust type alias".to_owned(),
-                    |parameter| format!(
-                        "public Rust type alias default for `{}` has no interface representation",
-                        parameter.name
-                    ),
-                )),
-            _ => Err(format!(
-                "unsupported public Rust {}",
-                item_kind(export.item)
-            )),
-        };
-        match kind {
-            Ok(kind) => {
-                let (namespace, name) = path[1..].rsplit_once('/').expect("qualified export path");
-                let docs = export
-                    .docs
-                    .or(export.item.docs.as_deref())
-                    .map(str::to_owned);
-                projection
-                    .interface
-                    .namespaces
-                    .get_mut(namespace)
-                    .expect("visited namespace")
-                    .declarations
-                    .insert(name.to_owned(), Declaration { docs, kind });
-            }
-            Err(reason) => gap(exports.gaps, path, reason),
+        let converter = Converter::new(doc, doc_names).with_documents(documents, imports);
+        if let Some(kind) = project_export(
+            doc,
+            &converter,
+            export,
+            path,
+            canonical,
+            &mut projection.gaps,
+        ) {
+            let (namespace, name) = path[1..].rsplit_once('/').expect("qualified export path");
+            let docs = export
+                .docs
+                .or(export.item.docs.as_deref())
+                .map(str::to_owned);
+            projection
+                .interface
+                .namespaces
+                .get_mut(namespace)
+                .expect("visited namespace")
+                .declarations
+                .insert(name.to_owned(), Declaration { docs, kind });
         }
     }
-    protocols::project_deref_receivers(doc, &names, &mut projection.interface);
-    remove_unavailable_dependencies(&mut projection, &documents);
-    rust_traits::finish_impl_edges(&documents, &canonical, &mut projection);
-    localize_type_paths(&mut projection, &imports);
-    projection
-        .gaps
-        .sort_unstable_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
-    projection.gaps.dedup();
-    Ok(projection)
+}
+
+fn project_export(
+    doc: &Crate,
+    converter: &Converter<'_>,
+    export: &Export<'_>,
+    path: &str,
+    canonical: &BTreeMap<ItemKey, String>,
+    gaps: &mut Vec<Gap>,
+) -> Option<Kind> {
+    let kind = match &export.item.inner {
+        ItemEnum::Function(_) => {
+            project_function(converter, export.item, false).map(Kind::Function)
+        }
+        ItemEnum::Struct(_) | ItemEnum::Trait(_) if canonical[&export.key()] != *path => {
+            Err(format!(
+                "public type re-export alias of {} has no interface representation",
+                canonical[&export.key()]
+            ))
+        }
+        ItemEnum::Struct(structure) => {
+            project_struct(doc, converter, export.item.id, structure, path, gaps).map(Kind::Class)
+        }
+        ItemEnum::Trait(trait_) => {
+            project_trait(doc, converter, export.item.id, trait_, path, gaps).map(Kind::Interface)
+        }
+        ItemEnum::Enum(enumeration) => {
+            report_enum_gaps(doc, export.item, enumeration, path, gaps);
+            return None;
+        }
+        ItemEnum::TypeAlias(alias) => Err(alias_parameters(alias)
+            .flatten()
+            .find(|parameter| parameter.default.is_some())
+            .map_or_else(
+                || "unsupported public Rust type alias".to_owned(),
+                |parameter| {
+                    format!(
+                        "public Rust type alias default for `{}` has no interface representation",
+                        parameter.name
+                    )
+                },
+            )),
+        _ => Err(format!(
+            "unsupported public Rust {}",
+            item_kind(export.item)
+        )),
+    };
+    match kind {
+        Ok(kind) => Some(kind),
+        Err(reason) => {
+            gap(gaps, path, reason);
+            None
+        }
+    }
 }
 
 // A second class/interface declaration would invent a second nominal identity.
@@ -225,7 +297,7 @@ fn names_in_document(
 // The interface schema has no enum declaration or enum operations. Keep the
 // native evidence in the report rather than turning variants into class methods.
 fn report_enum_gaps(doc: &Crate, item: &Item, enumeration: &Enum, path: &str, gaps: &mut Vec<Gap>) {
-    let openness = if variants::exhaustive(enumeration, &item.attrs) {
+    let openness = if variants::exhaustive(enumeration, &item.attrs, &doc.index) {
         "closed"
     } else {
         "open"
@@ -330,7 +402,7 @@ fn named_payload_gap(doc: &Crate, layout: Layout<'_>) -> String {
         write!(reason, " with field `{name}`").expect("writing cannot fail");
         match field.ty {
             RustType::Generic(name) => {
-                write!(reason, " bound to owner generic `{name}`").expect("writing cannot fail")
+                write!(reason, " bound to owner generic `{name}`").expect("writing cannot fail");
             }
             ty if is_native_option(doc, ty) => reason.push_str(" of native Option type"),
             _ => {}
@@ -397,7 +469,7 @@ impl<'a> Surface<'a, '_> {
         self.modules.insert(namespace.to_owned());
         for (name, exports) in self.children(slot, item, namespace, &mut BTreeSet::new()) {
             let path = format!("/{namespace}/{name}");
-            if !valid_ident(&name) {
+            if !identifier(&name) {
                 gap(
                     self.gaps,
                     &path,
@@ -447,7 +519,20 @@ impl<'a> Surface<'a, '_> {
                 && !native_collision
                 && let Some(export) = declaration
             {
-                self.items.insert(path, export);
+                let accepted = match export.item.inner {
+                    ItemEnum::Function(_) => function_name(&name),
+                    ItemEnum::Struct(_) | ItemEnum::Trait(_) => declaration_name(&name),
+                    _ => true,
+                };
+                if accepted {
+                    self.items.insert(path, export);
+                } else {
+                    gap(
+                        self.gaps,
+                        &path,
+                        "Rust export name is reserved in Terrane declarations",
+                    );
+                }
             }
         }
         parents.remove(&(slot, item.id));
@@ -483,7 +568,7 @@ impl<'a> Surface<'a, '_> {
             };
             if let ItemEnum::Use(import) = &child.inner {
                 if import.is_glob {
-                    if public(child) {
+                    if is_documented_public(child) {
                         glob.push(import);
                     }
                     continue;
@@ -493,7 +578,7 @@ impl<'a> Surface<'a, '_> {
                     Ok((source, target)) => rust_namespace(self.documents.document(source), target),
                     Err(_) => 0b111, // The unknown binding must not be replaced with a glob guess.
                 };
-                if !public(child) {
+                if !is_documented_public(child) {
                     continue;
                 }
                 match resolved {
@@ -524,41 +609,53 @@ impl<'a> Surface<'a, '_> {
                         }
                     }
                 }
-            } else {
-                if let Some(name) = child.name.as_deref() {
-                    *explicit.entry(name).or_default() |= rust_namespace(doc, child);
-                }
+            } else if let Some(name) = child.name.as_deref() {
+                *explicit.entry(name).or_default() |= rust_namespace(doc, child);
                 if !public_binding(child) {
                     continue;
                 }
-                if let Some(name) = child.name.as_deref() {
-                    if child.crate_id == crate_id {
-                        add_export(
-                            &mut direct,
-                            name,
-                            Export {
-                                slot,
-                                item: child,
-                                direct: true,
-                                docs: None,
-                            },
-                        );
-                    } else {
-                        gap(
-                            self.gaps,
-                            &format!("/{namespace}/{name}"),
-                            "external Rust export is not projected",
-                        );
-                    }
+                if child.crate_id == crate_id {
+                    add_export(
+                        &mut direct,
+                        name,
+                        Export {
+                            slot,
+                            item: child,
+                            direct: true,
+                            docs: None,
+                        },
+                    );
                 } else {
                     gap(
                         self.gaps,
-                        &format!("/{namespace}"),
-                        "nameless public Rust module item",
+                        &format!("/{namespace}/{name}"),
+                        "external Rust export is not projected",
                     );
                 }
+            } else if public_binding(child) {
+                gap(
+                    self.gaps,
+                    &format!("/{namespace}"),
+                    "nameless public Rust module item",
+                );
             }
         }
+        self.add_glob_exports(slot, namespace, globs, &explicit, glob, &mut direct);
+        globs.remove(&(slot, item.id));
+        direct
+    }
+
+    fn add_glob_exports(
+        &mut self,
+        slot: usize,
+        namespace: &str,
+        globs: &mut BTreeSet<ItemKey>,
+        explicit: &BTreeMap<&str, u8>,
+        glob: Vec<&'a Use>,
+        direct: &mut Exports<'a>,
+    ) {
+        let doc = self.documents.document(slot);
+        let crate_id = self.documents.root(slot).crate_id;
         let mut candidates = Exports::new();
         for import in glob {
             let (source, target) = match self.resolve_import(slot, import) {
@@ -609,11 +706,9 @@ impl<'a> Surface<'a, '_> {
         }
         for (name, imports) in candidates {
             for export in imports.into_values() {
-                add_export(&mut direct, &name, export);
+                add_export(direct, &name, export);
             }
         }
-        globs.remove(&(slot, item.id));
-        direct
     }
 
     fn resolve_import(
@@ -653,7 +748,8 @@ impl<'a> Surface<'a, '_> {
 }
 
 fn public_binding(item: &Item) -> bool {
-    public(item) && !matches!(&item.inner, ItemEnum::Module(module) if module.is_stripped)
+    is_documented_public(item)
+        && !matches!(&item.inner, ItemEnum::Module(module) if module.is_stripped)
 }
 
 fn add_export<'a>(exports: &mut Exports<'a>, name: &str, export: Export<'a>) {
@@ -685,7 +781,7 @@ fn rust_namespace(doc: &Crate, item: &Item) -> u8 {
             && struct_field_slots(kind).all(|slot| {
                 slot.id
                     .and_then(|id| doc.index.get(&id))
-                    .is_some_and(public)
+                    .is_some_and(is_documented_public)
             }) =>
         {
             0b011
@@ -784,28 +880,7 @@ fn project_struct<'a>(
     let generics = match converter.generics(&structure.generics) {
         Ok(generics) => generics,
         Err(reason) => {
-            // An omitted class can still have a public constant on one applied owner.
-            for implementation in
-                structure
-                    .impls
-                    .iter()
-                    .filter_map(|id| match &doc.index.get(id)?.inner {
-                        ItemEnum::Impl(implementation) => Some(implementation),
-                        _ => None,
-                    })
-            {
-                for member in implementation
-                    .items
-                    .iter()
-                    .filter_map(|id| doc.index.get(id))
-                {
-                    if public(member)
-                        && let Some(constant) = AssociatedConstant::of(implementation, member)
-                    {
-                        report_associated_constant(doc, constant, path, gaps);
-                    }
-                }
-            }
+            report_omitted_owner_constants(doc, structure, path, gaps);
             return Err(
                 unrepresentable_native_view(doc, id, structure).map_or(reason, str::to_owned)
             );
@@ -818,6 +893,7 @@ fn project_struct<'a>(
     let mut methods = BTreeMap::new();
     let mut origins = Vec::new();
     let mut conversions = Vec::new();
+    let mut shadowed = false;
     for impl_id in &structure.impls {
         let Some(Item {
             inner: ItemEnum::Impl(implementation),
@@ -858,16 +934,18 @@ fn project_struct<'a>(
                 index
             });
         for member_id in &implementation.items {
-            let Some(member) = member_item(doc, member_id, path, gaps) else {
+            let Some(member) = member_item(doc, *member_id, path, gaps) else {
                 continue;
             };
-            if !public(member) {
+            if !is_documented_public(member) {
                 continue;
             }
             if let Some(constant) = AssociatedConstant::of(implementation, member) {
                 report_associated_constant(doc, constant, path, gaps);
                 continue;
             }
+            shadowed |= member.name.as_deref() == Some(NativeFrom::MEMBER)
+                && matches!(&member.inner, ItemEnum::Function(_));
             let Some(name) = valid_member_name(member, path, gaps) else {
                 continue;
             };
@@ -888,35 +966,72 @@ fn project_struct<'a>(
         }
     }
     owner.methods = project_methods(&converter, methods, &origins, &owner, path, gaps);
-    let shadowed =
-        !NativeFrom::offers_checked_fallback(true, owner.methods.keys().map(String::as_str));
-    if !conversions.is_empty() && (shadowed || conversions.len() > 1) {
-        let mut sources = conversions
-            .into_iter()
-            .map(|source| {
-                let ownership = if matches!(source, RustType::BorrowedRef { .. }) {
-                    "borrowed"
-                } else {
-                    "owned"
-                };
-                let source = crate::rust_types::native_type_label(doc, source);
-                format!("{ownership} `{source}`")
-            })
-            .collect::<Vec<_>>();
-        sources.sort_unstable();
-        let reason = if shadowed {
-            "inherent `from` does not represent the qualified trait call"
-        } else {
-            "conversion overloads have no interface representation"
-        };
-        gap(
-            gaps,
-            &member_path(path, NativeFrom::MEMBER),
-            format!("native From sources {}: {reason}", sources.join(", ")),
-        );
-    }
+    report_conversion_overloads(doc, conversions, shadowed, path, gaps);
     protocols::project_endpoint_adaptations(&mut owner, path, gaps);
     Ok(owner)
+}
+
+fn report_omitted_owner_constants(
+    doc: &Crate,
+    structure: &Struct,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) {
+    // An omitted class can still have a public constant on one applied owner.
+    for implementation in structure
+        .impls
+        .iter()
+        .filter_map(|id| match &doc.index.get(id)?.inner {
+            ItemEnum::Impl(implementation) => Some(implementation),
+            _ => None,
+        })
+    {
+        for member in implementation
+            .items
+            .iter()
+            .filter_map(|id| doc.index.get(id))
+        {
+            if is_documented_public(member)
+                && let Some(constant) = AssociatedConstant::of(implementation, member)
+            {
+                report_associated_constant(doc, constant, path, gaps);
+            }
+        }
+    }
+}
+
+fn report_conversion_overloads(
+    doc: &Crate,
+    conversions: Vec<&RustType>,
+    shadowed: bool,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) {
+    if conversions.is_empty() || (!shadowed && conversions.len() == 1) {
+        return;
+    }
+    let mut sources = conversions
+        .into_iter()
+        .map(|source| {
+            let ownership = if matches!(source, RustType::BorrowedRef { .. }) {
+                "borrowed"
+            } else {
+                "owned"
+            };
+            format!("{ownership} `{}`", native_type_label(doc, source))
+        })
+        .collect::<Vec<_>>();
+    sources.sort_unstable();
+    let reason = if shadowed {
+        "inherent `from` does not represent the qualified trait call"
+    } else {
+        "conversion overloads have no interface representation"
+    };
+    gap(
+        gaps,
+        &member_path(path, NativeFrom::MEMBER),
+        format!("native From sources {}: {reason}", sources.join(", ")),
+    );
 }
 
 fn report_associated_constant(
@@ -957,8 +1072,8 @@ fn impl_parameters(
     )
 }
 
-fn member_item<'a>(doc: &'a Crate, id: &Id, path: &str, gaps: &mut Vec<Gap>) -> Option<&'a Item> {
-    let member = doc.index.get(id);
+fn member_item<'a>(doc: &'a Crate, id: Id, path: &str, gaps: &mut Vec<Gap>) -> Option<&'a Item> {
+    let member = doc.index.get(&id);
     if member.is_none() {
         gap(
             gaps,
@@ -970,13 +1085,18 @@ fn member_item<'a>(doc: &'a Crate, id: &Id, path: &str, gaps: &mut Vec<Gap>) -> 
 }
 
 fn valid_member_name<'a>(item: &'a Item, path: &str, gaps: &mut Vec<Gap>) -> Option<&'a str> {
+    let accepted = match item.inner {
+        ItemEnum::Function(_) => function_name,
+        ItemEnum::AssocType { .. } => declaration_name,
+        _ => identifier,
+    };
     match item.name.as_deref() {
-        Some(name) if valid_ident(name) => Some(name),
+        Some(name) if accepted(name) => Some(name),
         Some(name) => {
             gap(
                 gaps,
                 &member_path(path, name),
-                "Rust member name has no Terrane identifier representation",
+                "Rust member name has no Terrane representation in this context",
             );
             None
         }
@@ -1217,10 +1337,8 @@ fn remove_unavailable_dependencies(projection: &mut Projection, documents: &Docu
                 module
                     .declarations
                     .iter()
-                    .filter_map(move |(name, declaration)| {
-                        (!matches!(&declaration.kind, Kind::Function(_)))
-                            .then(|| format!("/{namespace}/{name}"))
-                    })
+                    .filter(|(_, declaration)| !matches!(&declaration.kind, Kind::Function(_)))
+                    .map(move |(name, _)| format!("/{namespace}/{name}"))
             })
             .collect();
         let exists = |name: &str| {
@@ -1370,456 +1488,29 @@ fn localize_function(
 }
 
 fn reserved_type_name(name: &str) -> bool {
-    matches!(
-        name,
-        "Self"
-            | "none"
-            | "bool"
-            | "string"
-            | "char"
-            | "byte"
-            | "bytes"
-            | "list"
-            | "ref"
-            | "mutable"
-            | "int"
-            | "uint"
-            | "float"
-            | "throwable"
-    ) || ["int", "uint", "float"].into_iter().any(|prefix| {
-        name.strip_prefix(prefix)
-            .is_some_and(|size| matches!(size, "8" | "16" | "32" | "64" | "128"))
-    })
+    !type_name(name)
+        || matches!(
+            name,
+            "Self"
+                | "none"
+                | "bool"
+                | "string"
+                | "char"
+                | "byte"
+                | "bytes"
+                | "list"
+                | "ref"
+                | "mutable"
+                | "int"
+                | "uint"
+                | "float"
+                | "throwable"
+        )
+        || ["int", "uint", "float"].into_iter().any(|prefix| {
+            name.strip_prefix(prefix)
+                .is_some_and(|size| matches!(size, "8" | "16" | "32" | "64" | "128"))
+        })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rustdoc_types::{
-        Abi, Function as RustFunction, FunctionHeader, FunctionSignature, GenericArg, GenericArgs,
-        GenericParamDef, GenericParamDefKind, Generics, Path, Target,
-    };
-
-    fn item(id: u32, name: &str, visibility: Visibility, inner: ItemEnum) -> Item {
-        Item {
-            id: Id(id),
-            crate_id: 0,
-            name: Some(name.into()),
-            span: None,
-            visibility,
-            docs: None,
-            links: Default::default(),
-            attrs: Vec::new(),
-            deprecation: None,
-            const_stability: None,
-            stability: None,
-            inner,
-        }
-    }
-
-    fn public_item(id: u32, name: &str, inner: ItemEnum) -> Item {
-        item(id, name, Visibility::Public, inner)
-    }
-
-    fn module(id: u32, name: &str, visibility: Visibility, items: &[u32]) -> Item {
-        let is_stripped = visibility == Visibility::Default;
-        item(
-            id,
-            name,
-            visibility,
-            ItemEnum::Module(Module {
-                is_crate: id == 0,
-                items: items.iter().copied().map(Id).collect(),
-                is_stripped,
-            }),
-        )
-    }
-
-    fn document(items: impl IntoIterator<Item = Item>) -> Crate {
-        Crate {
-            root: Id(0),
-            crate_version: None,
-            includes_private: true,
-            index: items.into_iter().map(|item| (item.id, item)).collect(),
-            paths: Default::default(),
-            external_crates: Default::default(),
-            target: Target {
-                triple: "x86_64-unknown-linux-gnu".into(),
-                target_features: Vec::new(),
-            },
-            format_version: rustdoc_types::FORMAT_VERSION,
-        }
-    }
-
-    fn generics(name: Option<&str>) -> Generics {
-        Generics {
-            params: name
-                .into_iter()
-                .map(|name| GenericParamDef {
-                    name: name.into(),
-                    kind: GenericParamDefKind::Type {
-                        bounds: Vec::new(),
-                        default: None,
-                        is_synthetic: false,
-                    },
-                })
-                .collect(),
-            where_predicates: Vec::new(),
-        }
-    }
-
-    fn named_type(id: u32, name: &str, arg: Option<RustType>) -> RustType {
-        RustType::ResolvedPath(Path {
-            path: name.into(),
-            id: Id(id),
-            args: arg.map(|ty| {
-                Box::new(GenericArgs::AngleBracketed {
-                    args: vec![GenericArg::Type(ty)],
-                    constraints: Vec::new(),
-                })
-            }),
-        })
-    }
-
-    fn function(output: Option<RustType>) -> ItemEnum {
-        ItemEnum::Function(RustFunction {
-            sig: FunctionSignature {
-                inputs: Vec::new(),
-                output,
-                is_c_variadic: false,
-            },
-            generics: generics(None),
-            header: FunctionHeader {
-                is_const: false,
-                is_unsafe: false,
-                is_async: false,
-                abi: Abi::Rust,
-            },
-            has_body: true,
-            default_unstable: None,
-        })
-    }
-
-    fn structure(parameter: Option<&str>, impls: &[u32]) -> ItemEnum {
-        ItemEnum::Struct(Struct {
-            kind: StructKind::Plain {
-                fields: Vec::new(),
-                has_stripped_fields: true,
-            },
-            generics: generics(parameter),
-            impls: impls.iter().copied().map(Id).collect(),
-        })
-    }
-
-    fn import(id: u32, name: &str, source: &str, target: u32, is_glob: bool) -> Item {
-        public_item(
-            id,
-            name,
-            ItemEnum::Use(Use {
-                source: source.into(),
-                name: name.into(),
-                id: Some(Id(target)),
-                is_glob,
-            }),
-        )
-    }
-
-    #[test]
-    fn foreign_globs_respect_visibility_shadowing_and_document_local_ids() {
-        use rustdoc_types::{ExternalCrate, ItemKind, ItemSummary};
-
-        let mut facade = document([
-            module(0, "facade", Visibility::Public, &[1, 2, 3, 4]),
-            import(1, "left", "left", 21, true),
-            import(2, "right", "right", 22, true),
-            item(3, "Blocked", Visibility::Default, structure(None, &[])),
-            import(4, "Renamed", "left::Original", 23, false),
-        ]);
-        let graph = [(1, "left"), (2, "right")].map(|(crate_id, name)| {
-            facade.external_crates.insert(
-                crate_id,
-                ExternalCrate {
-                    name: name.into(),
-                    html_root_url: None,
-                    path: format!("{name}.rlib").into(),
-                },
-            );
-            facade.paths.insert(
-                Id(20 + crate_id),
-                ItemSummary {
-                    crate_id,
-                    path: vec![name.into()],
-                    kind: ItemKind::Module,
-                },
-            );
-            let mut dependency = document([
-                module(0, name, Visibility::Public, &[1, 2, 3, 4]),
-                public_item(1, "Clash", structure(None, &[])),
-                public_item(2, "Blocked", structure(None, &[])),
-                item(3, "Private", Visibility::Default, structure(None, &[])),
-                public_item(
-                    4,
-                    if name == "left" {
-                        "Original"
-                    } else {
-                        "Visible"
-                    },
-                    structure(None, &[]),
-                ),
-            ]);
-            dependency.paths.insert(
-                Id(0),
-                ItemSummary {
-                    crate_id: 0,
-                    path: vec![name.into()],
-                    kind: ItemKind::Module,
-                },
-            );
-            if name == "left" {
-                let definition = ItemSummary {
-                    crate_id: 0,
-                    path: vec![name.into(), "Original".into()],
-                    kind: ItemKind::Struct,
-                };
-                dependency.paths.insert(Id(4), definition.clone());
-                facade.paths.insert(
-                    Id(23),
-                    ItemSummary {
-                        crate_id,
-                        ..definition
-                    },
-                );
-            }
-            RustdocDependency {
-                crate_id,
-                document: dependency,
-                namespace: None,
-            }
-        });
-
-        let without_documents = project_rustdoc(&facade, "api").unwrap();
-        assert!(
-            without_documents.interface.namespaces["api"]
-                .declarations
-                .is_empty()
-        );
-        assert!(without_documents.gaps.iter().any(|gap| {
-            gap.path == "/api/*" && gap.reason.contains("defining document required")
-        }));
-
-        let projected = project_rustdoc_with_dependencies(&facade, "api", &graph).unwrap();
-        let root = &projected.interface.namespaces["api"];
-        assert_eq!(
-            root.declarations
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            ["Original", "Visible"],
-        );
-        assert_eq!(
-            projected
-                .gaps
-                .iter()
-                .map(|gap| (gap.path.as_str(), gap.reason.as_str()))
-                .collect::<Vec<_>>(),
-            [
-                (
-                    "/api/Clash",
-                    "multiple Rust exports collide at this Terrane name"
-                ),
-                (
-                    "/api/Renamed",
-                    "public type re-export alias of /api/Original has no interface representation"
-                ),
-            ],
-        );
-    }
-
-    #[test]
-    fn public_paths_preserve_identity_and_glob_shadowing() {
-        let doc = document([
-            module(0, "native", Visibility::Public, &[1, 2, 3, 4, 5, 6, 7]),
-            module(1, "schema", Visibility::Public, &[8]),
-            module(2, "hidden", Visibility::Default, &[9, 10, 11]),
-            import(3, "Renamed", "schema::Record", 8, false),
-            import(4, "hidden", "hidden", 2, true),
-            item(5, "blocked", Visibility::Default, function(None)),
-            public_item(6, "read", function(Some(named_type(8, "Renamed", None)))),
-            public_item(7, "Collision", function(None)),
-            public_item(8, "Record", structure(None, &[])),
-            public_item(9, "Revealed", structure(None, &[])),
-            public_item(10, "blocked", function(None)),
-            public_item(11, "Collision", structure(None, &[])),
-        ]);
-        let projected = project_rustdoc(&doc, "api").unwrap();
-        assert_eq!(
-            projected
-                .interface
-                .namespaces
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            ["api", "api/schema"]
-        );
-        let root = &projected.interface.namespaces["api"];
-        assert_eq!(
-            root.declarations
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            ["Revealed", "read"]
-        );
-        let Kind::Function(read) = &root.declarations["read"].kind else {
-            panic!("expected function")
-        };
-        assert_eq!(read.result, Some(Type::Named("/api/schema/Record".into())));
-        assert_eq!(
-            projected
-                .gaps
-                .iter()
-                .map(|gap| gap.path.as_str())
-                .collect::<Vec<_>>(),
-            ["/api/Collision", "/api/Renamed"]
-        );
-    }
-
-    fn inherent(id: u32, parameter: Option<&str>, target: RustType, members: &[u32]) -> Item {
-        item(
-            id,
-            "",
-            Visibility::Default,
-            ItemEnum::Impl(Impl {
-                is_unsafe: false,
-                generics: generics(parameter),
-                provided_trait_methods: Vec::new(),
-                trait_: None,
-                for_: target,
-                items: members.iter().copied().map(Id).collect(),
-                is_negative: false,
-                is_synthetic: false,
-                blanket_impl: None,
-            }),
-        )
-    }
-
-    #[test]
-    fn uniform_impl_renaming_skips_private_and_specialized() {
-        let doc = document([
-            module(0, "native", Visibility::Public, &[1]),
-            public_item(1, "Handle", structure(Some("T"), &[2, 3])),
-            inherent(
-                2,
-                Some("U"),
-                named_type(1, "Handle", Some(RustType::Generic("U".into()))),
-                &[4, 5],
-            ),
-            inherent(
-                3,
-                None,
-                named_type(1, "Handle", Some(RustType::Primitive("u32".into()))),
-                &[6],
-            ),
-            public_item(4, "value", function(Some(RustType::Generic("U".into())))),
-            item(5, "secret", Visibility::Default, function(None)),
-            public_item(6, "only_u32", function(None)),
-        ]);
-        let projected = project_rustdoc(&doc, "api").unwrap();
-        let Kind::Class(owner) = &projected.interface.namespaces["api"].declarations["Handle"].kind
-        else {
-            panic!("expected opaque class");
-        };
-        assert_eq!(
-            owner.methods.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["value"]
-        );
-        assert_eq!(
-            owner.methods["value"].function.result,
-            Some(Type::Named("T".into()))
-        );
-        assert_eq!(projected.gaps.len(), 1);
-        assert_eq!(projected.gaps[0].path, "/api/Handle::only_u32");
-    }
-
-    #[test]
-    fn inherited_result_uses_declaring_trait_slot() {
-        let base = Path {
-            path: "Base".into(),
-            id: Id(1),
-            args: None,
-        };
-        let trait_ = |items, bounds| {
-            ItemEnum::Trait(rustdoc_types::Trait {
-                is_auto: false,
-                is_unsafe: false,
-                is_dyn_compatible: false,
-                items,
-                generics: generics(None),
-                bounds,
-                implementations: Vec::new(),
-            })
-        };
-        let mut get = function(Some(RustType::QualifiedPath {
-            name: "Output".into(),
-            args: None,
-            self_type: Box::new(RustType::Generic("Self".into())),
-            trait_: Some(base.clone()),
-        }));
-        let ItemEnum::Function(method) = &mut get else {
-            unreachable!()
-        };
-        method
-            .sig
-            .inputs
-            .push(("self".into(), RustType::Generic("Self".into())));
-        let mut doc = document([
-            module(0, "native", Visibility::Public, &[1, 2]),
-            public_item(1, "Base", trait_(vec![Id(3), Id(4)], Vec::new())),
-            public_item(
-                2,
-                "Derived",
-                trait_(
-                    Vec::new(),
-                    vec![rustdoc_types::GenericBound::TraitBound {
-                        trait_: base,
-                        generic_params: Vec::new(),
-                        modifier: rustdoc_types::TraitBoundModifier::None,
-                    }],
-                ),
-            ),
-            item(3, "get", Visibility::Default, get),
-            item(
-                4,
-                "Output",
-                Visibility::Default,
-                ItemEnum::AssocType {
-                    generics: generics(None),
-                    bounds: Vec::new(),
-                    type_: None,
-                    default_unstable: None,
-                },
-            ),
-        ]);
-        doc.paths.insert(
-            Id(1),
-            rustdoc_types::ItemSummary {
-                crate_id: 0,
-                path: vec!["native".into(), "Base".into()],
-                kind: rustdoc_types::ItemKind::Trait,
-            },
-        );
-        let projected = project_rustdoc(&doc, "api").unwrap();
-        let Kind::Interface(derived) =
-            &projected.interface.namespaces["api"].declarations["Derived"].kind
-        else {
-            panic!("expected Derived interface")
-        };
-        assert_eq!(derived.associated, BTreeSet::from(["Output".into()]));
-        assert_eq!(
-            derived.methods["get"].function.result,
-            Some(Type::Associated(
-                Box::new(Type::Named("Self".into())),
-                "Output".into()
-            ))
-        );
-    }
-}
+mod tests;

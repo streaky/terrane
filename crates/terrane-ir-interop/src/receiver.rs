@@ -27,7 +27,10 @@ pub enum NativeReceiver<'a> {
 /// The lifetime on a borrowed receiver is evidence for the caller's lender
 /// check, not a claim that a particular return value may escape.
 #[must_use]
-pub fn classify<'a>(ty: &'a Type, paths: &HashMap<Id, ItemSummary>) -> Option<NativeReceiver<'a>> {
+pub fn classify<'a>(
+    ty: &'a Type,
+    paths: &HashMap<Id, ItemSummary, impl std::hash::BuildHasher>,
+) -> Option<NativeReceiver<'a>> {
     let is_self = |ty: &Type| matches!(ty, Type::Generic(name) if name == "Self");
     match ty {
         ty if is_self(ty) => Some(NativeReceiver::Consuming),

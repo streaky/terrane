@@ -1,6 +1,6 @@
 use crate::{
-    Declaration, Function, Generic, Interface, Kind, Method, Namespace, Owner, Param, Receiver,
-    Type, validate_body,
+    Declaration, Function, Gap, Generic, Interface, Kind, Method, Namespace, Owner, Param,
+    Projection, Receiver, Type, validate_body, yaml_emit, yaml_parse::MAX_DEPTH,
 };
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,26 +10,95 @@ type Fields = Map<String, Value>;
 type Result<T, E = String> = std::result::Result<T, E>;
 
 pub(crate) fn encode(ir: &Interface) -> Result<Value> {
-    Ok(record([
+    Ok(artifact_record(encode_map(
+        &ir.namespaces,
+        encode_namespace,
+    )?))
+}
+
+fn artifact_record(namespaces: Value) -> Value {
+    record([
         ("format", Some(FORMAT.into())),
-        (
-            "namespaces",
-            Some(encode_map(&ir.namespaces, encode_namespace)?),
-        ),
-    ]))
+        ("namespaces", Some(namespaces)),
+    ])
 }
 
 fn encode_namespace(namespace: &Namespace) -> Result<Value> {
-    Ok(record([
-        (
-            "imports",
-            nonempty_map(&namespace.imports, |path| Ok(path.as_str().into()))?,
-        ),
-        (
-            "declarations",
-            nonempty_map(&namespace.declarations, encode_declaration)?,
-        ),
-    ]))
+    Ok(namespace_record(
+        nonempty_map(&namespace.imports, |path| Ok(path.as_str().into()))?,
+        nonempty_map(&namespace.declarations, encode_declaration)?,
+    ))
+}
+
+fn namespace_record(imports: Option<Value>, declarations: Option<Value>) -> Value {
+    record([("imports", imports), ("declarations", declarations)])
+}
+
+pub(crate) fn remove_over_depth_declarations(projection: &mut Projection) {
+    for (namespace, module) in &mut projection.interface.namespaces {
+        module.declarations.retain(|name, declaration| {
+            if !may_exceed_depth(&declaration.kind) {
+                return true;
+            }
+            let check = encode_declaration(declaration).and_then(|encoded| {
+                let module = namespace_record(None, Some(record([(name, Some(encoded))])));
+                yaml_emit::validate_depth(&artifact_record(record([(namespace, Some(module))])))
+            });
+            if let Err(reason) = check {
+                projection.gaps.push(Gap {
+                    path: format!("/{namespace}/{name}"),
+                    reason,
+                });
+                return false;
+            }
+            true
+        });
+    }
+}
+
+// Shallow declarations need no temporary encoding. In the largest envelope
+// (a method's generic bounds), ten containers precede the type. Each type node
+// adds at most two. Near the limit, check the encoded artifact to account for
+// the exact envelope and container count.
+fn may_exceed_depth(kind: &Kind) -> bool {
+    fn deep(ty: &Type) -> bool {
+        const MIN_TYPE_LEVELS: usize = (MAX_DEPTH - 10) / 2;
+        reaches_type_depth(ty, MIN_TYPE_LEVELS)
+    }
+    let deep_generics = |generics: &[Generic]| generics.iter().flat_map(|g| &g.bounds).any(deep);
+    let deep_function = |function: &Function| {
+        deep_generics(&function.generics)
+            || function.params.iter().any(|param| deep(&param.ty))
+            || function.result.iter().chain(&function.throws).any(deep)
+    };
+    match kind {
+        Kind::Function(function) => deep_function(function),
+        Kind::Class(owner) | Kind::Interface(owner) => {
+            owner.implements.iter().any(deep)
+                || deep_generics(&owner.generics)
+                || owner
+                    .methods
+                    .values()
+                    .any(|method| deep_function(&method.function))
+        }
+    }
+}
+
+fn reaches_type_depth(ty: &Type, remaining: usize) -> bool {
+    if remaining == 0 {
+        return true;
+    }
+    match ty {
+        Type::Named(_) => false,
+        Type::Ref(inner)
+        | Type::MutRef(inner)
+        | Type::Optional(inner)
+        | Type::List(inner)
+        | Type::Associated(inner, _) => reaches_type_depth(inner, remaining - 1),
+        Type::Apply(_, args) => args
+            .iter()
+            .any(|arg| reaches_type_depth(arg, remaining - 1)),
+    }
 }
 
 fn encode_declaration(declaration: &Declaration) -> Result<Value> {
@@ -39,7 +108,7 @@ fn encode_declaration(declaration: &Declaration) -> Result<Value> {
         Kind::Function(function) => ("function", encode_function(function)?),
     };
     fields.insert("kind".into(), kind.into());
-    insert_docs(&mut fields, &declaration.docs);
+    insert_docs(&mut fields, declaration.docs.as_deref());
     Ok(Value::Object(fields))
 }
 
@@ -56,7 +125,7 @@ fn encode_owner(owner: &Owner, is_interface: bool) -> Result<Fields> {
             nonempty_map(&owner.methods, |method| {
                 validate_method_body(&method.function, is_interface)?;
                 let mut fields = encode_function(&method.function)?;
-                insert_docs(&mut fields, &method.docs);
+                insert_docs(&mut fields, method.docs.as_deref());
                 Ok(Value::Object(fields))
             })?,
         ),
@@ -148,9 +217,9 @@ fn encode_type(ty: &Type) -> Result<Value> {
     Ok(record([(key, Some(value))]))
 }
 
-fn insert_docs(fields: &mut Fields, docs: &Option<String>) {
+fn insert_docs(fields: &mut Fields, docs: Option<&str>) {
     if let Some(docs) = docs {
-        fields.insert("docs".into(), docs.as_str().into());
+        fields.insert("docs".into(), docs.into());
     }
 }
 

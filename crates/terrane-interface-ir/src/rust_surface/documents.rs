@@ -4,7 +4,8 @@ use std::path::Path;
 use rustdoc_types::{Crate, Id, Item, ItemEnum, ItemSummary};
 use terrane_ir_interop::public_bindings::external_target;
 
-use crate::{RustdocDependency, valid_ident};
+use crate::RustdocDependency;
+use crate::terrane::namespace_path;
 
 pub(super) type ItemKey = (usize, Id);
 
@@ -59,10 +60,7 @@ impl<'a> Documents<'a> {
             }
             let namespace = dependency.namespace.as_deref();
             if let Some(namespace) = namespace {
-                if !namespace
-                    .strip_prefix('/')
-                    .is_some_and(|path| path.split('/').all(valid_ident))
-                {
+                if !namespace.strip_prefix('/').is_some_and(namespace_path) {
                     return Err(format!(
                         "invalid Rustdoc dependency namespace {namespace:?}"
                     ));

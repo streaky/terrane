@@ -26,3 +26,18 @@ impl QueueSequence {
 
     pub fn close(self) -> Result<bool, SequenceError> { Ok(!self.pending) }
 }
+
+// Negative controls: either operation taking an ordinary argument prevents
+// rewriting the result of `next`, independent of the other operation's arity.
+pub struct KeyedNext;
+pub struct ConfiguredClose;
+
+impl KeyedNext {
+    pub async fn next(&mut self, key: i64) -> Result<Option<i64>, SequenceError> { Ok(Some(key)) }
+    pub fn close(self) {}
+}
+
+impl ConfiguredClose {
+    pub async fn next(&mut self) -> Result<Option<i64>, SequenceError> { Ok(None) }
+    pub fn close(self, mode: i64) -> i64 { mode }
+}

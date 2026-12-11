@@ -262,6 +262,91 @@ fn indented_body_text_is_not_parsed_as_a_declaration() {
 }
 
 #[test]
+fn comment_only_lines_do_not_give_interface_methods_bodies() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "interface Reader\n",
+        "    function read;\n",
+        "        # No default implementation.\n",
+        "          // More commentary.\n",
+        "        /* Not a body.\n",
+        "Looks like code here; it is still comment text.\n",
+        "        */\n",
+        "    function close;\n",
+        "        /* No default implementation at EOF either. */\n",
+    ))
+    .unwrap();
+    let Kind::Interface(reader) = &ir.namespaces["ns"].declarations["Reader"].kind else {
+        panic!("expected an interface")
+    };
+    assert_eq!(reader.methods["read"].function.body, None);
+    assert_eq!(reader.methods["close"].function.body, None);
+}
+
+#[test]
+fn finds_bodies_after_multiline_signature_comments() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "function first; /* Signature comment\n",
+        "            not body text\n",
+        "    */\n",
+        "      # Keep deeper leading comments.\n",
+        "    return '/* # //'\n",
+        "# Preserve a comment between lines of body code.\n",
+        "    return none\n",
+        "    /* Keep a retained block's outdented closing line.\n",
+        "*/\n",
+        "# This comment is outside the body.\n",
+        "function second; /* Another signature comment\n",
+        "    */ return 2\n",
+        "    /* Last line shares the next declaration's line.\n",
+        "*/ function third;\n",
+    ))
+    .unwrap();
+    let declarations = &ir.namespaces["ns"].declarations;
+    let Kind::Function(first) = &declarations["first"].kind else {
+        panic!("expected a function")
+    };
+    let Kind::Function(second) = &declarations["second"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        first.body.as_deref(),
+        Some(concat!(
+            "  # Keep deeper leading comments.\n",
+            "return '/* # //'\n",
+            "# Preserve a comment between lines of body code.\n",
+            "return none\n",
+            "/* Keep a retained block's outdented closing line.\n",
+            "*/",
+        ))
+    );
+    assert_eq!(
+        second.body.as_deref(),
+        Some("return 2\n/* Last line shares the next declaration's line.\n*/")
+    );
+    assert!(declarations.contains_key("third"));
+    assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+}
+
+#[test]
+fn reports_interface_bodies_after_multiline_signature_comments() {
+    let error = read_terrane(concat!(
+        "namespace ns\n",
+        "interface Reader\n",
+        "    function read; /* No implementation allowed.\n",
+        "    */\n",
+        "        # This alone is not a body.\n",
+        "        return 1\n",
+    ))
+    .unwrap_err();
+    assert_eq!(
+        error,
+        "line 6, column 9: interface methods do not support source bodies"
+    );
+}
+
+#[test]
 fn refuses_to_render_additional_generic_bounds_as_a_union() {
     let mut ir = read_terrane("namespace ns\nfunction f of (T implements Read); x T").unwrap();
     let Kind::Function(f) = &mut ir

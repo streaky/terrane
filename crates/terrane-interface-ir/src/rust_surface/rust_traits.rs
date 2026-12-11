@@ -1,6 +1,7 @@
 use rustdoc_types::{GenericArgs, GenericBound, Impl, Path, Trait};
 use terrane_ir_interop::{
     associated::{SlotError, TraitEquations},
+    public_bindings::{is_doc_hidden, is_documented_public},
     traits::{self, InterfaceMethod, Member, MethodSource, Supertrait},
 };
 
@@ -8,10 +9,10 @@ use super::{
     BTreeMap, BTreeSet, Converter, Crate, Gap, Id, ItemEnum, Kind, MethodScope, Owner, Projection,
     RustType, Type, Visibility,
     documents::{Documents, ItemKey},
-    gap, insert_method, is_hidden, item_kind, member_path, project_methods, public, valid_ident,
-    valid_member_name,
+    gap, insert_method, item_kind, member_path, project_methods, valid_member_name,
 };
 use crate::rust_types::{native_path_label, native_type_label};
+use crate::terrane::function_name;
 
 pub(super) fn project_trait(
     doc: &Crate,
@@ -42,7 +43,7 @@ pub(super) fn project_trait(
                 continue;
             };
             if !matches!(member.visibility, Visibility::Default | Visibility::Public)
-                || is_hidden(member)
+                || is_doc_hidden(member)
             {
                 continue;
             }
@@ -161,7 +162,7 @@ pub(super) fn project_class_impl(
     {
         owner.implements.push(Type::Named(name));
     } else {
-        report_concrete_trait_impl(doc, implementation, path, gaps);
+        report_concrete_trait_impl(doc, owner_id, implementation, path, gaps);
     }
 }
 
@@ -193,7 +194,7 @@ fn ordinary_impl_name(
         return None;
     };
     let external = !std::ptr::eq(doc, trait_doc);
-    if !public(item)
+    if !is_documented_public(item)
         || declaration.is_auto
         || declaration.is_unsafe
         || !declaration.generics.params.is_empty()
@@ -219,8 +220,8 @@ fn ordinary_impl_name(
             return None;
         };
         if !matches!(member.visibility, Visibility::Default | Visibility::Public)
-            || is_hidden(member)
-            || !member.name.as_deref().is_some_and(valid_ident)
+            || is_doc_hidden(member)
+            || !member.name.as_deref().is_some_and(function_name)
             || InterfaceMethod::of(method) != InterfaceMethod::Required
             || foreign_converter
                 .as_ref()
@@ -292,7 +293,13 @@ pub(super) fn finish_impl_edges(
     }
 }
 
-fn report_concrete_trait_impl(doc: &Crate, implementation: &Impl, path: &str, gaps: &mut Vec<Gap>) {
+fn report_concrete_trait_impl(
+    doc: &Crate,
+    owner_id: Id,
+    implementation: &Impl,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) {
     if !traits::is_explicit_impl(implementation)
         || !traits::has_nominal_self(implementation, &doc.index)
     {
@@ -304,14 +311,25 @@ fn report_concrete_trait_impl(doc: &Crate, implementation: &Impl, path: &str, ga
     let Some(identity) = traits::implementation_trait(trait_, &doc.paths) else {
         return;
     };
-    if doc.index.get(&trait_.id).is_some_and(|item| !public(item)) {
+    if doc
+        .index
+        .get(&trait_.id)
+        .is_some_and(|item| !is_documented_public(item))
+    {
         return;
     }
-    gap(
-        gaps,
-        path,
-        format!("trait implementation {} is not represented", trait_.path),
-    );
+    let mut reason = format!("trait implementation {} is not represented", trait_.path);
+    if !matches!(&implementation.for_, RustType::ResolvedPath(owner) if owner.id == owner_id && unapplied(owner))
+    {
+        use std::fmt::Write as _;
+        write!(
+            reason,
+            " on owner `{}`",
+            impl_owner_label(doc, &implementation.for_)
+        )
+        .expect("writing cannot fail");
+    }
+    gap(gaps, path, reason);
     if let Some(equations) =
         TraitEquations::of(implementation).filter(TraitEquations::requires_native_selection)
     {
@@ -352,21 +370,109 @@ fn report_concrete_trait_impl(doc: &Crate, implementation: &Impl, path: &str, ga
 fn report_trait_impl_gaps(doc: &Crate, trait_: &Trait, path: &str, gaps: &mut Vec<Gap>) {
     let local_crate = doc.index[&doc.root].crate_id;
     for id in &trait_.implementations {
-        let Some(item) = doc.index.get(id) else {
+        let Some(item) = doc
+            .index
+            .get(id)
+            .filter(|item| item.crate_id == local_crate)
+        else {
             continue;
         };
-        if let Some((_, owner)) =
-            traits::local_trait_for_foreign_owner(item, &doc.paths, local_crate)
-        {
-            gap(
-                gaps,
-                path,
-                format!(
-                    "trait implementation on foreign owner `{}` is not represented",
-                    owner.path.join("::")
-                ),
-            );
+        let ItemEnum::Impl(implementation) = &item.inner else {
+            continue;
+        };
+        if !traits::is_explicit_impl(implementation) || implementation.blanket_impl.is_some() {
+            continue;
         }
+        let owner_kind =
+            if let RustType::ResolvedPath(owner) = &implementation.for_ {
+                if doc.paths.get(&owner.id).is_some_and(|summary| summary.crate_id != local_crate) {
+                "foreign owner"
+            } else if doc.index.get(&owner.id).is_some_and(|item| {
+                matches!(&item.inner, ItemEnum::Struct(owner) if owner.impls.contains(id))
+            }) {
+                // Documented class impls are handled from the class's own impl list.
+                continue;
+            } else {
+                "owner"
+            }
+            } else {
+                "owner"
+            };
+        let owner = impl_owner_label(doc, &implementation.for_);
+        gap(
+            gaps,
+            path,
+            format!("trait implementation on {owner_kind} `{owner}` is not represented"),
+        );
+    }
+}
+
+// Use the defining path and all applied arguments. Two specialized native
+// implementations must not collapse into one diagnostic at the trait path.
+fn impl_owner_label(doc: &Crate, ty: &RustType) -> String {
+    use rustdoc_types::GenericArg;
+
+    let nested = |ty| impl_owner_label(doc, ty);
+    match ty {
+        RustType::Generic(name) | RustType::Primitive(name) => name.clone(),
+        RustType::ResolvedPath(path) => {
+            let mut name = doc
+                .paths
+                .get(&path.id)
+                .map_or_else(|| path.path.clone(), |summary| summary.path.join("::"));
+            match path.args.as_deref() {
+                None => {}
+                Some(GenericArgs::AngleBracketed { args, constraints })
+                    if constraints.is_empty() =>
+                {
+                    if !args.is_empty() {
+                        let args = args
+                            .iter()
+                            .map(|arg| match arg {
+                                GenericArg::Type(ty) => nested(ty),
+                                GenericArg::Lifetime(lifetime) => lifetime.clone(),
+                                GenericArg::Const(constant) => {
+                                    constant.value.as_ref().unwrap_or(&constant.expr).clone()
+                                }
+                                GenericArg::Infer => "_".to_owned(),
+                            })
+                            .collect::<Vec<_>>();
+                        name.push('<');
+                        name.push_str(&args.join(", "));
+                        name.push('>');
+                    }
+                }
+                Some(args) => {
+                    use std::fmt::Write as _;
+                    write!(name, "<{args:?}>").expect("writing cannot fail");
+                }
+            }
+            name
+        }
+        RustType::BorrowedRef {
+            lifetime,
+            is_mutable,
+            type_,
+        } => {
+            let lifetime = lifetime.as_deref().unwrap_or("");
+            let separator = if lifetime.is_empty() { "" } else { " " };
+            let mutability = if *is_mutable { "mut " } else { "" };
+            format!("&{lifetime}{separator}{mutability}{}", nested(type_))
+        }
+        RustType::Tuple(items) => {
+            let suffix = if items.len() == 1 { "," } else { "" };
+            format!(
+                "({}{suffix})",
+                items.iter().map(nested).collect::<Vec<_>>().join(", ")
+            )
+        }
+        RustType::Slice(item) => format!("[{}]", nested(item)),
+        RustType::Array { type_, len } => format!("[{}; {len}]", nested(type_)),
+        RustType::RawPointer { is_mutable, type_ } => {
+            let mutability = if *is_mutable { "mut" } else { "const" };
+            format!("*{mutability} {}", nested(type_))
+        }
+        _ => format!("{ty:?}"),
     }
 }
 

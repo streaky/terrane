@@ -57,6 +57,11 @@ impl Collection {
 
     /// Value projection historically consumes the first type entry for Vec and
     /// set owners (which can also have an allocator/hasher); maps require two.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a map does not have exactly two type arguments,
+    /// or if a vector or set has no element type.
     pub fn value_payload<'a>(self, types: &[&'a Type]) -> Result<Payload<'a>, &'static str> {
         match (self, types) {
             (Self::Map(order), [key, value]) => Ok(Payload::Map(key, value, order)),
@@ -105,6 +110,9 @@ impl Collection {
         }
     }
 
+    /// # Errors
+    ///
+    /// Returns an error if a map key or set item is not a Terrane scalar.
     pub fn require_scalar_key_or_item(self, scalar: bool) -> Result<(), &'static str> {
         match self {
             Self::Map(_) if !scalar => Err("map key is not a Terrane scalar"),
@@ -159,6 +167,10 @@ pub fn tuple_description(arity: usize) -> String {
 
 /// The Terrane compiler's tuple accepts one projected element type at every
 /// position. Compare projected values, not native spelling or field recipes.
+///
+/// # Errors
+///
+/// Returns an error if the projected types are not all equal.
 pub fn require_homogeneous_tuple<T: PartialEq>(
     mut items: impl Iterator<Item = T>,
 ) -> Result<(), &'static str> {

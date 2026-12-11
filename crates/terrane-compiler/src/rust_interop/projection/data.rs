@@ -201,7 +201,7 @@ pub(super) fn project_struct_constructor(
         paths,
         public_paths,
         Some("construct"),
-        generics,
+        (generics, None),
         false,
     )
 }

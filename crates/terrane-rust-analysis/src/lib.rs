@@ -13,8 +13,6 @@ use terrane_ir_interop::public_bindings::{
     expands_descendants, external_target, is_documented_public, is_module, prefers_public_path,
 };
 
-pub(crate) use terrane_ir_interop::public_bindings::is_doc_hidden as is_hidden_surface;
-
 pub use cargo_toolchain::{
     cargo_target_override, configure_cargo_command, configure_projection_cargo_command,
     with_cargo_target,
@@ -216,6 +214,7 @@ fn visit_public_surface(
 mod tests {
     use rustdoc_types::{ItemKind, Visibility};
     use std::collections::HashMap;
+    use terrane_ir_interop::public_bindings::is_doc_hidden;
 
     use super::*;
 
@@ -483,8 +482,8 @@ mod tests {
                 (doc_hidden_target, "sample::DocHidden".to_owned()),
             ])
         );
-        assert!(!is_hidden_surface(&document.index[&Id(3)]));
-        assert!(is_hidden_surface(&document.index[&Id(5)]));
+        assert!(!is_doc_hidden(&document.index[&Id(3)]));
+        assert!(is_doc_hidden(&document.index[&Id(5)]));
     }
 
     #[test]

@@ -751,18 +751,58 @@ fn ambiguous_types_do_not_resolve() {
     );
 }
 
-#[test]
-fn static_ref_aliases_admit_only_shared_text() {
-    let generics = Generics {
-        params: Vec::new(),
-        where_predicates: Vec::new(),
-    };
-    let reference = |lifetime: &str| Type::BorrowedRef {
+fn borrowed_text(lifetime: &str) -> Type {
+    Type::BorrowedRef {
         lifetime: Some(lifetime.to_owned()),
         is_mutable: false,
         type_: Box::new(Type::Primitive("str".to_owned())),
-    };
+    }
+}
+
+fn boundary_function(input: Type) -> rustdoc_types::Function {
+    rustdoc_types::Function {
+        sig: rustdoc_types::FunctionSignature {
+            inputs: vec![("text".to_owned(), input)],
+            output: None,
+            is_c_variadic: false,
+        },
+        generics: Generics {
+            params: Vec::new(),
+            where_predicates: Vec::new(),
+        },
+        header: rustdoc_types::FunctionHeader {
+            is_const: false,
+            is_unsafe: false,
+            is_async: false,
+            abi: rustdoc_types::Abi::Rust,
+        },
+        has_body: true,
+        default_unstable: None,
+    }
+}
+
+fn project_boundary_function(
+    function: &rustdoc_types::Function,
+    index: &HashMap<Id, rustdoc_types::Item>,
+) -> Result<super::ProjectedFunction, String> {
+    super::project_function(
+        function,
+        index,
+        &HashMap::new(),
+        &BTreeMap::new(),
+        None,
+        false,
+    )
+}
+
+#[test]
+fn static_ref_aliases_admit_only_shared_text() {
     let alias_id = Id(42);
+    let function = boundary_function(Type::ResolvedPath(RustdocPath {
+        path: "StaticText".to_owned(),
+        id: alias_id,
+        args: None,
+    }));
     let alias = rustdoc_types::Item {
         id: alias_id,
         crate_id: 0,
@@ -776,45 +816,12 @@ fn static_ref_aliases_admit_only_shared_text() {
         const_stability: None,
         stability: None,
         inner: rustdoc_types::ItemEnum::TypeAlias(rustdoc_types::TypeAlias {
-            type_: reference("'static"),
-            generics: generics.clone(),
+            type_: borrowed_text("'static"),
+            generics: function.generics.clone(),
         }),
     };
-    let mut function = rustdoc_types::Function {
-        sig: rustdoc_types::FunctionSignature {
-            inputs: vec![(
-                "text".to_owned(),
-                Type::ResolvedPath(RustdocPath {
-                    path: "StaticText".to_owned(),
-                    id: alias_id,
-                    args: None,
-                }),
-            )],
-            output: None,
-            is_c_variadic: false,
-        },
-        generics,
-        header: rustdoc_types::FunctionHeader {
-            is_const: false,
-            is_unsafe: false,
-            is_async: false,
-            abi: rustdoc_types::Abi::Rust,
-        },
-        has_body: true,
-        default_unstable: None,
-    };
     let mut index = HashMap::from([(alias_id, alias)]);
-    let project = |function: &rustdoc_types::Function, index: &HashMap<Id, rustdoc_types::Item>| {
-        super::project_function(
-            function,
-            index,
-            &HashMap::new(),
-            &BTreeMap::new(),
-            None,
-            false,
-        )
-    };
-    let projected = project(&function, &index).unwrap();
+    let projected = project_boundary_function(&function, &index).unwrap();
     assert!(projected.parameters[0].requires_static_text_literal());
 
     for (is_mutable, primitive) in [(true, "str"), (false, "u32")] {
@@ -828,12 +835,16 @@ fn static_ref_aliases_admit_only_shared_text() {
             lifetime: Some("'static".to_owned()),
             type_: Box::new(Type::Primitive(primitive.to_owned())),
         };
-        let failure = project(&function, &index).unwrap_err();
+        let failure = project_boundary_function(&function, &index).unwrap_err();
         assert!(failure.contains("requires a static reference"));
     }
+}
 
-    function.sig.inputs[0].1 = reference("'input");
-    let projected = project(&function, &index).unwrap();
+#[test]
+fn borrowed_signature_boundaries() {
+    let mut function = boundary_function(borrowed_text("'input"));
+    let index = HashMap::new();
+    let projected = project_boundary_function(&function, &index).unwrap();
     assert_eq!(projected.parameters[0].ty, ProjectedType::String);
     assert!(projected.parameters[0].borrowed);
     assert!(!projected.parameters[0].requires_static_text_literal());
@@ -847,7 +858,7 @@ fn static_ref_aliases_admit_only_shared_text() {
         is_mutable: false,
         type_: Box::new(Type::Slice(Box::new(Type::Primitive("i64".to_owned())))),
     };
-    let projected = project(&function, &index).unwrap();
+    let projected = project_boundary_function(&function, &index).unwrap();
     let parameter = &projected.parameters[0];
     assert!(parameter.borrowed && !parameter.mutable_borrow && !parameter.borrowed_str);
     assert_eq!(parameter.borrow_lifetime.as_deref(), Some("'_"));
@@ -859,14 +870,14 @@ fn static_ref_aliases_admit_only_shared_text() {
     let slice = std::mem::replace(&mut function.sig.inputs[0].1, Type::Tuple(vec![]));
     function.sig.inputs[0].1 = Type::Tuple(vec![slice]);
     assert_eq!(
-        project(&function, &index).unwrap_err(),
+        project_boundary_function(&function, &index).unwrap_err(),
         "nested borrowed parameter cannot cross a projected boundary"
     );
 
     function.sig.inputs.clear();
-    function.sig.output = Some(reference("'static"));
+    function.sig.output = Some(borrowed_text("'static"));
     assert_eq!(
-        project(&function, &index).unwrap_err(),
+        project_boundary_function(&function, &index).unwrap_err(),
         "borrowed result values require an invocation-scoped lender"
     );
 }

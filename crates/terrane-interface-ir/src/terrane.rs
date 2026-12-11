@@ -11,15 +11,27 @@ mod tests;
 use crate::Interface;
 
 /// Read namespace sections of public Terrane declarations and their optional bodies.
+///
+/// # Errors
+///
 /// Unsupported source constructs are reported with their line and column.
 pub fn read_terrane(input: &str) -> Result<Interface, String> {
     parse::parse(input)
 }
 
 /// Render public declarations in stable namespace/name order.
+///
+/// # Errors
+///
 /// An IR feature without a lossless Terrane spelling is an error.
 pub fn render_terrane(ir: &Interface) -> Result<String, String> {
     render::render(ir)
+}
+
+// Validate a stored body's layout using the same first code line as discovery.
+pub(crate) fn leading_body_code_is_indented(body: &str) -> Option<bool> {
+    let (_, line, _) = lex::first_code(body.lines().enumerate(), None)?;
+    Some(line.starts_with([' ', '\t']))
 }
 
 const MAX_TYPE_DEPTH: usize = 128;
@@ -53,15 +65,15 @@ pub(crate) fn identifier(name: &str) -> bool {
     !name.is_empty() && name != "_" && identifier_end(name.as_bytes()) == name.len()
 }
 
-fn declaration_name(name: &str) -> bool {
+pub(crate) fn declaration_name(name: &str) -> bool {
     identifier(name) && !matches!(name, "function" | "instance" | "self" | "this")
 }
 
-fn function_name(name: &str) -> bool {
+pub(crate) fn function_name(name: &str) -> bool {
     declaration_name(name) && !matches!(name, "from" | "to")
 }
 
-fn type_name(name: &str) -> bool {
+pub(crate) fn type_name(name: &str) -> bool {
     identifier(name)
         && !name.contains('<')
         && !matches!(
@@ -70,7 +82,7 @@ fn type_name(name: &str) -> bool {
         )
 }
 
-fn namespace_path(path: &str) -> bool {
+pub(crate) fn namespace_path(path: &str) -> bool {
     // Interface namespaces include native owner scopes (e.g. sqlx/Transaction).
     // They are declaration identities, not on-disk Terrane package names.
     path.split('/').all(identifier)

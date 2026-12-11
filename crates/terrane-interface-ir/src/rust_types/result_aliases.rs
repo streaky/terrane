@@ -1,6 +1,7 @@
 use super::{Converter, Native, path_args};
 use crate::Type;
 use rustdoc_types::{GenericArg, ItemEnum, Type as RustType};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use terrane_ir_interop::binders::positional_types;
 use terrane_ir_interop::errors::interface_parts;
@@ -27,7 +28,7 @@ impl Converter<'_> {
             output,
             &self.document.index,
             &self.document.paths,
-            BTreeMap::new(),
+            Cow::Owned(BTreeMap::new()),
             |path, alias, caller| {
                 let args = path_args(path.args.as_deref())?;
                 let params = &alias.generics.params;

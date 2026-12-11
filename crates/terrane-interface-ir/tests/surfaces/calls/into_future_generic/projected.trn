@@ -1,0 +1,11 @@
+namespace surface
+
+public class Conditional of (T)
+
+public class ReadyValue of (T)
+
+public class Specialized of (T)
+
+public function conditional_miss Conditional of string;
+
+public function specialized_miss Specialized of bool;

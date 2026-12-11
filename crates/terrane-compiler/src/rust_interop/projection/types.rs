@@ -1,7 +1,7 @@
 //! Projects Rust types and borrowed/invocation-scoped type shapes.
 use terrane_ir_interop::associated;
 use terrane_ir_interop::binders::{extend_application_defaults, path_type_arguments};
-use terrane_ir_interop::bounds;
+use terrane_ir_interop::bounds::{self, trait_bound};
 use terrane_ir_interop::callback::OwningCarrier as NativeCarrier;
 use terrane_ir_interop::collections::{Collection, Payload, require_homogeneous_tuple};
 use terrane_ir_interop::loans::{Reference, ReferenceTarget, try_contains_reference};
@@ -10,13 +10,14 @@ use terrane_ir_interop::standard::{ReturnContainer, StandardOwner, TypeArguments
 use terrane_ir_interop::variants::{
     borrowed_selector_names, borrowed_slice_variants, slice_selector_element,
 };
+use terrane_ir_interop::views::type_contains_lifetime_argument;
 
 use super::{
     BTreeMap, BTreeSet, GenericBound, GenericParamDefKind, HashMap, Id, Item, ItemEnum,
     ItemSummary, OwningCarrier, ProjectedAssociatedBinding, ProjectedType, RustdocPath, Type,
     alias_type_substitutions, instantiated_nominal_name, nominal_generics, project_interface,
     render_generic_bound, render_resolved_path, render_rust_type, resolved_path_name,
-    rust_lifetimes, trait_bound_name, type_contains_lifetime_argument,
+    rust_lifetimes,
 };
 
 pub(super) fn projectable_interface_bound<'a>(
@@ -45,7 +46,7 @@ pub(super) fn invocation_scoped_sequence_impl_trait_input(
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<Option<ProjectedType>, String> {
     let Some(trait_) = bounds.iter().find_map(|bound| {
-        let (trait_, _) = trait_bound_name(bound)?;
+        let (trait_, _) = trait_bound(bound)?;
         let path = paths
             .get(&trait_.id)
             .map_or_else(|| trait_.path.clone(), |summary| summary.path.join("::"));
@@ -72,7 +73,7 @@ pub(super) fn invocation_scoped_sequence_impl_trait_input(
     let mut rendering_paths = paths.clone();
     for (id, public_path) in public_paths {
         if let Some(summary) = rendering_paths.get_mut(id) {
-            summary.path = public_path.split("::").map(str::to_owned).collect();
+            super::rustdoc_support::rewrite_facade_projection_path(summary, public_path);
         }
     }
     if let Type::ResolvedPath(item_path) = item_type
@@ -83,7 +84,7 @@ pub(super) fn invocation_scoped_sequence_impl_trait_input(
             .min_by_key(|path| path.matches("::").count())
         && let Some(summary) = rendering_paths.get_mut(&item_path.id)
     {
-        summary.path = public_path.split("::").map(str::to_owned).collect();
+        super::rustdoc_support::rewrite_facade_projection_path(summary, public_path);
     }
     let item = project_invocation_scoped_type(item_type, index, &rendering_paths, generics)?;
     Ok(Some(ProjectedType::Sequence {
@@ -692,7 +693,7 @@ fn project_type_with_context(
         }
         Type::ImplTrait(bounds) => Ok(ProjectedType::Opaque {
             anonymous_chain: bounds.iter().any(|bound| {
-                trait_bound_name(bound).is_some_and(|(path, _)| {
+                trait_bound(bound).is_some_and(|(path, _)| {
                     resolved_path_name(path, paths)
                         .rsplit("::")
                         .next()
@@ -1031,7 +1032,7 @@ fn project_resolved_type(
             );
         }
         let substitutions =
-            alias_type_substitutions(ty, &alias.generics.params, index, paths, generics)?;
+            alias_type_substitutions(path, &alias.generics.params, index, paths, generics)?;
         return project_type_with_context(&alias.type_, index, paths, &substitutions, active);
     }
     let resolved = resolved_path_name(path, paths);

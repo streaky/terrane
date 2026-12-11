@@ -1,4 +1,9 @@
 namespace surface
 
 public class Boxed of (T)
+    public static function get of (U implements Value) U.Output; value U
     public consuming function into_value T;
+
+public interface Value
+    associated type Output
+    public consuming function value Self.Output;

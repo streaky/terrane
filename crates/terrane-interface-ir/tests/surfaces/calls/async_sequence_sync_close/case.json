@@ -2,7 +2,7 @@
   "evidence": [
     "run/rust-dependency-async-sequences"
   ],
-  "contract": "QueueSequence::next exclusively borrows the resource until an owned String step, end, or SequenceError emerges; synchronous close consumes the owner and returns its native bool success.",
+  "contract": "QueueSequence::next exclusively borrows the resource until an owned String step, end, or SequenceError emerges; synchronous close consumes the owner and returns its native bool success. Adding an ordinary argument to either operation must leave the raw optional result unchanged.",
   "model": "unrepresented",
   "gap": "The step result and consuming sync close are projected, but the IR has no native sequence resource protocol linking the operations or describing cancellation."
 }

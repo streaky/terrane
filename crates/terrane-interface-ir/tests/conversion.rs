@@ -2,7 +2,8 @@ mod support;
 use std::{fs, path::Path, process::Command};
 use support::Fixture;
 use terrane_interface_ir::{
-    project_rustdoc, read_artifact, read_terrane, render_terrane, write_artifact,
+    Gap, Kind, Type, project_rustdoc, read_artifact, read_terrane, render_terrane, write_artifact,
+    write_gap_report,
 };
 
 impl Fixture {
@@ -50,6 +51,72 @@ fn deeply_nested_native_items_do_not_hide_projectable_siblings() {
 }
 
 #[test]
+fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
+    const DEPTH_ERROR: &str = "YAML depth limit of 128 exceeded";
+    let fixture = Fixture::build("depth");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_terrane-interface-ir"));
+    cmd.arg("from-rustdoc")
+        .arg(fixture.0.join("depth.json"))
+        .arg("depth");
+
+    let strict = cmd.output().unwrap();
+    let partial = cmd.arg("--allow-gaps").output().unwrap();
+    assert!(
+        partial.status.success(),
+        "{}",
+        String::from_utf8_lossy(&partial.stderr)
+    );
+    let report = write_gap_report(&[Gap {
+        path: "/depth/beyond_limit".into(),
+        reason: DEPTH_ERROR.into(),
+    }])
+    .unwrap();
+    assert_eq!(std::str::from_utf8(&partial.stderr).unwrap(), report);
+    assert!(!strict.status.success());
+    assert!(
+        strict.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&strict.stdout)
+    );
+    assert_eq!(
+        std::str::from_utf8(&strict.stderr)
+            .unwrap()
+            .strip_prefix(&report),
+        Some("# surface is partial; no interface written\n")
+    );
+
+    let mut artifact = read_artifact(std::str::from_utf8(&partial.stdout).unwrap()).unwrap();
+    let declarations = &artifact.namespaces["depth"].declarations;
+    assert_eq!(
+        declarations.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["at_limit", "sibling"]
+    );
+    let result = |name: &str| {
+        let Kind::Function(function) = &declarations[name].kind else {
+            panic!("expected function {name}");
+        };
+        function.result.as_ref()
+    };
+    let boolean = Type::Named("bool".into());
+    let nested = (0..123).fold(boolean.clone(), |ty, _| Type::List(Box::new(ty)));
+    assert_eq!(result("at_limit"), Some(&nested));
+    assert_eq!(result("sibling"), Some(&boolean));
+
+    let at_limit = artifact
+        .namespaces
+        .get_mut("depth")
+        .unwrap()
+        .declarations
+        .get_mut("at_limit")
+        .unwrap();
+    let Kind::Function(function) = &mut at_limit.kind else {
+        panic!("expected function at_limit");
+    };
+    function.result = Some(Type::List(Box::new(nested)));
+    assert_eq!(write_artifact(&artifact).unwrap_err(), DEPTH_ERROR);
+}
+
+#[test]
 fn real_rustdoc_and_an_independent_terrane_surface_agree() {
     let fixture = Fixture::build("ledger");
     let doc = serde_json::from_slice(&fs::read(fixture.0.join("ledger.json")).unwrap()).unwrap();
@@ -86,7 +153,11 @@ fn external_glob_requires_its_defining_document() {
     command.arg("from-rustdoc").arg(root).arg("surface");
     let missing = command.output().unwrap();
     assert!(!missing.status.success());
-    assert!(missing.stdout.is_empty());
+    assert!(
+        missing.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&missing.stdout)
+    );
     assert!(String::from_utf8_lossy(&missing.stderr).contains("api_owner::classes"));
     command
         .arg("--dependency")
@@ -111,7 +182,11 @@ fn external_glob_requires_its_defining_document() {
         .output()
         .unwrap();
     assert!(!duplicate.status.success());
-    assert!(duplicate.stdout.is_empty());
+    assert!(
+        duplicate.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&duplicate.stdout)
+    );
 }
 
 #[test]
@@ -154,7 +229,8 @@ fn supplying_a_document_does_not_make_a_dependency_public() {
             .declarations
             .contains_key("render_many")
     );
-    assert!(hidden.namespaces["surface"].imports.is_empty());
+    let imports = &hidden.namespaces["surface"].imports;
+    assert!(imports.is_empty(), "unexpected imports: {imports:?}");
     assert_eq!(
         project("/deps/terrane-render-witness"),
         read_terrane(&fs::read_to_string(path.join("expected.trn")).unwrap()).unwrap()
@@ -170,7 +246,11 @@ fn native_gaps_require_explicit_consent_for_partial_cli_output() {
         .arg("partial");
     let rejected = cmd.output().unwrap();
     assert!(!rejected.status.success());
-    assert!(rejected.stdout.is_empty());
+    assert!(
+        rejected.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&rejected.stdout)
+    );
     let strict_report = std::str::from_utf8(&rejected.stderr).unwrap();
     let partial = cmd.arg("--allow-gaps").output().unwrap();
     assert!(partial.status.success());

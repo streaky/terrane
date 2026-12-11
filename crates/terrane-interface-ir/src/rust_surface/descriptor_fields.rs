@@ -8,12 +8,14 @@ use terrane_ir_interop::{
     collections::{Collection, Order, tuple_description},
     fields::{
         DescriptorNode, DescriptorOwner, DescriptorProjection, FieldInteger, FieldScalar,
-        native_field_capabilities, project_descriptor, record_has_lifetime, struct_field_slots,
+        is_os_str_owner, native_field_capabilities, project_descriptor, record_has_lifetime,
+        struct_field_slots,
     },
+    public_bindings::is_documented_public,
     standard::StandardOwner,
 };
 
-use super::{Converter, Gap, gap, public};
+use super::{Converter, Gap, gap};
 use crate::rust_types::native_type_label;
 
 pub(super) fn report(
@@ -32,7 +34,7 @@ pub(super) fn report(
             gap(gaps, path, "struct field is missing from the Rustdoc index");
             continue;
         };
-        if !public(field) {
+        if !is_documented_public(field) {
             continue;
         }
         has_public_fields = true;
@@ -101,23 +103,22 @@ enum Shape<'native> {
 
 impl<'native> DescriptorProjection<'native> for DiagnosticDescriptor<'_> {
     type Value = Shape<'native>;
-    type Owner = ();
 
-    fn owner(&self, path: &Path) -> (DescriptorOwner, ()) {
-        (self.carrier(path), ())
+    fn owner(&self, path: &Path) -> DescriptorOwner {
+        self.carrier(path)
     }
 
     fn project(
         &self,
         native: &'native Type,
-        node: DescriptorNode<Self::Value, ()>,
+        node: DescriptorNode<Self::Value>,
     ) -> Result<Self::Value, String> {
         let loan = || match native {
             Type::BorrowedRef { lifetime, .. } => lifetime.as_deref(),
             _ => None,
         };
         Ok(match node {
-            DescriptorNode::Leaf(_) => Shape::Leaf(native),
+            DescriptorNode::Leaf => Shape::Leaf(native),
             DescriptorNode::StringBorrow => Shape::TextLoan(loan(), false),
             DescriptorNode::OsStrBorrow => Shape::TextLoan(loan(), true),
             DescriptorNode::SliceBorrow(item) => Shape::SliceLoan(loan(), Box::new(item)),
@@ -131,7 +132,7 @@ impl<'native> DescriptorProjection<'native> for DiagnosticDescriptor<'_> {
     }
 
     fn backing_equal(&self, left: &Self::Value, right: &Self::Value) -> bool {
-        use Shape::*;
+        use Shape::{Leaf, Mapping, Optional, Sequence, SliceLoan, TextLoan, Tuple};
         match (left, right) {
             (Leaf(Type::ResolvedPath(left)), Leaf(Type::ResolvedPath(right))) => {
                 left.id == right.id && left.args == right.args
@@ -196,24 +197,7 @@ impl DiagnosticDescriptor<'_> {
                 }
             }
             ItemKind::Struct => {
-                let mut full = segments();
-                if matches!(
-                    (
-                        full.next(),
-                        full.next(),
-                        full.next(),
-                        full.next(),
-                        full.next()
-                    ),
-                    (Some("std"), Some("ffi"), Some("OsStr"), None, None)
-                        | (
-                            Some("std"),
-                            Some("ffi"),
-                            Some("os_str"),
-                            Some("OsStr"),
-                            None
-                        )
-                ) {
+                if is_os_str_owner(summary) {
                     DescriptorOwner::OsStr
                 } else {
                     Collection::from_path(segments())
@@ -246,7 +230,7 @@ impl DiagnosticDescriptor<'_> {
                 _ => write!(out, "native type `{name}`").unwrap(),
             },
             Shape::Leaf(Type::Generic(name)) => {
-                write!(out, "owner type parameter `{name}`").unwrap()
+                write!(out, "owner type parameter `{name}`").unwrap();
             }
             Shape::Leaf(native) => {
                 write!(out, "native type `{}`", native_type_label(self.doc, native)).unwrap();

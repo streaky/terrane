@@ -2,6 +2,6 @@
   "evidence": [
     "run/projected-native-argument-reconciliation"
   ],
-  "contract": "Boxed<A>::into_value covers every Boxed<T> and consumes it to return that same T; the impl binder A is not a method generic.",
+  "contract": "Boxed<A>::into_value covers every Boxed<T> and consumes it to return that same T. Boxed<A>::get's independent method binder T, its Value bound, and its associated output all refer to the renamed method binder, not the owner's T.",
   "model": "represented"
 }

@@ -3,7 +3,9 @@ mod support;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
-    env, fs,
+    env,
+    fmt::Write as _,
+    fs,
     path::{Path, PathBuf},
 };
 use terrane_interface_ir::{
@@ -184,23 +186,7 @@ fn assert_baseline(
     }
 }
 
-fn exercise(category: &str, name: &str) {
-    let path = root().join(category).join(name);
-    let spec: Spec = serde_json::from_slice(&fs::read(path.join("case.json")).unwrap()).unwrap();
-    assert!(!spec.contract.is_empty() && !spec.evidence.is_empty());
-    for case in &spec.evidence {
-        assert!(
-            include_str!("surfaces/accepted-cases.txt")
-                .lines()
-                .any(|id| id == case),
-            "not an accepted native case in the frozen compiler baseline: {case}"
-        );
-    }
-    let gate = env::var("TERRANE_SURFACE_GATE").unwrap_or_else(|_| "baseline".into());
-    assert!(
-        matches!(gate.as_str(), "baseline" | "model" | "projection"),
-        "unknown surface gate {gate:?}"
-    );
+fn project_specimen(path: &Path, name: &str) -> Projection {
     let deps = path.join("deps");
     let dependencies = if deps.is_dir() {
         fs::read_dir(deps)
@@ -248,15 +234,12 @@ fn exercise(category: &str, name: &str) {
         visible.is_empty(),
         "unknown visible dependencies: {visible:?}"
     );
-    let actual = project_rustdoc_with_dependencies(&doc, "surface", &graph).unwrap();
-    let (yaml, trn) = round_trip(&actual.interface);
-    assert_eq!(
-        trn.as_ref().err(),
-        spec.render_error.as_ref(),
-        "unexpected Terrane rendering outcome"
-    );
+    project_rustdoc_with_dependencies(&doc, "surface", &graph).unwrap()
+}
+
+fn expected_contract(path: &Path, spec: &Spec) -> Option<(String, Interface)> {
     let expected_file = path.join("expected.trn");
-    let expected = match spec.model {
+    match spec.model {
         Model::Represented => {
             let expected = read_terrane(
                 &fs::read_to_string(expected_file)
@@ -285,7 +268,39 @@ fn exercise(category: &str, name: &str) {
             );
             None
         }
-    };
+    }
+}
+
+fn selected_gate() -> String {
+    let gate = env::var("TERRANE_SURFACE_GATE").unwrap_or_else(|_| "baseline".into());
+    assert!(
+        matches!(gate.as_str(), "baseline" | "model" | "projection"),
+        "unknown surface gate {gate:?}"
+    );
+    gate
+}
+
+fn exercise(category: &str, name: &str) {
+    let path = root().join(category).join(name);
+    let spec: Spec = serde_json::from_slice(&fs::read(path.join("case.json")).unwrap()).unwrap();
+    assert!(!spec.contract.is_empty() && !spec.evidence.is_empty());
+    for case in &spec.evidence {
+        assert!(
+            include_str!("surfaces/accepted-cases.txt")
+                .lines()
+                .any(|id| id == case),
+            "not an accepted native case in the frozen compiler baseline: {case}"
+        );
+    }
+    let gate = selected_gate();
+    let actual = project_specimen(&path, name);
+    let (yaml, trn) = round_trip(&actual.interface);
+    assert_eq!(
+        trn.as_ref().err(),
+        spec.render_error.as_ref(),
+        "unexpected Terrane rendering outcome"
+    );
+    let expected = expected_contract(&path, &spec);
     if let Some(output) = env::var_os("TERRANE_SURFACE_OUTPUT") {
         let out = PathBuf::from(output).join(category).join(name);
         fs::create_dir_all(&out).unwrap();
@@ -403,10 +418,12 @@ fn frozen_evidence_accounting() {
                 (Model::Represented, None) => "contract tested",
             };
             specimens.insert(format!("{category}/{name}"));
-            report.push_str(&format!(
-                "| [{category}/{name}]({category}/{name}/actual.ir.yaml) | {status} | {} |\n",
+            writeln!(
+                report,
+                "| [{category}/{name}]({category}/{name}/actual.ir.yaml) | {status} | {} |",
                 spec.evidence.join(", ")
-            ));
+            )
+            .unwrap();
         }
     }
     report.push_str("\n## Accepted-case review\n\n");
@@ -434,11 +451,13 @@ fn frozen_evidence_accounting() {
                 );
             }
             let cases = group.cases.join(", ");
-            report.push_str(&format!(
-                "* **{cases}**: {} ({}).\n",
+            writeln!(
+                report,
+                "* **{cases}**: {} ({}).",
                 group.scope,
                 group.surface.join(", ")
-            ));
+            )
+            .unwrap();
             if let Some(obligation) = group.open {
                 open.push(format!("{cases}: {obligation}"));
             }
@@ -450,7 +469,7 @@ fn frozen_evidence_accounting() {
     );
     report.push_str("\n## Obligations not yet isolated as specimens\n\n");
     for obligation in &open {
-        report.push_str(&format!("- {obligation}\n"));
+        writeln!(report, "- {obligation}").unwrap();
     }
     if let Some(out) = env::var_os("TERRANE_SURFACE_OUTPUT") {
         fs::create_dir_all(&out).unwrap();

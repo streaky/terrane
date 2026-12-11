@@ -104,6 +104,7 @@ impl<'a> Reference<'a> {
     }
 
     /// `&str` and `&String` are different native inputs even if both expose text.
+    /// Unresolved or cyclic aliases do not establish a text referent.
     pub fn is_shared_text_after_aliases(
         self,
         mut resolve_alias: impl FnMut(&rustdoc_types::Path) -> Option<&'a Type>,
@@ -112,7 +113,11 @@ impl<'a> Reference<'a> {
             return false;
         }
         let mut target = self.target;
+        let mut visited = BTreeSet::new();
         while let Type::ResolvedPath(path) = target {
+            if !visited.insert(path.id) {
+                return false;
+            }
             let Some(expanded) = resolve_alias(path) else {
                 return false;
             };
@@ -183,6 +188,10 @@ pub fn try_contains_reference<E>(
 
 /// Projection requires a direct candidate for an ordinary structural result
 /// loan. The compiler still resolves aliases and the result's actual lender.
+///
+/// # Errors
+///
+/// Returns an error when a structural result loan has no direct input loan.
 pub fn require_projected_result_lender(signature: &FunctionSignature) -> Result<(), &'static str> {
     if signature.output.as_ref().is_some_and(contains_reference)
         && !signature
@@ -205,6 +214,10 @@ pub struct ErasedInputLoans<'a> {
 }
 
 impl<'a> ErasedInputLoans<'a> {
+    /// # Errors
+    ///
+    /// Returns an error if a named lifetime is outside the callable scope or
+    /// shares a constraint with a previously recorded loan.
     pub fn record(
         &mut self,
         loan: Loan<'a>,
@@ -236,5 +249,40 @@ impl<'a> ErasedInputLoans<'a> {
     #[must_use]
     pub fn lender(&self) -> Option<Loan<'a>> {
         self.lender
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustdoc_types::{Id, Path};
+
+    #[test]
+    fn text_alias_cycles_are_rejected() {
+        let first = Type::ResolvedPath(Path {
+            path: "A".into(),
+            id: Id(0),
+            args: None,
+        });
+        let second = Type::ResolvedPath(Path {
+            path: "B".into(),
+            id: Id(1),
+            args: None,
+        });
+        let text = Type::Primitive("str".into());
+        let reference = Reference {
+            target: &first,
+            loan: Loan {
+                lifetime: None,
+                mutable: false,
+            },
+        };
+        assert!(!reference.is_shared_text_after_aliases(|_| Some(&first)));
+        assert!(!reference.is_shared_text_after_aliases(|path| {
+            Some(if path.id == Id(0) { &second } else { &first })
+        }));
+        assert!(reference.is_shared_text_after_aliases(|path| {
+            Some(if path.id == Id(0) { &second } else { &text })
+        }));
     }
 }

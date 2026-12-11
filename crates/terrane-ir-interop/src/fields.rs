@@ -5,7 +5,7 @@ use std::{collections::HashMap, hash::BuildHasher};
 
 use rustdoc_types::{
     Abi, Attribute, Function, FunctionHeader, FunctionSignature, GenericArg, GenericArgs,
-    GenericParamDefKind, Id, Item, ItemEnum, ItemSummary, Path, Struct, StructKind, Type,
+    GenericParamDefKind, Id, Item, ItemEnum, ItemKind, ItemSummary, Path, Struct, StructKind, Type,
 };
 
 use crate::scalar::Primitive;
@@ -203,21 +203,19 @@ pub enum DescriptorOwner {
     Native,
 }
 
-impl DescriptorOwner {
-    /// Compiler descriptors historically admit these carriers by leaf name.
-    /// Other consumers can require standard Rustdoc owner identity instead.
-    #[must_use]
-    pub fn compiler(canonical: &str) -> Self {
-        if matches!(canonical, "std::ffi::OsStr" | "std::ffi::os_str::OsStr") {
-            return Self::OsStr;
+/// Recognize `OsStr` only by its unnormalized Rustdoc owner, not a written
+/// re-export spelling or a path rewritten for generated Rust code.
+#[must_use]
+pub fn is_os_str_owner(summary: &ItemSummary) -> bool {
+    if summary.kind != ItemKind::Struct {
+        return false;
+    }
+    match summary.path.as_slice() {
+        [root, ffi, name] => root == "std" && ffi == "ffi" && name == "OsStr",
+        [root, ffi, module, name] => {
+            root == "std" && ffi == "ffi" && module == "os_str" && name == "OsStr"
         }
-        match canonical.rsplit("::").next().unwrap_or(canonical) {
-            "Option" => Self::Optional,
-            "Vec" => Self::Collection(Collection::Vec),
-            "HashMap" => Self::Collection(Collection::Map(Order::Unordered)),
-            "BTreeMap" => Self::Collection(Collection::Map(Order::Ordered)),
-            _ => Self::Native,
-        }
+        _ => false,
     }
 }
 
@@ -259,8 +257,8 @@ pub fn native_field_capabilities(
     }
 }
 
-pub enum DescriptorNode<T, O> {
-    Leaf(Option<O>),
+pub enum DescriptorNode<T> {
+    Leaf,
     StringBorrow,
     OsStrBorrow,
     SliceBorrow(T),
@@ -270,13 +268,12 @@ pub enum DescriptorNode<T, O> {
     Mapping { key: T, value: T, order: Order },
 }
 
-/// Keep recursion and admission shared while allowing each producer to use its
-/// own leaf types, backing carriers and path identities.
+/// Keep recursion and admission shared while allowing each producer to classify
+/// carriers and materialize leaves in its own type system.
 pub trait DescriptorProjection<'native> {
     type Value;
-    type Owner;
 
-    fn owner(&self, path: &Path) -> (DescriptorOwner, Self::Owner);
+    fn owner(&self, path: &Path) -> DescriptorOwner;
     /// Materialize a native leaf or a container with already projected children.
     ///
     /// # Errors
@@ -284,7 +281,7 @@ pub trait DescriptorProjection<'native> {
     fn project(
         &self,
         native: &'native Type,
-        node: DescriptorNode<Self::Value, Self::Owner>,
+        node: DescriptorNode<Self::Value>,
     ) -> Result<Self::Value, String>;
     fn backing_equal(&self, left: &Self::Value, right: &Self::Value) -> bool;
     fn is_optional_or_unit(&self, value: &Self::Value) -> bool;
@@ -318,7 +315,7 @@ pub fn project_descriptor<'native, P: DescriptorProjection<'native>>(
             }
             match type_.as_ref() {
                 Type::Primitive(name) if name == "str" => DescriptorNode::StringBorrow,
-                Type::ResolvedPath(path) if projection.owner(path).0 == DescriptorOwner::OsStr => {
+                Type::ResolvedPath(path) if projection.owner(path) == DescriptorOwner::OsStr => {
                     DescriptorNode::OsStrBorrow
                 }
                 Type::Slice(item)
@@ -338,17 +335,17 @@ pub fn project_descriptor<'native, P: DescriptorProjection<'native>>(
         }
         Type::ResolvedPath(path) => {
             let args = path.args.as_deref();
-            let (owner, identity) = projection.owner(path);
-            match owner {
+            match projection.owner(path) {
                 DescriptorOwner::Optional => {
-                    let Some(inner) = optional_descriptor_payload(args) else {
-                        return projection.project(native, nominal_leaf(native, identity)?);
-                    };
-                    let item = recurse(inner)?;
-                    if projection.is_optional_or_unit(&item) {
-                        return Err("nested optional carriers have no distinct Terrane value representation".to_owned());
+                    if let Some(inner) = optional_descriptor_payload(args) {
+                        let item = recurse(inner)?;
+                        if projection.is_optional_or_unit(&item) {
+                            return Err("nested optional carriers have no distinct Terrane value representation".to_owned());
+                        }
+                        DescriptorNode::Optional(item)
+                    } else {
+                        nominal_leaf(native)?
                     }
-                    DescriptorNode::Optional(item)
                 }
                 DescriptorOwner::Collection(collection) => {
                     match collection.descriptor_payload(args) {
@@ -358,23 +355,23 @@ pub fn project_descriptor<'native, P: DescriptorProjection<'native>>(
                             value: recurse(value)?,
                             order,
                         },
-                        _ => nominal_leaf(native, identity)?,
+                        _ => nominal_leaf(native)?,
                     }
                 }
-                _ => nominal_leaf(native, identity)?,
+                _ => nominal_leaf(native)?,
             }
         }
-        _ if !type_contains_lifetime_argument(native) => DescriptorNode::Leaf(None),
+        _ if !type_contains_lifetime_argument(native) => DescriptorNode::Leaf,
         _ => return Err("field has no recursive owned conversion".to_owned()),
     };
     projection.project(native, node)
 }
 
-fn nominal_leaf<T, O>(native: &Type, identity: O) -> Result<DescriptorNode<T, O>, String> {
+fn nominal_leaf<T>(native: &Type) -> Result<DescriptorNode<T>, String> {
     if type_contains_lifetime_argument(native) {
         Err("lifetime-bearing native field has no recursive owned conversion".to_owned())
     } else {
-        Ok(DescriptorNode::Leaf(Some(identity)))
+        Ok(DescriptorNode::Leaf)
     }
 }
 

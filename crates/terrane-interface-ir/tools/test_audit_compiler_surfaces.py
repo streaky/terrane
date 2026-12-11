@@ -29,6 +29,16 @@ class FixtureInvocationTest(unittest.TestCase):
         self.assertEqual(flags(['experimental'], False), {'feature="experimental"', 'feature="common"'})
         self.assertIsNone(invocation(self.manifest, ['unregistered'], False)[0])
 
+    def test_disabled_autolib_requires_an_explicit_target(self):
+        self.configure('autolib=false\n')
+        cmd, reason = invocation(self.manifest, [], False)
+        self.assertIsNone(cmd)
+        self.assertIn('auto-discovery disabled', reason)
+        self.configure('autolib=false\n[lib]\n')
+        cmd, reason = invocation(self.manifest, [], False)
+        self.assertIsNone(reason)
+        self.assertEqual(cmd[1], self.root / 'src/lib.rs')
+
     def test_graph_or_build_script_is_not_an_empty_success(self):
         self.configure('[target.\'cfg(unix)\'.dependencies]\nextra="1"\n')
         self.assertIn('dependency resolution', invocation(self.manifest, [], False)[1])

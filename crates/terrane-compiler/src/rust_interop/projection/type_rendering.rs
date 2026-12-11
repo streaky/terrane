@@ -4,6 +4,8 @@ use super::{
     render_generic_bound, resolved_path_name,
 };
 use terrane_ir_interop::associated::{self, Reference};
+use terrane_ir_interop::protocols::normalize_shared_owner_path;
+
 pub(super) fn nominal_generics(item: Option<&Item>) -> Option<&Generics> {
     match &item?.inner {
         ItemEnum::Struct(item) => Some(&item.generics),
@@ -89,7 +91,7 @@ pub(super) fn canonicalize_rust_path(path: &str) -> String {
             .strip_prefix("alloc::")
             .map_or_else(|| path.to_owned(), |path| format!("std::{path}")),
     };
-    super::rustdoc_support::normalize_shared_owner_path(&mut canonical);
+    normalize_shared_owner_path(&mut canonical);
     canonical
 }
 

@@ -42,6 +42,25 @@ impl VectorSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustdoc_types::{Id, Item, ItemEnum, Visibility};
+    use std::collections::HashMap;
+
+    pub(super) fn item(id: Id, name: &str, inner: ItemEnum) -> Item {
+        Item {
+            id,
+            crate_id: 0,
+            name: Some(name.into()),
+            span: None,
+            visibility: Visibility::Public,
+            docs: None,
+            links: HashMap::new(),
+            attrs: vec![],
+            deprecation: None,
+            const_stability: None,
+            stability: None,
+            inner,
+        }
+    }
 
     #[test]
     fn only_the_standard_octet_vector_is_byte_storage() {

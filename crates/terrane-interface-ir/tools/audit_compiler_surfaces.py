@@ -32,6 +32,8 @@ def invocation(manifest, features, defaults):
         return any(table.get(k) for k in ('dependencies', 'build-dependencies'))
     if cargo_deps(spec) or any(cargo_deps(t) for t in spec.get('target', {}).values()):
         return None, 'requires Cargo dependency resolution'
+    if pkg.get('autolib') is False and 'lib' not in spec:
+        return None, 'library auto-discovery disabled and no explicit library target'
     if lib.get('proc-macro') or lib.get('crate-type', ['lib']) not in (['lib'], ['rlib']):
         return None, 'requires non-library target'
     if pkg.get('build', (manifest.parent / 'build.rs').is_file()):
