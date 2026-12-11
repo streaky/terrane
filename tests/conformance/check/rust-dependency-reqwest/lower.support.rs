@@ -697,5 +697,7 @@ for TerraneSharedProjection<H, U, T> {
 // Namespace: deps/http
 pub use reqwest::blocking::Response;
 pub use http::StatusCode;
+// Source: <terrane>/projected/deps/reqwest.trn
+// Namespace: deps/reqwest
 // Source: <terrane>/projected/deps/reqwest/blocking.trn
 // Namespace: deps/reqwest/blocking

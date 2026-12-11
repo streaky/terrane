@@ -1465,6 +1465,8 @@ fn __terrane_uninitialized_binding(
     std::process::exit(1);
 }
 extern crate __terrane_recursive_tokio as tokio;
+// Source: <terrane>/projected/deps/sqlx-core.trn
+// Namespace: deps/sqlx-core
 // Source: <terrane>/projected/deps/sqlx-core/query.trn
 // Namespace: deps/sqlx-core/query
 pub use sqlx_core::query::Query as QueryHashH66ca2ff0b16ec9c61f65812738be1ab10b9810f9ad836cb22c1d0b149809198f;

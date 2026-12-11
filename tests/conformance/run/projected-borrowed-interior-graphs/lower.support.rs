@@ -886,6 +886,8 @@ pub fn terrane_static_trn_426f6479_empty() -> Result<Body, crate::TerraneForeign
 // Namespace: deps/axum/extract
 // Source: <terrane>/projected/deps/axum/http.trn
 // Namespace: deps/axum/http
+// Source: <terrane>/projected/deps/http/header.trn
+// Namespace: deps/http/header
 // Source: <terrane>/projected/deps/http.trn
 // Namespace: deps/http
 pub fn terrane_static_trn_4865616465724d6170_new() -> Result<
