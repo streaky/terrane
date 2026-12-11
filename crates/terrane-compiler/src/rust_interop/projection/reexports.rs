@@ -53,70 +53,206 @@ pub(super) fn provider_fragment_public_paths(
     public_paths
 }
 
-/// Prefer actual facade spellings where a document references incompatible
-/// packages with the same Rustdoc library path. A flat path map cannot choose
-/// the export for each reference in that document.
+#[derive(Default)]
+pub(super) struct ExactRenderPaths {
+    pub(super) direct: Vec<BTreeMap<Id, String>>,
+    pub(super) fragments: Vec<Vec<BTreeMap<Id, String>>>,
+    pub(super) roots: BTreeSet<String>,
+}
+
+/// Resolve colliding Rustdoc library paths before rendering loses the crate ID.
+/// Every spelling below is an actual export of that exact Cargo package's item.
+#[expect(
+    clippy::too_many_lines,
+    reason = "index exact Cargo exports before selecting rendering paths for each document"
+)]
 pub(super) fn versioned_render_aliases(
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     reexports: &[ReexportRustdoc],
     packages: &super::package_identities::Packages<'_>,
-) -> Vec<BTreeMap<Id, String>> {
-    let mut aliases = vec![BTreeMap::new(); rustdocs.len()];
-    let mut libraries = BTreeMap::new();
-    let mut ambiguous = BTreeSet::new();
-    for package in rustdocs
+) -> ExactRenderPaths {
+    let roots = packages.colliding_library_roots(
+        rustdocs
+            .iter()
+            .map(|(dependency, _, _)| dependency.name.as_str()),
+    );
+    let mut exports = VersionedExports::new();
+    let direct_owners = rustdocs
         .iter()
-        .filter_map(|(dependency, _, _)| packages.direct(&dependency.name))
-        .chain(reexports.iter().map(|owner| owner.package_id.as_str()))
-    {
-        if let Some(library) = packages.library_name(package)
-            && libraries
-                .insert(library, package)
-                .is_some_and(|prior| prior != package)
+        .map(|(dependency, _, _)| packages.direct(&dependency.name))
+        .collect::<Vec<_>>();
+    let mut record = |index, package, document, paths, provider| {
+        record_versioned_exports(
+            &mut exports,
+            packages,
+            &roots,
+            index,
+            rustdocs[index].0,
+            package,
+            document,
+            paths,
+            provider,
+        );
+    };
+    if !roots.is_empty() {
+        for (index, ((_, document, public_paths), package)) in
+            rustdocs.iter().zip(&direct_owners).enumerate()
         {
-            ambiguous.insert(library);
+            if let Some(package) = *package {
+                record(index, package, document, public_paths, None);
+            }
+        }
+        for owner in reexports {
+            for provider in &owner.providers {
+                for paths in [&provider.probe_exports, &provider.public_paths] {
+                    record(
+                        provider.dependency_index,
+                        &owner.package_id,
+                        &owner.document,
+                        paths,
+                        Some(provider),
+                    );
+                }
+            }
         }
     }
-    if ambiguous.is_empty() {
-        return aliases;
+    let render = |index: usize, package: &str, document: &RustdocCrate| {
+        if roots.is_empty() {
+            return BTreeMap::new();
+        }
+        let mut crate_packages = BTreeMap::new();
+        let mut unresolved_packages = BTreeMap::new();
+        document
+            .paths
+            .iter()
+            .filter_map(|(id, summary)| {
+                if !colliding_nominal(summary, &roots) {
+                    return None;
+                }
+                let owner = *crate_packages
+                    .entry(summary.crate_id)
+                    .or_insert_with(|| packages.reference(document, package, summary.crate_id));
+                let spelling = owner
+                    .and_then(|owner| {
+                        let bindings = exports.get(owner)?.get(&summary.path)?;
+                        bindings
+                            .get(&index)
+                            .or_else(|| {
+                                bindings.iter().find_map(|(index, path)| {
+                                    (direct_owners[*index] == Some(owner)).then_some(path)
+                                })
+                            })
+                            // This map contains only exports of this exact owner.
+                            .or_else(|| bindings.values().next())
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        // Keep an identity for alias expansion and opaque error
+                        // transport, not a nameable Rust path.
+                        let identity =
+                            unresolved_packages
+                                .entry(summary.crate_id)
+                                .or_insert_with(|| {
+                                    let mut hash = HashWriter::new();
+                                    if let Some(owner) = owner {
+                                        hash.part(owner.as_bytes());
+                                    } else {
+                                        hash.part(package.as_bytes());
+                                        hash.part(&summary.crate_id.to_le_bytes());
+                                    }
+                                    hash.finish_hex()
+                                });
+                        format!(
+                            "{}::package_{identity}::{}",
+                            super::dependency_owners::UNRESOLVED_OWNER,
+                            summary.path.join("::")
+                        )
+                    });
+                Some((*id, spelling))
+            })
+            .collect()
+    };
+    let direct = rustdocs
+        .iter()
+        .zip(direct_owners.iter())
+        .enumerate()
+        .map(|(index, ((_, document, _), package))| {
+            package.map_or_else(BTreeMap::new, |package| render(index, package, document))
+        })
+        .collect();
+    let fragments = reexports
+        .iter()
+        .map(|owner| {
+            owner
+                .providers
+                .iter()
+                .map(|provider| {
+                    render(
+                        provider.dependency_index,
+                        &owner.package_id,
+                        &owner.document,
+                    )
+                })
+                .collect()
+        })
+        .collect();
+    ExactRenderPaths {
+        direct,
+        fragments,
+        roots,
     }
-    for (index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
-        let Some(package) = packages.direct(&dependency.name) else {
+}
+
+type VersionedExports<'a> = BTreeMap<&'a str, BTreeMap<Vec<String>, BTreeMap<usize, String>>>;
+
+fn colliding_nominal(summary: &rustdoc_types::ItemSummary, roots: &BTreeSet<String>) -> bool {
+    super::future_probes::is_nominal(summary.kind)
+        && summary
+            .path
+            .first()
+            .is_some_and(|root| roots.contains(root))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "an export combines its defining Cargo package with its provider binding"
+)]
+fn record_versioned_exports<'a>(
+    exports: &mut VersionedExports<'a>,
+    packages: &super::package_identities::Packages<'a>,
+    roots: &BTreeSet<String>,
+    index: usize,
+    dependency: &RustDependency,
+    package: &str,
+    document: &RustdocCrate,
+    paths: &BTreeMap<Id, String>,
+    provider: Option<&ReexportProvider>,
+) {
+    for (id, public) in paths {
+        if provider.is_some_and(|provider| provider.rust_path_aliases.contains_key(public)) {
+            // Projection-only aliases discovered through signatures are not exports.
+            continue;
+        }
+        let Some(summary) = document
+            .paths
+            .get(id)
+            .filter(|summary| colliding_nominal(summary, roots))
+        else {
             continue;
         };
-        let mut crate_packages = BTreeMap::new();
-        for (id, summary) in &document.paths {
-            if !super::future_probes::is_nominal(summary.kind)
-                || !summary
-                    .path
-                    .first()
-                    .is_some_and(|root| ambiguous.contains(root.as_str()))
-            {
-                continue;
-            }
-            let owner = *crate_packages
-                .entry(summary.crate_id)
-                .or_insert_with(|| packages.reference(document, package, summary.crate_id));
-            let path = summary.path.join("::");
-            let facade = owner.and_then(|owner| {
-                reexports
-                    .iter()
-                    .filter(|reexport| reexport.package_id == owner)
-                    .flat_map(|reexport| &reexport.providers)
-                    .filter(|provider| provider.dependency_index == index)
-                    .find_map(|provider| {
-                        let public = provider.canonical_public_paths.get(&path)?;
-                        (!provider.rust_path_aliases.contains_key(public)).then_some(public)
-                    })
-            });
-            let spelling = public_paths
-                .get(id)
-                .or(facade)
-                .map_or(path, |public| super::extern_rust_path(dependency, public));
-            aliases[index].insert(*id, spelling);
-        }
+        let Some(owner) = packages.reference(document, package, summary.crate_id) else {
+            continue;
+        };
+        let spelling = super::extern_rust_path(dependency, public);
+        exports
+            .entry(owner)
+            .or_default()
+            .entry(summary.path.clone())
+            .or_default()
+            .entry(index)
+            .and_modify(|current| super::prefer_alias(current, &spelling))
+            .or_insert(spelling);
     }
-    aliases
 }
 
 struct ReexportRequest {

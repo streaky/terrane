@@ -7,3 +7,4 @@ publish = false
 [dependencies]
 legacy = { package = "terrane-versioned-trait", version = "=1.0.0" }
 current = { package = "terrane-versioned-trait", version = "=2.0.0" }
+terrane-versioned-factories = "=0.1.0"

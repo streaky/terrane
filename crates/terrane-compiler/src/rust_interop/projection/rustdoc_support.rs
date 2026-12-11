@@ -113,6 +113,17 @@ pub(super) fn facade_projection_paths(
     paths
 }
 
+pub(super) fn rewrite_exact_projection_paths(
+    paths: &mut HashMap<Id, ItemSummary>,
+    exact: &BTreeMap<Id, String>,
+) {
+    for (id, public) in exact {
+        if let Some(summary) = paths.get_mut(id) {
+            rewrite_facade_projection_path(summary, public);
+        }
+    }
+}
+
 pub(super) fn rewrite_facade_projection_path(summary: &mut ItemSummary, public: &str) {
     // Keep the alias used by future classification separate from the
     // facade spelling. Genuine callable paths have their own IDs.

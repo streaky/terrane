@@ -502,6 +502,27 @@ impl DocumentProofs<'_> {
         resolved_application(self.answers, &applicability, equality.as_ref())
     }
 
+    pub(super) fn prove_owned_send(&self, owner: &Path, expected: &ConcreteFuture<'_>) -> bool {
+        if !self.active.get() {
+            return false;
+        }
+        let Some(owner) = Resolver::new(self, None).path(owner, false) else {
+            return false;
+        };
+        let Some(output) = Resolver::new(self, Some(expected)).ty(expected.output, true) else {
+            return false;
+        };
+        let question = CallQuestion::owned_send_future(&owner, &output);
+        if self.phase == Phase::Replay {
+            self.answers.get(&question) == Some(&ProbeAnswer::Yes)
+        } else {
+            // Tentatively project the adapter. A rejected question rebuilds
+            // every direct inventory that relied on it before publication.
+            self.questions.borrow_mut().insert(question);
+            true
+        }
+    }
+
     fn name(&self, path: &Path) -> Option<String> {
         let summary = self.document.paths.get(&path.id)?;
         let package = self.packages.get(&summary.crate_id)?;
@@ -513,7 +534,7 @@ impl DocumentProofs<'_> {
             return Some(name.clone());
         }
         if matches!(*package, "core" | "alloc" | "std") {
-            return public_sysroot_type(&summary.path.join("::")).map(absolute_path);
+            return Some(absolute_path(public_sysroot_type(&summary.path.join("::"))));
         }
         if self.phase == Phase::Discover {
             self.missing_name.set(true);
@@ -528,11 +549,11 @@ impl DocumentProofs<'_> {
     }
 }
 
-// Rustdoc records defining paths, including private implementation modules.
-// Only spell known public re-exports here: stripping arbitrary modules (or
-// replacing `alloc` with `std`) can produce an inaccessible or different type.
-fn public_sysroot_type(path: &str) -> Option<&str> {
-    Some(match path {
+// Correct known private defining paths. Otherwise preserve the exact Rustdoc
+// path: the assertion and its independent type check verify it in the actual
+// graph, without guessing a different owner or requiring an identity allowlist.
+fn public_sysroot_type(path: &str) -> &str {
+    match path {
         "alloc::boxed::Box" => "std::boxed::Box",
         "alloc::borrow::Cow" => "std::borrow::Cow",
         "alloc::collections::binary_heap::BinaryHeap" => "std::collections::BinaryHeap",
@@ -557,38 +578,8 @@ fn public_sysroot_type(path: &str) -> Option<&str> {
         "std::io::error::ErrorKind" => "std::io::ErrorKind",
         "std::sync::poison::mutex::Mutex" => "std::sync::Mutex",
         "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock",
-        "core::cell::Cell"
-        | "core::cell::RefCell"
-        | "core::convert::Infallible"
-        | "core::fmt::Debug"
-        | "core::future::Future"
-        | "core::future::IntoFuture"
-        | "core::future::Ready"
-        | "core::marker::PhantomData"
-        | "core::option::Option"
-        | "core::pin::Pin"
-        | "core::result::Result"
-        | "std::borrow::Cow"
-        | "std::boxed::Box"
-        | "std::collections::BinaryHeap"
-        | "std::collections::BTreeMap"
-        | "std::collections::BTreeSet"
-        | "std::collections::HashMap"
-        | "std::collections::HashSet"
-        | "std::collections::LinkedList"
-        | "std::collections::VecDeque"
-        | "std::io::Error"
-        | "std::io::ErrorKind"
-        | "std::rc::Rc"
-        | "std::rc::Weak"
-        | "std::string::String"
-        | "std::sync::Arc"
-        | "std::sync::Mutex"
-        | "std::sync::RwLock"
-        | "std::sync::Weak"
-        | "std::vec::Vec" => path,
-        _ => return terrane_ir_interop::standard::network_owner(path),
-    })
+        _ => terrane_ir_interop::standard::network_owner(path).unwrap_or(path),
+    }
 }
 
 fn resolved_application(
@@ -851,6 +842,7 @@ mod tests {
                 obligation: FutureObligation {
                     owner: owner.to_owned(),
                     output: None,
+                    owned_send: false,
                 },
                 assertion: target("terrane_call_probe_0"),
                 proof: FutureProof::Compiled,
@@ -863,6 +855,7 @@ mod tests {
                 obligation: FutureObligation {
                     owner: owner.to_owned(),
                     output: Some("bool".to_owned()),
+                    owned_send: false,
                 },
                 assertion: target("terrane_call_probe_1"),
                 proof: FutureProof::Rejected {

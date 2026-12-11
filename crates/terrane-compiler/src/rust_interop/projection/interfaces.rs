@@ -650,6 +650,8 @@ fn qualify_external_owner(owner: &mut ProjectedType, constructor: &str, name: &s
     }
 }
 
+type DocumentRenderPaths<'a> = (&'a [BTreeMap<String, String>], &'a [BTreeMap<Id, String>]);
+
 #[expect(
     clippy::too_many_lines,
     reason = "one pass must classify every concrete provided-method candidate before resolving collisions"
@@ -657,7 +659,7 @@ fn qualify_external_owner(owner: &mut ProjectedType, constructor: &str, name: &s
 pub(super) fn project_external_provided_trait_methods(
     projected: &mut [ProjectedDependency],
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
-    canonical_public_paths: &[BTreeMap<String, String>],
+    (canonical_public_paths, exact_public_paths): DocumentRenderPaths<'_>,
     include_defaults: bool,
     future_probes: Option<&super::future_probes::FutureProbes<'_>>,
     packages: &Packages<'_>,
@@ -740,7 +742,12 @@ pub(super) fn project_external_provided_trait_methods(
             }
             let paths = paths.get_or_init(|| {
                 let aliases = &canonical_public_paths[dependency_index];
-                super::rustdoc_support::facade_projection_paths(&document.paths, aliases)
+                let mut paths =
+                    super::rustdoc_support::facade_projection_paths(&document.paths, aliases);
+                if let Some(exact) = exact_public_paths.get(dependency_index) {
+                    super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
+                }
+                paths
             });
             let Ok(mut owner) = project_type(
                 &implementation.for_,
@@ -778,13 +785,19 @@ pub(super) fn project_external_provided_trait_methods(
             let (trait_paths, trait_signature_public_paths, future_proofs) =
                 signature_maps[trait_dependency_index].get_or_init(|| {
                     let aliases = &canonical_public_paths[trait_dependency_index];
-                    let paths = super::rustdoc_support::facade_projection_paths(
+                    let mut paths = super::rustdoc_support::facade_projection_paths(
                         &trait_document.paths,
                         aliases,
                     );
+                    let exact = exact_public_paths.get(trait_dependency_index);
+                    if let Some(exact) = exact {
+                        super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
+                    }
                     let mut public_paths = trait_public_paths.clone();
                     for (id, public) in &mut public_paths {
-                        if let Some(summary) = trait_document.paths.get(id)
+                        if let Some(canonical) = exact.and_then(|exact| exact.get(id)) {
+                            public.clone_from(canonical);
+                        } else if let Some(summary) = trait_document.paths.get(id)
                             && let Some(canonical) = aliases.get(&summary.path.join("::"))
                         {
                             public.clone_from(canonical);

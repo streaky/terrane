@@ -3,3 +3,9 @@ pub trait Versioned {
         17
     }
 }
+
+pub struct Snapshot(pub i64);
+
+pub fn read_snapshot(snapshot: Snapshot) -> i64 {
+    snapshot.0
+}

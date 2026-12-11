@@ -143,7 +143,7 @@ fn restrictive_custom_traits_decline() {
 }
 
 #[test]
-fn owning_interface_callback_input_rejects_mutable_receiver() {
+fn rejects_mutable_service() {
     let generics = || Generics {
         params: Vec::new(),
         where_predicates: Vec::new(),

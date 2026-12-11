@@ -1,6 +1,6 @@
 //! One native-input plan for source callback signatures, checking and lowering.
 use rustdoc_types::{ItemEnum, Trait, Type};
-use terrane_ir_interop::futures::{Awaitable, Boundary, NativeApplication};
+use terrane_ir_interop::futures::{Awaitable, Boundary};
 
 use super::future_probes::DocumentProofs;
 use super::{HashMap, Id, Item, ItemSummary, ProjectedInterface, ProjectedType, Receiver};
@@ -126,7 +126,7 @@ pub(super) fn require_bridgeable_interface(
             && !has_owned_send_future(&function.name, declaration, index, paths, future_proofs)
         {
             return Err(format!(
-                "native callback interface method `{}` requires a provably owned `Send` future",
+                "native callback interface method `{}` requires a provably owned `Send + 'static` future",
                 function.name
             ));
         }
@@ -150,6 +150,10 @@ fn has_owned_send_future(
     }) else {
         return false;
     };
+    let (Some(proofs), Some(Type::ResolvedPath(owner))) = (future_proofs, &function.sig.output)
+    else {
+        return false;
+    };
     // Reuse the existing method projection evidence. Awaitability alone does not
     // prove that a converted future can leave the native receiver's lock scope.
     let boundary = Boundary::classify_with(
@@ -157,38 +161,10 @@ fn has_owned_send_future(
         index,
         paths,
         Some(&declaration.generics),
-        |path, expected| {
-            future_proofs.map_or(NativeApplication::Unknown, |proofs| {
-                proofs.prove(path, expected)
-            })
-        },
+        |path, expected| proofs.prove(path, expected),
     );
     let Some(Awaitable::Concrete(future)) = boundary.awaitable else {
         return false;
     };
-    let Some(Type::ResolvedPath(ready)) = future.converted_future(index) else {
-        return false;
-    };
-    let Some(summary) = paths.get(&ready.id) else {
-        return false;
-    };
-    let summary_path = || summary.path.iter().map(String::as_str);
-    if summary.kind != rustdoc_types::ItemKind::Struct
-        || !(summary_path().eq(["core", "future", "ready", "Ready"])
-            || summary_path().eq(["core", "future", "Ready"]))
-    {
-        return false;
-    }
-    let Some(argument) = terrane_ir_interop::binders::path_type_arguments(ready).next() else {
-        return false;
-    };
-    let scalar_or_unit = |ty: &Type| {
-        matches!(ty, Type::Primitive(_)) || matches!(ty, Type::Tuple(items) if items.is_empty())
-    };
-    match argument {
-        Type::Generic(name) => future
-            .type_bindings()
-            .any(|(parameter, ty)| name == parameter && scalar_or_unit(ty)),
-        ty => scalar_or_unit(ty),
-    }
+    proofs.prove_owned_send(owner, &future)
 }

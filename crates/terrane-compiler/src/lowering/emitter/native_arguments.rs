@@ -9,6 +9,7 @@ pub(super) struct NativeArgumentContext<'a> {
     pub projected: Option<&'a ProjectedParameter>,
     pub semantic_type: Option<&'a ValueType>,
     pub substitutions: Option<&'a BTreeMap<String, ProjectedType>>,
+    pub direct_native_arguments: bool,
     pub borrowed_input_abi: bool,
     pub guarded_receiver: bool,
     pub lifetime: NativeArgumentLifetime,
@@ -57,14 +58,17 @@ impl Emitter<'_> {
         setup: &mut String,
         next_reference: &mut usize,
     ) -> NativeArgumentResult {
-        let callback = context.projected.and_then(|parameter| {
-            self.invocation_scoped_callback_adapter(
-                context.operand,
-                &parameter.ty,
-                context.substitutions,
-            )
-            .or_else(|| self.borrowed_native_callback_adapter(context.operand, &parameter.ty))
-        });
+        let callback = context
+            .projected
+            .filter(|_| context.direct_native_arguments)
+            .and_then(|parameter| {
+                self.invocation_scoped_callback_adapter(
+                    context.operand,
+                    &parameter.ty,
+                    context.substitutions,
+                )
+                .or_else(|| self.borrowed_native_callback_adapter(context.operand, &parameter.ty))
+            });
         if let Some(expression) = callback {
             return NativeArgumentResult {
                 expression,
@@ -255,24 +259,29 @@ impl Emitter<'_> {
                 throws,
             )
         };
-        let declarations = parameter_rust_types
-            .iter()
-            .enumerate()
-            .map(|(index, _)| format!("borrowed_argument_{index}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let arguments = parameters
-            .iter()
-            .enumerate()
-            .map(|(index, ty)| {
-                projected_callback_input_expression(
-                    &format!("borrowed_argument_{index}"),
-                    ty,
-                    &parameter_rust_types[index],
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let mut declarations = Vec::with_capacity(parameters.len());
+        let mut arguments = Vec::with_capacity(parameters.len());
+        for (index, ty) in parameters.iter().enumerate() {
+            let name = format!("borrowed_argument_{index}");
+            let rust_type = &parameter_rust_types[index];
+            let (argument, snapshot) = projected_callback_argument_input(
+                &name,
+                ty,
+                rust_type,
+                parameter_borrows[index],
+                self.package,
+            );
+            // A converted borrow no longer reaches the source call with its
+            // native type, so give Rust the type before converting it.
+            declarations.push(if snapshot {
+                format!("{name}: {rust_type}")
+            } else {
+                name
+            });
+            arguments.push(argument);
+        }
+        let declarations = declarations.join(", ");
+        let arguments = arguments.join(", ");
         let call = format!("{function}({arguments})");
         let call = if throws {
             format!("{call}.map_err(crate::TerraneForeignError)?")

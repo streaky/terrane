@@ -8,6 +8,7 @@ capabilities = ["build", "threads"]
 [namespaces]
 app = "src"
 
-[rust-dependencies.terrane-native-future-proof-witness]
+[rust-dependencies.renamed-witness]
+package = "terrane-native-future-proof-witness"
 version = "=0.1.0"
 effects = ["build", "threads"]

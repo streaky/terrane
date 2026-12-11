@@ -40,7 +40,6 @@ pub enum Awaitable<'a> {
 pub struct ConcreteFuture<'a> {
     pub output: &'a Type,
     path: &'a Path,
-    implementation: &'a rustdoc_types::Impl,
     bindings: applicability::Bindings<'a>,
     into_future: bool,
 }
@@ -165,17 +164,6 @@ impl<'a> ConcreteFuture<'a> {
         self.bindings.types.iter().copied()
     }
 
-    /// The selected `IntoFuture` implementation's concrete future, interpreted
-    /// under the same type bindings as `Output`.
-    #[must_use]
-    pub fn converted_future(&self, index: &'a Index) -> Option<&'a Type> {
-        if !self.into_future {
-            return None;
-        }
-        crate::associated::bindings(&self.implementation.items, index)
-            .find_map(|(name, ty)| (name == "IntoFuture").then_some(ty))
-    }
-
     fn has_nonstatic_lifetime_argument(&self) -> bool {
         matches!(self.path.args.as_deref(), Some(GenericArgs::AngleBracketed { args, .. })
             if args.iter().any(|arg| matches!(arg, GenericArg::Lifetime(lifetime) if lifetime != "'static")))
@@ -286,7 +274,6 @@ fn concrete_future<'a>(
                 candidate = bindings.map(|bindings| ConcreteFuture {
                     output,
                     path,
-                    implementation,
                     bindings,
                     into_future,
                 });

@@ -1,8 +1,6 @@
 use crate::{Diagnostic, SourceFile};
 use terrane_lexer::tokens::LexedSource;
 
-pub use terrane_lexer::{interpreted_text, string_literal_value};
-
 /// The token stream and diagnostics produced by a recovering lexical scan.
 #[derive(Clone, Debug)]
 pub struct LexOutput {

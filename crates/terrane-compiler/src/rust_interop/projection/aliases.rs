@@ -356,15 +356,30 @@ pub(super) fn project_closed_alias_members(
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     reexports: &[ReexportRustdoc],
     public_types: &BTreeMap<String, String>,
+    exact_paths: &super::reexports::ExactRenderPaths,
     future_probes: Option<&super::future_probes::FutureProbes<'_>>,
 ) {
-    let documents = rustdocs
+    let direct_documents = rustdocs
         .iter()
-        .map(|(_, document, _)| document)
-        .chain(reexports.iter().map(|owner| &owner.document))
-        .map(|document| {
-            let paths =
+        .enumerate()
+        .map(|(index, (_, document, _))| (document, exact_paths.direct.get(index)));
+    let supplemental_documents = reexports.iter().enumerate().map(|(index, owner)| {
+        // Alias targets are global native identities: any proven binding of the
+        // exact package is usable. Share one member document across providers.
+        let exact = exact_paths
+            .fragments
+            .get(index)
+            .and_then(|paths| paths.first());
+        (&owner.document, exact)
+    });
+    let documents = direct_documents
+        .chain(supplemental_documents)
+        .map(|(document, exact)| {
+            let mut paths =
                 super::rustdoc_support::facade_projection_paths(&document.paths, public_types);
+            if let Some(exact) = exact {
+                super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
+            }
             (document, paths, rustdoc_public_paths(document))
         })
         .collect::<Vec<_>>();
@@ -643,6 +658,9 @@ pub(super) fn project_closed_alias_members(
             continue;
         }
         let package_root = dependency.package.replace('-', "_");
+        if exact_paths.roots.contains(&package_root) {
+            continue;
+        }
         let dependency_root = dependency.name.replace('-', "_");
         for projected_dependency in projected.iter_mut() {
             for alias in projected_dependency.native_alias_identities.values_mut() {
@@ -1147,6 +1165,7 @@ mod tests {
             &[(&dependency, document, public_paths)],
             &[],
             &BTreeMap::new(),
+            &super::super::reexports::ExactRenderPaths::default(),
             None,
         );
         assert_eq!(projection.dependencies[0].items, Vec::new());
@@ -1272,6 +1291,7 @@ mod tests {
             &[(&dependency, document, public_paths)],
             &[],
             &BTreeMap::new(),
+            &super::super::reexports::ExactRenderPaths::default(),
             None,
         );
         let ProjectedKind::ForeignType {
@@ -1325,6 +1345,7 @@ mod tests {
             &[(&dependency, facade, BTreeMap::new())],
             &[reexport],
             &BTreeMap::new(),
+            &super::super::reexports::ExactRenderPaths::default(),
             None,
         );
         let metadata =

@@ -1,10 +1,10 @@
-use terrane_compiler::{
-    SourceFile,
-    lexer::{interpreted_text, lex, string_literal_value},
-    tokens::{Attachment, TokenKind, TriviaKind},
+use terrane_compiler::{SourceFile, lexer::lex};
+use terrane_lexer::{
+    interpreted_text, string_literal_value,
+    tokens::{Attachment, LexedSource, TokenKind, TriviaKind},
 };
 
-fn lex_source(text: &str) -> terrane_compiler::tokens::LexedSource {
+fn lex_source(text: &str) -> LexedSource {
     lex(&SourceFile::new(0, "case.trn".into(), text.to_owned())).unwrap()
 }
 

@@ -509,29 +509,35 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 11] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:12:32-12:38) */
-        { Site { function: 0, file: 0, line: 12, column: 32, end_line: 12, end_column: 38 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:12:26-12:38) */
-        { Site { function: 0, file: 0, line: 12, column: 26, end_line: 12, end_column: 38 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:14:32-14:45) */
-        { Site { function: 0, file: 0, line: 14, column: 32, end_line: 14, end_column: 45 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:14:26-14:45) */
-        { Site { function: 0, file: 0, line: 14, column: 26, end_line: 14, end_column: 45 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:16:34-16:48) */
-        { Site { function: 0, file: 0, line: 16, column: 34, end_line: 16, end_column: 48 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:16:28-16:48) */
-        { Site { function: 0, file: 0, line: 16, column: 28, end_line: 16, end_column: 48 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:18:29-18:38) */
-        { Site { function: 0, file: 0, line: 18, column: 29, end_line: 18, end_column: 38 } },
-        /* terrane-site-row: site 7: /app::main (src/main.trn:18:13-18:39) */
-        { Site { function: 0, file: 0, line: 18, column: 13, end_line: 18, end_column: 39 } },
-        /* terrane-site-row: site 8: /app::main (src/main.trn:19:13-19:56) */
-        { Site { function: 0, file: 0, line: 19, column: 13, end_line: 19, end_column: 56 } },
-        /* terrane-site-row: site 9: /app::main (src/main.trn:20:13-20:58) */
-        { Site { function: 0, file: 0, line: 20, column: 13, end_line: 20, end_column: 58 } },
-        /* terrane-site-row: site 10: /app::main (src/main.trn:43:5-43:26) */
-        { Site { function: 0, file: 0, line: 43, column: 5, end_line: 43, end_column: 26 } },
+    pub static SITES: [Site; 14] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:16:32-16:38) */
+        { Site { function: 0, file: 0, line: 16, column: 32, end_line: 16, end_column: 38 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:16:26-16:38) */
+        { Site { function: 0, file: 0, line: 16, column: 26, end_line: 16, end_column: 38 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:18:32-18:45) */
+        { Site { function: 0, file: 0, line: 18, column: 32, end_line: 18, end_column: 45 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:18:26-18:45) */
+        { Site { function: 0, file: 0, line: 18, column: 26, end_line: 18, end_column: 45 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:20:34-20:48) */
+        { Site { function: 0, file: 0, line: 20, column: 34, end_line: 20, end_column: 48 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:20:28-20:48) */
+        { Site { function: 0, file: 0, line: 20, column: 28, end_line: 20, end_column: 48 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:22:29-22:38) */
+        { Site { function: 0, file: 0, line: 22, column: 29, end_line: 22, end_column: 38 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:22:13-22:39) */
+        { Site { function: 0, file: 0, line: 22, column: 13, end_line: 22, end_column: 39 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:23:13-23:56) */
+        { Site { function: 0, file: 0, line: 23, column: 13, end_line: 23, end_column: 56 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:24:13-24:58) */
+        { Site { function: 0, file: 0, line: 24, column: 13, end_line: 24, end_column: 58 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:47:5-47:26) */
+        { Site { function: 0, file: 0, line: 47, column: 5, end_line: 47, end_column: 26 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:48:5-48:41) */
+        { Site { function: 0, file: 0, line: 48, column: 5, end_line: 48, end_column: 41 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:49:14-49:29) */
+        { Site { function: 0, file: 0, line: 49, column: 14, end_line: 49, end_column: 29 } },
+        /* terrane-site-row: site 13: /app::main (src/main.trn:50:5-50:31) */
+        { Site { function: 0, file: 0, line: 50, column: 5, end_line: 50, end_column: 31 } },
     ];
     #[cold]
     #[inline(never)]
@@ -1442,8 +1448,8 @@ fn terrane_time_deadline_expired(_target: &terrane_int_support::Int) -> bool {
 async fn terrane_time_sleep_until(_target: terrane_int_support::Int) {
     std::future::pending::<()>().await;
 }
-// Source: <terrane>/projected/deps/terrane-native-future-proof-witness.trn
-// Namespace: deps/terrane-native-future-proof-witness
+// Source: <terrane>/projected/deps/renamed-witness.trn
+// Namespace: deps/renamed-witness
 pub trait ServiceProtocol: Send {
     fn clone_box(&self) -> Box<dyn ServiceProtocol>;
     fn separate_box(&self) -> Box<dyn ServiceProtocol>;
@@ -1452,6 +1458,7 @@ pub trait ServiceProtocol: Send {
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = terrane_int_support::Int> + Send + '_>,
     >;
+    fn service_label(&self) -> String;
 }
 impl Clone for Box<dyn ServiceProtocol> {
     fn clone(&self) -> Self {
@@ -1468,18 +1475,20 @@ impl Service {
     pub async fn service_number(&self) -> terrane_int_support::Int {
         self.0.service_number().await
     }
+    pub fn service_label(&self) -> String {
+        self.0.service_label()
+    }
 }
-impl terrane_native_future_proof_witness::Service for Service {}
-pub use terrane_native_future_proof_witness::DebugGate;
-pub use terrane_native_future_proof_witness::NoDebug;
+impl renamed_witness::Service for Service {}
+pub use renamed_witness::DebugGate;
+pub use renamed_witness::NoDebug;
+pub use renamed_witness::ServiceRunner;
 pub async fn debug_number() -> Result<
     terrane_int_support::Int,
     crate::TerraneForeignError,
 > {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(
-                terrane_native_future_proof_witness::debug_number(),
-            ),
+            std::future::IntoFuture::into_future(renamed_witness::debug_number()),
         )
         .await
     {
@@ -1489,7 +1498,7 @@ pub async fn debug_number() -> Result<
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-native-future-proof-witness",
-                    "terrane_native_future_proof_witness::debug_number",
+                    "renamed_witness::debug_number",
                 ),
             )
         }
@@ -1497,9 +1506,7 @@ pub async fn debug_number() -> Result<
 }
 pub async fn deque() -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(
-                terrane_native_future_proof_witness::deque(),
-            ),
+            std::future::IntoFuture::into_future(renamed_witness::deque()),
         )
         .await
     {
@@ -1509,20 +1516,18 @@ pub async fn deque() -> Result<terrane_int_support::Int, crate::TerraneForeignEr
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-native-future-proof-witness",
-                    "terrane_native_future_proof_witness::deque",
+                    "renamed_witness::deque",
                 ),
             )
         }
     }
 }
 pub fn no_debug() -> Result<
-    terrane_native_future_proof_witness::DebugGate<
-        terrane_native_future_proof_witness::NoDebug,
-    >,
+    renamed_witness::DebugGate<renamed_witness::NoDebug>,
     crate::TerraneForeignError,
 > {
     match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_native_future_proof_witness::no_debug()),
+        std::panic::AssertUnwindSafe(|| renamed_witness::no_debug()),
     ) {
         Ok(value) => Ok(value),
         Err(payload) => {
@@ -1530,22 +1535,18 @@ pub fn no_debug() -> Result<
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-native-future-proof-witness",
-                    "terrane_native_future_proof_witness::no_debug",
+                    "renamed_witness::no_debug",
                 ),
             )
         }
     }
 }
-pub fn read_boxed_service<
-    TerraneBoxed0: terrane_native_future_proof_witness::Service + 'static,
->(
+pub fn read_boxed_service<TerraneBoxed0: renamed_witness::Service + 'static>(
     service: TerraneBoxed0,
 ) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
     let service = std::boxed::Box::new(service);
     match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_native_future_proof_witness::read_boxed_service(
-            service,
-        )),
+        std::panic::AssertUnwindSafe(|| renamed_witness::read_boxed_service(service)),
     ) {
         Ok(value) => Ok(terrane_int_support::Int::from(i128::from(value))),
         Err(payload) => {
@@ -1553,22 +1554,18 @@ pub fn read_boxed_service<
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-native-future-proof-witness",
-                    "terrane_native_future_proof_witness::read_boxed_service",
+                    "renamed_witness::read_boxed_service",
                 ),
             )
         }
     }
 }
 pub fn read_no_debug(
-    value: terrane_native_future_proof_witness::DebugGate<
-        terrane_native_future_proof_witness::NoDebug,
-    >,
+    value: renamed_witness::DebugGate<renamed_witness::NoDebug>,
 ) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
     let value = value;
     match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_native_future_proof_witness::read_no_debug(
-            value,
-        )),
+        std::panic::AssertUnwindSafe(|| renamed_witness::read_no_debug(value)),
     ) {
         Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
         Err(payload) => {
@@ -1576,7 +1573,23 @@ pub fn read_no_debug(
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-native-future-proof-witness",
-                    "terrane_native_future_proof_witness::read_no_debug",
+                    "renamed_witness::read_no_debug",
+                ),
+            )
+        }
+    }
+}
+pub fn service_runner() -> Result<ServiceRunner, crate::TerraneForeignError> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| renamed_witness::service_runner()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-native-future-proof-witness",
+                    "renamed_witness::service_runner",
                 ),
             )
         }
@@ -1587,9 +1600,7 @@ pub async fn shared_values() -> Result<
     crate::TerraneForeignError,
 > {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(
-                terrane_native_future_proof_witness::shared_values(),
-            ),
+            std::future::IntoFuture::into_future(renamed_witness::shared_values()),
         )
         .await
     {
@@ -1599,7 +1610,99 @@ pub async fn shared_values() -> Result<
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-native-future-proof-witness",
-                    "terrane_native_future_proof_witness::shared_values",
+                    "renamed_witness::shared_values",
+                ),
+            )
+        }
+    }
+}
+pub fn use_borrowed_service(
+    f: std::sync::Arc<dyn Fn(&String, Service) -> () + Send + Sync>,
+) -> Result<(), crate::TerraneForeignError> {
+    let f = {
+        let callback = f;
+        move |
+            callback_argument_0: &str,
+            callback_argument_1: std::boxed::Box<dyn renamed_witness::Service>|
+        {
+            match || -> Result<_, crate::TerraneForeignError> {
+                let callback_value = callback(
+                    &callback_argument_0.to_owned(),
+                    {
+                        struct Adapter(
+                            std::sync::Arc<
+                                std::sync::Mutex<
+                                    std::boxed::Box<dyn renamed_witness::Service>,
+                                >,
+                            >,
+                        );
+                        impl ServiceProtocol for Adapter {
+                            fn clone_box(&self) -> Box<dyn ServiceProtocol> {
+                                Box::new(Self(self.0.clone()))
+                            }
+                            fn separate_box(&self) -> Box<dyn ServiceProtocol> {
+                                self.clone_box()
+                            }
+                            fn service_number(
+                                &self,
+                            ) -> std::pin::Pin<
+                                Box<
+                                    dyn Future<Output = terrane_int_support::Int> + Send + '_,
+                                >,
+                            > {
+                                let future = {
+                                    let receiver = self
+                                        .0
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    std::future::IntoFuture::into_future(
+                                        renamed_witness::Service::service_number(&**receiver),
+                                    )
+                                };
+                                Box::pin(async move {
+                                    let value = future.await;
+                                    terrane_int_support::Int::from(i128::from(value))
+                                })
+                            }
+                            fn service_label(&self) -> String {
+                                let receiver = self
+                                    .0
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                let value = renamed_witness::Service::service_label(
+                                    &**receiver,
+                                );
+                                value
+                            }
+                        }
+                        Service(
+                            Box::new(
+                                Adapter(
+                                    std::sync::Arc::new(
+                                        std::sync::Mutex::new(callback_argument_1),
+                                    ),
+                                ),
+                            ),
+                        )
+                    },
+                );
+                Ok(callback_value)
+            }() {
+                Ok(value) => value,
+                Err(error) => std::panic::panic_any(error.0),
+            }
+        }
+    };
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| renamed_witness::use_borrowed_service(f)),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-native-future-proof-witness",
+                    "renamed_witness::use_borrowed_service",
                 ),
             )
         }
@@ -1610,19 +1713,13 @@ pub fn use_service(
 ) -> Result<(), crate::TerraneForeignError> {
     let f = std::boxed::Box::new({
         let callback = f;
-        move |
-            callback_argument_0: std::boxed::Box<
-                dyn terrane_native_future_proof_witness::Service,
-            >|
-        {
+        move |callback_argument_0: std::boxed::Box<dyn renamed_witness::Service>| {
             match || -> Result<_, crate::TerraneForeignError> {
                 let callback_value = callback({
                     struct Adapter(
                         std::sync::Arc<
                             std::sync::Mutex<
-                                std::boxed::Box<
-                                    dyn terrane_native_future_proof_witness::Service,
-                                >,
+                                std::boxed::Box<dyn renamed_witness::Service>,
                             >,
                         >,
                     );
@@ -1646,15 +1743,23 @@ pub fn use_service(
                                     .lock()
                                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                                 std::future::IntoFuture::into_future(
-                                    terrane_native_future_proof_witness::Service::service_number(
-                                        &**receiver,
-                                    ),
+                                    renamed_witness::Service::service_number(&**receiver),
                                 )
                             };
                             Box::pin(async move {
                                 let value = future.await;
                                 terrane_int_support::Int::from(i128::from(value))
                             })
+                        }
+                        fn service_label(&self) -> String {
+                            let receiver = self
+                                .0
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            let value = renamed_witness::Service::service_label(
+                                &**receiver,
+                            );
+                            value
                         }
                     }
                     Service(
@@ -1675,9 +1780,7 @@ pub fn use_service(
         }
     });
     match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_native_future_proof_witness::use_service(
-            f,
-        )),
+        std::panic::AssertUnwindSafe(|| renamed_witness::use_service(f)),
     ) {
         Ok(value) => Ok(value),
         Err(payload) => {
@@ -1685,7 +1788,7 @@ pub fn use_service(
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-native-future-proof-witness",
-                    "terrane_native_future_proof_witness::use_service",
+                    "renamed_witness::use_service",
                 ),
             )
         }

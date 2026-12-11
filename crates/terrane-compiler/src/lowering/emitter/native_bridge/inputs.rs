@@ -116,6 +116,11 @@ impl Emitter<'_> {
             projected_interface_dispatch,
         } = *abi;
         let projected_chain_role = projected_function.and_then(|f| f.chain_role);
+        let direct_native_arguments = !projected_interface_dispatch
+            && (specialization.is_some_and(|specialization| specialization.direct_projected_call)
+                || projected_chain_role.is_some()
+                || callee.kind == SyntaxKind::MemberExpression
+                || native_struct_view == Some(false));
         let projected_chain_root = projected_chain_role == Some(ChainRole::Root);
         let native_struct_construction = struct_fields.is_some();
         let is_macro = macro_graph.is_some();
@@ -330,6 +335,7 @@ impl Emitter<'_> {
                         substitutions: specialization
                             .map(|specialization| &specialization.substitutions),
                         borrowed_input_abi,
+                        direct_native_arguments,
                         guarded_receiver: guarded_method_receiver.is_some(),
                         lifetime: if native_owned_argument_future {
                             NativeArgumentLifetime::OwnedFuture
@@ -412,7 +418,7 @@ impl Emitter<'_> {
                     }
                 } else if let Some(projected) = projected_parameter.filter(|parameter| {
                     !has_invocation_callback
-                        && !projected_interface_dispatch
+                        && direct_native_arguments
                         && !matches!(
                             parameter.ty,
                             crate::rust_interop::projection::ProjectedType::InvocationScoped { .. }
@@ -422,11 +428,6 @@ impl Emitter<'_> {
                                 parameter.ty,
                                 crate::rust_interop::projection::ProjectedType::Callback { .. }
                             ))
-                        && (specialization
-                            .is_some_and(|specialization| specialization.direct_projected_call)
-                            || projected_chain_role.is_some()
-                            || callee.kind == SyntaxKind::MemberExpression
-                            || native_struct_view == Some(false))
                 }) {
                     if native_struct_construction {
                         native_field_converted[index] = true;

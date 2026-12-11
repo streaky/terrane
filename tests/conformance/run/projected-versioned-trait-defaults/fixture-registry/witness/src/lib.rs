@@ -17,3 +17,6 @@ impl Current {
 }
 
 impl current::Versioned for Current {}
+
+#[doc(no_inline)]
+pub use terrane_versioned_factories::{current_snapshot, legacy_snapshot};

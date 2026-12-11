@@ -108,6 +108,17 @@ impl CallQuestion {
     /// that the same rendered types are well-formed.
     #[must_use]
     pub fn future(owner: &str, output: Option<&str>) -> Self {
+        Self::future_assertion(owner, output, false)
+    }
+
+    /// Also requires the actual converted future to outlive its caller and be
+    /// transferable to a `Send` async block.
+    #[must_use]
+    pub fn owned_send_future(owner: &str, output: &str) -> Self {
+        Self::future_assertion(owner, Some(output), true)
+    }
+
+    fn future_assertion(owner: &str, output: Option<&str>, owned_send: bool) -> Self {
         // Reject elided lifetimes rather than letting Rust infer an existential
         // (for example, 'static) in the proof.
         let mut aliases = format!("{FUTURE_OWNER_PREFIX}{owner}");
@@ -115,15 +126,24 @@ impl CallQuestion {
             write!(aliases, "{FUTURE_OUTPUT_PREFIX}{output}").unwrap();
         }
         aliases.push_str(";\n");
+        if owner.contains("::alloc::") || output.is_some_and(|output| output.contains("::alloc::"))
+        {
+            aliases.push_str("extern crate alloc;\n");
+        }
         let mut source = aliases.clone();
         let bound = if output.is_some() {
             "::core::future::IntoFuture<Output = Expected>"
         } else {
             "::core::future::IntoFuture"
         };
+        let converted_bound = if owned_send {
+            " where T::IntoFuture: ::core::marker::Send + 'static"
+        } else {
+            ""
+        };
         write!(
             source,
-            "fn assert_future<T: ?Sized + {bound}>() {{}}\nfn main() {{ assert_future::<"
+            "fn assert_future<T: ?Sized + {bound}>(){converted_bound} {{}}\nfn main() {{ assert_future::<"
         )
         .unwrap();
         let argument_start = source.len() as u64;
@@ -143,6 +163,7 @@ impl CallQuestion {
                 obligation: FutureObligation {
                     owner: owner.to_owned(),
                     output: output.map(str::to_owned),
+                    owned_send,
                 },
                 control_source: aliases,
                 argument: (argument_start, argument_end),
@@ -159,11 +180,14 @@ pub struct CallProbeEvidence {
     pub future: Option<FutureProbeEvidence>,
 }
 
-/// `owner: IntoFuture`, optionally with an exact `Output` equality.
+/// `owner: IntoFuture`, optionally with an exact `Output` equality and
+/// `IntoFuture::IntoFuture: Send + 'static`.
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct FutureObligation {
     pub owner: String,
     pub output: Option<String>,
+    #[serde(default)]
+    pub owned_send: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -980,6 +1004,18 @@ fn record_probe_error(
     let name_error = match code {
         Some("E0603") => Some("E0603"), // private item
         Some("E0412") => Some("E0412"), // missing type
+        // The pinned rustc uses a quoted scope only after resolving the
+        // path prefix. A missing extern has no such scope (even if the
+        // unresolved root appears inside a nested generic argument).
+        Some("E0433")
+            if diagnostic["message"].as_str().is_some_and(|message| {
+                message.starts_with("cannot find `")
+                    && message.contains("` in `")
+                    && message.ends_with('`')
+            }) =>
+        {
+            Some("E0433")
+        }
         _ => None,
     };
     if let Some(code) = name_error
@@ -1063,7 +1099,7 @@ fn call_batch_identity(
     })?;
     let mut hash = Sha256::new();
     hash.update(identity.as_bytes());
-    hash.update(b"calls-observed-future-evidence-v7");
+    hash.update(b"calls-observed-future-evidence-v8");
     hash.update(package_id.unwrap_or_default().as_bytes());
     hash.update([0]);
     hash.update(encoded);
@@ -1461,6 +1497,56 @@ mod tests {
         }
         let cached = oracle.prove_calls(&questions).unwrap();
         assert_eq!(cached, report);
+    }
+
+    #[test]
+    fn unresolved_future_scope_distinguishes_missing_extern() {
+        let workspace = std::mem::DropGuard::new(workspace("future-scope"), |path| {
+            fs::remove_dir_all(path).unwrap();
+        });
+        fs::write(
+            workspace.join("src/lib.rs"),
+            "#[cfg(doc)] pub mod doc_only { pub struct Marker; }\n",
+        )
+        .unwrap();
+        let oracle = ProjectionOracle::new(&workspace, "stable", Containment::Unavailable);
+        let scoped = CallQuestion::future(
+            "::core::future::Ready<::terrane_dependency_projection::doc_only::Marker>",
+            None,
+        );
+        let missing = CallQuestion::future(
+            "::core::future::Ready<::missing_dependency::doc_only::Marker>",
+            None,
+        );
+        let sibling = CallQuestion::future("::core::future::Ready<::core::time::Duration>", None);
+        let report = oracle
+            .prove_calls(&[scoped.clone(), missing.clone(), sibling.clone()])
+            .unwrap();
+        let evidence = |question| {
+            report
+                .evidence
+                .iter()
+                .find(|item| item.question == question)
+                .unwrap()
+        };
+        let scoped = evidence(scoped);
+        assert_eq!(scoped.answer, ProbeAnswer::Unnameable);
+        let receipt = scoped.future.as_ref().unwrap();
+        assert!(scoped.matches_future(&receipt.assertion.package_id));
+        let super::FutureProof::Unnameable { primary_name, .. } = receipt.proof else {
+            panic!("expected a corroborated naming failure");
+        };
+        let (start, end) = primary_name;
+        let span = usize::try_from(start).unwrap()..usize::try_from(end).unwrap();
+        assert_eq!(&scoped.question.source[span], "doc_only");
+        let missing = evidence(missing);
+        assert!(matches!(
+            &missing.answer,
+            ProbeAnswer::Unknown { reason } if reason.contains("list of imported crates")
+        ));
+        assert!(missing.future.is_none());
+        assert_eq!(evidence(sibling).answer, ProbeAnswer::Yes);
+        assert!(!workspace.join("oracle.json").exists());
     }
 
     #[test]

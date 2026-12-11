@@ -165,6 +165,7 @@ pub(super) fn project_foreign_owner_impls(
     projected: &mut [ProjectedDependency],
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     canonical_public_paths: &[BTreeMap<String, String>],
+    exact_public_paths: &[BTreeMap<Id, String>],
     reexports: &[ReexportRustdoc],
     future_probes: &super::future_probes::FutureProbes<'_>,
     packages: &Packages<'_>,
@@ -227,7 +228,13 @@ pub(super) fn project_foreign_owner_impls(
                 continue;
             };
             let paths = paths.get_or_init(|| {
-                super::rustdoc_support::facade_projection_paths(&document.paths, aliases)
+                let mut paths =
+                    super::rustdoc_support::facade_projection_paths(&document.paths, aliases);
+                super::rustdoc_support::rewrite_exact_projection_paths(
+                    &mut paths,
+                    &exact_public_paths[document_index],
+                );
+                paths
             });
             let owner = project_type(
                 &implementation.for_,

@@ -10,10 +10,14 @@ use super::{
     ProjectedEnumOperation, ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedType,
     ProjectionError, RustDependency, io_error, rust_bound_roots,
 };
+
+pub(super) const UNRESOLVED_OWNER: &str = "__terrane_unresolved_owner";
+
 pub(super) fn enforce_transitive_reachability(
     projected: &mut [ProjectedDependency],
     dependencies: &[RustDependency],
     private_dependencies: &[ProjectedBoundDependency],
+    exact_roots: &BTreeSet<String>,
     workspace: &Path,
     error_owners_only: bool,
 ) -> Result<(), ProjectionError> {
@@ -77,6 +81,11 @@ pub(super) fn enforce_transitive_reachability(
     }
 
     for owner in declared {
+        // These Rustdoc library roots were resolved to Cargo extern names before
+        // rendering. An extern may intentionally have the same spelling as one.
+        if exact_roots.contains(&owner) {
+            continue;
+        }
         let Some(owner_versions) = versions.get(&owner) else {
             continue;
         };
@@ -439,8 +448,11 @@ pub(super) fn canonicalize_projected_type_names(
         {
             canonicalize_projected_type_name(ty, &names);
         }
-        if let Some(error) = &mut function.error
-            && let Some(identity) = public_error_override(
+        if let Some(error) = &mut function.error {
+            if has_unresolved_owner(error) {
+                // Opaque error transport never names the native failure type.
+                OPAQUE_ERROR.clone_into(error);
+            } else if let Some(identity) = public_error_override(
                 error,
                 error_paths.get(error).map(String::as_str),
                 names.contains_key(error),
@@ -449,9 +461,9 @@ pub(super) fn canonicalize_projected_type_names(
                     rust_path_owner(identity)
                         .is_some_and(|owner| !owner_is_reachable(owner, &declared))
                 },
-            )
-        {
-            identity.clone_into(error);
+            ) {
+                identity.clone_into(error);
+            }
         }
     };
     for item in projected
@@ -1054,6 +1066,7 @@ fn type_undeclared_owner<'a>(
                     base_rust_path
                 })
                 .filter(|owner| !owner_is_reachable(owner, declared))
+                .or_else(|| has_unresolved_owner(rust_path).then_some(UNRESOLVED_OWNER))
             }),
         ProjectedType::Optional(inner)
         | ProjectedType::Sequence { item: inner, .. }
@@ -1065,8 +1078,68 @@ fn type_undeclared_owner<'a>(
         ProjectedType::Tuple(items) => items
             .iter()
             .find_map(|item| type_undeclared_owner(item, declared)),
-        _ => None,
+        _ => unresolved_type_owner(ty).then_some(UNRESOLVED_OWNER),
     }
+}
+
+fn unresolved_type_owner(ty: &ProjectedType) -> bool {
+    match ty {
+        ProjectedType::Foreign { rust_path, .. }
+        | ProjectedType::InvocationScoped {
+            rust_type: rust_path,
+            ..
+        }
+        | ProjectedType::OwnedInterface { rust_path, .. }
+        | ProjectedType::Sequence { rust_path, .. }
+        | ProjectedType::Set { rust_path, .. }
+        | ProjectedType::Mapping { rust_path, .. } => has_unresolved_owner(rust_path),
+        ProjectedType::Associated(associated) => {
+            has_unresolved_owner(&associated.owner)
+                || associated
+                    .trait_rust_path
+                    .as_deref()
+                    .is_some_and(has_unresolved_owner)
+                || associated
+                    .owner_arguments
+                    .iter()
+                    .chain(&associated.trait_arguments)
+                    .any(unresolved_type_owner)
+        }
+        ProjectedType::Callback {
+            parameters,
+            parameter_rust_types,
+            native_bound,
+            native_result,
+            result,
+            ..
+        } => {
+            parameters.iter().any(unresolved_type_owner)
+                || parameter_rust_types
+                    .iter()
+                    .any(|path| has_unresolved_owner(path))
+                || native_bound.as_deref().is_some_and(has_unresolved_owner)
+                || native_result.as_deref().is_some_and(has_unresolved_owner)
+                || unresolved_type_owner(result)
+        }
+        ProjectedType::Optional(inner)
+        | ProjectedType::AsyncIterationStep(inner)
+        | ProjectedType::Reference { inner, .. } => unresolved_type_owner(inner),
+        ProjectedType::Tuple(items) => items.iter().any(unresolved_type_owner),
+        ProjectedType::Opaque { bounds, .. } => {
+            bounds.iter().any(|path| has_unresolved_owner(path))
+        }
+        _ => false,
+    }
+}
+
+fn has_unresolved_owner(path: &str) -> bool {
+    path.match_indices(UNRESOLVED_OWNER).any(|(index, root)| {
+        path[index + root.len()..].starts_with("::")
+            && path[..index]
+                .chars()
+                .next_back()
+                .is_none_or(|previous| !(previous.is_alphanumeric() || previous == '_'))
+    })
 }
 
 fn item_foreign_owners(item: &ProjectedItem) -> BTreeSet<String> {
@@ -1152,10 +1225,14 @@ pub(super) fn rust_path_owner(path: &str) -> Option<&str> {
 }
 
 fn owner_is_reachable(owner: &str, declared: &BTreeSet<String>) -> bool {
-    matches!(owner, "std" | "core" | "alloc") || declared.contains(owner)
+    owner != UNRESOLVED_OWNER
+        && (matches!(owner, "std" | "core" | "alloc") || declared.contains(owner))
 }
 
 fn undeclared_owner_reason(owner: &str, versions: &BTreeMap<String, BTreeSet<String>>) -> String {
+    if owner == UNRESOLVED_OWNER {
+        return "projected signature references a colliding Rust library without a proven public package binding".to_owned();
+    }
     let version = versions.get(owner).map_or_else(
         || "unknown".to_owned(),
         |versions| versions.iter().cloned().collect::<Vec<_>>().join(", "),

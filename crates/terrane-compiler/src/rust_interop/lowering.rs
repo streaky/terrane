@@ -905,6 +905,42 @@ pub(super) fn projected_callback_output_expression(
     }
 }
 
+pub(super) fn projected_callback_argument_input(
+    value: &str,
+    ty: &crate::rust_interop::projection::ProjectedType,
+    rust_type: &str,
+    borrowed: bool,
+    package: &SemanticPackage,
+) -> (String, bool) {
+    if let crate::rust_interop::projection::ProjectedType::OwnedInterface { .. } = ty {
+        return (projected_owned_callback_input(value, ty, package), false);
+    }
+    let reference = if borrowed {
+        match syn::parse_str::<syn::Type>(rust_type) {
+            Ok(syn::Type::Reference(reference)) => Some(reference),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if reference
+        .as_ref()
+        .is_some_and(|reference| ty.has_identity_callback_borrow(reference))
+    {
+        return (value.to_owned(), false);
+    }
+    let converted = projected_callback_input_expression(value, ty, rust_type);
+    if borrowed {
+        let mutable = reference.is_some_and(|reference| reference.mutability.is_some());
+        (
+            format!("&{}{converted}", if mutable { "mut " } else { "" }),
+            true,
+        )
+    } else {
+        (converted, false)
+    }
+}
+
 fn projected_owned_callback_input(
     value: &str,
     ty: &crate::rust_interop::projection::ProjectedType,
@@ -982,10 +1018,6 @@ fn projected_owned_callback_input(
     bridge
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "callback ABI conversion and invocation-mode lowering form one emission path"
-)]
 fn projected_callback_argument(
     name: &str,
     callback: &crate::rust_interop::projection::ProjectedType,
@@ -1010,12 +1042,18 @@ fn projected_callback_argument(
         .iter()
         .enumerate()
         .map(|(index, parameter)| {
-            let rust_type = callback_parameter_rust_type(
-                parameter_rust_types
-                    .get(index)
-                    .map_or_else(|| parameter.rust_type(), Clone::clone)
-                    .as_str(),
-            );
+            let rust_type = match parameter {
+                // The structured interface carries the consumer's Cargo extern.
+                crate::rust_interop::projection::ProjectedType::OwnedInterface {
+                    rust_path,
+                    ..
+                } => rust_path.clone(),
+                _ => callback_parameter_rust_type(
+                    &parameter_rust_types
+                        .get(index)
+                        .map_or_else(|| parameter.rust_type(), Clone::clone),
+                ),
+            };
             format!("callback_argument_{index}: {rust_type}")
         })
         .collect::<Vec<_>>()
@@ -1024,45 +1062,19 @@ fn projected_callback_argument(
         .iter()
         .enumerate()
         .map(|(index, parameter)| {
-            let rust_type = parameter_rust_types
-                .get(index)
-                .map_or_else(|| parameter.rust_type(), Clone::clone);
-            let borrowed = parameter_borrows.get(index) == Some(&true);
-            let reference = if borrowed {
-                match syn::parse_str::<syn::Type>(&rust_type) {
-                    Ok(syn::Type::Reference(reference)) => Some(reference),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            let value = if reference
-                .as_ref()
-                .is_some_and(|reference| parameter.has_identity_callback_borrow(reference))
-            {
-                format!("*callback_argument_{index}")
-            } else if matches!(
+            let native = parameter_rust_types.get(index);
+            let rust_type = native.map_or_else(
+                || std::borrow::Cow::Owned(parameter.rust_type()),
+                |native| std::borrow::Cow::Borrowed(native.as_str()),
+            );
+            projected_callback_argument_input(
+                &format!("callback_argument_{index}"),
                 parameter,
-                crate::rust_interop::projection::ProjectedType::OwnedInterface { .. }
-            ) {
-                projected_owned_callback_input(
-                    &format!("callback_argument_{index}"),
-                    parameter,
-                    package,
-                )
-            } else {
-                projected_callback_input_expression(
-                    &format!("callback_argument_{index}"),
-                    parameter,
-                    &rust_type,
-                )
-            };
-            if borrowed {
-                let mutable = reference.is_some_and(|reference| reference.mutability.is_some());
-                format!("&{}{value}", if mutable { "mut " } else { "" })
-            } else {
-                value
-            }
+                &rust_type,
+                parameter_borrows.get(index) == Some(&true),
+                package,
+            )
+            .0
         })
         .collect::<Vec<_>>();
     let direct_arguments = call_arguments.join(", ");

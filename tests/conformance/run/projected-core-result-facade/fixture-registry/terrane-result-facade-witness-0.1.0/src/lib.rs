@@ -83,6 +83,21 @@ pub fn duration() -> std::time::Duration {
     std::time::Duration::from_secs(4)
 }
 
+pub struct Timer<T>(T, fn(T) -> u64);
+
+impl<T: std::fmt::Debug> std::future::IntoFuture for Timer<T> {
+    type Output = u64;
+    type IntoFuture = std::future::Ready<u64>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        std::future::ready((self.1)(self.0))
+    }
+}
+
+pub fn timer() -> Timer<std::time::Duration> {
+    Timer(std::time::Duration::from_secs(72), |elapsed| elapsed.as_secs())
+}
+
 impl terrane_outcome_alias_witness::Index<Reader> for &str {
     fn index(&self, _row: &Reader) -> terrane_outcome_alias_witness::Result<i64> {
         Ok(self.len() as i64)

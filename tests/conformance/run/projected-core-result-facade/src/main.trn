@@ -2,7 +2,7 @@ namespace app
 
 from /deps/facade import parse, maybe, pick, describe, character, text, Either as AliasResult
 from /deps/facade import external, renamed, external_maybe, nested, Reader, reader, Failure, opaque
-from /deps/facade import Duration, duration
+from /deps/facade import Duration, duration, timer
 from /deps/facade import Response, response
 from /deps/facade import new_version, NewFailure
 from /deps/facade import opaque_transitive, public_transitive, TransitiveFailure
@@ -92,6 +92,7 @@ async function main;
     print; (elapsed.as_secs;)
     constructed = Duration::from_secs; 5
     print; (constructed.as_secs;)
+    print; (await timer;)
     packet Response = response;
     print; packet.value
     print; (new_version; true)

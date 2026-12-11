@@ -1,12 +1,16 @@
 namespace app
 
-from /deps/terrane-native-future-proof-witness import deque, debug_number, shared_values, no_debug, read_no_debug
-from /deps/terrane-native-future-proof-witness import Service, read_boxed_service, read_generic_service, use_service
+from /deps/renamed-witness import deque, debug_number, shared_values, no_debug, read_no_debug
+from /deps/renamed-witness import Service, read_boxed_service, read_generic_service, use_service, use_borrowed_service, service_runner
 
 class app-service implements Service
 
 async function read-callback-service int; incoming Service
     return await incoming.service_number;
+
+function report-service; label ref string, incoming Service
+    print; label
+    print; (incoming.service_label;)
 
 async function main;
     deque-result int64 = await deque;
@@ -41,3 +45,6 @@ async function main;
             }
         print; value
     use_service; callback
+    use_borrowed_service; report-service
+    runner = service_runner;
+    runner.run; report-service

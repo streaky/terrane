@@ -509,15 +509,23 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 4] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:6:11-6:23) */
-        { Site { function: 0, file: 0, line: 6, column: 11, end_line: 6, end_column: 23 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:7:14-7:27) */
-        { Site { function: 0, file: 0, line: 7, column: 14, end_line: 7, end_column: 27 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:8:17-8:27) */
-        { Site { function: 0, file: 0, line: 8, column: 17, end_line: 8, end_column: 27 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:9:19-9:32) */
-        { Site { function: 0, file: 0, line: 9, column: 19, end_line: 9, end_column: 32 } },
+    pub static SITES: [Site; 8] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:8:11-8:23) */
+        { Site { function: 0, file: 0, line: 8, column: 11, end_line: 8, end_column: 23 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:9:14-9:27) */
+        { Site { function: 0, file: 0, line: 9, column: 14, end_line: 9, end_column: 27 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:10:17-10:27) */
+        { Site { function: 0, file: 0, line: 10, column: 17, end_line: 10, end_column: 27 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:11:19-11:32) */
+        { Site { function: 0, file: 0, line: 11, column: 19, end_line: 11, end_column: 32 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:14:14-14:30) */
+        { Site { function: 0, file: 0, line: 14, column: 14, end_line: 14, end_column: 30 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:15:15-15:32) */
+        { Site { function: 0, file: 0, line: 15, column: 15, end_line: 15, end_column: 32 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:16:24-16:43) */
+        { Site { function: 0, file: 0, line: 16, column: 24, end_line: 16, end_column: 43 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:17:27-17:48) */
+        { Site { function: 0, file: 0, line: 17, column: 27, end_line: 17, end_column: 48 } },
     ];
     #[cold]
     #[inline(never)]
@@ -531,10 +539,54 @@ mod __terrane_trace {
         )
     }
 }
-// Source: <terrane>/projected/deps/witness.trn
-// Namespace: deps/witness
+// Source: <terrane>/projected/deps/provider-v2.trn
+// Namespace: deps/provider-v2
 pub use witness::Current;
 pub use witness::Legacy;
+pub use provider_v2::Snapshot as TerraneNsDepsProviderV2SnapshotIdentity2F646570732F70726F76696465722D763200536E617073686F74;
+pub use terrane_versioned_trait::Snapshot as TerraneNsDepsTerraneVersionedTraitSnapshotIdentity2F646570732F74657272616E652D76657273696F6E65642D747261697400536E617073686F74;
+pub fn read_snapshot_terrane_deps_provider_v2(
+    snapshot: TerraneNsDepsProviderV2SnapshotIdentity2F646570732F70726F76696465722D763200536E617073686F74,
+) -> Result<bool, crate::TerraneForeignError> {
+    let snapshot = snapshot;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| provider_v2::read_snapshot(snapshot)),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-versioned-trait",
+                    "provider_v2::read_snapshot",
+                ),
+            )
+        }
+    }
+}
+// Source: <terrane>/projected/deps/terrane-versioned-trait.trn
+// Namespace: deps/terrane-versioned-trait
+pub fn read_snapshot_terrane_deps_terrane_versioned_trait(
+    snapshot: TerraneNsDepsTerraneVersionedTraitSnapshotIdentity2F646570732F74657272616E652D76657273696F6E65642D747261697400536E617073686F74,
+) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
+    let snapshot = snapshot;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_versioned_trait::read_snapshot(snapshot)),
+    ) {
+        Ok(value) => Ok(terrane_int_support::Int::from(i128::from(value))),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-versioned-trait",
+                    "terrane_versioned_trait::read_snapshot",
+                ),
+            )
+        }
+    }
+}
+// Source: <terrane>/projected/deps/witness.trn
+// Namespace: deps/witness
 pub fn terrane_static_trn_43757272656e74_new() -> Result<
     Current,
     crate::TerraneForeignError,
@@ -568,6 +620,44 @@ pub fn terrane_static_trn_4c6567616379_new() -> Result<
                     payload,
                     "terrane-versioned-trait-witness",
                     "witness::Legacy",
+                ),
+            )
+        }
+    }
+}
+pub fn current_snapshot() -> Result<
+    TerraneNsDepsProviderV2SnapshotIdentity2F646570732F70726F76696465722D763200536E617073686F74,
+    crate::TerraneForeignError,
+> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| witness::current_snapshot()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-versioned-trait-witness",
+                    "witness::current_snapshot",
+                ),
+            )
+        }
+    }
+}
+pub fn legacy_snapshot() -> Result<
+    TerraneNsDepsTerraneVersionedTraitSnapshotIdentity2F646570732F74657272616E652D76657273696F6E65642D747261697400536E617073686F74,
+    crate::TerraneForeignError,
+> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| witness::legacy_snapshot()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-versioned-trait-witness",
+                    "witness::legacy_snapshot",
                 ),
             )
         }

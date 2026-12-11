@@ -70,6 +70,10 @@ pub trait Service: Send {
     fn service_number(&self) -> DebugGate<i64> {
         DebugGate(61)
     }
+
+    fn service_label(&self) -> String {
+        String::from("default service")
+    }
 }
 
 pub fn read_boxed_service(service: Box<dyn Service>) -> i64 {
@@ -86,8 +90,29 @@ impl Service for CallbackService {
     fn service_number(&self) -> DebugGate<i64> {
         DebugGate(97)
     }
+
+    fn service_label(&self) -> String {
+        String::from("native service")
+    }
 }
 
 pub fn use_service(f: Box<dyn Fn(Box<dyn Service>)>) {
     f(Box::new(CallbackService));
+}
+
+pub fn use_borrowed_service<F: Fn(&str, Box<dyn Service>)>(f: F) {
+    let label = String::from("borrowed text");
+    f(&label, Box::new(CallbackService));
+}
+
+pub struct ServiceRunner(());
+
+pub fn service_runner() -> ServiceRunner {
+    ServiceRunner(())
+}
+
+impl ServiceRunner {
+    pub fn run<F: Fn(&str, Box<dyn Service>)>(&self, f: F) {
+        use_borrowed_service(f);
+    }
 }

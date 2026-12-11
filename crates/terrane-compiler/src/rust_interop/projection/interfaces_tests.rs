@@ -234,7 +234,7 @@ fn recover(
     project_external_provided_trait_methods(
         &mut projected,
         &rustdocs,
-        &aliases,
+        (&aliases, &[]),
         include_defaults,
         None,
         &packages,
@@ -295,7 +295,7 @@ fn default_only_operations_gated() {
 }
 
 #[test]
-fn rejects_defining_traits_without_package_evidence() {
+fn requires_package_evidence() {
     let first = ("first", &["Shared"][..]);
     let second = ("second", &["Shared"][..]);
     for definitions in [&[first][..], &[first, second]] {

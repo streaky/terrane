@@ -285,11 +285,7 @@ fn member_cache_replays() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn reexported_owner_is_version_exact() {
-    let root = std::mem::DropGuard::new(batch_fixture_root("owner-versions"), |root| {
-        let _ = fs::remove_dir_all(root);
-    });
+fn write_versioned_factory_fixture(root: &Path) {
     fs::create_dir_all(root.join(".cargo")).unwrap();
     fs::write(
         root.join(".cargo/config.toml"),
@@ -298,19 +294,41 @@ fn reexported_owner_is_version_exact() {
     .unwrap();
     for (name, version, dependencies, source) in [
         ("identity-owner", "0.1.0", "", "pub struct Value;"),
-        ("identity-owner", "0.2.0", "", "pub struct Value;"),
+        (
+            "identity-owner",
+            "0.2.0",
+            "",
+            "pub struct Value; pub struct Hidden;",
+        ),
+        (
+            "identity-factories",
+            "1.0.0",
+            "first = { package = 'identity-owner', version = '=0.1.0' }\n\
+             second = { package = 'identity-owner', version = '=0.2.0' }\n",
+            "pub fn old_factory() -> first::Value { first::Value }\n\
+             pub fn new_factory() -> second::Value { second::Value }\n\
+             pub fn hidden_factory() -> second::Hidden { second::Hidden }\n\
+             pub type HiddenSuccess<T = second::Hidden> = Result<T, ()>;\n\
+             pub fn hidden_alias_factory() -> HiddenSuccess { Ok(second::Hidden) }\n\
+             pub type OpaqueFailure<T, E = Box<second::Hidden>> = Result<T, E>;\n\
+             pub fn opaque_factory() -> OpaqueFailure<i64> { Ok(42) }\n\
+             pub type OldAlias = first::Value;\n\
+             pub type NewAlias = second::Value;\n",
+        ),
         (
             "identity-facade",
             "1.0.0",
             "first = { package = 'identity-owner', version = '=0.1.0' }\n\
-             second = { package = 'identity-owner', version = '=0.2.0' }\n",
+             second = { package = 'identity-owner', version = '=0.2.0' }\n\
+             identity-factories = '=1.0.0'\n",
             "#[doc(no_inline)] pub use first::Value as OldValue;\n\
              #[doc(no_inline)] pub use first::Value as OldAgain;\n\
              #[doc(no_inline)] pub use second::Value as NewValue;\n\
              pub fn old() -> OldValue { OldValue }\n\
              pub fn new() -> NewValue { NewValue }\n\
              pub trait Extra { fn extra(&self) -> i64 { 7 } }\n\
-             impl Extra for first::Value {}\n",
+             impl Extra for first::Value {}\n\
+             #[doc(no_inline)] pub use identity_factories::{hidden_alias_factory, hidden_factory, new_factory, old_factory, opaque_factory, NewAlias, OldAlias};\n",
         ),
     ] {
         let package = root.join("vendor").join(format!("{name}-{version}"));
@@ -330,6 +348,14 @@ fn reexported_owner_is_version_exact() {
         )
         .unwrap();
     }
+}
+
+#[test]
+fn reexported_owner_is_version_exact() {
+    let root = std::mem::DropGuard::new(batch_fixture_root("owner-versions"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    write_versioned_factory_fixture(&root);
     let projection = resolve(
         &root,
         &[dependency("identity-facade", "identity-facade", &[])],
@@ -346,7 +372,12 @@ fn reexported_owner_is_version_exact() {
     );
     assert_eq!(native(facade, "OldValue"), native(facade, "OldAgain"));
     assert_ne!(native(facade, "NewValue"), native(facade, "OldValue"));
-    for (function, owner) in [("old", "OldValue"), ("new", "NewValue")] {
+    for (function, owner) in [
+        ("old", "OldValue"),
+        ("new", "NewValue"),
+        ("old_factory", "OldValue"),
+        ("new_factory", "NewValue"),
+    ] {
         let item = projection
             .item(facade, function)
             .unwrap_or_else(|| panic!("missing projected {function}"));
@@ -359,6 +390,36 @@ fn reexported_owner_is_version_exact() {
             native(facade, owner)
         );
     }
+    for (alias, owner) in [("OldAlias", "OldValue"), ("NewAlias", "NewValue")] {
+        let alias_path = projection.foreign_rust_path(facade, alias).unwrap();
+        let target = projection
+            .canonical_native_alias(&ProjectedType::Foreign {
+                rust_path: alias_path.to_owned(),
+                base_rust_path: alias_path.to_owned(),
+                arguments: Vec::new(),
+                name: alias.to_owned(),
+            })
+            .unwrap();
+        assert_eq!(
+            projection.canonical_native_type(&target.rust_type()),
+            native(facade, owner)
+        );
+    }
+    for hidden in ["hidden_factory", "hidden_alias_factory"] {
+        assert!(projection.item(facade, hidden).is_none());
+        assert!(projection.dependencies[0].declined.iter().any(|item| {
+            item.rust_path == format!("identity_facade::{hidden}")
+                && item
+                    .reason
+                    .contains("without a proven public package binding")
+        }));
+    }
+    let ProjectedKind::Function(opaque) = &projection.item(facade, "opaque_factory").unwrap().kind
+    else {
+        panic!("expected a projected opaque-error function");
+    };
+    assert_eq!(opaque.result, ProjectedType::Int);
+    assert_eq!(opaque.error.as_deref(), Some("Error"));
     assert!(
         projection
             .method(facade, "OldValue", "extra", false)
@@ -844,6 +905,9 @@ fn future_batch_fixture(root: &Path) {
              pub fn first() -> Gate<keys::First> { Gate(keys::First) }\n\
              pub fn same() -> Gate<keys::First> { Gate(keys::First) }\n\
              pub fn deque() -> Gate<std::collections::VecDeque<i64>> { Gate([17].into()) }\n\
+             pub fn utf8_error() -> Gate<std::string::FromUtf8Error> {\n\
+                 Gate(String::from_utf8(vec![255]).unwrap_err())\n\
+             }\n\
              pub fn second() -> Gate<keys::Second> { Gate(keys::Second) }\n\
              pub fn unused() -> Gate<keys::Unused> { Gate(keys::Unused) }\n\
              pub struct NoDebug;\n\
@@ -857,7 +921,9 @@ fn future_batch_fixture(root: &Path) {
              pub fn hidden() -> Gate<Private> { Gate(Private) }\n\
              #[cfg(doc)] pub struct Documented;\n\
              #[cfg(not(doc))] #[derive(Debug)] struct Documented;\n\
-             pub fn documented_hidden() -> Gate<Documented> { Gate(Documented) }\n",
+             pub fn documented_hidden() -> Gate<Documented> { Gate(Documented) }\n\
+             #[cfg(doc)] pub mod doc_only { pub struct Marker; }\n\
+             #[cfg(doc)] pub fn documented_module() -> Gate<doc_only::Marker> { Gate(doc_only::Marker) }\n",
         ),
     ] {
         let package = root.join("vendor").join(format!("{name}-1.0.0"));
@@ -896,9 +962,11 @@ fn future_batch_recovers() {
         "sync",
         "hidden",
         "documented_hidden",
+        "documented_module",
         "methods",
         "supplied",
         "deque",
+        "utf8_error",
     ]
     .map(|name| (namespace.to_owned(), name.to_owned()))
     .into_iter()
@@ -934,7 +1002,15 @@ fn future_batch_recovers() {
         fs::read_to_string(workspace.join("local-source-identity")).unwrap(),
         sources
     );
-    for name in ["first", "same", "second", "supplied", "sync", "deque"] {
+    for name in [
+        "first",
+        "same",
+        "second",
+        "supplied",
+        "sync",
+        "deque",
+        "utf8_error",
+    ] {
         let item = projection
             .item(namespace, name)
             .unwrap_or_else(|| panic!("missing {name}: {:?}", projection.dependencies[0].declined));
@@ -953,7 +1029,7 @@ fn future_batch_recovers() {
             .any(|method| method.name == "step" && method.is_async)
     );
     assert!(projection.item(namespace, "unused").is_none());
-    for name in ["hidden", "documented_hidden"] {
+    for name in ["hidden", "documented_hidden", "documented_module"] {
         assert!(
             projection.item(namespace, name).is_none(),
             "projected {name}"
@@ -978,7 +1054,7 @@ fn assert_future_batch_receipts(oracle: &Path) {
     let evidence = calls.values().next().unwrap()["evidence"]
         .as_array()
         .unwrap();
-    assert_eq!(evidence.len(), 12);
+    assert_eq!(evidence.len(), 16);
     assert!(evidence.iter().any(|entry| {
         entry["question"]["source"]
             .as_str()
@@ -998,11 +1074,171 @@ fn assert_future_batch_receipts(oracle: &Path) {
                 .unwrap()
                 .contains("::std::collections::VecDeque<i64>")
     }));
+    assert!(evidence.iter().any(|entry| {
+        entry["answer"] == "Yes"
+            && entry["question"]["source"]
+                .as_str()
+                .unwrap()
+                .contains("::alloc::string::FromUtf8Error")
+    }));
+    assert!(evidence.iter().any(|entry| {
+        entry["answer"] == "Unnameable"
+            && entry["question"]["source"]
+                .as_str()
+                .unwrap()
+                .contains("::batch_facade::doc_only::Marker")
+    }));
     assert_eq!(
         evidence
             .iter()
             .filter(|entry| entry["answer"] == "Unnameable")
             .count(),
-        2
+        4
     );
+}
+
+fn callback_future_fixture(root: &Path) {
+    let package = root.join("vendor/callback-futures-1.0.0");
+    fs::create_dir_all(package.join("src")).unwrap();
+    fs::create_dir_all(root.join(".cargo")).unwrap();
+    fs::write(
+        root.join(".cargo/config.toml"),
+        "[source.crates-io]\nreplace-with = 'fixture'\n[source.fixture]\ndirectory = 'vendor'\n",
+    )
+    .unwrap();
+    fs::write(
+        package.join("Cargo.toml"),
+        "[package]\nname = 'callback-futures'\nversion = '1.0.0'\nedition = '2024'\n",
+    )
+    .unwrap();
+    fs::write(
+        package.join(".cargo-checksum.json"),
+        r#"{"files":{},"package":null}"#,
+    )
+    .unwrap();
+    fs::write(
+        package.join("src/lib.rs"),
+        r"
+use std::{future::{Future, IntoFuture, Ready, ready}, pin::Pin, rc::Rc};
+
+pub struct Good(Rc<i64>);
+
+impl IntoFuture for Good {
+    type Output = i64;
+    type IntoFuture = Pin<Box<dyn Future<Output = i64> + Send>>;
+    fn into_future(self) -> Self::IntoFuture { Box::pin(ready(*self.0)) }
+}
+
+pub struct Bad;
+
+impl IntoFuture for Bad {
+    type Output = i64;
+    #[cfg(doc)]
+    type IntoFuture = Ready<i64>;
+    #[cfg(not(doc))]
+    type IntoFuture = Pin<Box<dyn Future<Output = i64>>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        #[cfg(doc)]
+        { ready(11) }
+        #[cfg(not(doc))]
+        { Box::pin(ready(11)) }
+    }
+}
+
+pub struct Lending<'a>(&'a i64);
+
+impl<'a> IntoFuture for Lending<'a> {
+    type Output = i64;
+    type IntoFuture = Pin<Box<dyn Future<Output = i64> + Send + 'a>>;
+    fn into_future(self) -> Self::IntoFuture { Box::pin(async move { *self.0 }) }
+}
+
+pub trait GoodService: Send { fn number(&self) -> Good; }
+pub trait BadService: Send { fn number(&self) -> Bad; }
+pub trait LendingService: Send { fn number(&self) -> Lending<'_>; }
+pub fn accept_good(_: Box<dyn Fn(Box<dyn GoodService>)>) {}
+pub fn accept_good_again(_: Box<dyn Fn(Box<dyn GoodService>)>) {}
+pub fn accept_bad(_: Box<dyn Fn(Box<dyn BadService>)>) {}
+pub fn accept_lending(_: Box<dyn Fn(Box<dyn LendingService>)>) {}
+pub fn bad_factory() -> Bad { Bad }
+",
+    )
+    .unwrap();
+}
+
+#[test]
+fn callback_future_requires_send() {
+    use crate::rust_interop::ProbeAnswer;
+
+    let root = std::mem::DropGuard::new(batch_fixture_root("callback-future"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    callback_future_fixture(&root);
+    let namespace = "/deps/callback-futures";
+    let demands = [
+        "accept-good",
+        "accept-good-again",
+        "accept-bad",
+        "accept-lending",
+        "bad-factory",
+    ]
+    .map(|name| (namespace.to_owned(), name.to_owned()))
+    .into_iter()
+    .collect();
+    let dependencies = [dependency("callback-futures", "callback-futures", &[])];
+    let projection = resolve(&root, &dependencies, Some(&demands)).unwrap();
+    for name in ["accept_good", "accept_good_again"] {
+        assert!(projection.item(namespace, name).is_some(), "{name}");
+    }
+    for name in ["accept_bad", "accept_lending"] {
+        assert!(projection.item(namespace, name).is_none(), "{name}");
+        assert!(
+            projection.dependencies[0].declined.iter().any(|decline| {
+                decline.rust_path.rsplit("::").next() == Some(name)
+                    && decline.reason.contains("Send + 'static")
+            }),
+            "{name}: {:?}",
+            projection.dependencies[0].declined
+        );
+    }
+    let factory = projection.item(namespace, "bad_factory").unwrap();
+    assert!(matches!(&factory.kind, ProjectedKind::Function(function) if function.is_async));
+
+    let workspace = root.join(".trn/dependencies");
+    let cache: serde_json::Value =
+        serde_json::from_slice(&fs::read(workspace.join("oracle.json")).unwrap()).unwrap();
+    let reports = cache["call_reports"].as_object().unwrap();
+    assert_eq!(reports.len(), 1);
+    let report: crate::rust_interop::CallProbeReport =
+        serde_json::from_value(reports.values().next().unwrap().clone()).unwrap();
+    let metadata = resolved_dependency_metadata(&workspace).unwrap();
+    let package_id = metadata["resolve"]["root"].as_str().unwrap();
+    let mut answers = BTreeMap::new();
+    for evidence in &report.evidence {
+        assert!(evidence.matches_future(package_id));
+        let obligation = &evidence.future.as_ref().unwrap().obligation;
+        if obligation.owned_send {
+            assert_eq!(obligation.output.as_deref(), Some("i64"));
+            assert!(
+                answers
+                    .insert(obligation.owner.as_str(), &evidence.answer)
+                    .is_none()
+            );
+            let mut substituted = evidence.clone();
+            substituted.future.as_mut().unwrap().obligation.owned_send = false;
+            assert!(!substituted.matches_future(package_id));
+        }
+    }
+    assert_eq!(
+        answers,
+        BTreeMap::from([
+            ("::callback_futures::Bad", &ProbeAnswer::No),
+            ("::callback_futures::Good", &ProbeAnswer::Yes),
+        ])
+    );
+    let cached = resolve(&root, &dependencies, Some(&demands)).unwrap();
+    assert_eq!(cached.cache_identity, projection.cache_identity);
+    assert_eq!(cached.resolution.outcome, ResolutionOutcome::ExactCache);
+    assert!(cached.item(namespace, "accept_bad").is_none());
 }

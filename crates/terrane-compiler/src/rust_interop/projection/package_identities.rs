@@ -87,6 +87,32 @@ impl<'a> Packages<'a> {
         library_name(self.package(identity)?)
     }
 
+    pub(super) fn colliding_library_roots<'name>(
+        &self,
+        direct_names: impl IntoIterator<Item = &'name str>,
+    ) -> BTreeSet<String> {
+        let mut libraries = BTreeMap::new();
+        let mut collisions = BTreeSet::new();
+        for package in self.metadata["packages"].as_array().into_iter().flatten() {
+            if let (Some(library), Some(id)) = (library_name(package), package["id"].as_str())
+                && libraries
+                    .insert(library, id)
+                    .is_some_and(|other| other != id)
+            {
+                collisions.insert(library.to_owned());
+            }
+        }
+        for name in direct_names {
+            let alias = name.replace('-', "_");
+            if let Some(&owner) = libraries.get(alias.as_str())
+                && self.direct(name) != Some(owner)
+            {
+                collisions.insert(alias);
+            }
+        }
+        collisions
+    }
+
     pub(super) fn document(&self, document: &RustdocCrate) -> Option<&'a str> {
         let name = super::output_aliases::document_name(document)?;
         if matches!(name, "std" | "core" | "alloc") {

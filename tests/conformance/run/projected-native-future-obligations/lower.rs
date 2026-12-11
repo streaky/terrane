@@ -23,7 +23,7 @@ impl ServiceProtocol for AppService {
     > {
         Box::pin(async move {
             async move {
-                let __terrane_default = <AppService as terrane_native_future_proof_witness::Service>::service_number(
+                let __terrane_default = <AppService as renamed_witness::Service>::service_number(
                         &*self,
                     )
                     .await;
@@ -36,16 +36,29 @@ impl ServiceProtocol for AppService {
                 .unwrap_or_else(|error| panic!("{}", error.render()))
         })
     }
+    fn service_label(&self) -> String {
+        || -> Result<String, crate::TerraneForeignError> {
+            let __terrane_default = <AppService as renamed_witness::Service>::service_label(
+                &*self,
+            );
+            Ok(__terrane_default)
+        }()
+            .unwrap_or_else(|error| panic!("{}", error.render()))
+    }
 }
 impl From<AppService> for Service {
     fn from(value: AppService) -> Self {
         Self(Box::new(value))
     }
 }
-impl terrane_native_future_proof_witness::Service for AppService {}
+impl renamed_witness::Service for AppService {}
 #[allow(dead_code)]
 async fn read_callback_service(incoming: Service) -> terrane_int_support::Int {
     return __terrane_await((&incoming).service_number()).await;
+}
+fn report_service(label: &String, incoming: Service) {
+    println!("{}", terrane_scalar_support::scalar_text(&* label));
+    println!("{}", terrane_scalar_support::scalar_text(&(&incoming).service_label()));
 }
 fn main() {
     __terrane_run(async move {
@@ -55,6 +68,7 @@ fn main() {
         let service: Service;
         let service_default: terrane_int_support::Int;
         let callback: std::sync::Arc<dyn Fn(Service) -> () + Send + Sync>;
+        let runner: ServiceRunner;
         deque_result = __terrane_raised(
             terrane_int_support::coerce::<
                 i64,
@@ -65,15 +79,15 @@ fn main() {
                             async move {
                                 __terrane_raised_err(
                                     __terrane_future.await,
-                                    0 /* terrane-site: src/main.trn:12:32-12:38 */,
+                                    0 /* terrane-site: src/main.trn:16:32-16:38 */,
                                 )
                             }
                         })
                         .await,
-                    0 /* terrane-site: src/main.trn:12:32-12:38 */,
+                    0 /* terrane-site: src/main.trn:16:32-16:38 */,
                 ),
             ),
-            1 /* terrane-site: src/main.trn:12:26-12:38 */,
+            1 /* terrane-site: src/main.trn:16:26-16:38 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&deque_result));
         debug_result = __terrane_raised(
@@ -86,15 +100,15 @@ fn main() {
                             async move {
                                 __terrane_raised_err(
                                     __terrane_future.await,
-                                    2 /* terrane-site: src/main.trn:14:32-14:45 */,
+                                    2 /* terrane-site: src/main.trn:18:32-18:45 */,
                                 )
                             }
                         })
                         .await,
-                    2 /* terrane-site: src/main.trn:14:32-14:45 */,
+                    2 /* terrane-site: src/main.trn:18:32-18:45 */,
                 ),
             ),
-            3 /* terrane-site: src/main.trn:14:26-14:45 */,
+            3 /* terrane-site: src/main.trn:18:26-18:45 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&debug_result));
         shared_result = __terrane_raised(
@@ -107,28 +121,28 @@ fn main() {
                             async move {
                                 __terrane_raised_err(
                                     __terrane_future.await,
-                                    4 /* terrane-site: src/main.trn:16:34-16:48 */,
+                                    4 /* terrane-site: src/main.trn:20:34-20:48 */,
                                 )
                             }
                         })
                         .await,
-                    4 /* terrane-site: src/main.trn:16:34-16:48 */,
+                    4 /* terrane-site: src/main.trn:20:34-20:48 */,
                 ),
             ),
-            5 /* terrane-site: src/main.trn:16:28-16:48 */,
+            5 /* terrane-site: src/main.trn:20:28-20:48 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&shared_result));
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
-            = __terrane_raised(no_debug(), 6 /* terrane-site: src/main.trn:18:29-18:38 */);
+            = __terrane_raised(no_debug(), 6 /* terrane-site: src/main.trn:22:29-22:38 */);
             __terrane_raised(read_no_debug(__terrane_conversion_input_0),
-            7 /* terrane-site: src/main.trn:18:13-18:39 */) })
+            7 /* terrane-site: src/main.trn:22:13-22:39 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
             = AppService::terrane_construct();
             __terrane_raised(read_boxed_service(__terrane_conversion_input_0),
-            8 /* terrane-site: src/main.trn:19:13-19:56 */) })
+            8 /* terrane-site: src/main.trn:23:13-23:56 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
@@ -136,13 +150,12 @@ fn main() {
             ::TerraneForeignError > { { let value = match
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
             crate ::TerraneForeignError > {
-            Ok(terrane_native_future_proof_witness::read_generic_service(__terrane_conversion_input_0))
-            })) { Ok(result) => result ?, Err(payload) => return Err(crate
+            Ok(renamed_witness::read_generic_service(__terrane_conversion_input_0)) })) {
+            Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-native-future-proof-witness",
-            "terrane_native_future_proof_witness::read_generic_service")) }; Ok:: < _,
-            crate ::TerraneForeignError >
-            (terrane_int_support::Int::from(i128::from(value))) } } (),
-            9 /* terrane-site: src/main.trn:20:13-20:58 */) })
+            "renamed_witness::read_generic_service")) }; Ok:: < _, crate
+            ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) }
+            } (), 9 /* terrane-site: src/main.trn:24:13-24:58 */) })
         );
         service = <Service>::from(AppService::terrane_construct());
         service_default = __terrane_await((&service).service_number()).await;
@@ -182,8 +195,118 @@ fn main() {
             let __terrane_conversion_input_0 = callback.clone();
             __terrane_raised(
                 use_service(__terrane_conversion_input_0),
-                10 /* terrane-site: src/main.trn:43:5-43:26 */,
+                10 /* terrane-site: src/main.trn:47:5-47:26 */,
             )
         };
+        {
+            let __terrane_conversion_input_0 = std::sync::Arc::new(report_service);
+            __terrane_raised(
+                use_borrowed_service(__terrane_conversion_input_0),
+                11 /* terrane-site: src/main.trn:48:5-48:41 */,
+            )
+        };
+        runner = __terrane_raised(
+            service_runner(),
+            12 /* terrane-site: src/main.trn:49:14-49:29 */,
+        );
+        __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let _ = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > {
+                            Ok({
+                                let _ = (&runner)
+                                    .run({
+                                        move |borrowed_argument_0: &str, borrowed_argument_1| {
+                                            match || -> Result<_, crate::TerraneForeignError> {
+                                                let callback_value = report_service(
+                                                    &borrowed_argument_0.to_owned(),
+                                                    {
+                                                        struct Adapter(
+                                                            std::sync::Arc<
+                                                                std::sync::Mutex<
+                                                                    std::boxed::Box<dyn renamed_witness::Service>,
+                                                                >,
+                                                            >,
+                                                        );
+                                                        impl ServiceProtocol for Adapter {
+                                                            fn clone_box(&self) -> Box<dyn ServiceProtocol> {
+                                                                Box::new(Self(self.0.clone()))
+                                                            }
+                                                            fn separate_box(&self) -> Box<dyn ServiceProtocol> {
+                                                                self.clone_box()
+                                                            }
+                                                            fn service_number(
+                                                                &self,
+                                                            ) -> std::pin::Pin<
+                                                                Box<
+                                                                    dyn Future<Output = terrane_int_support::Int> + Send + '_,
+                                                                >,
+                                                            > {
+                                                                let future = {
+                                                                    let receiver = self
+                                                                        .0
+                                                                        .lock()
+                                                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                                                    std::future::IntoFuture::into_future(
+                                                                        renamed_witness::Service::service_number(&**receiver),
+                                                                    )
+                                                                };
+                                                                Box::pin(async move {
+                                                                    let value = future.await;
+                                                                    terrane_int_support::Int::from(i128::from(value))
+                                                                })
+                                                            }
+                                                            fn service_label(&self) -> String {
+                                                                let receiver = self
+                                                                    .0
+                                                                    .lock()
+                                                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                                                let value = renamed_witness::Service::service_label(
+                                                                    &**receiver,
+                                                                );
+                                                                value
+                                                            }
+                                                        }
+                                                        Service(
+                                                            Box::new(
+                                                                Adapter(
+                                                                    std::sync::Arc::new(
+                                                                        std::sync::Mutex::new(borrowed_argument_1),
+                                                                    ),
+                                                                ),
+                                                            ),
+                                                        )
+                                                    },
+                                                );
+                                                Ok(callback_value)
+                                            }() {
+                                                Ok(value) => value,
+                                                Err(error) => std::panic::panic_any(error.0),
+                                            }
+                                        }
+                                    });
+                            })
+                        }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-native-future-proof-witness",
+                                    "renamed_witness::ServiceRunner::run",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(())
+                }
+            }(),
+            13 /* terrane-site: src/main.trn:50:5-50:31 */,
+        );
     });
 }

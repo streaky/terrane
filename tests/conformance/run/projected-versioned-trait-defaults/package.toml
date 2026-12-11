@@ -3,7 +3,7 @@ package = "projected-versioned-trait-defaults"
 [namespaces]
 app = "src"
 
-[rust-dependencies.provider-v1]
+[rust-dependencies.terrane-versioned-trait]
 package = "terrane-versioned-trait"
 version = "=1.0.0"
 

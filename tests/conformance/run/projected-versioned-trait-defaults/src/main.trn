@@ -1,6 +1,8 @@
 namespace app
 
-from /deps/witness import Legacy, Current
+from /deps/terrane-versioned-trait import read_snapshot as read-legacy
+from /deps/provider-v2 import read_snapshot as read-current
+from /deps/witness import Legacy, Current, legacy_snapshot as legacy-snapshot, current_snapshot as current-snapshot
 
 function main;
     old = Legacy::new;
@@ -9,3 +11,9 @@ function main;
     active bool = latest.value;
     print; count
     print; active
+    legacy = legacy-snapshot;
+    current = current-snapshot;
+    legacy-count int = read-legacy; legacy
+    current-active bool = read-current; current
+    print; legacy-count
+    print; current-active

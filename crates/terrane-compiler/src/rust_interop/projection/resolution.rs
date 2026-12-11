@@ -484,11 +484,11 @@ fn resolve_dependencies(
         super::reexports::versioned_render_aliases(&rustdocs, &reexport_rustdocs, &packages);
     future_probes.collect();
     for index in 0..rebuild.len() {
-        if std::mem::take(&mut rebuild[index]) || !exact_public_paths[index].is_empty() {
+        if std::mem::take(&mut rebuild[index]) || !exact_public_paths.direct[index].is_empty() {
             projected[index] = project_direct_doc(
                 &rustdocs[index],
                 &canonical_public_paths[index],
-                &exact_public_paths[index],
+                &exact_public_paths.direct[index],
                 &future_probes,
             );
             direct_questions[index] = future_probes.take_questions();
@@ -513,6 +513,7 @@ fn resolve_dependencies(
         &canonical_public_paths,
         &declared_public_paths,
         &reexport_rustdocs,
+        &exact_public_paths,
         &future_probes,
         &packages,
     );
@@ -523,7 +524,7 @@ fn resolve_dependencies(
                 projected[index] = project_direct_doc(
                     &rustdocs[index],
                     &canonical_public_paths[index],
-                    &exact_public_paths[index],
+                    &exact_public_paths.direct[index],
                     &future_probes,
                 );
             }
@@ -535,6 +536,7 @@ fn resolve_dependencies(
             &canonical_public_paths,
             &declared_public_paths,
             &reexport_rustdocs,
+            &exact_public_paths,
             &future_probes,
             &packages,
         );
@@ -554,6 +556,7 @@ fn resolve_dependencies(
         &mut bound_dependencies,
         workspace,
         &metadata,
+        &exact_public_paths.roots,
         true,
     )?;
     // An impl signature can reference an external alias whose error shape was
@@ -562,7 +565,7 @@ fn resolve_dependencies(
     project_external_provided_trait_methods(
         &mut projected,
         &rustdocs,
-        &canonical_public_paths,
+        (&canonical_public_paths, &exact_public_paths.direct),
         false,
         Some(&future_probes),
         &packages,
@@ -581,6 +584,7 @@ fn resolve_dependencies(
         &mut bound_dependencies,
         workspace,
         &metadata,
+        &exact_public_paths.roots,
         false,
     )?;
     owners.finish();
@@ -767,6 +771,7 @@ fn project_native_members(
     canonical_public_paths: &[BTreeMap<String, String>],
     declared_public_paths: &BTreeMap<String, String>,
     reexport_rustdocs: &[super::ReexportRustdoc],
+    exact_public_paths: &super::reexports::ExactRenderPaths,
     future_probes: &FutureProbes<'_>,
     packages: &super::package_identities::Packages<'_>,
 ) -> BTreeMap<String, String> {
@@ -774,8 +779,8 @@ fn project_native_members(
         dependency.declined.extend_from_slice(declines);
         normalize_projected_items(&mut dependency.items, &mut dependency.declined);
     }
-    for reexport in reexport_rustdocs {
-        for provider in &reexport.providers {
+    for (reexport, exact_fragments) in reexport_rustdocs.iter().zip(&exact_public_paths.fragments) {
+        for (provider, exact_fragment) in reexport.providers.iter().zip(exact_fragments) {
             let index = provider.dependency_index;
             for (facade_path, canonical_path) in &provider.rust_path_aliases {
                 rewrite_projected_owner_root(
@@ -794,7 +799,7 @@ fn project_native_members(
                 &reexport.document,
                 &provider.public_paths,
                 &fragment_public_paths,
-                &BTreeMap::new(),
+                exact_fragment,
                 false,
                 Some(future_probes),
             );
@@ -815,6 +820,7 @@ fn project_native_members(
         projected,
         rustdocs,
         canonical_public_paths,
+        &exact_public_paths.direct,
         reexport_rustdocs,
         future_probes,
         packages,
@@ -822,7 +828,7 @@ fn project_native_members(
     project_external_provided_trait_methods(
         projected,
         rustdocs,
-        canonical_public_paths,
+        (canonical_public_paths, &exact_public_paths.direct),
         true,
         Some(future_probes),
         packages,
@@ -832,11 +838,16 @@ fn project_native_members(
         rustdocs,
         reexport_rustdocs,
         declared_public_paths,
+        exact_public_paths,
         Some(future_probes),
     );
     native_owner_aliases
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "normalization combines projection and resolved Cargo graph context"
+)]
 fn normalize_projected_round(
     projected: &mut [ProjectedDependency],
     dependencies: &[RustDependency],
@@ -844,6 +855,7 @@ fn normalize_projected_round(
     bound_dependencies: &mut Vec<super::ProjectedBoundDependency>,
     workspace: &Path,
     metadata: &serde_json::Value,
+    exact_roots: &BTreeSet<String>,
     initial_round: bool,
 ) -> Result<(), ProjectionError> {
     let packages = super::package_identities::Packages::new(metadata, BTreeMap::new());
@@ -859,15 +871,19 @@ fn normalize_projected_round(
                 ),
             })?;
         let alias = dependency.name.replace('-', "_");
-        rewrite_projected_owner_root(projected, root, &alias);
-        owner_roots.insert(alias, root.to_owned());
+        if !exact_roots.contains(root) {
+            rewrite_projected_owner_root(projected, root, &alias);
+            owner_roots.insert(alias, root.to_owned());
+        }
     }
     // Preserve already-known private root identity before reconciling methods
     // attached in later rounds. A private name is not itself export evidence.
     for dependency in bound_dependencies.iter() {
         let root = super::dependency_owners::bound_library_root(metadata, dependency)?;
-        rewrite_projected_owner_root(projected, root, &dependency.name);
-        owner_roots.insert(dependency.name.clone(), root.to_owned());
+        if !exact_roots.contains(root) {
+            rewrite_projected_owner_root(projected, root, &dependency.name);
+            owner_roots.insert(dependency.name.clone(), root.to_owned());
+        }
     }
     // Reconcile complete public error identities before reachability can reject
     // an opaque error owner or bind it as an unnecessary private dependency.
@@ -878,12 +894,15 @@ fn normalize_projected_round(
     }
     for dependency in bound_dependencies.iter() {
         let root = super::dependency_owners::bound_library_root(metadata, dependency)?;
-        rewrite_projected_owner_root(projected, root, &dependency.name);
+        if !exact_roots.contains(root) {
+            rewrite_projected_owner_root(projected, root, &dependency.name);
+        }
     }
     enforce_transitive_reachability(
         projected,
         dependencies,
         bound_dependencies,
+        exact_roots,
         workspace,
         false,
     )?;
@@ -893,6 +912,7 @@ fn normalize_projected_round(
             projected,
             dependencies,
             bound_dependencies,
+            exact_roots,
             workspace,
             true,
         )?;

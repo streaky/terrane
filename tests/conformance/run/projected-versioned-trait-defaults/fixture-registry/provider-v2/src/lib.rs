@@ -3,3 +3,9 @@ pub trait Versioned {
         true
     }
 }
+
+pub struct Snapshot(pub bool);
+
+pub fn read_snapshot(snapshot: Snapshot) -> bool {
+    snapshot.0
+}
