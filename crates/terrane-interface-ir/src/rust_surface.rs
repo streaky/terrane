@@ -73,7 +73,7 @@ pub fn project_rustdoc_with_dependencies(
 
     let names = names_in_document(&documents, 0, &canonical);
     let imports = ExternalImports::default();
-    project_exports(
+    let projected_interfaces = project_exports(
         &documents,
         &items,
         &canonical,
@@ -89,7 +89,12 @@ pub fn project_rustdoc_with_dependencies(
     if projection.gaps.len() != gaps_before_depth {
         remove_unavailable_dependencies(&mut projection, &documents);
     }
-    rust_traits::finish_impl_edges(&documents, &canonical, &mut projection);
+    rust_traits::finish_impl_edges(
+        &documents,
+        &canonical,
+        &projected_interfaces,
+        &mut projection,
+    );
     localize_type_paths(&mut projection, &imports);
     projection
         .gaps
@@ -163,8 +168,9 @@ fn project_exports(
     names: &BTreeMap<Id, String>,
     imports: &ExternalImports,
     projection: &mut Projection,
-) {
+) -> BTreeSet<ItemKey> {
     let mut foreign_names = BTreeMap::new();
+    let mut projected_interfaces = BTreeSet::new();
     for (path, export) in items {
         let doc = documents.document(export.slot);
         let doc_names = if export.slot == 0 {
@@ -183,6 +189,9 @@ fn project_exports(
             canonical,
             &mut projection.gaps,
         ) {
+            if matches!(kind, Kind::Interface(_)) {
+                projected_interfaces.insert(export.key());
+            }
             let (namespace, name) = path[1..].rsplit_once('/').expect("qualified export path");
             let docs = export
                 .docs
@@ -197,6 +206,7 @@ fn project_exports(
                 .insert(name.to_owned(), Declaration { docs, kind });
         }
     }
+    projected_interfaces
 }
 
 fn project_export(

@@ -206,7 +206,13 @@ fn recover(
         reason: "not initially projectable".to_owned(),
     });
     let aliases = vec![BTreeMap::new(); rustdocs.len()];
-    project_external_provided_trait_methods(&mut projected, &rustdocs, &aliases, include_defaults);
+    project_external_provided_trait_methods(
+        &mut projected,
+        &rustdocs,
+        &aliases,
+        include_defaults,
+        None,
+    );
     projected.remove(0)
 }
 

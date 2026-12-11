@@ -11,6 +11,7 @@ fn main() {
         let copied: i64;
         let scoped_result: u32;
         let sized_result: u32;
+        let sized_key: u32;
         let relaxed_result: u32;
         let flag_result: bool;
         let flag_owner: ReadyFlag;
@@ -229,11 +230,32 @@ fn main() {
             18 /* terrane-site: src/main.trn:30:25-30:47 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&sized_result));
+        sized_key = __terrane_raised(
+            terrane_int_support::coerce::<
+                u32,
+            >(
+                &__terrane_traced(
+                    __terrane_await({
+                            let __terrane_future = sized_gate_key();
+                            async move {
+                                __terrane_raised_err(
+                                    __terrane_future.await,
+                                    19 /* terrane-site: src/main.trn:32:28-32:43 */,
+                                )
+                            }
+                        })
+                        .await,
+                    19 /* terrane-site: src/main.trn:32:28-32:43 */,
+                ),
+            ),
+            20 /* terrane-site: src/main.trn:32:22-32:43 */,
+        );
+        println!("{}", terrane_scalar_support::scalar_text(&sized_key));
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
-            = __terrane_raised(sized_gate_text(), 19 /* terrane-site: src/main.trn:32:29-32:45 */);
+            = __terrane_raised(sized_gate_text(), 21 /* terrane-site: src/main.trn:34:29-34:45 */);
             __terrane_raised(read_sized_gate(__terrane_conversion_input_0),
-            20 /* terrane-site: src/main.trn:32:11-32:46 */) })
+            22 /* terrane-site: src/main.trn:34:11-34:46 */) })
         );
         relaxed_result = __terrane_raised(
             terrane_int_support::coerce::<
@@ -245,15 +267,15 @@ fn main() {
                             async move {
                                 __terrane_raised_err(
                                     __terrane_future.await,
-                                    21 /* terrane-site: src/main.trn:33:33-33:50 */,
+                                    23 /* terrane-site: src/main.trn:35:33-35:50 */,
                                 )
                             }
                         })
                         .await,
-                    21 /* terrane-site: src/main.trn:33:33-33:50 */,
+                    23 /* terrane-site: src/main.trn:35:33-35:50 */,
                 ),
             ),
-            22 /* terrane-site: src/main.trn:33:27-33:50 */,
+            24 /* terrane-site: src/main.trn:35:27-35:50 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&relaxed_result));
         flag_result = __terrane_traced(
@@ -262,12 +284,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            23 /* terrane-site: src/main.trn:37:28-37:39 */,
+                            25 /* terrane-site: src/main.trn:39:28-39:39 */,
                         )
                     }
                 })
                 .await,
-            23 /* terrane-site: src/main.trn:37:28-37:39 */,
+            25 /* terrane-site: src/main.trn:39:28-39:39 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&flag_result));
         flag_owner = __terrane_traced(
@@ -276,17 +298,17 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            24 /* terrane-site: src/main.trn:39:32-39:47 */,
+                            26 /* terrane-site: src/main.trn:41:32-41:47 */,
                         )
                     }
                 })
                 .await,
-            24 /* terrane-site: src/main.trn:39:32-39:47 */,
+            26 /* terrane-site: src/main.trn:41:32-41:47 */,
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
             = flag_owner; __terrane_raised(read_flag(__terrane_conversion_input_0),
-            25 /* terrane-site: src/main.trn:40:11-40:32 */) })
+            27 /* terrane-site: src/main.trn:42:11-42:32 */) })
         );
         value_owner = __terrane_traced(
             __terrane_await({
@@ -294,23 +316,23 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            26 /* terrane-site: src/main.trn:41:46-41:62 */,
+                            28 /* terrane-site: src/main.trn:43:46-43:62 */,
                         )
                     }
                 })
                 .await,
-            26 /* terrane-site: src/main.trn:41:46-41:62 */,
+            28 /* terrane-site: src/main.trn:43:46-43:62 */,
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
             = value_owner;
             __terrane_raised(read_ready_value(__terrane_conversion_input_0),
-            27 /* terrane-site: src/main.trn:42:11-42:40 */) })
+            29 /* terrane-site: src/main.trn:44:11-44:40 */) })
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(conversion_count(),
-            28 /* terrane-site: src/main.trn:43:11-43:28 */))
+            30 /* terrane-site: src/main.trn:45:11-45:28 */))
         );
     });
 }

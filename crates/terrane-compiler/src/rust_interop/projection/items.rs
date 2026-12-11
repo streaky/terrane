@@ -24,8 +24,8 @@ use super::{
     canonicalize_rust_path, data, dependency_namespace, enum_payload, extern_rust_path,
     implements_trait, macros, merge_projected_trait_operations, normalize_projected_items,
     owner_trait_namespace, partial_projection, partial_projection_references,
-    project_boundary_capabilities, project_chain_owner, project_enum_payload, project_function,
-    project_interface, project_macro, project_methods, project_multi_enum_payload,
+    project_boundary_capabilities, project_chain_owner, project_enum_payload,
+    project_function_with_generics, project_macro, project_methods, project_multi_enum_payload,
     project_struct_fields, project_type, promote_async_endpoint_methods, render_generic_bound,
     render_rust_type, resolved_nominal_id, resolved_path_name, resolved_path_type_arguments,
     rewrite_projected_function_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
@@ -319,12 +319,17 @@ pub(super) fn project_rustdoc(
     public_paths: &BTreeMap<Id, String>,
     canonical_public_paths: &BTreeMap<String, String>,
     include_canonical_items: bool,
+    future_probes: Option<&super::future_probes::FutureProbes<'_>>,
 ) -> ProjectedDependency {
     let index = &document.index;
     let original_paths = &document.paths;
     let canonical_paths =
         super::rustdoc_support::facade_projection_paths(original_paths, canonical_public_paths);
     let paths = &canonical_paths;
+    let future_proofs = future_probes.and_then(|proofs| {
+        proofs.document(document, include_canonical_items.then_some(dependency))
+    });
+    let future_proofs = future_proofs.as_ref();
     let mut items = Vec::new();
     let mut declined = Vec::new();
     let mut candidates = BTreeMap::<Id, Vec<String>>::new();
@@ -425,13 +430,15 @@ pub(super) fn project_rustdoc(
             continue;
         }
         let projected = match &item.inner {
-            ItemEnum::Function(function) => project_function(
+            ItemEnum::Function(function) => project_function_with_generics(
                 function,
                 index,
                 paths,
                 public_paths,
                 Some(&name),
+                (&BTreeMap::new(), None),
                 true,
+                future_proofs,
             )
             .and_then(|mut projected_function| {
                 // Open native producers without a declared input lender stay
@@ -470,6 +477,7 @@ pub(super) fn project_rustdoc(
                     &mut source_constants,
                     &mut scoped_owner_keys,
                     &mut projected_associated_items,
+                    future_proofs,
                 );
                 let has_external_terminal_conversion =
                     function.sig.output.as_ref().is_some_and(|output| {
@@ -600,6 +608,7 @@ pub(super) fn project_rustdoc(
                         &mut source_constants,
                         &mut scoped_owner_keys,
                         &mut projected_associated_items,
+                        future_proofs,
                     );
                 }
                 if ordinary_chain_owner && !invocation_scoped_chain || expression_graph {
@@ -797,6 +806,7 @@ pub(super) fn project_rustdoc(
                             &mut source_constants,
                             &mut scoped_owner_keys,
                             &mut projected_associated_items,
+                            future_proofs,
                         );
                     let projected_methods = projected_methods.into_iter().filter(|method| {
                         let reason = if borrowed_view && method.receiver == Some(Receiver::MutableBorrow) {
@@ -974,6 +984,7 @@ pub(super) fn project_rustdoc(
                             &mut source_constants,
                             &mut scoped_owner_keys,
                             &mut projected_associated_items,
+                            future_proofs,
                         );
                     let (mut methods, mut static_methods): (Vec<_>, Vec<_>) = projected_methods
                         .into_iter()
@@ -1229,8 +1240,14 @@ pub(super) fn project_rustdoc(
                             .to_owned(),
                     )
                 } else {
-                    project_interface(declaration, index, paths, &rust_path)
-                        .map(ProjectedKind::Interface)
+                    super::interfaces::project_interface_with_future_proofs(
+                        declaration,
+                        index,
+                        paths,
+                        &rust_path,
+                        future_proofs,
+                    )
+                    .map(ProjectedKind::Interface)
                 }
             }
             _ => ExpressionMacro::declaration(item).map_or_else(

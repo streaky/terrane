@@ -356,6 +356,7 @@ pub(super) fn project_closed_alias_members(
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     reexports: &[ReexportRustdoc],
     public_types: &BTreeMap<String, String>,
+    future_probes: Option<&super::future_probes::FutureProbes<'_>>,
 ) {
     let documents = rustdocs
         .iter()
@@ -556,6 +557,8 @@ pub(super) fn project_closed_alias_members(
                         .is_ok_and(|owner| owner == rust_path)
                 })
                 .collect::<Vec<_>>();
+            let future_proofs =
+                future_probes.and_then(|proofs| proofs.document(owner_document, None));
             let (mut inherent, traits, projected_constants, declines) = project_methods(
                 dependency,
                 &impls,
@@ -568,6 +571,7 @@ pub(super) fn project_closed_alias_members(
                 &mut constants,
                 &mut scoped_owner_keys,
                 &mut scoped_owner_items,
+                future_proofs.as_ref(),
             );
             let ProjectedKind::ForeignType {
                 methods,
@@ -1141,6 +1145,7 @@ mod tests {
             &[(&dependency, document, public_paths)],
             &[],
             &BTreeMap::new(),
+            None,
         );
         assert_eq!(projection.dependencies[0].items, Vec::new());
         assert_eq!(
@@ -1265,6 +1270,7 @@ mod tests {
             &[(&dependency, document, public_paths)],
             &[],
             &BTreeMap::new(),
+            None,
         );
         let ProjectedKind::ForeignType {
             methods,
@@ -1315,6 +1321,7 @@ mod tests {
             &[(&dependency, facade, BTreeMap::new())],
             &[reexport],
             &BTreeMap::new(),
+            None,
         );
         let metadata =
             &projection.dependencies[0].native_alias_identities["facade::extract::Alias"];
@@ -1356,6 +1363,7 @@ mod tests {
             &public_paths,
             &BTreeMap::new(),
             false,
+            None,
         );
         let item = projected
             .items

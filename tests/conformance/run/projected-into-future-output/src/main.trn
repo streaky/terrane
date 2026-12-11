@@ -2,7 +2,7 @@ namespace app
 
 from /deps/terrane-into-future-witness import construction_count, conversion_count, ready_result, ready_value
 from /deps/terrane-into-future-witness import specialized_byte, specialized_flag, read_specialized, copy_gate_number, copy_gate_text, read_copy_gate
-from /deps/terrane-into-future-witness import scoped_value, sized_gate_byte, sized_gate_text, read_sized_gate, relaxed_gate_str
+from /deps/terrane-into-future-witness import scoped_value, sized_gate_byte, sized_gate_key, sized_gate_text, read_sized_gate, relaxed_gate_str
 from /deps/terrane-into-future-witness import ReadyFlag, ReadyValue, ready_flag, take_flag_once, read_flag, take_value_once, read_ready_value
 from /core/errors import dependency-error
 
@@ -29,6 +29,8 @@ async function main;
   print; scoped-result
   sized-result uint32 = await sized_gate_byte;
   print; sized-result
+  sized-key uint32 = await sized_gate_key;
+  print; sized-key
   print; (read_sized_gate; (sized_gate_text;))
   relaxed-result uint32 = await relaxed_gate_str;
   print; relaxed-result

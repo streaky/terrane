@@ -1,0 +1,51 @@
+use std::fmt::Debug;
+use std::future::{IntoFuture, Ready, ready};
+
+pub struct DebugGate<T>(T);
+
+impl<T: Debug> IntoFuture for DebugGate<T> {
+    type Output = T;
+    type IntoFuture = Ready<T>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        ready(self.0)
+    }
+}
+
+pub fn debug_number() -> DebugGate<i64> {
+    DebugGate(-17)
+}
+
+pub struct NoDebug(pub u32);
+
+pub fn no_debug() -> DebugGate<NoDebug> {
+    DebugGate(NoDebug(43))
+}
+
+pub fn read_no_debug(value: DebugGate<NoDebug>) -> u32 {
+    let DebugGate(NoDebug(number)) = value;
+    number
+}
+
+pub struct SharedGate<T>(u32, T);
+
+impl<T: Send + Sync + 'static> IntoFuture for SharedGate<T> {
+    type Output = u32;
+    type IntoFuture = Ready<u32>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        ready(self.0)
+    }
+}
+
+pub fn shared_values() -> SharedGate<Vec<String>> {
+    SharedGate(29, vec![String::from("shared")])
+}
+
+mod hidden {
+    pub struct Key;
+}
+
+pub fn hidden_key() -> SharedGate<hidden::Key> {
+    SharedGate(53, hidden::Key)
+}

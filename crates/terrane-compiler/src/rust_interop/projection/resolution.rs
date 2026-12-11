@@ -355,6 +355,14 @@ fn resolve_dependencies(
         }
     }
     let mut canonical_public_paths = vec![declared_public_paths.clone(); dependencies.len()];
+    let future_probes = super::future_probes::FutureProbes::new(
+        super::package_identities::Packages::new(
+            &metadata,
+            super::package_identities::read_artifacts(workspace)?,
+        ),
+        crate::rust_interop::ProjectionOracle::new(workspace, &identity, sandbox),
+        &rustdocs,
+    );
     let mut projected = rustdocs
         .iter()
         .enumerate()
@@ -369,6 +377,7 @@ fn resolve_dependencies(
                 public_paths,
                 &canonical_public_paths[dependency_index],
                 true,
+                Some(&future_probes),
             );
             progress.finish();
             projected
@@ -406,6 +415,7 @@ fn resolve_dependencies(
                 public_paths,
                 &canonical_public_paths[index],
                 true,
+                Some(&future_probes),
             );
         }
         let packages = super::package_identities::Packages::new(
@@ -441,6 +451,7 @@ fn resolve_dependencies(
                     public_paths,
                     &canonical_public_paths[index],
                     true,
+                    Some(&future_probes),
                 );
             }
         }
@@ -478,6 +489,7 @@ fn resolve_dependencies(
                 &provider.public_paths,
                 &fragment_public_paths,
                 false,
+                Some(&future_probes),
             );
             for (facade_path, canonical_path) in &provider.rust_path_aliases {
                 rewrite_projected_owner_root(
@@ -499,18 +511,21 @@ fn resolve_dependencies(
         &rustdocs,
         &canonical_public_paths,
         &reexport_rustdocs,
+        &future_probes,
     );
     project_external_provided_trait_methods(
         &mut projected,
         &rustdocs,
         &canonical_public_paths,
         true,
+        Some(&future_probes),
     );
     aliases::project_closed_alias_members(
         &mut projected,
         &rustdocs,
         &reexport_rustdocs,
         &declared_public_paths,
+        Some(&future_probes),
     );
     for dependency in &mut projected {
         borrowed_graph::add_owners(&mut dependency.items);
@@ -537,6 +552,7 @@ fn resolve_dependencies(
         &rustdocs,
         &canonical_public_paths,
         false,
+        Some(&future_probes),
     );
     super::deref::project_deref_receivers(
         &mut projected,

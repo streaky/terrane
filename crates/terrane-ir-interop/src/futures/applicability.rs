@@ -33,7 +33,7 @@ impl Evidence {
 pub(super) enum Applicability<'a> {
     Proven(Bindings<'a>),
     Inapplicable,
-    Unknown,
+    Unknown(Option<Bindings<'a>>),
 }
 
 fn all<T>(items: impl IntoIterator<Item = T>, mut prove: impl FnMut(T) -> Evidence) -> Evidence {
@@ -272,7 +272,7 @@ pub(super) fn applicable<'a>(
     match head.and(|| proof.obligations(generics)) {
         Yes => Applicability::Proven(bindings),
         No => Applicability::Inapplicable,
-        Unknown => Applicability::Unknown,
+        Unknown => Applicability::Unknown((head == Yes).then_some(bindings)),
     }
 }
 
@@ -281,6 +281,35 @@ struct Proof<'a, 'b> {
     scopes: [Option<&'a Generics>; 2],
     index: &'a Index,
     paths: &'b Paths,
+}
+
+struct SizedScope<'a, 's> {
+    generics: &'a Generics,
+    args: &'a [GenericArg],
+    outer: Option<&'s SizedScope<'a, 's>>,
+}
+
+impl<'a> SizedScope<'a, '_> {
+    fn argument(&self, name: &str) -> Option<&'a Type> {
+        // Lifetimes may be elided. Consts and inferred arguments still occupy slots.
+        self.generics
+            .params
+            .iter()
+            .filter(|parameter| !matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }))
+            .zip(
+                self.args
+                    .iter()
+                    .filter(|arg| !matches!(arg, GenericArg::Lifetime(_))),
+            )
+            .find_map(|(parameter, arg)| match (&parameter.kind, arg) {
+                (GenericParamDefKind::Type { .. }, GenericArg::Type(ty))
+                    if parameter.name == name =>
+                {
+                    Some(ty)
+                }
+                _ => None,
+            })
+    }
 }
 
 impl<'a> Proof<'a, '_> {
@@ -339,6 +368,10 @@ impl<'a> Proof<'a, '_> {
     }
 
     fn sized(&self, ty: &'a Type, depth: usize) -> Evidence {
+        self.sized_in(ty, depth, None)
+    }
+
+    fn sized_in(&self, ty: &'a Type, depth: usize, scope: Option<&SizedScope<'a, '_>>) -> Evidence {
         if depth == 32 {
             return Unknown;
         }
@@ -350,8 +383,16 @@ impl<'a> Proof<'a, '_> {
             | Type::RawPointer { .. }
             | Type::Array { .. }
             | Type::FunctionPointer(_) => Yes,
-            Type::Tuple(items) => all(items, |item| self.sized(item, depth + 1)),
+            Type::Tuple(items) => all(items, |item| self.sized_in(item, depth + 1, scope)),
             Type::Generic(name) => {
+                if let Some(scope) = scope {
+                    // An argument belongs to the scope of the application, not the
+                    // declaration whose tail we are visiting.
+                    // Replacing a binder doesn't add a level to the type.
+                    return scope.argument(name).map_or(Unknown, |argument| {
+                        self.sized_in(argument, depth, scope.outer)
+                    });
+                }
                 self.caller_parameter(name)
                     .map_or(Unknown, |(parameter, scope)| {
                         if self.relaxes_sized(parameter_bounds(name, parameter.bounds, scope)) {
@@ -361,12 +402,17 @@ impl<'a> Proof<'a, '_> {
                         }
                     })
             }
-            Type::ResolvedPath(path) => self.sized_owner(path, depth),
+            Type::ResolvedPath(path) => self.sized_owner(path, depth, scope),
             _ => Unknown,
         }
     }
 
-    fn sized_owner(&self, path: &'a Path, depth: usize) -> Evidence {
+    fn sized_owner(
+        &self,
+        path: &'a Path,
+        depth: usize,
+        outer: Option<&SizedScope<'a, '_>>,
+    ) -> Evidence {
         if self.paths.get(&path.id).is_some_and(|summary| {
             summary.kind == ItemKind::Struct
                 && (segments_are(summary, &["alloc", "string", "String"])
@@ -375,10 +421,10 @@ impl<'a> Proof<'a, '_> {
         }) {
             return Yes;
         }
-        let (tail, generics) = match self.index.get(&path.id).map(|item| &item.inner) {
+        let (field, generics) = match self.index.get(&path.id).map(|item| &item.inner) {
             Some(ItemEnum::Enum(_) | ItemEnum::Union(_)) => return Yes,
-            Some(ItemEnum::Struct(owner)) => (
-                match &owner.kind {
+            Some(ItemEnum::Struct(owner)) => {
+                let tail = match &owner.kind {
                     StructKind::Unit => return Yes,
                     StructKind::Plain {
                         fields,
@@ -389,46 +435,33 @@ impl<'a> Proof<'a, '_> {
                         field => field.copied().flatten(),
                     },
                     StructKind::Plain { .. } => return Unknown,
-                },
-                &owner.generics,
-            ),
+                };
+                let Some(tail) = tail else { return Yes };
+                let Some(ItemEnum::StructField(field)) =
+                    self.index.get(&tail).map(|item| &item.inner)
+                else {
+                    return Unknown;
+                };
+                (field, &owner.generics)
+            }
             Some(ItemEnum::TypeAlias(alias)) if alias.generics.params.is_empty() => {
-                return self.sized(&alias.type_, depth + 1);
+                (&alias.type_, &alias.generics)
             }
             _ => return Unknown,
         };
-        let Some(tail) = tail else { return Yes };
-        let Some(ItemEnum::StructField(field)) = self.index.get(&tail).map(|item| &item.inner)
-        else {
-            return Unknown;
+        let args = match angle_args(path) {
+            Some((args, [])) => args,
+            _ => &[],
         };
-        if let Type::Generic(name) = field {
-            let Some((args, [])) = angle_args(path) else {
-                return Unknown;
-            };
-            let args = args.iter().filter_map(|arg| match arg {
-                GenericArg::Type(ty) => Some(ty),
-                _ => None,
-            });
-            return type_parameters(generics)
-                .zip(args)
-                .find_map(|(parameter, ty)| (parameter.name == name).then_some(ty))
-                .map_or(Unknown, |ty| self.sized(ty, depth + 1));
-        }
-        // A nominal field's generic parameters do not belong to the caller.
-        if type_parameters(generics)
-            .any(|parameter| crate::binders::type_mentions_generic(field, parameter.name))
-        {
-            return match field {
-                Type::BorrowedRef { .. }
-                | Type::RawPointer { .. }
-                | Type::Array { .. }
-                | Type::FunctionPointer(_) => Yes,
-                Type::Slice(_) | Type::DynTrait(_) => No,
-                _ => Unknown,
-            };
-        }
-        self.sized(field, depth + 1)
+        self.sized_in(
+            field,
+            depth + 1,
+            Some(&SizedScope {
+                generics,
+                args,
+                outer,
+            }),
+        )
     }
 
     fn binder_bounds(&mut self, name: &str, bounds: &'a [GenericBound]) -> Evidence {
@@ -711,6 +744,7 @@ impl<'a> Proof<'a, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::item;
     use rustdoc_types::{GenericParamDef, ItemSummary};
 
     fn owner_arg(arg: GenericArg) -> Path {
@@ -792,7 +826,7 @@ mod tests {
         let paths = trait_paths(&["native", "Display"]);
         assert!(matches!(
             applicable(&implementation, &actual, [None; 2], &index, &paths),
-            Applicability::Unknown
+            Applicability::Unknown(_)
         ));
     }
 
@@ -817,7 +851,7 @@ mod tests {
         ));
         assert!(matches!(
             applicable(&implementation, &generic_arg, [None; 2], &index, &paths),
-            Applicability::Unknown
+            Applicability::Unknown(_)
         ));
 
         implementation.generics.params[0].kind = GenericParamDefKind::Lifetime { outlives: vec![] };
@@ -875,6 +909,153 @@ mod tests {
         assert!(matches!(
             applicable(&implementation, &actual, [None; 2], &index, &paths),
             Applicability::Proven(_)
+        ));
+    }
+
+    fn nominal(name: &str, id: u32, args: Vec<GenericArg>) -> Type {
+        Type::ResolvedPath(Path {
+            id: Id(id),
+            path: name.into(),
+            args: Some(Box::new(GenericArgs::AngleBracketed {
+                args,
+                constraints: vec![],
+            })),
+        })
+    }
+
+    fn nominal_tail(
+        name: &str,
+        id: u32,
+        params: Vec<GenericParamDef>,
+        tail: Type,
+    ) -> [(Id, rustdoc_types::Item); 2] {
+        let owner = Id(id);
+        let field = Id(id + 1);
+        [
+            (
+                owner,
+                item(
+                    owner,
+                    name,
+                    ItemEnum::Struct(rustdoc_types::Struct {
+                        kind: StructKind::Tuple(vec![Some(field)]),
+                        generics: Generics {
+                            params,
+                            where_predicates: vec![],
+                        },
+                        impls: vec![],
+                    }),
+                ),
+            ),
+            (field, item(field, "0", ItemEnum::StructField(tail))),
+        ]
+    }
+
+    #[test]
+    fn sized_uses_nominal_tail_substitutions_without_capturing_caller_binders() {
+        let generic = || Type::Generic("T".into());
+        let key = |ty| nominal("Key", 3, vec![GenericArg::Type(ty)]);
+        let wrapper = |args| nominal("Wrapper", 5, args);
+        let relaxed = || type_param(vec![trait_bound("Sized", TraitBoundModifier::Maybe)]);
+        let index = [
+            nominal_tail(
+                "Key",
+                3,
+                vec![type_param(vec![])],
+                Type::Tuple(vec![generic()]),
+            ),
+            nominal_tail("Wrapper", 5, vec![type_param(vec![])], key(generic())),
+            nominal_tail("Tail", 7, vec![relaxed()], generic()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let paths = trait_paths(&["core", "marker", "Sized"]);
+        let implementation = candidate(type_param(vec![]), GenericArg::Type(generic()));
+        let caller = Generics {
+            params: vec![type_param(vec![])],
+            where_predicates: vec![],
+        };
+        let relaxed_caller = Generics {
+            params: vec![relaxed()],
+            where_predicates: vec![],
+        };
+
+        // Value<Key<u8>>, where Key<T>'s tail is (T,), is eligible for impl<T>.
+        let actual = owner_arg(GenericArg::Type(key(Type::Primitive("u8".into()))));
+        assert!(matches!(
+            applicable(&implementation, &actual, [None; 2], &index, &paths),
+            Applicability::Proven(_)
+        ));
+
+        let actual = owner_arg(GenericArg::Type(wrapper(vec![GenericArg::Type(generic())])));
+        assert!(matches!(
+            applicable(
+                &implementation,
+                &actual,
+                [Some(&caller), None],
+                &index,
+                &paths
+            ),
+            Applicability::Proven(_)
+        ));
+        assert!(matches!(
+            applicable(
+                &implementation,
+                &actual,
+                [Some(&relaxed_caller), None],
+                &index,
+                &paths
+            ),
+            Applicability::Unknown(_)
+        ));
+        let actual = owner_arg(GenericArg::Type(wrapper(vec![])));
+        assert!(matches!(
+            applicable(
+                &implementation,
+                &actual,
+                [Some(&caller), None],
+                &index,
+                &paths
+            ),
+            Applicability::Unknown(_)
+        ));
+
+        let actual = owner_arg(GenericArg::Type(nominal(
+            "Tail",
+            7,
+            vec![GenericArg::Type(Type::Primitive("str".into()))],
+        )));
+        assert!(matches!(
+            applicable(&implementation, &actual, [None; 2], &index, &paths),
+            Applicability::Inapplicable
+        ));
+    }
+
+    #[test]
+    fn sized_nominal_tails_keep_the_structural_depth_limit() {
+        let index = Index::from(nominal_tail(
+            "Tail",
+            3,
+            vec![type_param(vec![])],
+            Type::Generic("T".into()),
+        ));
+        let implementation = candidate(
+            type_param(vec![]),
+            GenericArg::Type(Type::Generic("T".into())),
+        );
+        let paths = Paths::new();
+        let wrap = |ty| nominal("Tail", 3, vec![GenericArg::Type(ty)]);
+        let ty = (0..31).fold(Type::Primitive("u8".into()), |ty, _| wrap(ty));
+        let actual = owner_arg(GenericArg::Type(ty.clone()));
+        assert!(matches!(
+            applicable(&implementation, &actual, [None; 2], &index, &paths),
+            Applicability::Proven(_)
+        ));
+        let actual = owner_arg(GenericArg::Type(wrap(ty)));
+        assert!(matches!(
+            applicable(&implementation, &actual, [None; 2], &index, &paths),
+            Applicability::Unknown(_)
         ));
     }
 }

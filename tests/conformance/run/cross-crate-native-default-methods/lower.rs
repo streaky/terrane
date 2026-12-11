@@ -624,6 +624,8 @@ fn main() {
         let explicit_owner: u8;
         let explicit_selected: u16;
         let provided: bool;
+        let generic_provided: bool;
+        let specialized_provided: bool;
         let mut mutator: Mutator;
         let mut error: Option<TerraneError> = None;
         seed = 9;
@@ -839,17 +841,83 @@ fn main() {
                 .await,
             21 /* terrane-site: src/main.trn:68:27-68:55 */,
         );
+        generic_provided = __terrane_traced(
+            __terrane_await({
+                    let __terrane_future = {
+                        let __terrane_call = <witness::Wrapped<
+                            u8,
+                        > as provider::Maker<bool>>::ready_value(&value, false);
+                        Box::pin(async move {
+                            {
+                                let value = crate::__terrane_dependency_await_unwind(
+                                        std::future::IntoFuture::into_future(__terrane_call),
+                                    )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "native-default-witness",
+                                        "witness::Wrapped::ready_value",
+                                    ))?;
+                                Ok::<_, crate::TerraneForeignError>(value)
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            22 /* terrane-site: src/main.trn:69:35-69:59 */,
+                        )
+                    }
+                })
+                .await,
+            22 /* terrane-site: src/main.trn:69:35-69:59 */,
+        );
+        specialized_provided = __terrane_traced(
+            __terrane_await({
+                    let __terrane_future = {
+                        let __terrane_call = <witness::Wrapped<
+                            u8,
+                        > as provider::ConcreteMaker<
+                            provider::ReadyKey,
+                        >>::specialized_ready(&value);
+                        Box::pin(async move {
+                            {
+                                let value = crate::__terrane_dependency_await_unwind(
+                                        std::future::IntoFuture::into_future(__terrane_call),
+                                    )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "native-default-witness",
+                                        "witness::Wrapped::specialized_ready",
+                                    ))?;
+                                Ok::<_, crate::TerraneForeignError>(value)
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            23 /* terrane-site: src/main.trn:70:39-70:63 */,
+                        )
+                    }
+                })
+                .await,
+            23 /* terrane-site: src/main.trn:70:39-70:63 */,
+        );
         println!("{}", terrane_scalar_support::scalar_text(&provided));
+        println!("{}", terrane_scalar_support::scalar_text(&generic_provided));
+        println!("{}", terrane_scalar_support::scalar_text(&specialized_provided));
         mutator = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(10_i128);
             __terrane_raised(
                 terrane_static_trn_4d757461746f72_new(__terrane_conversion_input_0),
-                22 /* terrane-site: src/main.trn:71:15-71:31 */,
+                24 /* terrane-site: src/main.trn:75:15-75:31 */,
             )
         };
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(update_twice(&mut
-            mutator), 23 /* terrane-site: src/main.trn:72:13-72:34 */))
+            mutator), 25 /* terrane-site: src/main.trn:76:13-76:34 */))
         );
         let __terrane_completion_6: TerraneCompletion<()> = (|| {
             let __terrane_try_6: TerraneCompletion<()> = (|| {
@@ -862,7 +930,7 @@ fn main() {
                         Ok(terrane_int_support::coerce:: < u8 >
                         (&__terrane_conversion_input_0).map_err(| error | crate
                         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                        ::TERRANE_NO_SITE))) ?) } (), 24 /* terrane-site: src/main.trn:74:25-74:26 */
+                        ::TERRANE_NO_SITE))) ?) } (), 26 /* terrane-site: src/main.trn:78:25-78:26 */
                     );
                     __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > { match match
@@ -878,7 +946,7 @@ fn main() {
                         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
                         format!("Rust dependency `{}` member `{}` failed: {error}",
                         "native-default-witness", "witness::Mutator::update"), crate
-                        ::TERRANE_NO_SITE))) } } (), 25 /* terrane-site: src/main.trn:74:9-74:26 */
+                        ::TERRANE_NO_SITE))) } } (), 27 /* terrane-site: src/main.trn:78:9-78:26 */
                     )
                 };
                 TerraneCompletion::Normal

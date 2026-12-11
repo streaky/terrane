@@ -4,11 +4,29 @@ include!("lower.support.rs");
 // Namespace: app
 #[allow(dead_code)]
 #[derive(Clone)]
-enum TerraneUnionF0S217 {
+enum TerraneUnionF0S244 {
     Arm0(Event),
     Arm1(String),
 }
-impl terrane_scalar_support::ScalarDisplay for TerraneUnionF0S217 {
+impl terrane_scalar_support::ScalarDisplay for TerraneUnionF0S244 {
+    fn write_scalar(&self, output: &mut String) {
+        match self {
+            Self::Arm0(_) => {
+                unreachable!("semantic display refinement excludes this union arm")
+            }
+            Self::Arm1(value) => {
+                terrane_scalar_support::ScalarDisplay::write_scalar(value, output)
+            }
+        }
+    }
+}
+#[allow(dead_code)]
+#[derive(Clone)]
+enum TerraneUnionF0S1868 {
+    Arm0(Event),
+    Arm1(String),
+}
+impl terrane_scalar_support::ScalarDisplay for TerraneUnionF0S1868 {
     fn write_scalar(&self, output: &mut String) {
         match self {
             Self::Arm0(_) => {
@@ -21,7 +39,7 @@ impl terrane_scalar_support::ScalarDisplay for TerraneUnionF0S217 {
     }
 }
 fn main() {
-    let text: TerraneUnionF0S217;
+    let text: TerraneUnionF0S244;
     let text_value: Option<String>;
     let binary: Event;
     let binary_value: Option<Vec<u8>>;
@@ -39,7 +57,9 @@ fn main() {
     let payload: Option<NonClonePayload>;
     let future: OpenEvent;
     let text_2: String;
-    text = TerraneUnionF0S217::Arm0({
+    let hidden: HiddenEvent;
+    let text_3: TerraneUnionF0S1868;
+    text = TerraneUnionF0S244::Arm0({
         let __terrane_conversion_input_0 = String::from("hello");
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -77,7 +97,7 @@ fn main() {
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok(match &match &text { TerraneUnionF0S217::Arm0(value)
+        ::TerraneForeignError > { Ok(match &match &text { TerraneUnionF0S244::Arm0(value)
         => value, _ => unreachable!("flow-proven storage refinement") } {
         terrane_payload_enum_witness::Event::Text { .. } => "Text".to_owned(),
         terrane_payload_enum_witness::Event::Binary { .. } => "Binary".to_owned(),
@@ -100,7 +120,7 @@ fn main() {
                     > {
                         Ok(
                             match match &text {
-                                TerraneUnionF0S217::Arm0(value) => value,
+                                TerraneUnionF0S244::Arm0(value) => value,
                                 _ => unreachable!("flow-proven storage refinement"),
                             }
                                 .clone()
@@ -682,14 +702,34 @@ fn main() {
         future_event(),
         21 /* terrane-site: src/main.trn:42:22-42:35 */,
     );
-    let __terrane_match_value_1661 = future.clone();
-    match __terrane_match_value_1661 {
-        terrane_payload_enum_witness::OpenEvent::Known(__terrane_pattern_1678_text) => {
-            text_2 = __terrane_pattern_1678_text;
+    let __terrane_match_value_1688 = future.clone();
+    match __terrane_match_value_1688 {
+        terrane_payload_enum_witness::OpenEvent::Known(__terrane_pattern_1705_text) => {
+            text_2 = __terrane_pattern_1705_text;
             println!("{}", terrane_scalar_support::scalar_text(&text_2));
         }
         _ => {
             println!("{}", String::from("future"));
+        }
+    }
+    hidden = __terrane_raised(
+        hidden_event(),
+        22 /* terrane-site: src/main.trn:48:24-48:37 */,
+    );
+    let __terrane_match_value_1826 = hidden.clone();
+    match __terrane_match_value_1826 {
+        terrane_payload_enum_witness::HiddenEvent::Known(
+            __terrane_pattern_1843_text,
+        ) => {
+            text_3 = TerraneUnionF0S1868::Arm1(__terrane_pattern_1843_text);
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&match &text_3 {
+                TerraneUnionF0S1868::Arm1(value) => value, _ =>
+                unreachable!("flow-proven storage refinement") })
+            );
+        }
+        _ => {
+            println!("{}", String::from("hidden"));
         }
     }
 }

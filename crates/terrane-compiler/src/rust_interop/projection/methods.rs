@@ -33,7 +33,7 @@ pub(super) type ProjectedMethods = (
     Vec<(String, String)>,
 );
 
-fn project_operation_owner_generics(
+pub(super) fn project_operation_owner_generics(
     implementation: &Impl,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
@@ -138,7 +138,7 @@ fn project_operation_owner_generics(
     Ok(projected.into_values().collect())
 }
 
-fn disambiguate_static_method_owner_generics(
+pub(super) fn disambiguate_static_method_owner_generics(
     implementation: &Impl,
     function: &Function,
     mut generics: BTreeMap<String, ProjectedType>,
@@ -172,8 +172,17 @@ fn disambiguate_static_method_owner_generics(
         }) else {
             continue;
         };
-        let owner_slot = owner_slot.clone();
-        generics.remove(&owner_slot);
+        // A nominal slot may share its spelling with a different impl
+        // binder, particularly when projecting an external declaration.
+        if !implementation
+            .generics
+            .params
+            .iter()
+            .any(|parameter| parameter.name == *owner_slot)
+        {
+            let owner_slot = owner_slot.clone();
+            generics.remove(&owner_slot);
+        }
         generics.insert(parameter.name.to_owned(), ProjectedType::Generic(renamed));
     }
     if let Ok(owner) = project_type(&implementation.for_, index, paths, &generics) {
@@ -184,6 +193,10 @@ fn disambiguate_static_method_owner_generics(
 
 /// Lifetime-bearing native results retain their source-derived lender graph so
 /// ordinary local bindings can use the lender until the enclosing function exits.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "method signatures share document-native future evidence"
+)]
 fn project_method_function(
     function: &Function,
     index: &HashMap<Id, Item>,
@@ -192,6 +205,7 @@ fn project_method_function(
     name: Option<&str>,
     generic_scope: super::functions::FunctionGenerics<'_>,
     allow_lifetime_output: bool,
+    future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
 ) -> Result<ProjectedFunction, String> {
     match project_function_with_generics(
         function,
@@ -201,6 +215,7 @@ fn project_method_function(
         name,
         generic_scope,
         allow_lifetime_output,
+        future_proofs,
     ) {
         Ok(function) => Ok(function),
         Err(reason) => {
@@ -221,6 +236,7 @@ fn project_method_function(
                 name,
                 generic_scope,
                 true,
+                future_proofs,
             )?;
             if !matches!(scoped.result, ProjectedType::InvocationScoped { .. }) {
                 return Err(reason);
@@ -822,6 +838,7 @@ pub(super) fn project_methods(
     source_constants: &mut SourceConstantCache,
     scoped_owner_keys: &mut BTreeSet<String>,
     scoped_owners: &mut Vec<ProjectedItem>,
+    future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
 ) -> ProjectedMethods {
     let mut candidates = Vec::new();
     let mut trait_methods = Vec::new();
@@ -1031,6 +1048,7 @@ pub(super) fn project_methods(
                     Some(name),
                     (&implementation_generics, Some(&implementation.generics)),
                     allow_lifetime_output,
+                    future_proofs,
                 ) {
                     Ok(mut method) => {
                         substitute_projected_function_lifetimes(
@@ -1102,6 +1120,7 @@ pub(super) fn project_methods(
                             source_constants,
                             scoped_owner_keys,
                             scoped_owners,
+                            future_proofs,
                         );
                         trait_methods.push((
                             trait_implementation_path,
@@ -1156,6 +1175,7 @@ pub(super) fn project_methods(
                 Some(name),
                 (&method_generics, Some(&implementation.generics)),
                 allow_lifetime_output,
+                future_proofs,
             ) {
                 Ok(mut method) => {
                     substitute_projected_function_lifetimes(
@@ -1185,6 +1205,7 @@ pub(super) fn project_methods(
                         source_constants,
                         scoped_owner_keys,
                         scoped_owners,
+                        future_proofs,
                     );
                     match project_operation_owner_generics(
                         implementation,
@@ -1257,6 +1278,7 @@ pub(super) fn project_chain_owner(
     source_constants: &mut SourceConstantCache,
     scoped_owner_keys: &mut BTreeSet<String>,
     scoped_owners: &mut Vec<ProjectedItem>,
+    future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
 ) -> Option<ProjectedItem> {
     let output = function.sig.output.as_ref()?;
     let owned_result = match result {
@@ -1277,6 +1299,7 @@ pub(super) fn project_chain_owner(
         source_constants,
         scoped_owner_keys,
         scoped_owners,
+        future_proofs,
     )?;
     Some(owner)
 }
@@ -1295,6 +1318,7 @@ fn collect_method_scoped_owner(
     source_constants: &mut SourceConstantCache,
     scoped_owner_keys: &mut BTreeSet<String>,
     scoped_owners: &mut Vec<ProjectedItem>,
+    future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
 ) {
     let invocation_scoped = matches!(result, ProjectedType::InvocationScoped { .. });
     let owner = project_chain_owner(
@@ -1308,6 +1332,7 @@ fn collect_method_scoped_owner(
         source_constants,
         scoped_owner_keys,
         scoped_owners,
+        future_proofs,
     );
     if let Some(owner) = owner {
         scoped_owners.push(owner);
@@ -1357,6 +1382,7 @@ fn project_chain_owner_item(
     source_constants: &mut SourceConstantCache,
     scoped_owner_keys: &mut BTreeSet<String>,
     scoped_owners: &mut Vec<ProjectedItem>,
+    future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
 ) -> Option<ProjectedItem> {
     let (path, structure) = resolved_owner_structure(output, index)?;
     let ProjectedType::Foreign {
@@ -1418,6 +1444,7 @@ fn project_chain_owner_item(
         source_constants,
         scoped_owner_keys,
         scoped_owners,
+        future_proofs,
     )?;
     let source_path = paths.get(&path.id)?.path.clone();
     let namespace = dependency_namespace(
@@ -1502,6 +1529,7 @@ fn project_chain_owner_methods(
     source_constants: &mut SourceConstantCache,
     scoped_owner_keys: &mut BTreeSet<String>,
     scoped_owners: &mut Vec<ProjectedItem>,
+    future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
 ) -> Option<(Vec<ProjectedFunction>, bool, bool)> {
     let has_type_parameters = structure
         .generics
@@ -1520,6 +1548,7 @@ fn project_chain_owner_methods(
         source_constants,
         scoped_owner_keys,
         scoped_owners,
+        future_proofs,
     );
     let projected_clone_method = scoped_methods.iter().any(
         |(trait_implementation_path, public_trait_path, _, _, method)| {

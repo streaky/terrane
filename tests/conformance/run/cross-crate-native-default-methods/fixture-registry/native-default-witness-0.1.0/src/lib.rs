@@ -10,9 +10,13 @@ pub fn panic_generic<T>(_value: T) {
 
 pub struct Wrapped<T>(pub T);
 
-impl<T: From<u8>> NativeValue for Wrapped<T> {
-    type Owner = T;
+impl<Owner: From<u8>> NativeValue for Wrapped<Owner> {
+    type Owner = Owner;
 }
+
+impl<T> native_default_provider::Maker<bool> for Wrapped<T> {}
+
+impl<T> native_default_provider::ConcreteMaker<native_default_provider::ReadyKey> for Wrapped<T> {}
 
 pub struct Overridden;
 

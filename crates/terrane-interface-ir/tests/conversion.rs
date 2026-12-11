@@ -91,9 +91,10 @@ fn trait_impl_gaps_identify_omitted_owners_and_applications() {
     );
 }
 
+const DEPTH_ERROR: &str = "YAML depth limit of 128 exceeded";
+
 #[test]
 fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
-    const DEPTH_ERROR: &str = "YAML depth limit of 128 exceeded";
     let fixture = Fixture::build("depth");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_terrane-interface-ir"));
     cmd.arg("from-rustdoc")
@@ -110,12 +111,33 @@ fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
     let report = write_gap_report(
         &[
             (
+                "/depth/Dependent",
+                "references type /depth/Rejected which could not be projected",
+            ),
+            (
+                "/depth/Dependent",
+                "trait implementation of `depth::Dependent<bool>` on owner `bool` is not represented",
+            ),
+            ("/depth/Marker", DEPTH_ERROR),
+            (
                 "/depth/Marker",
-                "trait implementation on owner `depth::TooDeep` is not represented",
+                "trait implementation on owner `bool` is not represented",
+            ),
+            (
+                "/depth/Rejected",
+                "auto and unsafe traits have no interface representation",
+            ),
+            (
+                "/depth/Retained",
+                "trait implementation /depth/Marker is not represented: interface was not fully projected",
             ),
             (
                 "/depth/Retained::unavailable",
                 "references type /depth/Unavailable which could not be projected",
+            ),
+            (
+                "/depth/ShallowMarker",
+                "trait implementation on owner `depth::TooDeep` is not represented",
             ),
             ("/depth/TooDeep", DEPTH_ERROR),
             (
@@ -148,11 +170,15 @@ fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
         Some("# surface is partial; no interface written\n")
     );
 
-    let mut artifact = read_artifact(std::str::from_utf8(&partial.stdout).unwrap()).unwrap();
+    assert_depth_artifact(&partial.stdout);
+}
+
+fn assert_depth_artifact(stdout: &[u8]) {
+    let mut artifact = read_artifact(std::str::from_utf8(stdout).unwrap()).unwrap();
     let declarations = &artifact.namespaces["depth"].declarations;
     assert_eq!(
         declarations.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["Marker", "Retained", "at_limit", "sibling"]
+        ["Retained", "ShallowMarker", "at_limit", "sibling"]
     );
     let result = |name: &str| {
         let Kind::Function(function) = &declarations[name].kind else {
@@ -164,7 +190,7 @@ fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
     let Kind::Class(retained) = &declarations["Retained"].kind else {
         panic!("expected class Retained");
     };
-    assert_eq!(retained.implements, [Type::Named("Marker".into())]);
+    assert_eq!(retained.implements, [Type::Named("ShallowMarker".into())]);
     assert!(!retained.methods.contains_key("unavailable"));
     assert_eq!(
         retained.methods["shallow"].function.result.as_ref(),

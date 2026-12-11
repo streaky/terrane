@@ -1,4 +1,3 @@
-use super::functions::project_function_inner;
 use super::*;
 use terrane_ir_interop::binders::{self, TypeParameter};
 use terrane_ir_interop::constants::projected_name;
@@ -195,7 +194,7 @@ pub(super) fn project_struct_constructor(
             .map(|field| (field.name.as_str(), field.rust_name.as_str())),
         index,
     )?;
-    project_function_inner(
+    project_function_with_generics(
         &function,
         index,
         paths,
@@ -203,6 +202,7 @@ pub(super) fn project_struct_constructor(
         Some("construct"),
         (generics, None),
         false,
+        None,
     )
 }
 

@@ -1,0 +1,7 @@
+namespace app
+
+from /deps/terrane-native-future-proof-witness import hidden_key
+
+async function main;
+    value uint32 = await hidden_key;
+    print; value

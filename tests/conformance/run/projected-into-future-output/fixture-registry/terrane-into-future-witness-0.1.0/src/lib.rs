@@ -119,6 +119,8 @@ pub fn scoped_value() -> ScopedValue<'static> {
 
 pub struct UnsizedText(pub str);
 
+pub struct Key<T>(pub (T,));
+
 pub struct SizedGate<T: ?Sized>(u32, PhantomData<T>);
 
 impl<T> IntoFuture for SizedGate<T> {
@@ -133,6 +135,10 @@ impl<T> IntoFuture for SizedGate<T> {
 
 pub fn sized_gate_byte() -> SizedGate<u8> {
     SizedGate(23, PhantomData)
+}
+
+pub fn sized_gate_key() -> SizedGate<Key<u8>> {
+    SizedGate(27, PhantomData)
 }
 
 pub fn sized_gate_text() -> SizedGate<UnsizedText> {

@@ -44,6 +44,14 @@ pub struct ConcreteFuture<'a> {
     into_future: bool,
 }
 
+/// Native evidence about the concrete return's `IntoFuture` and expected Output.
+#[derive(Clone, Copy)]
+pub enum NativeApplication {
+    Proven,
+    Inapplicable,
+    Unknown,
+}
+
 impl<'a> Boundary<'a> {
     #[must_use]
     pub fn classify(
@@ -51,6 +59,22 @@ impl<'a> Boundary<'a> {
         index: &'a Index,
         paths: &Paths,
         enclosing_generics: Option<&'a Generics>,
+    ) -> Self {
+        Self::classify_with(function, index, paths, enclosing_generics, |_, _| {
+            NativeApplication::Unknown
+        })
+    }
+
+    /// Consult additional evidence only where Rustdoc cannot decide applicability.
+    /// `expected` is present only when the impl head supplies a documented Output
+    /// with reliable substitutions. A positive proof must establish that Output.
+    #[must_use]
+    pub fn classify_with(
+        function: &'a Function,
+        index: &'a Index,
+        paths: &Paths,
+        enclosing_generics: Option<&'a Generics>,
+        probe: impl FnMut(&'a Path, Option<&ConcreteFuture<'a>>) -> NativeApplication,
     ) -> Self {
         if function.header.is_async {
             // Rustdoc already describes the result of the declaration's await.
@@ -76,6 +100,7 @@ impl<'a> Boundary<'a> {
                 index,
                 paths,
                 [Some(&function.generics), enclosing_generics],
+                probe,
             ),
             _ => None,
         });
@@ -190,6 +215,7 @@ fn concrete_future<'a>(
     index: &'a Index,
     paths: &Paths,
     scopes: [Option<&'a Generics>; 2],
+    mut probe: impl FnMut(&'a Path, Option<&ConcreteFuture<'a>>) -> NativeApplication,
 ) -> Option<Awaitable<'a>> {
     let impls = match &index.get(&path.id)?.inner {
         ItemEnum::Struct(owner) => &owner.impls,
@@ -223,14 +249,13 @@ fn concrete_future<'a>(
         {
             continue;
         }
-        let bindings = match applicability::applicable(implementation, path, scopes, index, paths) {
-            applicability::Applicability::Proven(bindings) => bindings,
-            applicability::Applicability::Inapplicable => continue,
-            applicability::Applicability::Unknown => {
-                unproven = true;
-                continue;
-            }
-        };
+        let (bindings, rustdoc_proven) =
+            match applicability::applicable(implementation, path, scopes, index, paths) {
+                applicability::Applicability::Proven(bindings) => (Some(bindings), true),
+                applicability::Applicability::Inapplicable => continue,
+                applicability::Applicability::Unknown(bindings) => (bindings, false),
+            };
+        let mut candidate = None;
         for id in &implementation.items {
             if let Some(Item {
                 name: Some(name),
@@ -243,12 +268,28 @@ fn concrete_future<'a>(
             }) = index.get(id)
                 && name == "Output"
             {
-                return Some(Awaitable::Concrete(ConcreteFuture {
+                candidate = bindings.map(|bindings| ConcreteFuture {
                     output,
                     path,
                     bindings,
                     into_future,
-                }));
+                });
+                break;
+            }
+        }
+        if rustdoc_proven {
+            if let Some(candidate) = candidate {
+                return Some(Awaitable::Concrete(candidate));
+            }
+        } else {
+            match probe(path, candidate.as_ref()) {
+                NativeApplication::Inapplicable => continue,
+                NativeApplication::Proven => {
+                    if let Some(candidate) = candidate {
+                        return Some(Awaitable::Concrete(candidate));
+                    }
+                }
+                NativeApplication::Unknown => {}
             }
         }
         // Awaitability with no documented Output is also not projectable.

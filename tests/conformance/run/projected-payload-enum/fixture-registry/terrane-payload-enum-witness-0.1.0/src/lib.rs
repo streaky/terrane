@@ -29,12 +29,23 @@ pub fn consume_payload(value: NonClonePayload) -> String {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OpenEvent {
     Known(String),
-    #[doc(hidden)]
     Future,
 }
 
 pub fn future_event() -> OpenEvent {
     OpenEvent::Future
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HiddenEvent {
+    Known(String),
+    #[doc(hidden)]
+    Internal,
+}
+
+pub fn hidden_event() -> HiddenEvent {
+    HiddenEvent::Internal
 }

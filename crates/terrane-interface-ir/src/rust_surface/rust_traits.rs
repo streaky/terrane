@@ -239,6 +239,7 @@ fn ordinary_impl_name(
 pub(super) fn finish_impl_edges(
     documents: &Documents<'_>,
     canonical: &BTreeMap<ItemKey, String>,
+    projected_interfaces: &BTreeSet<ItemKey>,
     projection: &mut Projection,
 ) {
     // A local declaration can survive with some members omitted. That is
@@ -254,17 +255,17 @@ pub(super) fn finish_impl_edges(
         .filter_map(|(&(slot, id), path)| {
             let doc = documents.document(slot);
             let declaration = traits::declaration(&doc.index, id)?;
-            let complete = match projected_kind(path) {
-                Some(Kind::Interface(owner)) => {
-                    report_trait_impl_gaps(doc, declaration, path, &mut projection.gaps, |id| {
-                        canonical.get(&(slot, id)).is_some_and(|path| {
-                            matches!(projected_kind(path), Some(Kind::Class(_)))
-                        })
-                    });
-                    owner.methods.len() == declaration.items.len()
-                }
-                _ => false,
-            };
+            // Preserve impl gaps for interfaces converted before pruning, but
+            // use final class availability to avoid duplicate owner reports.
+            if projected_interfaces.contains(&(slot, id)) {
+                report_trait_impl_gaps(doc, declaration, path, &mut projection.gaps, |id| {
+                    canonical
+                        .get(&(slot, id))
+                        .is_some_and(|path| matches!(projected_kind(path), Some(Kind::Class(_))))
+                });
+            }
+            let complete = matches!(projected_kind(path), Some(Kind::Interface(owner))
+                if owner.methods.len() == declaration.items.len());
             (!complete).then_some(path.as_str())
         })
         .collect();

@@ -35,17 +35,35 @@ pub struct Unavailable<T = bool>(T);
 pub struct Retained(bool);
 pub struct TooDeep(bool);
 
-pub trait Marker {
+pub trait ShallowMarker {
     fn marked(&self) -> bool;
 }
 
-impl Marker for Retained {
+impl ShallowMarker for Retained {
     fn marked(&self) -> bool { self.0 }
 }
 
-impl Marker for TooDeep {
+impl ShallowMarker for TooDeep {
     fn marked(&self) -> bool { self.0 }
 }
+
+pub trait Marker {
+    fn deep(&self) -> at_limit!(Vec<bool>);
+}
+
+impl Marker for bool {
+    fn deep(&self) -> at_limit!(Vec<bool>) { Vec::new() }
+}
+
+impl Marker for Retained {
+    fn deep(&self) -> at_limit!(Vec<bool>) { Vec::new() }
+}
+
+pub unsafe trait Rejected {}
+unsafe impl Rejected for bool {}
+
+pub trait Dependent<T: Rejected> {}
+impl Dependent<bool> for bool {}
 
 impl Retained {
     pub fn shallow(&self) -> bool { self.0 }

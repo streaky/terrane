@@ -4,7 +4,7 @@ use terrane_ir_interop::bounds::{anonymous_argument, receiver_predicates, render
 use terrane_ir_interop::errors::{
     OPAQUE_ERROR, Placement, compiler_container, native_error_identity,
 };
-use terrane_ir_interop::futures::{Awaitable, Boundary, ConcreteFuture};
+use terrane_ir_interop::futures::{Awaitable, Boundary, ConcreteFuture, NativeApplication};
 use terrane_ir_interop::loans::{Reference, contains_reference, require_projected_result_lender};
 use terrane_ir_interop::public_bindings::require_fixed_arity;
 use terrane_ir_interop::receiver::split_self;
@@ -13,6 +13,7 @@ use terrane_ir_interop::views::{LifetimeInput, LifetimeOutput, type_contains_lif
 
 use super::borrowed_graph::{input_loan, shared_text_reference};
 use super::expand_output_alias;
+use super::future_probes::DocumentProofs;
 use super::types::{
     invocation_scoped_sequence_impl_trait_input, structural_impl_trait_input,
     type_contains_borrowed_ref_after_aliases,
@@ -106,26 +107,7 @@ pub(super) type FunctionGenerics<'a> = (
     Option<&'a rustdoc_types::Generics>,
 );
 
-pub(super) fn project_function_with_generics(
-    function: &Function,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    public_paths: &BTreeMap<Id, String>,
-    method_name: Option<&str>,
-    generics: FunctionGenerics<'_>,
-    allow_lifetime_output: bool,
-) -> Result<ProjectedFunction, String> {
-    project_function_inner(
-        function,
-        index,
-        paths,
-        public_paths,
-        method_name,
-        generics,
-        allow_lifetime_output,
-    )
-}
-
+#[cfg(test)]
 pub(super) fn project_function(
     function: &Function,
     index: &HashMap<Id, Item>,
@@ -134,7 +116,7 @@ pub(super) fn project_function(
     method_name: Option<&str>,
     allow_lifetime_output: bool,
 ) -> Result<ProjectedFunction, String> {
-    project_function_inner(
+    project_function_with_generics(
         function,
         index,
         paths,
@@ -142,6 +124,7 @@ pub(super) fn project_function(
         method_name,
         (&BTreeMap::new(), None),
         allow_lifetime_output,
+        None,
     )
 }
 
@@ -312,9 +295,10 @@ fn input_has_owned_borrowed_view(
 
 #[expect(
     clippy::too_many_lines,
+    clippy::too_many_arguments,
     reason = "function projection keeps generic selection and exact parameter contracts together"
 )]
-pub(super) fn project_function_inner(
+pub(super) fn project_function_with_generics(
     function: &Function,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
@@ -322,6 +306,7 @@ pub(super) fn project_function_inner(
     method_name: Option<&str>,
     (supplied_generics, enclosing_generics): FunctionGenerics<'_>,
     allow_lifetime_output: bool,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<ProjectedFunction, String> {
     require_fixed_arity(&function.sig)?;
     let open_chain = open_chain_generics(function, index);
@@ -648,7 +633,17 @@ pub(super) fn project_function_inner(
             associated_type,
         });
     }
-    let boundary = Boundary::classify(function, index, paths, enclosing_generics);
+    let boundary = Boundary::classify_with(
+        function,
+        index,
+        paths,
+        enclosing_generics,
+        |path, expected| {
+            future_proofs.map_or(NativeApplication::Unknown, |proofs| {
+                proofs.prove(path, expected)
+            })
+        },
+    );
     let (effective_output, output_generic_types) = match &boundary.awaitable {
         Some(Awaitable::Boxed(output)) => (output.cloned(), generic_types.clone()),
         Some(Awaitable::Opaque(output)) => (Some((*output).clone()), generic_types.clone()),

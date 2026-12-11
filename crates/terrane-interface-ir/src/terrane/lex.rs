@@ -83,55 +83,147 @@ pub(super) fn first_code<'a>(
     })
 }
 
-// Only inspect expression tokens on lines that can end in a block marker.
-// In particular, an infix `>>`, a line comment, and a tail string can all
-// end in the same bytes without starting a block string.
-fn starts_block_string(mut rest: &str) -> bool {
-    if !rest.ends_with(">>") {
-        return false;
-    }
-    let mut first = true;
-    let mut expression_start = true;
-    loop {
-        rest = rest.trim_start_matches([' ', '\t']);
-        let bytes = rest.as_bytes();
-        match bytes {
-            b">>" => return expression_start,
-            [] | [b'#', ..] | [b'/', b'/', ..] => return false,
-            [b'>', ..] if expression_start => return false,
-            [b'/', b'*', ..] => {
-                let Some((_, tail)) = rest[2..].split_once("*/") else {
-                    return false;
+// Track the last significant token across physical lines. The compiler
+// emits a newline outside parentheses (including inside a field-operation
+// brace), but within a group the previous line can supply a shift's lhs.
+#[derive(Default)]
+enum Preceding {
+    #[default]
+    Layout,
+    ExpressionStart,
+    Token,
+}
+
+// An explicitly grouped `with` initializer can introduce a parenthesized
+// statement region, which does not suppress newlines.
+#[derive(Default)]
+enum WithLayout {
+    #[default]
+    None,
+    Modifiers,
+    Initializer,
+    Grouped(usize),
+    Complete,
+}
+
+#[derive(Default)]
+struct BodyLex {
+    preceding: Preceding,
+    parentheses: usize,
+    with_layout: WithLayout,
+    braces: Vec<(usize, WithLayout)>,
+}
+
+impl BodyLex {
+    fn scan_line(
+        &mut self,
+        index: usize,
+        line: &str,
+        mut offset: usize,
+        comment: &mut Option<Location>,
+    ) -> bool {
+        let mut marker = false;
+        let first = offset;
+        while offset < line.len() {
+            let rest = &line[offset..];
+            let bytes = rest.as_bytes();
+            let word = identifier_end(bytes);
+            let (len, preceding) = if word != 0 {
+                let preceding = match &rest[..word] {
+                    "with" if offset == first && self.parentheses == 0 => {
+                        self.with_layout = WithLayout::Modifiers;
+                        Preceding::Token
+                    }
+                    "return" if matches!(self.preceding, Preceding::Layout) => {
+                        Preceding::ExpressionStart
+                    }
+                    _ => Preceding::Token,
                 };
-                rest = tail;
-                continue;
+                (word, preceding)
+            } else {
+                match bytes {
+                    [b'>', ..] if !matches!(self.preceding, Preceding::Token) => {
+                        // Both forms consume the rest of the line. A block marker
+                        // requires exactly two bytes, with no trailing whitespace.
+                        marker = bytes == b">>";
+                        self.preceding = Preceding::Token;
+                        break;
+                    }
+                    [quote @ (b'\'' | b'"'), ..] => {
+                        let Some(tail) = after_quote(bytes, *quote, 0) else {
+                            break;
+                        };
+                        (bytes.len() - tail.len(), Preceding::Token)
+                    }
+                    [b'+', b'+', ..] | [b'-', b'-', ..] => (2, Preceding::Token),
+                    [b';' | b',' | b'[' | b'(' | b'{', ..] => (1, Preceding::ExpressionStart),
+                    [
+                        op @ (b'=' | b'!' | b'/' | b'<' | b'>' | b'%' | b'&' | b'^' | b'~' | b'@'
+                        | b'+' | b'-' | b'*'),
+                        tail @ ..,
+                    ] => {
+                        let paired = tail.first().is_some_and(|next| {
+                            *next == b'=' || op == next && matches!(op, b'<' | b'>')
+                        });
+                        (1 + usize::from(paired), Preceding::ExpressionStart)
+                    }
+                    _ => (rest.chars().next().unwrap().len_utf8(), Preceding::Token),
+                }
+            };
+            self.group_token(&rest[..len]);
+            self.preceding = preceding;
+            offset = code_offset(index, line, offset + len, comment);
+        }
+        if self.parentheses == 0 {
+            self.preceding = Preceding::Layout;
+            self.with_layout = WithLayout::None;
+        }
+        marker
+    }
+
+    fn group_token(&mut self, text: &str) {
+        match text {
+            "(" => {
+                if self.parentheses == 0 && matches!(self.with_layout, WithLayout::Complete) {
+                    self.with_layout = WithLayout::None;
+                } else {
+                    self.parentheses += 1;
+                    if matches!(self.with_layout, WithLayout::Initializer) {
+                        self.with_layout = WithLayout::Grouped(self.parentheses);
+                    }
+                }
+            }
+            ")" => {
+                if matches!(self.with_layout, WithLayout::Grouped(depth) if depth == self.parentheses)
+                {
+                    self.with_layout = WithLayout::Complete;
+                }
+                self.parentheses = self.parentheses.saturating_sub(1);
+            }
+            "{" => self.braces.push((
+                std::mem::take(&mut self.parentheses),
+                std::mem::take(&mut self.with_layout),
+            )),
+            "}" => {
+                if let Some((parentheses, layout)) = self.braces.pop() {
+                    self.parentheses = parentheses;
+                    self.with_layout = layout;
+                }
+            }
+            "=" if self.parentheses == 0 => {
+                if matches!(self.with_layout, WithLayout::Modifiers) {
+                    self.with_layout = WithLayout::Initializer;
+                }
+            }
+            _ if matches!(
+                self.with_layout,
+                WithLayout::Initializer | WithLayout::Complete
+            ) =>
+            {
+                self.with_layout = WithLayout::None;
             }
             _ => {}
         }
-        let word = identifier_end(bytes);
-        let (len, starts_expression) = if word != 0 {
-            (word, first && &rest[..word] == "return")
-        } else {
-            match bytes {
-                [quote @ (b'\'' | b'"'), ..] => {
-                    let Some(tail) = after_quote(bytes, *quote, 0) else {
-                        return false;
-                    };
-                    (bytes.len() - tail.len(), false)
-                }
-                [b'+', b'+', ..] | [b'-', b'-', ..] => (2, false),
-                [b'<', b'<', ..] | [b'>', b'>', ..] => (2, true),
-                [
-                    b'=' | b';' | b',' | b'(' | b'[' | b'{' | b'!' | b'/' | b'<' | b'>' | b'%'
-                    | b'&' | b'^' | b'~' | b'@' | b'+' | b'-' | b'*',
-                    ..,
-                ] => (1, true),
-                _ => (rest.chars().next().unwrap().len_utf8(), false),
-            }
-        };
-        first = false;
-        expression_start = starts_expression;
-        rest = &rest[len..];
     }
 }
 
@@ -287,6 +379,7 @@ impl<'a> Lexer<'a> {
         let mut started = false;
         let mut outside_block = self.comment.is_some();
         let mut block_string = None;
+        let mut body_lex = BodyLex::default();
         while let Some(&(index, line)) = self.lines.peek() {
             let prefix = indent(line);
             let blank = blank(line);
@@ -326,7 +419,7 @@ impl<'a> Lexer<'a> {
                 }
                 return Err(location(index, prefix.len()).error("invalid function body dedent"));
             }
-            if code && !in_block_string && starts_block_string(&line[offset..]) {
+            if !in_block_string && body_lex.scan_line(index, line, offset, &mut comment) {
                 block_string = Some(BlockString::Marker(prefix.len()));
             }
             let relative = if outside_block {

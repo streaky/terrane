@@ -5,9 +5,9 @@ pub trait NativeValue {
         Self::Owner::from(5)
     }
 
-    fn selected<U: From<u8>>(&self) -> U {
-        assert!(std::mem::size_of::<U>() <= 2, "generic selector panic");
-        U::from(7)
+    fn selected<T: From<u8>>(&self) -> T {
+        assert!(std::mem::size_of::<T>() <= 2, "generic selector panic");
+        T::from(7)
     }
 
     fn label(&self) -> &'static str {
@@ -36,5 +36,23 @@ impl<Output: Copy> std::future::IntoFuture for ReadyValue<Output> {
 pub trait Maker<T: Copy> {
     fn ready_value(&self, value: T) -> ReadyValue<T> {
         ReadyValue(value)
+    }
+}
+
+pub struct ReadyKey;
+pub struct SpecialReady<T>(std::marker::PhantomData<T>);
+
+impl std::future::IntoFuture for SpecialReady<ReadyKey> {
+    type Output = bool;
+    type IntoFuture = std::future::Ready<bool>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        std::future::ready(true)
+    }
+}
+
+pub trait ConcreteMaker<T> {
+    fn specialized_ready(&self) -> SpecialReady<T> {
+        SpecialReady(std::marker::PhantomData)
     }
 }

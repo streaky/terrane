@@ -23,6 +23,7 @@ pub(super) fn project_foreign_owner_impls(
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     canonical_public_paths: &[BTreeMap<String, String>],
     reexports: &[ReexportRustdoc],
+    future_probes: &super::future_probes::FutureProbes<'_>,
 ) -> BTreeMap<String, String> {
     let mut additions: Vec<Vec<ProjectedTraitOperation>> =
         (0..projected.len()).map(|_| Vec::new()).collect();
@@ -96,6 +97,7 @@ pub(super) fn project_foreign_owner_impls(
     for (document_index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
         let aliases = &canonical_public_paths[document_index];
         let paths = std::cell::OnceCell::new();
+        let future_proofs = future_probes.document(document, Some(dependency));
         let mut implementations = document
             .index
             .iter()
@@ -172,6 +174,7 @@ pub(super) fn project_foreign_owner_impls(
                     &mut source_constants,
                     &mut scoped_owner_keys[document_index],
                     &mut scoped_owner_items[document_index],
+                    future_proofs.as_ref(),
                 );
                 let namespace = owner_trait_namespace(&owner_item.namespace, &owner_item.name);
                 for (trait_path, _, _, docs, mut method) in methods {

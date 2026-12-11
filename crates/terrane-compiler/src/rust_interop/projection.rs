@@ -62,6 +62,7 @@ mod dependency_owners;
 mod enum_payload;
 mod foreign_impls;
 mod functions;
+mod future_probes;
 mod history;
 mod interfaces;
 #[cfg(test)]
@@ -124,7 +125,9 @@ use dependency_owners::{
     rewrite_projected_owner_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
 };
 use enum_payload::{project_enum_payload, project_multi_enum_payload};
-use functions::{project_function, project_function_with_generics, promote_async_endpoint_methods};
+#[cfg(test)]
+use functions::project_function;
+use functions::{project_function_with_generics, promote_async_endpoint_methods};
 use interfaces::{
     ProjectedTraitOperation, merge_projected_trait_operations, owner_trait_namespace,
     project_external_provided_trait_methods, project_interface, projected_interface_impl_question,
@@ -169,7 +172,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "397";
+const PROJECTION_SCHEMA: &str = "398";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;

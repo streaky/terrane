@@ -392,6 +392,53 @@ fn block_strings_roundtrip_as_raw_body_text() {
 }
 
 #[test]
+fn block_string_at_eof_roundtrips_as_raw_body_text() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "public function banner string;\n",
+        "    return (\n",
+        "        >>\n",
+        "            /* payload\n",
+        "    )\n",
+        "    return >>\n",
+        "        /* payload at EOF",
+    ))
+    .unwrap();
+    let Kind::Function(banner) = &ir.namespaces["ns"].declarations["banner"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        banner.body.as_deref(),
+        Some("return (\n    >>\n        /* payload\n)\nreturn >>\n    /* payload at EOF")
+    );
+    assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+}
+
+#[test]
+fn multiline_shift_does_not_publish_declarations_from_comments() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "public function shifted int;\n",
+        "    return (8\n",
+        "    >>\n",
+        "        /* comment\n",
+        "function hidden;\n",
+        "    */ 1)\n",
+    ))
+    .unwrap();
+    let declarations = &ir.namespaces["ns"].declarations;
+    assert!(!declarations.contains_key("hidden"));
+    let Kind::Function(shifted) = &declarations["shifted"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        shifted.body.as_deref(),
+        Some("return (8\n>>\n    /* comment\nfunction hidden;\n*/ 1)")
+    );
+    assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+}
+
+#[test]
 fn non_string_suffixes_do_not_hide_block_comments() {
     for line in [
         "value >>",
