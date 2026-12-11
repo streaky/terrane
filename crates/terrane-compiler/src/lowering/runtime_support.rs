@@ -1,4 +1,6 @@
 use super::prelude::*;
+use crate::checked_program::walk::global_binding;
+
 pub(super) fn descriptor_runtime_module() -> GeneratedModule {
     GeneratedModule {
         name: "reflection",
@@ -24,219 +26,6 @@ pub(super) fn descriptor_runtime_module() -> GeneratedModule {
              }\n",
         )],
     }
-}
-
-pub(super) fn package_uses_task_scope(package: &SemanticPackage) -> bool {
-    fn contains(package: &SemanticPackage, unit: &SemanticUnit, node: &SyntaxNode) -> bool {
-        if node.kind == SyntaxKind::CallExpression
-            && let Some(callee) = node.children.first()
-            && callee.kind == SyntaxKind::Name
-            && package
-                .resolve_name_at(
-                    unit,
-                    callee.span.start,
-                    &unit.source.text()[callee.span.start..callee.span.end],
-                )
-                .is_some_and(|symbol| {
-                    matches!(
-                        symbol.identity.as_str(),
-                        "/core/async::task-scope" | "/core/async::task-group"
-                    )
-                })
-        {
-            return true;
-        }
-        node.children
-            .iter()
-            .any(|child| contains(package, unit, child))
-    }
-
-    package
-        .units
-        .iter()
-        .any(|unit| contains(package, unit, &unit.tree.root))
-}
-
-pub(super) fn package_uses_log_error(package: &SemanticPackage) -> bool {
-    fn contains(package: &SemanticPackage, unit: &SemanticUnit, node: &SyntaxNode) -> bool {
-        if node.kind == SyntaxKind::CallExpression
-            && let Some(callee) = node.children.first()
-            && callee.kind == SyntaxKind::Name
-            && package
-                .resolve_name_at(
-                    unit,
-                    callee.span.start,
-                    &unit.source.text()[callee.span.start..callee.span.end],
-                )
-                .is_some_and(|symbol| symbol.identity == "/core/logging::log-error")
-        {
-            return true;
-        }
-        node.children
-            .iter()
-            .any(|child| contains(package, unit, child))
-    }
-    package
-        .units
-        .iter()
-        .any(|unit| contains(package, unit, &unit.tree.root))
-}
-
-#[derive(Default)]
-pub(super) struct TypedDocumentOperations {
-    pub decode: bool,
-    pub encode: bool,
-}
-
-pub(super) fn package_typed_document_operations(
-    package: &SemanticPackage,
-) -> TypedDocumentOperations {
-    fn collect(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        operations: &mut TypedDocumentOperations,
-    ) {
-        if node.kind == SyntaxKind::CallExpression
-            && let Some(callee) = node.children.first()
-            && callee.kind == SyntaxKind::Name
-            && let Some(symbol) = package.resolve_name_at(
-                unit,
-                callee.span.start,
-                &unit.source.text()[callee.span.start..callee.span.end],
-            )
-        {
-            match symbol.identity.as_str() {
-                "/core/documents/json::decode-typed-json"
-                | "/core/documents/yaml::decode-typed-yaml" => operations.decode = true,
-                "/core/documents/json::encode-typed-json"
-                | "/core/documents/yaml::encode-typed-yaml" => operations.encode = true,
-                _ => {}
-            }
-        }
-        for child in &node.children {
-            collect(package, unit, child, operations);
-        }
-    }
-    let mut operations = TypedDocumentOperations::default();
-    for unit in &package.units {
-        collect(package, unit, &unit.tree.root, &mut operations);
-    }
-    operations
-}
-
-fn value_type_contains_throwable(value_type: &ValueType) -> bool {
-    match value_type {
-        ValueType::Object(identity) => {
-            identity.namespace == "/core/errors" && identity.name == "throwable"
-        }
-        ValueType::Optional(inner) => value_type_contains_throwable(inner),
-        ValueType::Union(arms) => arms.iter().any(value_type_contains_throwable),
-        ValueType::Iterator(inner)
-        | ValueType::IterationStep(inner)
-        | ValueType::List(inner)
-        | ValueType::Set(inner)
-        | ValueType::UnorderedSet(inner)
-        | ValueType::Tuple(inner, _)
-        | ValueType::Task(inner, _)
-        | ValueType::ScopedTask(inner, _)
-        | ValueType::TaskOutcome(inner)
-        | ValueType::TaskGroup(inner)
-        | ValueType::Reference(inner)
-        | ValueType::MutableReference(inner)
-        | ValueType::SharedReference(inner) => {
-            value_type_contains_throwable(inner.value_type_ref())
-        }
-        ValueType::Map(key, value)
-        | ValueType::Entry(key, value)
-        | ValueType::UnorderedMap(key, value) => {
-            value_type_contains_throwable(key.value_type_ref())
-                || value_type_contains_throwable(value.value_type_ref())
-        }
-        ValueType::Function(parameters, result, _)
-        | ValueType::AsyncFunction(parameters, result, _, _) => {
-            parameters
-                .iter()
-                .any(|parameter| value_type_contains_throwable(parameter.value_type_ref()))
-                || value_type_contains_throwable(result.value_type_ref())
-        }
-        _ => false,
-    }
-}
-
-pub(super) fn package_uses_structured_errors(package: &SemanticPackage) -> bool {
-    fn contains(package: &SemanticPackage, unit: &SemanticUnit, node: &SyntaxNode) -> bool {
-        matches!(
-            node.kind,
-            SyntaxKind::ThrowStatement
-                | SyntaxKind::TryStatement
-                | SyntaxKind::IndexExpression
-                | SyntaxKind::FunctionType
-                | SyntaxKind::AnonymousFunction
-        ) || string_call_selection(&unit.source, node)
-            .is_some_and(|selection| selection.family == StringFamily::Decode)
-            || node
-                .children
-                .iter()
-                .any(|child| contains(package, unit, child))
-            || (node.kind == SyntaxKind::CallExpression
-                && node.children.first().is_some_and(|callee| {
-                    let range = if callee.kind == SyntaxKind::MemberExpression {
-                        callee.children.first()
-                    } else {
-                        Some(callee)
-                    };
-                    range.is_some_and(|range| {
-                        package
-                            .resolve_name_at(
-                                unit,
-                                range.span.start,
-                                &unit.source.text()[range.span.start..range.span.end],
-                            )
-                            .is_some_and(|symbol| symbol.identity == "/core/collections::range")
-                    })
-                }))
-            || (node.kind == SyntaxKind::CallExpression
-                && node.children.first().is_some_and(|callee| {
-                    callee.kind == SyntaxKind::MemberExpression
-                        && callee.children.get(1).is_some_and(|member| {
-                            &unit.source.text()[member.span.start..member.span.end] == "set"
-                        })
-                }))
-    }
-    package.units.iter().any(|unit| {
-        unit.typed_bindings
-            .iter()
-            .any(|binding| value_type_contains_throwable(&binding.value_type))
-            || unit.functions.iter().any(|function| {
-                function.throws
-                    || function.parameters.iter().any(|parameter| {
-                        parameter
-                            .value_type
-                            .as_ref()
-                            .is_some_and(value_type_contains_throwable)
-                    })
-                    || function
-                        .return_type
-                        .as_ref()
-                        .is_some_and(value_type_contains_throwable)
-            })
-            || contains(package, unit, &unit.tree.root)
-    }) || package.projection.dependencies.iter().any(|dependency| {
-        dependency.items.iter().any(|item| match &item.kind {
-            crate::rust_interop::projection::ProjectedKind::Function(_)
-            | crate::rust_interop::projection::ProjectedKind::Macro(_) => true,
-            crate::rust_interop::projection::ProjectedKind::ForeignType {
-                methods,
-                static_methods,
-                ..
-            } => !methods.is_empty() || !static_methods.is_empty(),
-            crate::rust_interop::projection::ProjectedKind::Interface(interface) => {
-                !interface.methods.is_empty()
-            }
-            crate::rust_interop::projection::ProjectedKind::Enum { .. } => false,
-        })
-    })
 }
 
 #[expect(
@@ -902,36 +691,28 @@ pub(super) fn emit_global_storage(
         else {
             continue;
         };
-        let Some(node) = find_node_by_span(&unit.tree.root, span) else {
+        let Some(binding) = global_binding(unit, span) else {
             continue;
         };
-        let Some(name_node) = node
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Name)
-        else {
-            continue;
-        };
-        let emitter = Emitter::new(registry, package, unit, false);
-        let value_type = unit
+        let mut emitter = Emitter::new(registry, package, unit, false);
+        let scalar = match unit
             .typed_bindings
             .iter()
             .find(|binding| binding.span == span)
-            .map(|binding| binding.value_type.clone())
-            .or_else(|| emitter.value_type(name_node));
-        let Some(ValueType::Scalar(scalar)) = value_type else {
-            continue;
+            .map(|binding| &binding.value_type)
+        {
+            Some(ValueType::Scalar(scalar)) => *scalar,
+            Some(_) => continue,
+            None => {
+                let Some(ValueType::Scalar(scalar)) = emitter.value_type(binding.name) else {
+                    continue;
+                };
+                scalar
+            }
         };
-        let name_index = node
-            .children
-            .iter()
-            .position(|child| child.span == name_node.span);
-        let initial = name_index
-            .and_then(|name_index| binding_initializer(node, name_index))
-            .map(|initializer| {
-                let mut initial_emitter = Emitter::new(registry, package, unit, false);
-                initial_emitter.expression_as(initializer, ValueType::Scalar(scalar))
-            });
+        let initial = binding
+            .initializer
+            .map(|initializer| emitter.expression_as(initializer, ValueType::Scalar(scalar)));
         let initial = initial.map_or_else(|| "None".to_owned(), |value| format!("Some({value})"));
         writeln!(
             output,

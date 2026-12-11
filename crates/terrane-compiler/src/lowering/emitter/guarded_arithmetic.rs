@@ -1,4 +1,5 @@
 use super::super::prelude::*;
+use crate::checked_program::stmt::{CheckedBlock, CheckedIf, StmtKind};
 use num_bigint::BigInt;
 
 #[derive(Clone, Copy)]
@@ -83,8 +84,8 @@ struct GuardedAssignment<'a> {
 }
 
 impl Emitter<'_> {
-    pub(super) fn emit_guarded_integer_assignment(&mut self, node: &SyntaxNode) -> bool {
-        let Some(plan) = self.guarded_integer_assignment(node) else {
+    pub(super) fn emit_guarded_integer_assignment(&mut self, checked: CheckedIf<'_>) -> bool {
+        let Some(plan) = self.guarded_integer_assignment(checked) else {
             return false;
         };
         debug_assert!(
@@ -115,18 +116,17 @@ impl Emitter<'_> {
 
     fn guarded_integer_assignment<'a>(
         &self,
-        node: &'a SyntaxNode,
+        checked: CheckedIf<'a>,
     ) -> Option<GuardedAssignment<'a>> {
-        let [condition, then_block, else_clause] = node.children.as_slice() else {
+        let mut branches = checked.branches();
+        let (None, else_block) = branches.next()? else {
             return None;
         };
-        if !self.pure_guard_condition(condition) {
+        let condition = checked.condition;
+        if branches.next().is_some() || !self.pure_guard_condition(condition) {
             return None;
         }
-        let [else_block] = else_clause.children.as_slice() else {
-            return None;
-        };
-        let (then_target, then_value) = Self::single_assignment(then_block)?;
+        let (then_target, then_value) = Self::single_assignment(checked.body)?;
         let (else_target, else_value) = Self::single_assignment(else_block)?;
         if then_target.kind != SyntaxKind::Name || else_target.kind != SyntaxKind::Name {
             return None;
@@ -174,17 +174,12 @@ impl Emitter<'_> {
         })
     }
 
-    fn single_assignment(block: &SyntaxNode) -> Option<(&SyntaxNode, &SyntaxNode)> {
-        let [assignment] = block.children.as_slice() else {
+    fn single_assignment(block: CheckedBlock<'_>) -> Option<(&SyntaxNode, &SyntaxNode)> {
+        let mut statements = block.statements();
+        let StmtKind::Assign { place, value } = statements.next()?.kind else {
             return None;
         };
-        if assignment.kind != SyntaxKind::Assignment {
-            return None;
-        }
-        let [target, value] = assignment.children.as_slice() else {
-            return None;
-        };
-        Some((target, value))
+        statements.next().is_none().then_some((place.syntax, value))
     }
 
     fn affine_expression<'a>(

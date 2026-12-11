@@ -1,4 +1,5 @@
 use super::super::prelude::*;
+use crate::checked_program::{CheckedItem, CheckedProgram, walk};
 
 pub(super) fn module_destination(unit: &SemanticUnit) -> ModuleDestination {
     if unit.bundled || unit.namespace == "/deps" || unit.namespace.starts_with("/deps/") {
@@ -135,62 +136,6 @@ fn package_uses_shared_storage(package: &SemanticPackage) -> bool {
     })
 }
 
-fn package_uses_descriptor_runtime(package: &SemanticPackage) -> bool {
-    fn contains_materialized_descriptor(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
-        let member_materializes_descriptor = if let [receiver, member] = node.children.as_slice() {
-            node.kind == SyntaxKind::MemberExpression
-                && (&unit.source.text()[member.span.start..member.span.end] == "type"
-                    || matches!(
-                        unit.inferred_value_type(receiver),
-                        Some(ValueType::Descriptor(_))
-                    ))
-        } else {
-            false
-        };
-        member_materializes_descriptor
-            || node
-                .children
-                .iter()
-                .any(|child| contains_materialized_descriptor(unit, child))
-    }
-
-    package.units.iter().any(|unit| {
-        contains_materialized_descriptor(unit, &unit.tree.root)
-            || unit.typed_bindings.iter().any(|binding| {
-                matches!(binding.value_type, ValueType::Descriptor(_))
-                    && descriptor_binding_is_materialized(package, unit, binding.span)
-            })
-    })
-}
-
-fn package_has_async_finally(package: &SemanticPackage) -> bool {
-    fn contains_cancellation_aware_finally(node: &SyntaxNode, source: &str) -> bool {
-        crate::syntax::try_needs_cancellation_aware_finally(node, source)
-            || node
-                .children
-                .iter()
-                .any(|child| contains_cancellation_aware_finally(child, source))
-    }
-
-    fn find_span(node: &SyntaxNode, span: crate::source::Span) -> Option<&SyntaxNode> {
-        if node.span == span {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_span(child, span))
-    }
-
-    package.units.iter().any(|unit| {
-        unit.functions.iter().any(|function| {
-            function.is_async
-                && find_span(&unit.tree.root, function.span).is_some_and(|node| {
-                    contains_cancellation_aware_finally(node, unit.source.text())
-                })
-        })
-    })
-}
-
 fn test_runner(package: &SemanticPackage, tests: &[super::super::TestRunnerCase]) -> String {
     let mut output = String::from(
         r#"fn __terrane_test_hex(value: &str) -> String {
@@ -267,18 +212,18 @@ fn main() {
 }
 
 pub(crate) fn lower(
-    package: &SemanticPackage,
+    program: &CheckedProgram<'_>,
     debug_information: bool,
 ) -> Result<Program, LoweringFailure> {
-    lower_with_tests(package, None, debug_information)
+    lower_with_tests(program, None, debug_information)
 }
 
 pub(crate) fn lower_tests(
-    package: &SemanticPackage,
+    program: &CheckedProgram<'_>,
     tests: &[super::super::TestRunnerCase],
     debug_information: bool,
 ) -> Result<Program, LoweringFailure> {
-    lower_with_tests(package, Some(tests), debug_information)
+    lower_with_tests(program, Some(tests), debug_information)
 }
 
 #[expect(
@@ -286,57 +231,44 @@ pub(crate) fn lower_tests(
     reason = "package lowering assembles one deterministic generated-crate prelude and unit set"
 )]
 fn lower_with_tests(
-    package: &SemanticPackage,
+    program: &CheckedProgram<'_>,
     tests: Option<&[super::super::TestRunnerCase]>,
     debug_information: bool,
 ) -> Result<Program, LoweringFailure> {
+    let package = program.package;
+    let requirements = &program.requirements;
     debug_assert!(
         package.execution_requirements.is_consistent(),
         "semantic execution requirements must form a coherent strategy request"
     );
     let mut runtime = Vec::new();
     let mut globals = String::new();
-    let uses_process_signals = package_uses_process_signals(package);
-    let simple_standard_streams = package
-        .units
-        .iter()
-        .any(|unit| unit.namespace == "/core/streams")
-        && !package_uses_advanced_streams(package, uses_process_signals);
+    let uses_process_signals = requirements.process_signals;
+    let simple_standard_streams = requirements.simple_standard_streams;
     let registry = LoweringRegistry {
         simple_standard_streams,
+        typed_documents: requirements.typed_documents,
         ..LoweringRegistry::default()
     };
     for unit in &package.units {
         let emitter = Emitter::new(&registry, package, unit, false);
-        let mut nodes = vec![&unit.tree.root];
-        while let Some(call) = nodes.pop() {
-            nodes.extend(&call.children);
-            if call.kind != SyntaxKind::CallExpression {
-                continue;
-            }
-            let Some(callee) = call.children.first() else {
+        for call in walk::calls(unit) {
+            let Some(callee) = call.callee() else {
                 continue;
             };
             let parameters = unit
                 .projected_call_specializations
-                .get(&(call.span.file, call.span.start, call.span.end))
+                .get(&(call.span().file, call.span().start, call.span().end))
                 .map(|specialization| specialization.projected_parameters.as_slice())
                 .or_else(|| {
                     emitter
-                        .projected_function_for_call(callee, crate::syntax::call_is_unsafe(call))
+                        .projected_function_for_call(callee, call.is_unsafe())
                         .map(|function| function.parameters.as_slice())
                 });
             let Some(parameters) = parameters else {
                 continue;
             };
-            for (argument, parameter) in call
-                .children
-                .iter()
-                .filter(|child| child.kind == SyntaxKind::ArgumentList)
-                .flat_map(|arguments| &arguments.children)
-                .map(|argument| argument.children.last().unwrap_or(argument))
-                .zip(parameters)
-            {
+            for (argument, parameter) in call.named_arguments().zip(parameters) {
                 let crate::rust_interop::projection::ProjectedType::Callback {
                     parameter_rust_types,
                     ..
@@ -344,9 +276,9 @@ fn lower_with_tests(
                 else {
                     continue;
                 };
-                if argument.kind != SyntaxKind::Name {
+                let Some(argument) = argument else {
                     continue;
-                }
+                };
                 let Some(contract) = emitter.contract_for_call(argument, false) else {
                     continue;
                 };
@@ -383,11 +315,9 @@ fn lower_with_tests(
         }
     }
     let uses_shared_storage = package_uses_shared_storage(package);
-    let uses_errors = tests.is_some()
-        || package_uses_structured_errors(package)
-        || package_uses_task_scope(package);
-    let uses_typed_documents = package_typed_document_operations(package);
-    let uses_log_error = package_uses_log_error(package);
+    let uses_errors = tests.is_some() || requirements.structured_errors || requirements.task_scope;
+    let uses_typed_documents = requirements.typed_documents;
+    let uses_log_error = requirements.log_error;
     let has_dependency = package
         .units
         .iter()
@@ -397,7 +327,7 @@ fn lower_with_tests(
             && unit.functions.iter().any(|function| function.is_async)
     });
     let omit_unit = |unit: &SemanticUnit| {
-        !uses_process_signals && is_process_subscription_unit(unit)
+        !uses_process_signals && walk::is_process_subscription_unit(unit)
             || simple_standard_streams
                 && matches!(unit.namespace.as_str(), "/core/io" | "/core/time")
     };
@@ -504,7 +434,7 @@ fn lower_with_tests(
         })
     });
     let has_select = package.units.iter().any(|unit| !unit.selections.is_empty());
-    let has_async_finally = package_has_async_finally(package);
+    let has_async_finally = requirements.async_finally;
     let has_task_groups = package.units.iter().any(|unit| {
         unit.typed_bindings
             .iter()
@@ -517,7 +447,7 @@ fn lower_with_tests(
                 "/core/streams" | "/core/filesystem"
             )
         });
-    let native_cancellation = package_uses_task_scope(package) && has_async_entry
+    let native_cancellation = requirements.task_scope && has_async_entry
         || projected_async_entry
         || has_async_finally
         || has_task_groups
@@ -589,11 +519,11 @@ fn lower_with_tests(
             support.push_str(include_str!("../../runtime/channels.rs"));
             source_files.push("channels.rs");
         }
-        if package_uses_task_scope(package) && !native_cancellation {
+        if requirements.task_scope && !native_cancellation {
             support.push_str(include_str!("../../runtime/async_cancellable.rs"));
             source_files.push("async_cancellable.rs");
         }
-        if package_uses_task_scope(package) && (has_async_entry || has_task_groups) {
+        if requirements.task_scope && (has_async_entry || has_task_groups) {
             support.push_str(include_str!("../../runtime/task_groups_native.rs"));
             source_files.push("task_groups_native.rs");
         }
@@ -603,7 +533,7 @@ fn lower_with_tests(
             items: vec![Item::generated(&support)],
         });
     }
-    if package_uses_task_scope(package) {
+    if requirements.task_scope {
         let (support, source_file) = if has_async_entry || has_task_groups {
             match package.execution_strategy {
                 crate::execution::ExecutionStrategy::Local => (
@@ -686,7 +616,7 @@ fn lower_with_tests(
             source_files: vec![source_file],
             items: vec![Item::generated(source)],
         });
-    } else if native_cancellation || package_uses_task_scope(package) {
+    } else if native_cancellation || requirements.task_scope {
         runtime.push(GeneratedModule {
             name: "time",
             source_files: vec!["time_inactive.rs"],
@@ -962,18 +892,18 @@ fn lower_with_tests(
             items,
         });
     }
-    if package_uses_descriptor_runtime(package) {
+    if requirements.descriptor_runtime {
         runtime.push(descriptor_runtime_module());
     }
     emit_global_storage(package, &registry, &mut globals);
     let static_method_references = index_projected_static_method_references(package);
     let dependency_import_owners =
         index_dependency_import_owners(package, &static_method_references);
-    let mut modules = package
-        .units
-        .iter()
-        .filter(|unit| !omit_unit(unit))
-        .map(|unit| {
+    let mut modules = program
+        .units()
+        .filter(|unit| !omit_unit(unit.semantic))
+        .map(|checked| {
+            let unit = checked.semantic;
             if unit.bundled && unit.namespace.starts_with("/deps/") {
                 let mut emitter = Emitter::new(&registry, package, unit, debug_information);
                 for object in unit.descriptors.iter().filter(|object| {
@@ -981,7 +911,7 @@ fn lower_with_tests(
                         && object.span.file == unit.source.id()
                         && object.identity.application.is_none()
                 }) {
-                    emitter.object_contract(object, None);
+                    emitter.object_contract(object);
                 }
                 let mut rust = emitter.output;
                 rust.push_str(&emit_dependency_unit(
@@ -1005,35 +935,37 @@ fn lower_with_tests(
                 items.push(Item::generated(&emitter.output));
                 emitter.output.clear();
             }
-            for node in &unit.tree.root.children {
-                match node.kind {
-                    SyntaxKind::Binding | SyntaxKind::Assignment => {
-                        emitter.namespace_binding(node);
+            for (span, item) in checked.items() {
+                match item {
+                    CheckedItem::NamespaceValue {
+                        name,
+                        scalar,
+                        declaration,
+                        initializers,
+                    } => {
+                        emitter.namespace_binding(name, scalar, declaration, &initializers);
                     }
-                    SyntaxKind::FunctionDeclaration => {
-                        let contract = unit
-                            .functions
-                            .iter()
-                            .find(|contract| contract.span == node.span)
-                            .expect("analyzed function declaration must have a contract");
-                        if tests.is_some() && contract.owner.is_none() && contract.name == "main" {
+                    CheckedItem::Function(function) => {
+                        if tests.is_some()
+                            && function.contract.owner.is_none()
+                            && function.contract.name == "main"
+                        {
                             emitter.emit_function_as(
-                                node,
+                                function,
                                 None,
-                                Some(&format!("__terrane_application_main_f{}", node.span.file)),
+                                Some(&format!("__terrane_application_main_f{}", span.file)),
                             );
                         } else {
-                            emitter.function(node);
+                            emitter.function(function);
                         }
                     }
-                    SyntaxKind::ClassDeclaration
-                    | SyntaxKind::InterfaceDeclaration
-                    | SyntaxKind::TraitDeclaration => emitter.object(node),
-                    SyntaxKind::EnumDeclaration => emitter.enum_declaration(node),
-                    _ => {}
+                    CheckedItem::Object(descriptor) => emitter.object_contract(descriptor),
+                    CheckedItem::Enum(enumeration, descriptor) => {
+                        emitter.enum_declaration(enumeration, descriptor);
+                    }
                 }
                 if !emitter.output.is_empty() {
-                    items.push(Item::sourced(node.span, &emitter.output));
+                    items.push(Item::sourced(span, &emitter.output));
                     emitter.output.clear();
                 }
             }

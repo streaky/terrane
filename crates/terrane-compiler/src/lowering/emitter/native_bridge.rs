@@ -9,6 +9,7 @@ use std::borrow::Cow;
 
 use super::Emitter;
 use crate::{
+    checked_program::expr::CheckedCall,
     rust_interop::projection::{ProjectedFunction, instantiate_receiver_lifetimes},
     semantics::{FunctionContract, ObjectIdentity, ProjectedCallSpecialization, ValueType},
     syntax::{SyntaxNode, call_is_unsafe},
@@ -30,7 +31,7 @@ pub(super) struct NativeBridgeCall<'a> {
     is_unsafe: bool,
 }
 
-impl Emitter<'_> {
+impl<'facts> Emitter<'facts> {
     fn projected_receiver_identity(&self, receiver: &SyntaxNode) -> Option<ObjectIdentity> {
         self.class_designator(receiver)
             .map(|object| object.identity.clone())
@@ -90,40 +91,44 @@ impl Emitter<'_> {
         Some(native)
     }
 
-    pub(super) fn lower_bridge_call(&mut self, node: &SyntaxNode, argument_first: bool) -> String {
-        let [callee, _] = node.children.as_slice() else {
-            return String::new();
-        };
+    pub(super) fn lower_bridge_call(
+        &mut self,
+        call: CheckedCall<'_, 'facts>,
+        argument_first: bool,
+    ) -> String {
+        let CheckedCall {
+            node,
+            source_callee: callee,
+            is_unsafe,
+            native: checked,
+            specialization,
+            ..
+        } = call;
         let producer = (!argument_first)
             .then(|| self.native_regions.last()?.producer(node.span))
             .flatten();
         if let Some(binding) = producer.and_then(|p| p.staged.as_ref()) {
             return binding.clone();
         }
-        let is_unsafe = call_is_unsafe(node) || call_is_unsafe(callee);
-        let key = (node.span.file, node.span.start, node.span.end);
-        let checked = self.unit.checked_native_call_at(node.span);
         let fallback = if checked.is_none() && producer.is_none() {
             self.bound_projected_function_for_call(callee, is_unsafe)
         } else {
             None
         };
         let operation = checked
-            .map(|checked| checked.operation.as_ref())
+            .map(|checked| checked.operation)
             .or_else(|| producer.map(|producer| producer.operation))
             .or_else(|| fallback.map(|binding| binding.operation.as_ref()));
-        let checked_contract = checked.and_then(|checked| checked.scalar_contract.as_ref());
+        let checked_contract = checked.and_then(|checked| checked.checked_contract);
         let plan = NativeBridgeCall {
             operation,
             is_unsafe,
             checked_contract,
-            target_path: checked
-                .and_then(|checked| checked.target_path.as_deref())
-                .or_else(|| {
-                    fallback.and_then(|binding| binding.target_path.map(std::sync::Arc::as_ref))
-                }),
+            target_path: checked.and_then(|checked| checked.target).or_else(|| {
+                fallback.and_then(|binding| binding.target_path.map(std::sync::Arc::as_ref))
+            }),
             selection: if checked_contract.is_none() {
-                self.unit.projected_call_specializations.get(&key)
+                specialization
             } else {
                 None
             },
@@ -137,7 +142,7 @@ impl Emitter<'_> {
         if let Some(region) = region {
             self.native_regions.push(region);
         }
-        let result = self.call_with_order(node, argument_first, &plan);
+        let result = self.call_with_order(call, argument_first, &plan);
         if has_region {
             self.finish_native_region(result)
         } else {

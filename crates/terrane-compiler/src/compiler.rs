@@ -986,7 +986,8 @@ pub(crate) fn compile_analyzed_package(
         })
         .collect();
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
-    let mut rust_ir = crate::lowering::lower(semantic, options.debug_build.enabled())
+    let program = crate::checked_program::CheckedProgram::new(semantic);
+    let mut rust_ir = crate::lowering::lower(&program, options.debug_build.enabled())
         .map_err(|failure| lowering_failure(semantic, failure))?;
     bind_private_runtime_dependencies(&mut rust_ir, &mut rust_dependencies, false);
     emission_demand::select(package, semantic, options, &mut rust_ir);
@@ -1462,8 +1463,9 @@ fn lower_test_tier(
         );
     let warnings = collect_warnings(semantic, options);
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
+    let program = crate::checked_program::CheckedProgram::new(semantic);
     let mut rust_ir =
-        crate::lowering::lower_tests(semantic, &runner_cases, options.debug_build.enabled())
+        crate::lowering::lower_tests(&program, &runner_cases, options.debug_build.enabled())
             .map_err(|failure| lowering_failure(semantic, failure))?;
     bind_private_runtime_dependencies(&mut rust_ir, &mut rust_dependencies, true);
     emission_demand::select(package, semantic, options, &mut rust_ir);

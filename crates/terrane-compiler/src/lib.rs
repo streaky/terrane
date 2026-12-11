@@ -5,6 +5,7 @@ mod bundled;
 mod cache_identity;
 mod cache_io;
 mod check_batch;
+mod checked_program;
 mod compilation_progress;
 mod compiler;
 mod consumer_tools;

@@ -1,24 +1,16 @@
 use super::super::prelude::*;
+use crate::checked_program::CheckedStmt;
+use crate::checked_program::stmt::{
+    CheckedBinding, CheckedBlock, CheckedForClauses, CheckedIf, CheckedIterationTarget,
+    CheckedPlace, CheckedRegion, CheckedSelect, CheckedSwitch, CheckedTry, StmtKind,
+};
 
 impl Emitter<'_> {
-    fn awaited_statement(&mut self, node: &SyntaxNode) {
-        let call = node
-            .children
-            .last()
-            .filter(|operand| operand.kind == SyntaxKind::CallExpression)
-            .map(|operand| operand.span);
-        self.discarded_call = call;
+    fn awaited_statement(&mut self, node: &SyntaxNode, discarded_call: Option<crate::Span>) {
+        self.discarded_call = discarded_call;
         let expression = self.expression(node);
         self.discarded_call = None;
         self.line(&format!("{expression};"));
-    }
-
-    fn statement_fresh_list_references(&mut self, node: &SyntaxNode) -> Vec<crate::Span> {
-        let referenced = self.fresh_lists_referenced_by(node);
-        if node.kind == SyntaxKind::ForStatement {
-            self.invalidate_fresh_lists(&referenced);
-        }
-        referenced
     }
 
     fn invalidate_fresh_lists(&mut self, referenced: &[crate::Span]) {
@@ -26,52 +18,41 @@ impl Emitter<'_> {
             .retain(|binding| !referenced.contains(binding));
     }
 
-    fn statement_debug_point(&mut self, node: &SyntaxNode) {
-        if matches!(
-            node.kind,
-            SyntaxKind::Binding
-                | SyntaxKind::Assignment
-                | SyntaxKind::CallExpression
-                | SyntaxKind::InitializationExpression
-                | SyntaxKind::PostfixExpression
-                | SyntaxKind::UnaryExpression
-                | SyntaxKind::IfStatement
-                | SyntaxKind::WhileStatement
-                | SyntaxKind::ForStatement
-                | SyntaxKind::SelectStatement
-                | SyntaxKind::SwitchStatement
-                | SyntaxKind::ReturnStatement
-                | SyntaxKind::ThrowStatement
-                | SyntaxKind::TryStatement
-                | SyntaxKind::BreakStatement
-                | SyntaxKind::ContinueStatement
-        ) {
+    pub(super) fn statement(&mut self, statement: CheckedStmt<'_>) {
+        let node = statement.syntax;
+        if let StmtKind::LocalFunction(function) = statement.kind {
+            if !self.active_local_functions.contains(&node.span) {
+                self.local_function(function);
+            }
+            return;
+        }
+        if statement.has_debug_point() {
             self.debug_point(node, "user");
         }
-    }
-
-    pub(super) fn statement(&mut self, node: &SyntaxNode) {
-        let statement = node;
-        let mut node = node;
-        while node.kind == SyntaxKind::GroupExpression
-            && let [inner] = node.children.as_slice()
-        {
-            node = inner;
+        let referenced_fresh_lists = self.fresh_lists_referenced_by(node);
+        if matches!(
+            statement.kind,
+            StmtKind::ForEach { .. } | StmtKind::ForClauses(_)
+        ) {
+            self.invalidate_fresh_lists(&referenced_fresh_lists);
         }
-        self.statement_debug_point(node);
-        let referenced_fresh_lists = self.statement_fresh_list_references(node);
-        match node.kind {
-            SyntaxKind::WithRegion => self.with_region_statement(node),
-            SyntaxKind::MatchStatement => self.enum_match_statement(node),
-            SyntaxKind::SwitchStatement => self.switch_statement(node),
-            SyntaxKind::Binding => {
-                if !self.global_assignment(node) {
-                    self.binding(node);
+        match statement.kind {
+            StmtKind::WithRegion(region) => self.with_region_statement(region),
+            StmtKind::Match(checked) => self.enum_match_statement(node.span, checked),
+            StmtKind::Switch(checked) => self.switch_statement(node.span, checked),
+            StmtKind::Bind(binding) => {
+                if !self.global_assignment(
+                    binding.name,
+                    binding.initializer,
+                    binding.declared_global,
+                ) {
+                    self.binding(binding);
                 }
             }
-            SyntaxKind::Assignment => self.assignment(node),
-            SyntaxKind::CallExpression => {
-                let expression = if let Some(expression) = self.collection_mutation_statement(node)
+            StmtKind::Assign { place, value } => self.assignment(node, place, value),
+            StmtKind::Call { callee, arguments } => {
+                let expression = if let Some(expression) =
+                    self.collection_mutation_statement(node, callee, arguments)
                 {
                     expression
                 } else {
@@ -82,81 +63,84 @@ impl Emitter<'_> {
                 };
                 self.line(&format!("{expression};"));
             }
-            SyntaxKind::InitializationExpression => {
+            StmtKind::Initialize => {
                 let expression = self.expression(node);
                 self.line(&format!("let _ = {expression};"));
             }
-            SyntaxKind::UnaryExpression
-                if self.unary_operator(node).as_deref() == Some("await") =>
-            {
-                self.awaited_statement(node);
+            StmtKind::Await { discarded_call } => self.awaited_statement(node, discarded_call),
+            StmtKind::Postfix { place, increment } => self.postfix(node, place, increment),
+            StmtKind::If(checked) => self.if_statement(checked),
+            StmtKind::InlineRust { unsafe_block } => self.inline_rust_statement(node, unsafe_block),
+            StmtKind::While { condition, body } => {
+                self.while_statement(condition, body, &referenced_fresh_lists);
             }
-            SyntaxKind::PostfixExpression => self.postfix(node),
-            SyntaxKind::IfStatement => self.if_statement(node),
-            SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock => {
-                self.inline_rust_statement(node);
-            }
-            SyntaxKind::WhileStatement => self.while_statement(node),
-            SyntaxKind::ForStatement => self.for_statement(node),
-            SyntaxKind::SelectStatement => self.select_statement(node),
-            SyntaxKind::ReturnStatement => {
-                let value = node.children.first().map_or_else(
-                    || "()".to_owned(),
-                    |value| {
-                        let value = if let Some(return_type) = self.return_type.clone() {
-                            self.expression_as(value, return_type)
-                        } else {
-                            self.expression(value)
-                        };
-                        Self::unwrapped_expression(value)
-                    },
-                );
-                if self.try_completion {
-                    self.line(&format!("return TerraneCompletion::Return({value});"));
-                } else if self.function_errors {
-                    self.line(&format!("return Ok({value});"));
-                } else if self.propagate_errors {
-                    self.line(&format!("return Ok(Some({value}));"));
-                } else {
-                    self.line(&format!("return {value};"));
-                }
-            }
-            SyntaxKind::ThrowStatement => self.throw_statement(node),
-            SyntaxKind::TryStatement => self.try_statement(node),
-            SyntaxKind::BreakStatement if self.try_completion && !self.in_loop => {
+            StmtKind::ForEach {
+                target,
+                iterable,
+                body,
+            } => self.for_each(node, target, iterable, body),
+            StmtKind::ForClauses(checked) => self.for_clauses(checked),
+            StmtKind::Select(checked) => self.select_statement(node.span, checked),
+            StmtKind::Return(value) => self.return_statement(value),
+            StmtKind::Throw(value) => self.throw_statement(node, value),
+            StmtKind::Try(checked) => self.try_statement(checked),
+            StmtKind::Break if self.try_completion && !self.in_loop => {
                 self.line("return TerraneCompletion::Break;");
             }
-            SyntaxKind::BreakStatement => {
+            StmtKind::Break => {
                 if let Some(label) = &self.break_label {
                     self.line(&format!("break '{label};"));
                 } else {
                     self.line("break;");
                 }
             }
-            SyntaxKind::ContinueStatement if self.try_completion && !self.in_loop => {
+            StmtKind::Continue if self.try_completion && !self.in_loop => {
                 self.line("return TerraneCompletion::Continue;");
             }
-            SyntaxKind::ContinueStatement => {
+            StmtKind::Continue => {
                 if let Some(label) = &self.continue_label {
                     self.line(&format!("break '{label};"));
                 } else {
                     self.line("continue;");
                 }
             }
-            _ => {}
+            StmtKind::Discard { .. } | StmtKind::Declaration => {}
+            StmtKind::LocalFunction(_) => {
+                unreachable!("local functions are handled before executable statements")
+            }
         }
-        self.emit_callable_drops_after(statement);
+        self.emit_callable_drops_after(statement.original);
         self.invalidate_fresh_lists(&referenced_fresh_lists);
     }
 
-    fn with_region_statement(&mut self, node: &SyntaxNode) {
-        let [acquisition, body] = node.children.as_slice() else {
-            unreachable!("semantic analysis validates scoped-access region shape");
-        };
+    fn return_statement(&mut self, operand: Option<&SyntaxNode>) {
+        let value = operand.map_or_else(
+            || "()".to_owned(),
+            |value| {
+                let value = if let Some(return_type) = self.return_type.clone() {
+                    self.expression_as(value, return_type)
+                } else {
+                    self.expression(value)
+                };
+                Self::unwrapped_expression(value)
+            },
+        );
+        if self.try_completion {
+            self.line(&format!("return TerraneCompletion::Return({value});"));
+        } else if self.function_errors {
+            self.line(&format!("return Ok({value});"));
+        } else if self.propagate_errors {
+            self.line(&format!("return Ok(Some({value}));"));
+        } else {
+            self.line(&format!("return {value};"));
+        }
+    }
+
+    fn with_region_statement(&mut self, region: CheckedRegion<'_>) {
         self.line("{");
         self.indent += 1;
-        self.statement(acquisition);
-        self.block(body);
+        self.statement(region.acquisition());
+        self.block(region.body);
         self.indent -= 1;
         self.line("}");
     }
@@ -182,10 +166,12 @@ impl Emitter<'_> {
         }
     }
 
-    pub(super) fn collection_mutation_statement(&mut self, node: &SyntaxNode) -> Option<String> {
-        let [callee, arguments] = node.children.as_slice() else {
-            return None;
-        };
+    fn collection_mutation_statement(
+        &mut self,
+        node: &SyntaxNode,
+        callee: &SyntaxNode,
+        arguments: &SyntaxNode,
+    ) -> Option<String> {
         let (receiver, receiver_type, operation) =
             collection_member_call(self.unit, callee, &self.unit.typed_bindings)
                 .ok()
@@ -342,21 +328,12 @@ impl Emitter<'_> {
         clippy::too_many_lines,
         reason = "assignment lowering keeps ownership-sensitive target forms in one dispatch"
     )]
-    pub(super) fn assignment(&mut self, node: &SyntaxNode) {
-        if self.global_assignment(node) {
+    fn assignment(&mut self, node: &SyntaxNode, place: CheckedPlace<'_>, value: &SyntaxNode) {
+        let target = place.syntax;
+        if self.global_assignment(target, Some(value), false) {
             return;
         }
-        let [target, value] = node.children.as_slice() else {
-            return;
-        };
-        let mut target = target;
-        while target.kind == SyntaxKind::GroupExpression
-            && let [inner] = target.children.as_slice()
-        {
-            target = inner;
-        }
-        if target.kind == SyntaxKind::IndexExpression
-            && let [receiver, index] = target.children.as_slice()
+        if let Some((receiver, index)) = place.indexed
             && let Some(receiver_type) = self.receiver_value_type(receiver)
         {
             let (setup, receiver_value) = self.live_receiver_parts(receiver);
@@ -391,15 +368,6 @@ impl Emitter<'_> {
                 }
                 _ => {}
             }
-            return;
-        }
-        if self
-            .unit
-            .typed_bindings
-            .iter()
-            .any(|binding| binding.span == node.span)
-        {
-            self.binding(node);
             return;
         }
         let (left, right) = (target, value);
@@ -618,41 +586,24 @@ impl Emitter<'_> {
         clippy::too_many_lines,
         reason = "selection construction, polling, cleanup, and dispatch must remain visibly ordered"
     )]
-    pub(super) fn select_statement(&mut self, node: &SyntaxNode) {
-        let index = node.span.start;
-        let cases = node
-            .children
-            .iter()
-            .filter_map(|case| {
-                let [header, block] = case.children.as_slice() else {
-                    return None;
-                };
-                let awaited = if header.kind == SyntaxKind::Binding {
-                    header.children.last()?
-                } else {
-                    header
-                };
-                let operand = awaited.children.last()?;
-                Some((header, operand, block))
-            })
-            .collect::<Vec<_>>();
-        let has_throwing_case = cases
-            .iter()
-            .any(|(_, operand, _)| self.awaited_throws(operand));
+    fn select_statement(&mut self, span: crate::Span, select: CheckedSelect<'_>) {
+        let index = span.start;
+        let cases = select.cases();
+        let has_throwing_case = cases.clone().any(|case| self.awaited_throws(case.future));
         let construction_throws = cases
-            .iter()
-            .map(|(_, operand, _)| self.select_construction_throws(operand))
+            .clone()
+            .map(|case| self.select_construction_throws(case.future))
             .collect::<Vec<_>>();
         let has_construction_failure = construction_throws.iter().any(|throws| *throws);
         let mut future_expressions = Vec::with_capacity(cases.len());
-        for (case_index, (_, operand, _)) in cases.iter().enumerate() {
+        for (case_index, case) in cases.clone().enumerate() {
             let prior_try_completion = self.try_completion;
             let prior_propagate_errors = self.propagate_errors;
             if construction_throws[case_index] {
                 self.try_completion = false;
                 self.propagate_errors = true;
             }
-            future_expressions.push(self.expression(operand));
+            future_expressions.push(self.expression(case.future));
             self.try_completion = prior_try_completion;
             self.propagate_errors = prior_propagate_errors;
         }
@@ -666,7 +617,7 @@ impl Emitter<'_> {
                 "let mut __terrane_select_cleanup_error_{index}: Option<TerraneError> = None;"
             ));
         }
-        for (case_index, ((_, _, _), future)) in cases.iter().zip(&future_expressions).enumerate() {
+        for (case_index, future) in future_expressions.iter().enumerate() {
             self.line(&format!(
                 "let __terrane_select_control_{index}_{case_index} = __terrane_select_control();"
             ));
@@ -688,10 +639,8 @@ impl Emitter<'_> {
                         "__terrane_select_control_{index}_{prior}.request_cancel();"
                     ));
                 }
-                for (prior, (_, prior_operand, _)) in
-                    cases.iter().take(case_index).enumerate().rev()
-                {
-                    self.drain_select_operation(index, prior, prior_operand);
+                for (prior, case) in cases.clone().take(case_index).enumerate().rev() {
+                    self.drain_select_operation(index, prior, case.future);
                 }
                 self.line("__terrane_wait_projected_cleanups().await;");
                 self.line(&format!("__terrane_select_guard_{index}.finish();"));
@@ -774,8 +723,8 @@ impl Emitter<'_> {
                 "__terrane_select_control_{index}_{case_index}.request_cancel();"
             ));
         }
-        for (case_index, (_, operand, _)) in cases.iter().enumerate().rev() {
-            self.drain_select_operation(index, case_index, operand);
+        for (case_index, case) in cases.clone().enumerate().rev() {
+            self.drain_select_operation(index, case_index, case.future);
         }
         self.line("__terrane_wait_projected_cleanups().await;");
         self.line(&format!("__terrane_select_guard_{index}.finish();"));
@@ -801,9 +750,9 @@ impl Emitter<'_> {
                     "__terrane_select_control_{index}_{loser}.request_cancel();"
                 ));
             }
-            for (loser, (_, operand, _)) in cases.iter().enumerate().rev() {
+            for (loser, case) in cases.clone().enumerate().rev() {
                 if loser != winner {
-                    self.drain_select_operation(index, loser, operand);
+                    self.drain_select_operation(index, loser, case.future);
                 }
             }
             self.indent -= 1;
@@ -819,24 +768,19 @@ impl Emitter<'_> {
         }
         self.line(&format!("match __terrane_select_winner_{index} {{"));
         self.indent += 1;
-        for (case_index, (header, operand, block)) in cases.iter().enumerate() {
+        for (case_index, case) in cases.enumerate() {
             self.line(&format!("{case_index} => {{"));
             self.indent += 1;
             let output = format!(
                 "__terrane_select_result_{index}_{case_index}.take().expect(\"selected case owns its ready result\")"
             );
-            let output = self.traced_await_output(output, operand);
-            if header.kind == SyntaxKind::Binding {
-                let binding = self
-                    .unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == header.span)
-                    .expect("select binding has semantic type");
+            let output = self.traced_await_output(output, case.future);
+            if let Some(binding) = case.result_binding() {
+                let span = binding.span;
                 let identity = self
                     .unit
                     .flow_binding_ids
-                    .get(&(header.span.file, header.span.start, header.span.end))
+                    .get(&(span.file, span.start, span.end))
                     .copied()
                     .unwrap_or(binding.span);
                 let storage = self
@@ -859,7 +803,7 @@ impl Emitter<'_> {
                 };
                 let name = self.binding_storage_name(storage);
                 if rust_value_is_copy(&self.flow_binding_type(storage))
-                    && !binding_store_value_is_read(self.package, header.span, header.span)
+                    && !binding_store_value_is_read(self.package, span, span)
                 {
                     self.line(&format!("let _ = {output};"));
                 } else if self.active_function_bindings.contains(&storage.span) {
@@ -880,7 +824,7 @@ impl Emitter<'_> {
             } else {
                 self.line(&format!("let _ = {output};"));
             }
-            self.block(block);
+            self.block(case.body);
             self.indent -= 1;
             self.line("}");
         }
@@ -891,9 +835,9 @@ impl Emitter<'_> {
         self.line("}");
     }
 
-    pub(super) fn throw_statement(&mut self, node: &SyntaxNode) {
+    fn throw_statement(&mut self, node: &SyntaxNode, value: Option<&SyntaxNode>) {
         if let Some(current_error) = &self.current_error
-            && node.children.is_empty()
+            && value.is_none()
         {
             let frame = self.error_site(node);
             let error = format!("{current_error}.clone().at({frame})");
@@ -906,7 +850,7 @@ impl Emitter<'_> {
             }
             return;
         }
-        let Some(error_node) = node.children.first() else {
+        let Some(error_node) = value else {
             return;
         };
         let origin = self.error_site(node);
@@ -966,17 +910,11 @@ impl Emitter<'_> {
         clippy::too_many_lines,
         reason = "the emitted try/catch/finally control flow is clearer as one auditable state machine"
     )]
-    pub(super) fn try_statement(&mut self, node: &SyntaxNode) {
-        let Some(block) = node.children.first() else {
-            return;
-        };
-        let asynchronous = self.contains_await(node);
-        let has_finally = node
-            .children
-            .iter()
-            .any(|child| child.kind == SyntaxKind::FinallyClause);
-        let cancellation_aware =
-            crate::syntax::try_needs_cancellation_aware_finally(node, self.unit.source.text());
+    fn try_statement(&mut self, attempt: CheckedTry<'_>) {
+        let block = attempt.body;
+        let asynchronous = attempt.asynchronous();
+        let has_finally = attempt.finally.is_some();
+        let cancellation_aware = asynchronous && has_finally;
         let closure_start = if asynchronous { "async {" } else { "(|| {" };
         let closure_end = if asynchronous { "}.await;" } else { "})();" };
         let index = self.try_counter;
@@ -1010,7 +948,7 @@ impl Emitter<'_> {
         let outer_propagation = std::mem::replace(&mut self.propagate_errors, true);
         let outer_function_errors = std::mem::replace(&mut self.function_errors, false);
         self.block(block);
-        if block_may_fall_through(block) {
+        if block.may_fall_through() {
             self.line("TerraneCompletion::Normal");
         }
         self.function_errors = outer_function_errors;
@@ -1028,16 +966,8 @@ impl Emitter<'_> {
         ));
         self.indent += 1;
         self.line(&format!("let mut __terrane_handled_{index} = false;"));
-        for clause in node
-            .children
-            .iter()
-            .filter(|child| child.kind == SyntaxKind::CatchClause)
-        {
-            let descriptors = clause
-                .children
-                .iter()
-                .take_while(|child| child.kind == SyntaxKind::Name)
-                .collect::<Vec<_>>();
+        for clause in attempt.catches() {
+            let descriptors = clause.descriptors;
             let condition = if descriptors.is_empty()
                 || descriptors
                     .iter()
@@ -1072,11 +1002,7 @@ impl Emitter<'_> {
             self.line(&format!("if {condition} {{"));
             self.indent += 1;
             self.line(&format!("__terrane_handled_{index} = true;"));
-            if let Some(alias) = clause
-                .children
-                .iter()
-                .find(|child| child.kind == SyntaxKind::CatchBinding)
-            {
+            if let Some(alias) = clause.alias {
                 let binding = self
                     .unit
                     .typed_bindings
@@ -1104,9 +1030,7 @@ impl Emitter<'_> {
             let outer_error = self
                 .current_error
                 .replace(format!("__terrane_error_{index}"));
-            if let Some(catch_block) = clause.children.last() {
-                self.block(catch_block);
-            }
+            self.block(clause.body);
             self.current_error = outer_error;
             self.indent -= 1;
             self.line("}");
@@ -1139,14 +1063,8 @@ impl Emitter<'_> {
         } else {
             self.line(closure_end);
         }
-        if let Some(finally) = node
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::FinallyClause)
-            .and_then(|clause| clause.children.first())
-        {
-            let finally_asynchronous = self.contains_await(finally);
-            let (finally_start, finally_end) = if finally_asynchronous {
+        if let Some(finally) = attempt.finally {
+            let (finally_start, finally_end) = if finally.contains_await() {
                 ("async {", "}.await;")
             } else {
                 ("(|| {", "})();")
@@ -1162,7 +1080,7 @@ impl Emitter<'_> {
             let outer_propagation = std::mem::replace(&mut self.propagate_errors, true);
             let outer_function_errors = std::mem::replace(&mut self.function_errors, false);
             self.block(finally);
-            if block_may_fall_through(finally) {
+            if finally.may_fall_through() {
                 self.line("TerraneCompletion::Normal");
             }
             self.in_loop = outer_loop;
@@ -1190,7 +1108,7 @@ impl Emitter<'_> {
         }
         self.line(&format!("match __terrane_completion_{index} {{"));
         self.indent += 1;
-        if statement_may_fall_through(node) {
+        if attempt.may_fall_through() {
             self.line("TerraneCompletion::Normal => {}");
         } else {
             self.line("TerraneCompletion::Normal => __terrane_generated_defect(\"non-fallthrough try completed normally\"),");
@@ -1216,7 +1134,7 @@ impl Emitter<'_> {
             } else {
                 self.line("TerraneCompletion::Break => break,");
             }
-            if !crate::semantics::statement_may_continue(node) {
+            if !attempt.may_continue() {
                 self.line("TerraneCompletion::Continue => __terrane_generated_defect(\"non-continuing try produced continue\"),");
             } else if let Some(label) = &self.continue_label {
                 self.line(&format!("TerraneCompletion::Continue => break '{label},"));
@@ -1245,21 +1163,13 @@ impl Emitter<'_> {
         clippy::too_many_lines,
         reason = "binding lowering keeps typed storage, ownership, discard, and initialization in one path"
     )]
-    pub(super) fn binding(&mut self, node: &SyntaxNode) {
-        let Some(name_node) = node
-            .assignment_target()
-            .filter(|target| target.kind == SyntaxKind::Name)
-        else {
-            return;
-        };
-        let name_index = if node.kind == SyntaxKind::Assignment {
-            0
-        } else {
-            node.children
-                .iter()
-                .position(|child| child.span == name_node.span)
-                .expect("binding contains its declared name")
-        };
+    fn binding(&mut self, checked: CheckedBinding<'_>) {
+        let CheckedBinding {
+            syntax: node,
+            name: name_node,
+            initializer,
+            ..
+        } = checked;
         let source_name = self.text(name_node);
         let binding = self
             .unit
@@ -1292,7 +1202,6 @@ impl Emitter<'_> {
             storage_binding.is_some_and(|binding| self.reference_backed(binding));
         let storage_type =
             storage_binding.and_then(|binding| self.binding_scalar_storage_type(binding));
-        let initializer = binding_initializer(node, name_index);
         if initializer.is_some_and(|initializer| initializer.kind == SyntaxKind::AnonymousFunction)
             && binding.is_some_and(|binding| {
                 matches!(
@@ -1565,12 +1474,7 @@ impl Emitter<'_> {
         })
     }
 
-    pub(super) fn postfix(&mut self, node: &SyntaxNode) {
-        let Some(value) = node.children.first() else {
-            return;
-        };
-        let operator = &self.source.text()[value.span.end..node.span.end];
-        let addition = operator.trim() == "++";
+    fn postfix(&mut self, node: &SyntaxNode, value: &SyntaxNode, addition: bool) {
         let value_type = self.value_type(value);
         if let Some(storage) = self.global_storage(value) {
             self.line("{");
@@ -1636,10 +1540,9 @@ impl Emitter<'_> {
         unreachable!("semantic analysis validated postfix integer target");
     }
 
-    pub(super) fn switch_statement(&mut self, node: &SyntaxNode) {
-        let selector = node.switch_selector();
-        let cases = node.switch_cases();
-        let name = format!("__terrane_switch_value_{}", node.span.start);
+    fn switch_statement(&mut self, span: crate::Span, switch: CheckedSwitch<'_>) {
+        let selector = switch.selector;
+        let name = format!("__terrane_switch_value_{}", span.start);
         let mut storage_type = selector.and_then(|selector| self.value_type(selector));
         if let Some(selector) = selector {
             if storage_type == Some(ValueType::Scalar(ScalarType::Int))
@@ -1648,10 +1551,10 @@ impl Emitter<'_> {
                         contextual_constant(self.source, selector, ScalarType::Int64),
                         Some(Ok(_))
                     ))
-                && cases
-                    .clone()
-                    .filter_map(|case| case.children.first())
-                    .flat_map(|header| &header.children)
+                && switch
+                    .cases()
+                    .filter_map(|case| case.tests)
+                    .flatten()
                     .all(|candidate| {
                         self.small_int_binding(candidate).is_some()
                             || matches!(
@@ -1662,30 +1565,19 @@ impl Emitter<'_> {
             {
                 storage_type = Some(ValueType::Scalar(ScalarType::Int64));
             }
-            let value = match &storage_type {
-                Some(ValueType::Scalar(scalar)) if scalar.is_integer() || is_numeric(*scalar) => {
-                    self.expression_as(selector, ValueType::Scalar(*scalar))
+            let value = match storage_type {
+                Some(ValueType::Scalar(scalar)) if scalar.is_integer() || is_numeric(scalar) => {
+                    self.expression_as(selector, ValueType::Scalar(scalar))
                 }
                 _ => self.receiver_guard_expression(selector),
             };
             self.line(&format!("let {name} = &({value});"));
         }
         let mut conditional = false;
-        for case in cases {
-            let [header, body] = case.children.as_slice() else {
-                continue;
-            };
-            if header.kind == SyntaxKind::MatchCatchAll {
-                if conditional {
-                    self.line("else {");
-                } else {
-                    self.block(body);
-                    continue;
-                }
-            } else {
+        for case in switch.cases() {
+            if let Some(tests) = case.tests {
                 let condition = if let Some(selector) = selector {
-                    header
-                        .children
+                    tests
                         .iter()
                         .map(|candidate| {
                             self.switch_comparison(
@@ -1698,14 +1590,19 @@ impl Emitter<'_> {
                         .collect::<Vec<_>>()
                         .join(" || ")
                 } else {
-                    self.control_condition(&header.children[0])
+                    self.control_condition(&tests[0])
                 };
                 let keyword = if conditional { "else if" } else { "if" };
                 self.line(&format!("{keyword} {condition} {{"));
                 conditional = true;
+            } else if conditional {
+                self.line("else {");
+            } else {
+                self.block(case.body);
+                continue;
             }
             self.indent += 1;
-            self.block(body);
+            self.block(case.body);
             self.indent -= 1;
             self.line("}");
         }
@@ -1766,61 +1663,35 @@ impl Emitter<'_> {
         format!("{name} == &({right})")
     }
 
-    pub(super) fn if_statement(&mut self, node: &SyntaxNode) {
-        if self.emit_guarded_integer_assignment(node) {
+    fn if_statement(&mut self, checked: CheckedIf<'_>) {
+        if self.emit_guarded_integer_assignment(checked) {
             return;
         }
-        let Some(condition) = node.children.first() else {
+        let mut branches = checked.reachable_branches();
+        let Some((condition, block)) = branches.next() else {
             return;
         };
-        let Some(block) = node.children.get(1) else {
+        let Some(condition) = condition else {
+            self.block(block);
             return;
         };
-        self.if_branches(condition, block, &node.children[2..]);
-    }
-    fn if_branches(&mut self, condition: &SyntaxNode, block: &SyntaxNode, clauses: &[SyntaxNode]) {
-        if let Some(proven) = crate::semantics::constant_boolean(self.unit, condition) {
-            if proven {
-                self.block(block);
-            } else if let Some((clause, rest)) = clauses.split_first() {
-                match clause.children.as_slice() {
-                    [block] => self.block(block),
-                    [condition, block] => self.if_branches(condition, block, rest),
-                    _ => {}
-                }
-            }
-            return;
-        }
         let condition = self.control_condition(condition);
         self.line(&format!("if {condition} {{"));
         self.indent += 1;
         self.block(block);
         self.indent -= 1;
-        for clause in clauses {
-            if let [block] = clause.children.as_slice() {
+        for (condition, block) in branches {
+            if let Some(condition) = condition {
+                let condition = self.control_condition(condition);
+                self.line(&format!("}} else if {condition} {{"));
+            } else {
                 self.line("} else {");
-                self.indent += 1;
-                self.block(block);
-                self.indent -= 1;
+            }
+            self.indent += 1;
+            self.block(block);
+            self.indent -= 1;
+            if condition.is_none() {
                 break;
-            } else if let [condition, block] = clause.children.as_slice() {
-                match crate::semantics::constant_boolean(self.unit, condition) {
-                    Some(false) => {}
-                    Some(true) => {
-                        self.line("} else {");
-                        self.indent += 1;
-                        self.block(block);
-                        self.indent -= 1;
-                        break;
-                    }
-                    None => {
-                        let condition = self.control_condition(condition);
-                        self.line(&format!("}} else if {condition} {{"));
-                        self.indent += 1;
-                        self.block(block);
-                        self.indent -= 1;
-                    }
-                }
             }
         }
         self.line("}");
@@ -1912,8 +1783,12 @@ impl Emitter<'_> {
         self.line("}");
     }
 
-    fn emit_iterator_list_builder(&mut self, condition: &SyntaxNode, block: &SyntaxNode) -> bool {
-        let Some(builder) = self.iterator_list_builder(condition, block) else {
+    fn emit_iterator_list_builder(
+        &mut self,
+        condition: &SyntaxNode,
+        block: CheckedBlock<'_>,
+    ) -> bool {
+        let Some(builder) = self.iterator_list_builder(condition, block.syntax()) else {
             return false;
         };
         let prior_borrow_count = self.begin_list_append_region(vec![builder.binding], None);
@@ -1964,11 +1839,11 @@ impl Emitter<'_> {
         } else {
             self.line(&format!("{} = {iteration_index};", builder.index));
         }
-        for statement in &builder.prefix {
-            self.statement(statement);
+        for statement in builder.prefix {
+            self.statement(CheckedStmt::new(statement, self.unit));
         }
-        self.debug_point(&builder.append, "user");
-        let value = self.expression_as(&builder.value, item_type);
+        self.debug_point(builder.append, "user");
+        let value = self.expression_as(builder.value, item_type);
         self.line(&format!("{vector}.push({value});"));
         self.indent -= 1;
         self.line("}");
@@ -1990,18 +1865,19 @@ impl Emitter<'_> {
         true
     }
 
-    pub(super) fn while_statement(&mut self, node: &SyntaxNode) {
-        let [condition, block] = node.children.as_slice() else {
-            return;
-        };
+    fn while_statement(
+        &mut self,
+        condition: &SyntaxNode,
+        block: CheckedBlock<'_>,
+        referenced_fresh_lists: &[crate::Span],
+    ) {
         if self.emit_iterator_list_builder(condition, block) {
             return;
         }
-        let referenced_fresh_lists = self.fresh_lists_referenced_by(node);
-        self.invalidate_fresh_lists(&referenced_fresh_lists);
-        let append_bindings = self.inactive_list_append_bindings(condition, block);
+        self.invalidate_fresh_lists(referenced_fresh_lists);
+        let append_bindings = self.inactive_list_append_bindings(condition, block.syntax());
         let capacity_hint = (!append_bindings.is_empty())
-            .then(|| self.while_capacity_hint(condition, block))
+            .then(|| self.while_capacity_hint(condition, block.syntax()))
             .flatten();
         self.emit_ordinary_while_loop(condition, block, append_bindings, capacity_hint.as_ref());
     }
@@ -2009,11 +1885,11 @@ impl Emitter<'_> {
     fn emit_ordinary_while_loop(
         &mut self,
         condition: &SyntaxNode,
-        block: &SyntaxNode,
+        block: CheckedBlock<'_>,
         append_bindings: Vec<crate::Span>,
         capacity_hint: Option<&(String, String)>,
     ) {
-        let bounded_range = self.bounded_integer_range(condition, block);
+        let bounded_range = self.bounded_integer_range(condition, block.syntax());
         let has_bounded_range = bounded_range.is_some();
         let condition = self.control_condition(condition);
         let prior_borrow_count = self.begin_list_append_region(append_bindings, capacity_hint);
@@ -2058,110 +1934,115 @@ impl Emitter<'_> {
             })
     }
 
-    pub(super) fn for_statement(&mut self, node: &SyntaxNode) {
-        match node.children.as_slice() {
-            [target, collection, block] if target.kind == SyntaxKind::ForTarget => {
-                let collection_type = self.value_type(collection);
-                let text_iteration = self.text_iteration_source(collection, node);
-                let scoped_iteration = text_iteration.is_some();
-                if scoped_iteration {
-                    self.line("{");
-                    self.indent += 1;
-                }
-                let native_iterator =
-                    text_iteration.is_some() || self.native_sequence_iterator(collection);
-                let append_bindings = self.inactive_list_append_bindings(collection, block);
-                let loop_index = self.loop_counter;
-                self.loop_counter += 1;
-                let (source, text_unit) = self.for_iterable_source(
-                    collection,
-                    node,
-                    collection_type.as_ref(),
-                    text_iteration,
-                    loop_index,
-                );
-                let iterator = format!("__terrane_iterator_{loop_index}");
-                let constructor = self.for_iterator_constructor(
-                    collection,
-                    &source,
-                    collection_type,
-                    native_iterator,
-                    text_unit,
-                );
-                self.line(&format!("let mut {iterator} = {constructor};"));
-                let prior_borrow_count = self.begin_list_append_region(append_bindings, None);
-                self.line("loop {");
-                self.indent += 1;
-                self.iteration_target_bindings(target, &iterator, loop_index, native_iterator);
-                let outer_continue = self.continue_label.take();
-                let outer_break = self.break_label.take();
-                let outer_loop = std::mem::replace(&mut self.in_loop, true);
-                self.block(block);
-                self.in_loop = outer_loop;
-                self.break_label = outer_break;
-                self.continue_label = outer_continue;
-                self.indent -= 1;
-                self.line("}");
-                self.end_list_append_region(prior_borrow_count);
-                if scoped_iteration {
-                    self.indent -= 1;
-                    self.line("}");
-                }
-            }
-            [initial, condition, update, block] => {
-                self.statement(initial);
-                let mut append_bindings = self.inactive_list_append_bindings(condition, block);
-                let update_append_bindings = self.append_only_list_bindings(update, block);
-                append_bindings.retain(|binding| update_append_bindings.contains(binding));
-                let capacity_hint = (!append_bindings.is_empty())
-                    .then(|| self.for_capacity_hint(condition, update, block))
-                    .flatten();
-                let condition = self.control_condition(condition);
-                let prior_borrow_count =
-                    self.begin_list_append_region(append_bindings, capacity_hint.as_ref());
-                let loop_index = self.loop_counter;
-                self.loop_counter += 1;
-                let continue_label = format!("__terrane_continue_{loop_index}");
-                let break_label = format!("__terrane_break_{loop_index}");
-                let header = if condition == "true" {
-                    format!("'{break_label}: loop {{")
-                } else {
-                    format!("'{break_label}: while {condition} {{")
-                };
-                self.line(&header);
-                self.indent += 1;
-                self.line(&format!("'{continue_label}: {{"));
-                self.indent += 1;
-                let outer_continue = self.continue_label.replace(continue_label);
-                let outer_break = self.break_label.replace(break_label);
-                let outer_loop = std::mem::replace(&mut self.in_loop, true);
-                self.block(block);
-                self.in_loop = outer_loop;
-                self.break_label = outer_break;
-                self.continue_label = outer_continue;
-                self.indent -= 1;
-                self.line("}");
-                self.statement(update);
-                self.indent -= 1;
-                self.line("}");
-                self.end_list_append_region(prior_borrow_count);
-            }
-            _ => {}
+    fn for_each(
+        &mut self,
+        node: &SyntaxNode,
+        target: CheckedIterationTarget<'_>,
+        collection: &SyntaxNode,
+        block: CheckedBlock<'_>,
+    ) {
+        let collection_type = self.value_type(collection);
+        let text_iteration = self.text_iteration_source(collection, node);
+        let scoped_iteration = text_iteration.is_some();
+        if scoped_iteration {
+            self.line("{");
+            self.indent += 1;
+        }
+        let native_iterator = text_iteration.is_some() || self.native_sequence_iterator(collection);
+        let append_bindings = self.inactive_list_append_bindings(collection, block.syntax());
+        let loop_index = self.loop_counter;
+        self.loop_counter += 1;
+        let (source, text_unit) = self.for_iterable_source(
+            collection,
+            node,
+            collection_type.as_ref(),
+            text_iteration,
+            loop_index,
+        );
+        let iterator = format!("__terrane_iterator_{loop_index}");
+        let constructor = self.for_iterator_constructor(
+            collection,
+            &source,
+            collection_type,
+            native_iterator,
+            text_unit,
+        );
+        self.line(&format!("let mut {iterator} = {constructor};"));
+        let prior_borrow_count = self.begin_list_append_region(append_bindings, None);
+        self.line("loop {");
+        self.indent += 1;
+        self.iteration_target_bindings(target, &iterator, loop_index, native_iterator);
+        let outer_continue = self.continue_label.take();
+        let outer_break = self.break_label.take();
+        let outer_loop = std::mem::replace(&mut self.in_loop, true);
+        self.block(block);
+        self.in_loop = outer_loop;
+        self.break_label = outer_break;
+        self.continue_label = outer_continue;
+        self.indent -= 1;
+        self.line("}");
+        self.end_list_append_region(prior_borrow_count);
+        if scoped_iteration {
+            self.indent -= 1;
+            self.line("}");
         }
     }
 
-    pub(super) fn iteration_target_bindings(
+    fn for_clauses(&mut self, checked: CheckedForClauses<'_>) {
+        let block = checked.body;
+        let condition = checked.condition;
+        let update = checked.update();
+        self.statement(checked.initial());
+        let mut append_bindings = self.inactive_list_append_bindings(condition, block.syntax());
+        let update_append_bindings =
+            self.append_only_list_bindings(update.original, block.syntax());
+        append_bindings.retain(|binding| update_append_bindings.contains(binding));
+        let capacity_hint = (!append_bindings.is_empty())
+            .then(|| self.for_capacity_hint(condition, update.original, block.syntax()))
+            .flatten();
+        let condition = self.control_condition(condition);
+        let prior_borrow_count =
+            self.begin_list_append_region(append_bindings, capacity_hint.as_ref());
+        let loop_index = self.loop_counter;
+        self.loop_counter += 1;
+        let continue_label = format!("__terrane_continue_{loop_index}");
+        let break_label = format!("__terrane_break_{loop_index}");
+        let header = if condition == "true" {
+            format!("'{break_label}: loop {{")
+        } else {
+            format!("'{break_label}: while {condition} {{")
+        };
+        self.line(&header);
+        self.indent += 1;
+        self.line(&format!("'{continue_label}: {{"));
+        self.indent += 1;
+        let outer_continue = self.continue_label.replace(continue_label);
+        let outer_break = self.break_label.replace(break_label);
+        let outer_loop = std::mem::replace(&mut self.in_loop, true);
+        self.block(block);
+        self.in_loop = outer_loop;
+        self.break_label = outer_break;
+        self.continue_label = outer_continue;
+        self.indent -= 1;
+        self.line("}");
+        self.statement(update);
+        self.indent -= 1;
+        self.line("}");
+        self.end_list_append_region(prior_borrow_count);
+    }
+
+    fn iteration_target_bindings(
         &mut self,
-        target: &SyntaxNode,
+        target: CheckedIterationTarget<'_>,
         iterator: &str,
         loop_index: usize,
         native_iterator: bool,
     ) {
-        match target.children.as_slice() {
-            [name] => {
+        match target {
+            CheckedIterationTarget::Value(name) => {
                 self.iteration_single_target(name, iterator, native_iterator);
             }
-            [key, value] => {
+            CheckedIterationTarget::KeyValue(key, value) => {
                 let item = format!("__terrane_item_{loop_index}");
                 self.line(&format!("let {item} = match {iterator}.next() {{"));
                 self.indent += 1;
@@ -2239,7 +2120,6 @@ impl Emitter<'_> {
                     }
                 }
             }
-            _ => unreachable!("semantic analysis admitted invalid iteration target arity"),
         }
     }
 

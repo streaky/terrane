@@ -893,11 +893,11 @@ impl<'unit> Emitter<'unit> {
             .collect()
     }
 
-    pub(super) fn iterator_list_builder(
+    pub(super) fn iterator_list_builder<'a>(
         &self,
         condition: &SyntaxNode,
-        block: &SyntaxNode,
-    ) -> Option<IteratorListBuilder> {
+        block: &'a SyntaxNode,
+    ) -> Option<IteratorListBuilder<'a>> {
         let (index, index_read, end, index_optional) =
             self.list_append_capacity_hint(condition, None, block)?;
         let [left, right] = condition.children.as_slice() else {
@@ -944,9 +944,9 @@ impl<'unit> Emitter<'unit> {
             index_read,
             index_optional,
             end,
-            prefix: prefix.to_vec(),
-            append: append.clone(),
-            value: value.children.last().unwrap_or(value).clone(),
+            prefix,
+            append,
+            value: value.children.last().unwrap_or(value),
         })
     }
 
@@ -1708,25 +1708,22 @@ impl<'unit> Emitter<'unit> {
             .collect::<Vec<_>>()
             .join(" ")
     }
-    pub(super) fn inline_rust_expression(&self, node: &SyntaxNode) -> String {
+    pub(super) fn inline_rust_expression(
+        &self,
+        node: &SyntaxNode,
+        unsafe_boundary: bool,
+    ) -> String {
         let body = self.rust_block_body(node);
         let prelude = self.rust_block_clone_prelude(node);
-        if node.kind == SyntaxKind::RustBlock
-            && prelude.is_empty()
-            && syn::parse_str::<syn::Expr>(&body).is_ok()
-        {
+        if !unsafe_boundary && prelude.is_empty() && syn::parse_str::<syn::Expr>(&body).is_ok() {
             return format!("({body})");
         }
-        let boundary = if node.kind == SyntaxKind::UnsafeRustBlock {
-            "unsafe "
-        } else {
-            ""
-        };
+        let boundary = if unsafe_boundary { "unsafe " } else { "" };
         format!("{boundary}{{ {prelude} {body} }}")
     }
 
-    pub(super) fn inline_rust_statement(&mut self, node: &SyntaxNode) {
-        if node.kind == SyntaxKind::UnsafeRustBlock {
+    pub(super) fn inline_rust_statement(&mut self, node: &SyntaxNode, unsafe_block: bool) {
+        if unsafe_block {
             self.line("unsafe {");
         } else {
             self.line("{");

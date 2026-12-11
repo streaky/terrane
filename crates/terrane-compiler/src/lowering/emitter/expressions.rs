@@ -1,5 +1,96 @@
 use super::super::prelude::*;
+use crate::checked_program::{
+    CheckedExpr, CheckedStmt,
+    expr::{
+        BinaryExpr, BinaryOperator, CheckedLiteral, InterpolationPart, UnaryExpr, UnaryOperator,
+    },
+};
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
+
+fn unary_token(operator: UnaryOperator) -> &'static str {
+    match operator {
+        UnaryOperator::Not | UnaryOperator::Complement => "!",
+        UnaryOperator::Negate => "-",
+        UnaryOperator::Borrow
+        | UnaryOperator::BorrowMut
+        | UnaryOperator::Share
+        | UnaryOperator::Await
+        | UnaryOperator::Move => {
+            unreachable!("structural unary operation has no Rust token")
+        }
+    }
+}
+
+fn binary_token(operator: BinaryOperator) -> &'static str {
+    use BinaryOperator as Op;
+    match operator {
+        Op::Or => "||",
+        Op::And => "&&",
+        Op::Equal => "==",
+        Op::NotEqual => "!=",
+        Op::Less => "<",
+        Op::LessOrEqual => "<=",
+        Op::Greater => ">",
+        Op::GreaterOrEqual => ">=",
+        Op::BitOr => "|",
+        Op::BitXor => "^",
+        Op::BitAnd => "&",
+        Op::ShiftLeft => "<<",
+        Op::ShiftRight => ">>",
+        Op::Add => "+",
+        Op::Subtract => "-",
+        Op::Multiply => "*",
+        Op::Divide => "/",
+        Op::Remainder => "%",
+        Op::Identity => unreachable!("identity is not a Rust binary token"),
+    }
+}
+
+fn fixed_operation(operator: BinaryOperator) -> Option<&'static str> {
+    use BinaryOperator as Op;
+    match operator {
+        Op::Add => Some("addition"),
+        Op::Subtract => Some("subtraction"),
+        Op::Multiply => Some("multiplication"),
+        Op::Divide => Some("division"),
+        Op::Remainder => Some("remainder"),
+        Op::ShiftLeft => Some("shift_left"),
+        Op::ShiftRight => Some("shift_right"),
+        _ => None,
+    }
+}
+
+fn checked_literal(literal: CheckedLiteral<'_>) -> String {
+    match literal {
+        CheckedLiteral::Boolean(value) => value.to_string(),
+        CheckedLiteral::Bytes(text) => {
+            let value = terrane_lexer::unescape_bytes(text)
+                .expect("lexer rejects malformed byte escapes before lowering");
+            format!("Vec::<u8>::from({value:?})")
+        }
+        CheckedLiteral::Integer(text) => integer_literal(&text.replace('_', ""))
+            .expect("checked integer spelling")
+            .to_string(),
+        CheckedLiteral::Float(text) => text.replace('_', ""),
+        CheckedLiteral::String(text) => format!(
+            "String::from({:?})",
+            terrane_lexer::string_literal_value(text)
+        ),
+        CheckedLiteral::BlockString(text) => {
+            format!("String::from({:?})", terrane_lexer::block_string(text))
+        }
+        CheckedLiteral::TailString(text) | CheckedLiteral::VerbatimString(text) => {
+            format!("String::from({text:?})")
+        }
+    }
+}
+
+fn integer_literal_for_adaptive(literal: CheckedLiteral<'_>) -> String {
+    let CheckedLiteral::Integer(text) = literal else {
+        unreachable!("semantic analysis accepted a non-integer adaptive literal");
+    };
+    adaptive_literal(text)
+}
 
 fn callable_adapter_parameters(
     package: &SemanticPackage,
@@ -80,7 +171,7 @@ fn callable_constructor(
     })
 }
 
-impl Emitter<'_> {
+impl<'facts> Emitter<'facts> {
     pub(super) fn descriptor_expression(&self, value_type: &ValueType) -> String {
         let descriptor = crate::semantics::materialized_descriptor(self.unit, value_type)
             .expect("every source-visible descriptor must have one canonical contract");
@@ -266,25 +357,17 @@ impl Emitter<'_> {
         }
     }
 
-    fn unary_expression(&mut self, node: &SyntaxNode) -> String {
-        let Some(operand) = node.children.last() else {
-            return String::new();
-        };
-        let source_operator = self.unary_operator(node).unwrap_or_default();
-        if source_operator == "ref" {
-            return match self.value_type(operand) {
+    fn unary_expression(&mut self, UnaryExpr { operator, operand }: UnaryExpr<'_>) -> String {
+        match operator {
+            UnaryOperator::Borrow => match self.value_type(operand) {
                 Some(ValueType::Reference(_)) => self.expression(operand),
                 Some(ValueType::MutableReference(_)) => {
                     format!("&*({})", self.expression(operand))
                 }
                 _ => self.reference_address_expression(operand),
-            };
-        }
-        if source_operator == "mutable ref" {
-            return self.mutable_reference_address_expression(operand);
-        }
-        if source_operator == "shared ref" {
-            return match self.value_type(operand) {
+            },
+            UnaryOperator::BorrowMut => self.mutable_reference_address_expression(operand),
+            UnaryOperator::Share => match self.value_type(operand) {
                 Some(ValueType::SharedReference(_)) => {
                     format!("({}).clone()", self.expression(operand))
                 }
@@ -292,13 +375,9 @@ impl Emitter<'_> {
                     "semantic analysis rejects promoting a non-owning ref to shared ownership"
                 ),
                 _ => self.reference_storage_expression(operand),
-            };
-        }
-        if source_operator == "await" {
-            return self.await_expression(operand);
-        }
-        if source_operator == "move" {
-            return match operand.kind {
+            },
+            UnaryOperator::Await => self.await_expression(operand),
+            UnaryOperator::Move => match operand.kind {
                 SyntaxKind::Name => self.moved_name(operand),
                 SyntaxKind::MemberExpression
                     if matches!(self.value_type(operand), Some(ValueType::Optional(_))) =>
@@ -309,21 +388,19 @@ impl Emitter<'_> {
                     format!("std::mem::take(&mut {place})")
                 }
                 _ => self.expression(operand),
-            };
+            },
+            UnaryOperator::Not | UnaryOperator::Negate | UnaryOperator::Complement => {
+                let token = unary_token(operator);
+                let operand = if self.is_adaptive_expression(operand) {
+                    self.adaptive_expression(operand)
+                } else if let Some(value_type) = self.receiver_value_type(operand) {
+                    self.expression_as(operand, value_type)
+                } else {
+                    self.receiver_expression(operand)
+                };
+                format!("{token}{operand}")
+            }
         }
-        if self.is_adaptive_expression(operand) {
-            return self.adaptive_expression(node);
-        }
-        let operator = match source_operator.as_str() {
-            "not" => "!",
-            other => other,
-        };
-        let operand = if let Some(value_type) = self.receiver_value_type(operand) {
-            self.expression_as(operand, value_type)
-        } else {
-            self.receiver_expression(operand)
-        };
-        format!("{operator}{operand}")
     }
 
     pub(super) fn source_applied_function_parts(
@@ -405,64 +482,60 @@ impl Emitter<'_> {
         Some(format!("{}::<{}>", name, arguments.join(", ")))
     }
 
-    fn initialization_expression(&mut self, node: &SyntaxNode) -> String {
-        let [binding, block, _result] = node.children.as_slice() else {
-            unreachable!(
-                "analyzed initialization expressions have a constructor, operations and result"
-            );
-        };
-        let initializer = binding
-            .children
-            .last()
-            .expect("initialization binding has a constructor");
-        let name = self.local_storage_name(&binding.children[0]);
+    fn initialization_expression(
+        &mut self,
+        storage: &SyntaxNode,
+        initializer: &SyntaxNode,
+        operations: &[SyntaxNode],
+    ) -> String {
+        let name = self.local_storage_name(storage);
         let mut body = format!("let mut {name} = {};", self.expression(initializer));
-        for operation in &block.children {
+        for operation in operations {
             let output = std::mem::take(&mut self.output);
-            self.statement(operation);
+            self.statement(CheckedStmt::new(operation, self.unit));
             let emitted = std::mem::replace(&mut self.output, output);
             body.push_str(&emitted);
         }
         format!("{{ {body} {name} }}")
     }
 
-    fn interpolated_string(&mut self, node: &SyntaxNode) -> String {
-        if let [part] = node.children.as_slice()
-            && part.kind == SyntaxKind::Interpolation
-            && self.value_type(&part.children[0]) == Some(ValueType::Scalar(ScalarType::String))
+    fn interpolated_string(&mut self, parts: &[SyntaxNode]) -> String {
+        if let [part] = parts
+            && let InterpolationPart::Value {
+                operand,
+                use_renderer,
+                ..
+            } = InterpolationPart::new(part, self.unit)
+            && self.value_type(operand) == Some(ValueType::Scalar(ScalarType::String))
         {
-            let value = &part.children[0];
-            return if part.interpolation_renderer {
-                self.interpolation_renderer_call(value)
+            return if use_renderer {
+                self.interpolation_renderer_call(operand)
             } else {
-                self.expression_as(value, ValueType::Scalar(ScalarType::String))
+                self.expression_as(operand, ValueType::Scalar(ScalarType::String))
             };
         }
         let output = self.fresh_read_binding_name("interpolated");
         let mut body = String::new();
         let mut literal_capacity = 0usize;
-        for part in &node.children {
-            match part.kind {
-                SyntaxKind::StringText => {
-                    let text = terrane_lexer::interpreted_text(self.text(part));
+        for part in parts {
+            match InterpolationPart::new(part, self.unit) {
+                InterpolationPart::Text(text) => {
+                    let text = terrane_lexer::interpreted_text(text);
                     literal_capacity += text.len();
                     write!(body, "{output}.push_str({text:?});").unwrap();
                 }
-                SyntaxKind::Interpolation => {
-                    let value = &part.children[0];
-                    let callback = part.interpolation_renderer;
-                    if callback {
-                        let call = self.interpolation_renderer_call(value);
+                InterpolationPart::Value {
+                    operand,
+                    key,
+                    use_renderer,
+                } => {
+                    if use_renderer {
+                        let call = self.interpolation_renderer_call(operand);
                         write!(body, "{{ let __terrane_rendered = {call}; {output}.push_str(&__terrane_rendered); }}").unwrap();
                     } else {
-                        body.push_str(&self.write_interpolation(
-                            value,
-                            part.children.get(1),
-                            &output,
-                        ));
+                        body.push_str(&self.write_interpolation(operand, key, &output));
                     }
                 }
-                _ => unreachable!("interpolated strings contain text and interpolation parts"),
             }
         }
         format!(
@@ -471,28 +544,38 @@ impl Emitter<'_> {
     }
 
     pub(super) fn expression(&mut self, node: &SyntaxNode) -> String {
-        match node.kind {
-            SyntaxKind::PipelineExpression => self.sequential_pipeline(node),
-            SyntaxKind::InitializationExpression => self.initialization_expression(node),
-            SyntaxKind::InterpolatedString => self.interpolated_string(node),
-            SyntaxKind::Literal => literal(self.text(node)),
-            SyntaxKind::AnonymousFunction => self.anonymous_function(node),
-            SyntaxKind::AppliedType => self.source_applied_function(node).map_or_else(
-                || self.text(node).to_owned(),
-                |function| format!("std::sync::Arc::new({function})"),
-            ),
-            SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock => {
-                self.inline_rust_expression(node)
+        self.checked_expression(CheckedExpr::new(node, self.unit, self.package))
+    }
+
+    pub(super) fn checked_expression(&mut self, expression: CheckedExpr<'_, 'facts>) -> String {
+        match expression {
+            CheckedExpr::Pipeline { node, plan } => self.sequential_pipeline(node, plan),
+            CheckedExpr::Initialize {
+                storage,
+                constructor,
+                operations,
+            } => self.initialization_expression(storage, constructor, operations),
+            CheckedExpr::Interpolate(parts) => self.interpolated_string(parts),
+            CheckedExpr::Literal(literal) => checked_literal(literal),
+            CheckedExpr::Closure(function) => self.anonymous_function(function),
+            CheckedExpr::Apply { node, spelling } => {
+                self.source_applied_function(node).map_or_else(
+                    || spelling.to_owned(),
+                    |function| format!("std::sync::Arc::new({function})"),
+                )
             }
-            SyntaxKind::Name if self.text(node) == "self" => {
+            CheckedExpr::Rust {
+                node,
+                unsafe_boundary,
+            } => self.inline_rust_expression(node, unsafe_boundary),
+            CheckedExpr::SelfDescriptor => {
                 let identity = self
                     .current_object
                     .as_ref()
                     .expect("`self` is only lowered in an object method");
                 self.descriptor_expression(&ValueType::Object(identity.clone()))
             }
-            SyntaxKind::Name => {
-                let name = self.text(node);
+            CheckedExpr::Read { node, name } => {
                 if self.async_mutable_captures.contains(name) {
                     let name = self.local_storage_name(node);
                     if self.assignment_target {
@@ -510,23 +593,22 @@ impl Emitter<'_> {
                     _ => self.name(node),
                 }
             }
-            SyntaxKind::GroupExpression => node
-                .children
-                .first()
-                .map_or_else(String::new, |child| self.expression(child)),
-            SyntaxKind::UnaryExpression => self.unary_expression(node),
-            SyntaxKind::BinaryExpression => self.binary(node),
-            SyntaxKind::TypeMembershipExpression => self.type_membership(node),
-            SyntaxKind::MemberExpression => self.member(node, None),
-            SyntaxKind::StaticMemberExpression => self.static_member(node),
-            SyntaxKind::ConstructionExpression => Self::escaped_construction(node),
-            SyntaxKind::IndexExpression => self.index(node),
-            SyntaxKind::CallExpression => self.call(node),
-            SyntaxKind::PostfixExpression => node
-                .children
-                .first()
-                .map_or_else(String::new, |child| self.expression(child)),
-            _ => self.text(node).trim().to_owned(),
+            CheckedExpr::Group(operand) | CheckedExpr::PostfixValue(operand) => {
+                self.expression(operand)
+            }
+            CheckedExpr::Unary(operation) => self.unary_expression(operation),
+            CheckedExpr::Binary(operation) => self.binary(operation),
+            CheckedExpr::Membership {
+                value,
+                scalar,
+                category,
+            } => self.type_membership(value, scalar, category),
+            CheckedExpr::Member { node, .. } => self.member(node, None),
+            CheckedExpr::StaticMember(node) => self.static_member(node),
+            CheckedExpr::ConstructionDesignator(node) => Self::escaped_construction(node),
+            CheckedExpr::Index(node) => self.index(node),
+            CheckedExpr::Call(call) => self.lower_bridge_call(call, false),
+            CheckedExpr::TypeSpelling(spelling) => spelling.to_owned(),
         }
     }
 
@@ -680,7 +762,7 @@ impl Emitter<'_> {
         {
             let expression = self.expression(node);
             if node.kind == SyntaxKind::UnaryExpression
-                && self.unary_operator(node).as_deref() == Some("move")
+                && UnaryExpr::new(node, self.unit).operator == UnaryOperator::Move
             {
                 return expression;
             }
@@ -969,7 +1051,7 @@ impl Emitter<'_> {
         }
         if let ValueType::Reference(item) = &value_type {
             if node.kind == SyntaxKind::UnaryExpression
-                && self.unary_operator(node).as_deref() == Some("ref")
+                && UnaryExpr::new(node, self.unit).operator == UnaryOperator::Borrow
             {
                 return self.expression(node);
             }
@@ -1145,8 +1227,10 @@ impl Emitter<'_> {
             && scalar != ScalarType::Int
             && scalar.is_integer()
             && node.kind == SyntaxKind::UnaryExpression
-            && self.unary_operator(node).as_deref() == Some("-")
-            && let Some(operand) = node.children.last()
+            && let UnaryExpr {
+                operator: UnaryOperator::Negate,
+                operand,
+            } = UnaryExpr::new(node, self.unit)
         {
             return format!("-{}", self.expression(operand));
         }
@@ -1864,21 +1948,22 @@ impl Emitter<'_> {
     }
 
     pub(super) fn adaptive_expression(&mut self, node: &SyntaxNode) -> String {
-        match node.kind {
-            SyntaxKind::Literal => adaptive_literal(self.text(node)),
-            SyntaxKind::Name if self.async_mutable_captures.contains(self.text(node)) => {
-                self.expression(node)
+        let expression = CheckedExpr::new(node, self.unit, self.package);
+        match expression {
+            CheckedExpr::Literal(literal) => integer_literal_for_adaptive(literal),
+            CheckedExpr::Read { name, .. } if self.async_mutable_captures.contains(name) => {
+                self.checked_expression(expression)
             }
-            SyntaxKind::Name if self.lazy_namespace_binding_type(node).is_some() => {
+            CheckedExpr::Read { node, .. } if self.lazy_namespace_binding_type(node).is_some() => {
                 format!("(*{}).clone()", self.namespace_name(node))
             }
-            SyntaxKind::Name if self.small_int_binding(node).is_some() => {
+            CheckedExpr::Read { node, .. } if self.small_int_binding(node).is_some() => {
                 format!(
                     "terrane_int_support::Int::from(({}) as i128)",
                     self.name(node)
                 )
             }
-            SyntaxKind::Name => {
+            CheckedExpr::Read { node, .. } => {
                 let value = self.name(node);
                 if self
                     .local_typed_binding(node)
@@ -1889,64 +1974,60 @@ impl Emitter<'_> {
                     format!("({value}).clone()")
                 }
             }
-            SyntaxKind::GroupExpression => {
-                node.children.first().map_or_else(String::new, |child| {
-                    format!("({})", self.adaptive_expression(child))
-                })
-            }
-            SyntaxKind::UnaryExpression => {
-                let Some(operand) = node.children.last() else {
-                    return String::new();
-                };
-                let operator = self.unary_operator(node).unwrap_or_default();
-                match operator.as_str() {
-                    "await" => self.await_expression(operand),
-                    "move" if operand.kind == SyntaxKind::Name => {
-                        let value = self.moved_name(operand);
-                        if self.small_int_binding(operand).is_some() {
-                            format!("terrane_int_support::Int::from(({value}) as i128)")
-                        } else {
-                            value
-                        }
+            CheckedExpr::Group(operand) => format!("({})", self.adaptive_expression(operand)),
+            CheckedExpr::Unary(UnaryExpr { operator, operand }) => match operator {
+                UnaryOperator::Await => self.await_expression(operand),
+                UnaryOperator::Move if operand.kind == SyntaxKind::Name => {
+                    let value = self.moved_name(operand);
+                    if self.small_int_binding(operand).is_some() {
+                        format!("terrane_int_support::Int::from(({value}) as i128)")
+                    } else {
+                        value
                     }
-                    "move" => self.adaptive_expression(operand),
-                    _ => format!("{operator}{}", self.adaptive_expression(operand)),
                 }
-            }
-            SyntaxKind::BinaryExpression => self.adaptive_binary(node),
-            SyntaxKind::MemberExpression
-                if node
-                    .children
-                    .get(1)
-                    .is_some_and(|member| self.text(member) == "length") =>
-            {
-                let expression = self.expression(node);
-                if node.children.first().is_some_and(|receiver| {
-                    self.receiver_value_type(receiver)
-                        .as_ref()
-                        .is_some_and(Self::length_yields_int)
-                }) {
+                UnaryOperator::Move => self.adaptive_expression(operand),
+                UnaryOperator::Not | UnaryOperator::Negate | UnaryOperator::Complement => {
+                    format!(
+                        "{}{}",
+                        unary_token(operator),
+                        self.adaptive_expression(operand)
+                    )
+                }
+                UnaryOperator::Borrow | UnaryOperator::BorrowMut | UnaryOperator::Share => {
+                    self.checked_expression(expression)
+                }
+            },
+            CheckedExpr::Binary(operation) => self.adaptive_binary(operation),
+            CheckedExpr::Member {
+                receiver,
+                name: "length",
+                ..
+            } => {
+                let expression = self.checked_expression(expression);
+                if self
+                    .receiver_value_type(receiver)
+                    .as_ref()
+                    .is_some_and(Self::length_yields_int)
+                {
                     expression
                 } else {
                     format!("terrane_int_support::Int::from({expression})")
                 }
             }
-            SyntaxKind::MemberExpression
-                if node.children.first().is_some_and(|receiver| {
-                    matches!(
-                        self.receiver_value_type(receiver),
-                        Some(ValueType::Object(_))
-                    )
-                }) && self
+            CheckedExpr::Member { node, receiver, .. }
+                if matches!(
+                    self.receiver_value_type(receiver),
+                    Some(ValueType::Object(_))
+                ) && self
                     .native_field_type(node)
                     .is_none_or(|projected| projected.has_identity_representation()) =>
             {
                 if self.member_materializes_owned_value(node) {
-                    return self.expression(node);
+                    return self.checked_expression(expression);
                 }
-                format!("({}).clone()", self.expression(node))
+                format!("({}).clone()", self.checked_expression(expression))
             }
-            _ => self.expression(node),
+            _ => self.checked_expression(expression),
         }
     }
 
@@ -2004,15 +2085,31 @@ impl Emitter<'_> {
         self.expression_as(node, ValueType::Scalar(scalar))
     }
 
-    pub(super) fn adaptive_binary(&mut self, node: &SyntaxNode) -> String {
-        let [left, right] = node.children.as_slice() else {
-            return String::new();
-        };
-        let operator = self.source.text()[left.span.end..right.span.start].trim();
-        if !matches!(operator, "+" | "-" | "*" | "&" | "|" | "^" | "/" | "%") {
+    fn adaptive_binary(
+        &mut self,
+        BinaryExpr {
+            node,
+            left,
+            operator,
+            right,
+        }: BinaryExpr<'_>,
+    ) -> String {
+        use BinaryOperator as Op;
+        let token = binary_token(operator);
+        if !matches!(
+            operator,
+            Op::Add
+                | Op::Subtract
+                | Op::Multiply
+                | Op::BitAnd
+                | Op::BitOr
+                | Op::BitXor
+                | Op::Divide
+                | Op::Remainder
+        ) {
             let left = self.expression_as(left, ValueType::Scalar(ScalarType::Int));
             let right = self.expression_as(right, ValueType::Scalar(ScalarType::Int));
-            return format!("({left} {operator} {right})");
+            return format!("({left} {token} {right})");
         }
 
         let right_core = crate::semantics::ungrouped_expression(right);
@@ -2031,10 +2128,10 @@ impl Emitter<'_> {
         let right = right_place
             .unwrap_or_else(|| self.expression_as(right, ValueType::Scalar(ScalarType::Int)));
         match operator {
-            "/" => self.fallible(format!("({left}).euclidean_div(&({right}))"), node),
-            "%" => self.fallible(format!("({left}).modulo(&({right}))"), node),
-            _ if borrow_left || borrow_right => format!("(&({left}) {operator} &({right}))"),
-            _ => format!("({left} {operator} {right})"),
+            Op::Divide => self.fallible(format!("({left}).euclidean_div(&({right}))"), node),
+            Op::Remainder => self.fallible(format!("({left}).modulo(&({right}))"), node),
+            _ if borrow_left || borrow_right => format!("(&({left}) {token} &({right}))"),
+            _ => format!("({left} {token} {right})"),
         }
     }
 
@@ -2310,17 +2407,21 @@ impl Emitter<'_> {
         clippy::too_many_lines,
         reason = "binary lowering keeps operand effects and operator selection in source order"
     )]
-    pub(super) fn binary(&mut self, node: &SyntaxNode) -> String {
-        let [left, right] = node.children.as_slice() else {
-            return String::new();
-        };
-        let source_operator = self.source.text()[left.span.end..right.span.start].trim();
-        if source_operator == "+"
-            && self.value_type(node) == Some(ValueType::Scalar(ScalarType::String))
+    fn binary(&mut self, operation: BinaryExpr<'_>) -> String {
+        use BinaryOperator as Op;
+        let BinaryExpr {
+            node,
+            left,
+            operator,
+            right,
+        } = operation;
+        let mut result_type = None;
+        if operator == Op::Add
+            && *result_type.insert(operation.scalar_type(self.unit)) == Some(ScalarType::String)
         {
             return self.string_addition(node);
         }
-        if source_operator == "is" {
+        if operator == Op::Identity {
             let left_type = self.value_type(left);
             let right_type = self.value_type(right);
             let reference_items = match (&left_type, &right_type) {
@@ -2377,10 +2478,11 @@ impl Emitter<'_> {
                 format!("{{ {} {result} }}", effects.join(" "))
             };
         }
-        if let Some(comparison) = self.optional_none_comparison(left, source_operator, right) {
+        let token = binary_token(operator);
+        if let Some(comparison) = self.optional_none_comparison(left, token, right) {
             return comparison;
         }
-        let comparison = matches!(source_operator, "==" | "!=" | "<" | "<=" | ">" | ">=");
+        let comparison = operator.is_comparison();
         if comparison
             && self.value_type(left) == Some(ValueType::Scalar(ScalarType::String))
             && self.value_type(right) == Some(ValueType::Scalar(ScalarType::String))
@@ -2390,23 +2492,23 @@ impl Emitter<'_> {
             {
                 let left = self.string_comparison_operand(left);
                 let right = self.string_comparison_operand(right);
-                return format!("({left} {source_operator} {right})");
+                return format!("({left} {token} {right})");
             }
             let snapshot_left = self.read_index_needs_snapshot(left, right);
             let (left_setup, left) = self.string_comparison_parts(left, snapshot_left);
             let (right_setup, right) = self.string_comparison_parts(right, false);
-            return format!("{{ {left_setup}{right_setup}({left} {source_operator} {right}) }}");
+            return format!("{{ {left_setup}{right_setup}({left} {token} {right}) }}");
         }
         if comparison && let Some(value_type @ ValueType::Object(_)) = self.value_type(left) {
             // Borrow stable operands without moving them. Guarded reads instead
             // produce bounded snapshots before sibling evaluation.
-            let (trait_name, method) = match source_operator {
-                "==" => ("PartialEq", "eq"),
-                "!=" => ("PartialEq", "ne"),
-                "<" => ("PartialOrd", "lt"),
-                "<=" => ("PartialOrd", "le"),
-                ">" => ("PartialOrd", "gt"),
-                ">=" => ("PartialOrd", "ge"),
+            let (trait_name, method) = match operator {
+                Op::Equal => ("PartialEq", "eq"),
+                Op::NotEqual => ("PartialEq", "ne"),
+                Op::Less => ("PartialOrd", "lt"),
+                Op::LessOrEqual => ("PartialOrd", "le"),
+                Op::Greater => ("PartialOrd", "gt"),
+                Op::GreaterOrEqual => ("PartialOrd", "ge"),
                 _ => unreachable!("comparison operator checked above"),
             };
             let rust_type = rust_value_type(self.package, value_type);
@@ -2440,7 +2542,7 @@ impl Emitter<'_> {
             } else {
                 self.expression_as(right, ValueType::Scalar(ScalarType::Int64))
             };
-            return format!("({left} {source_operator} {right})");
+            return format!("({left} {token} {right})");
         }
         if comparison
             && (self.is_adaptive_expression(left)
@@ -2449,38 +2551,30 @@ impl Emitter<'_> {
         {
             let left = self.adaptive_comparison_operand(left, ScalarType::Int);
             let right = self.adaptive_comparison_operand(right, ScalarType::Int);
-            return format!("({left} {source_operator} {right})");
+            return format!("({left} {token} {right})");
         }
-        if self.value_type(node) == Some(ValueType::Scalar(ScalarType::Int)) {
-            return self.adaptive_binary(node);
+        let result_type = *result_type.get_or_insert_with(|| operation.scalar_type(self.unit));
+        if result_type == Some(ScalarType::Int) {
+            return self.adaptive_binary(operation);
         }
-        if let Some(ValueType::Scalar(operation_type)) = self.value_type(node)
+        if let Some(operation_type) = result_type
             && operation_type.is_integer()
             && operation_type != ScalarType::Int
-            && let Some(operation) = match source_operator {
-                "+" => Some("addition"),
-                "-" => Some("subtraction"),
-                "*" => Some("multiplication"),
-                "/" => Some("division"),
-                "%" => Some("remainder"),
-                "<<" => Some("shift_left"),
-                ">>" => Some("shift_right"),
-                _ => None,
-            }
+            && let Some(operation) = fixed_operation(operator)
         {
-            let positive_literal_remainder = source_operator == "%"
+            let positive_literal_remainder = operator == Op::Remainder
                 && matches!(
                     contextual_constant(self.source, right, operation_type),
                     Some(Ok(ContextualConstant::Integer(value))) if value > BigInt::from(0_u8)
                 );
             let operation_type = ValueType::Scalar(operation_type);
             let left = Self::unwrapped_expression(self.expression_as(left, operation_type.clone()));
-            let right = if matches!(source_operator, "<<" | ">>") {
+            let right = if matches!(operator, Op::ShiftLeft | Op::ShiftRight) {
                 self.receiver_expression(right)
             } else {
                 Self::unwrapped_expression(self.expression_as(right, operation_type))
             };
-            let right = if matches!(source_operator, "<<" | ">>") {
+            let right = if matches!(operator, Op::ShiftLeft | Op::ShiftRight) {
                 format!("&{right}")
             } else {
                 right
@@ -2507,27 +2601,21 @@ impl Emitter<'_> {
             } else {
                 self.expression_as(right, ValueType::Scalar(operation_type))
             };
-            return format!("({left} {source_operator} {right})");
+            return format!("({left} {token} {right})");
         }
-        let operator = match source_operator {
-            "and" => "&&",
-            "or" => "||",
-            other => other,
-        };
         format!(
-            "({} {operator} {})",
+            "({} {token} {})",
             self.receiver_expression(left),
             self.receiver_expression(right)
         )
     }
 
-    pub(super) fn type_membership(&mut self, node: &SyntaxNode) -> String {
-        let [value, descriptor] = node.children.as_slice() else {
-            return String::new();
-        };
-        let descriptor_type = self.descriptor_type(descriptor);
-        let descriptor_category =
-            crate::semantics::descriptor_expression_category(self.package, self.unit, descriptor);
+    fn type_membership(
+        &mut self,
+        value: &SyntaxNode,
+        descriptor_type: Option<ScalarType>,
+        descriptor_category: Option<TypeCategory>,
+    ) -> String {
         if let Some(binding) = self.union_binding(value)
             && let Some(category) = descriptor_category
         {

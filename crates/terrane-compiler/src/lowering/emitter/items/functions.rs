@@ -2,10 +2,11 @@ use std::fmt::Write as _;
 
 use crate::{
     ScalarType,
+    checked_program::CheckedFunction,
     lowering::{
         emitter::Emitter,
         helpers::{
-            block_may_fall_through, function_name, rust_generic_parameter_declarations, rust_name,
+            function_name, rust_generic_parameter_declarations, rust_name,
             rust_reference_element_type, rust_value_type, union_type_name_for_span,
         },
     },
@@ -22,33 +23,20 @@ fn contains_unsafe_call(node: &SyntaxNode) -> bool {
         || node.children.iter().any(contains_unsafe_call)
 }
 
-fn collect_local_functions<'a>(node: &'a SyntaxNode, output: &mut Vec<&'a SyntaxNode>) {
-    if node.kind == SyntaxKind::FunctionDeclaration {
-        output.push(node);
-    } else if node.kind != SyntaxKind::AnonymousFunction {
-        for child in &node.children {
-            collect_local_functions(child, output);
-        }
-    }
-}
 impl Emitter<'_> {
-    pub(in crate::lowering::emitter) fn function(&mut self, node: &SyntaxNode) {
+    pub(in crate::lowering::emitter) fn function(&mut self, function: CheckedFunction<'_>) {
+        let contract = function.contract;
         if self.unit.bundled
             && self.unit.namespace == "/core/streams"
             && self.registry.simple_standard_streams
-            && self
-                .unit
-                .functions
-                .iter()
-                .find(|contract| contract.span == node.span)
-                .is_some_and(|contract| contract.is_async || contract.name == "make-read-buffer")
+            && (contract.is_async || contract.name == "make-read-buffer")
         {
             return;
         }
-        self.emit_function(node, None);
+        self.emit_function_as(function, None, None);
     }
 
-    fn local_function(&mut self, node: &SyntaxNode) {
+    pub(in crate::lowering::emitter) fn local_function(&mut self, function: CheckedFunction<'_>) {
         let outer_completion = std::mem::replace(&mut self.try_completion, false);
         let outer_loop = std::mem::replace(&mut self.in_loop, false);
         let outer_continue = self.continue_label.take();
@@ -59,7 +47,7 @@ impl Emitter<'_> {
         let outer_list_borrows = std::mem::take(&mut self.list_append_borrows);
         let outer_captures = std::mem::take(&mut self.async_mutable_captures);
         let outer_fresh_lists = std::mem::take(&mut self.fresh_empty_lists);
-        self.function(node);
+        self.function(function);
         self.try_completion = outer_completion;
         self.in_loop = outer_loop;
         self.continue_label = outer_continue;
@@ -165,13 +153,12 @@ impl Emitter<'_> {
             .any(|child| self.consuming_method_needs_mutable_self(child))
     }
 
-    pub(super) fn object_method(&mut self, node: &SyntaxNode) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("object method must have an analyzed contract");
+    pub(super) fn object_method(
+        &mut self,
+        function: CheckedFunction<'_>,
+        name_override: Option<&str>,
+    ) {
+        let contract = function.contract;
         let receiver = if contract.name == "destruct" {
             if contract.is_async {
                 "mut self: &mut Self"
@@ -180,7 +167,9 @@ impl Emitter<'_> {
             }
         } else {
             match contract.written_invocation_mode {
-                InvocationMode::Consuming if self.consuming_method_needs_mutable_self(node) => {
+                InvocationMode::Consuming
+                    if self.consuming_method_needs_mutable_self(function.syntax) =>
+                {
                     "mut self"
                 }
                 InvocationMode::Consuming => "self",
@@ -188,67 +177,29 @@ impl Emitter<'_> {
                 InvocationMode::Shared => "&self",
             }
         };
-        self.emit_function_as(node, Some(receiver), None);
+        self.emit_function_as(function, Some(receiver), name_override);
     }
 
-    pub(super) fn object_shared_async_method(&mut self, node: &SyntaxNode) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("object method must have an analyzed contract");
+    pub(super) fn object_shared_async_method(&mut self, function: CheckedFunction<'_>) {
         let previous = std::mem::replace(&mut self.shared_async_receiver, true);
         let name = format!(
             "__terrane_shared_async_{}",
-            function_name(self.package, contract)
+            function_name(self.package, function.contract)
         );
         let receiver = "__terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone";
-        self.emit_function_as(node, Some(receiver), Some(&name));
+        self.emit_function_as(function, Some(receiver), Some(&name));
         self.shared_async_receiver = previous;
     }
 
-    pub(super) fn object_static_method(&mut self, node: &SyntaxNode) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("analyzed static method must have a semantic contract");
+    pub(super) fn object_static_method(&mut self, function: CheckedFunction<'_>) {
         self.emit_function_as(
-            node,
+            function,
             None,
-            Some(&format!("terrane_static_{}", rust_name(&contract.name))),
+            Some(&format!(
+                "terrane_static_{}",
+                rust_name(&function.contract.name)
+            )),
         );
-    }
-    pub(super) fn object_method_as(&mut self, node: &SyntaxNode, name: &str) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("object method must have an analyzed contract");
-        let receiver = if contract.name == "destruct" {
-            if contract.is_async {
-                "mut self: &mut Self"
-            } else {
-                "&mut self"
-            }
-        } else {
-            match contract.written_invocation_mode {
-                InvocationMode::Consuming if self.consuming_method_needs_mutable_self(node) => {
-                    "mut self"
-                }
-                InvocationMode::Consuming => "self",
-                InvocationMode::Mutable => "&mut self",
-                InvocationMode::Shared => "&self",
-            }
-        };
-        self.emit_function_as(node, Some(receiver), Some(name));
-    }
-
-    fn emit_function(&mut self, node: &SyntaxNode, receiver: Option<&str>) {
-        self.emit_function_as(node, receiver, None);
     }
 
     fn emit_select_cursors(&mut self, function_span: crate::Span) {
@@ -536,18 +487,14 @@ impl Emitter<'_> {
     )]
     pub(in crate::lowering::emitter) fn emit_function_as(
         &mut self,
-        node: &SyntaxNode,
+        function: CheckedFunction<'_>,
         receiver: Option<&str>,
         name_override: Option<&str>,
     ) {
+        let node = function.syntax;
+        let contract = function.contract;
         self.fresh_empty_lists.clear();
 
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|item| item.span == node.span)
-            .expect("analyzed function declaration must have a semantic contract");
         let mut return_type = contract.return_type.clone().map(|return_type| {
             if contract.is_static
                 && let ValueType::Object(returned) = &return_type
@@ -771,22 +718,13 @@ impl Emitter<'_> {
             };
             write!(self.output, " -> {return_type}").unwrap();
         }
-        let block = node
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Block);
-        if block.is_none_or(|block| block.children.is_empty())
-            && contract.parameters.is_empty()
-            && !async_main
-            && !function_errors
-        {
+        let block = function.body;
+        let body_is_empty = block.is_none_or(|block| block.syntax().children.is_empty());
+        if body_is_empty && contract.parameters.is_empty() && !async_main && !function_errors {
             self.output.push_str(" {}\n");
             return;
         }
-        if async_main
-            && block.is_none_or(|block| block.children.is_empty())
-            && contract.parameters.is_empty()
-        {
+        if async_main && body_is_empty && contract.parameters.is_empty() {
             self.output.push_str(" {\n");
             self.indent += 1;
             self.line("__terrane_run(async move {});");
@@ -861,13 +799,10 @@ impl Emitter<'_> {
             }
         }
         let previous_local_functions = std::mem::take(&mut self.active_local_functions);
-        let mut local_functions = Vec::new();
-        if let Some(block) = block {
-            collect_local_functions(block, &mut local_functions);
-        }
+        let local_functions = function.local_functions();
         self.active_local_functions = local_functions
             .iter()
-            .map(|function| function.span)
+            .map(|function| function.syntax.span)
             .collect();
         self.indent += 1;
         let group_frame = contract.is_async
@@ -886,7 +821,7 @@ impl Emitter<'_> {
             let name = self.parameter_source_name(&parameter.name, parameter.span);
             self.line(&format!("let {name} = {name}.to_owned();"));
         }
-        for function in &local_functions {
+        for function in local_functions {
             self.local_function(function);
         }
         self.emit_parameter_carriers(contract);
@@ -901,7 +836,7 @@ impl Emitter<'_> {
                 .return_type
                 .clone()
                 .is_none_or(|ty| ty == ValueType::Scalar(ScalarType::None))
-            && block.is_none_or(block_may_fall_through)
+            && block.is_none_or(crate::checked_program::CheckedBlock::may_fall_through)
         {
             self.line("Ok(())");
         }
@@ -1003,13 +938,12 @@ impl Emitter<'_> {
         clippy::too_many_lines,
         reason = "closure ownership, contracts, captures, and body lowering form one emission path"
     )]
-    pub(in crate::lowering::emitter) fn anonymous_function(&mut self, node: &SyntaxNode) -> String {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("analyzed closure must have a semantic contract");
+    pub(in crate::lowering::emitter) fn anonymous_function(
+        &mut self,
+        function: CheckedFunction<'_>,
+    ) -> String {
+        let node = function.syntax;
+        let contract = function.contract;
         let parameter_layout = contract
             .parameters
             .iter()
@@ -1119,11 +1053,7 @@ impl Emitter<'_> {
         self.closure_depth += 1;
         self.indent = outer_indent + 1;
         self.emit_select_cursors(contract.span);
-        if let Some(block) = node
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Block)
-        {
+        if let Some(block) = function.body {
             self.active_function_bindings = self
                 .unit
                 .typed_bindings
@@ -1147,20 +1077,19 @@ impl Emitter<'_> {
                     self.active_function_bindings.insert(parameter.span);
                 }
             }
-            let mut local_functions = Vec::new();
-            collect_local_functions(block, &mut local_functions);
+            let local_functions = function.local_functions();
             self.active_local_functions = local_functions
                 .iter()
-                .map(|function| function.span)
+                .map(|function| function.syntax.span)
                 .collect();
-            for function in &local_functions {
+            for function in local_functions {
                 self.local_function(function);
             }
             self.emit_parameter_carriers(contract);
             self.emit_function_storage(contract);
             self.emit_unused_parameters(contract);
             self.block(block);
-            if result == ValueType::Scalar(ScalarType::None) && block_may_fall_through(block) {
+            if result == ValueType::Scalar(ScalarType::None) && block.may_fall_through() {
                 self.line(if contract.throws { "Ok(())" } else { "()" });
             }
         }
@@ -1393,15 +1322,12 @@ impl Emitter<'_> {
         (captures, invocation_captures)
     }
 
-    pub(in crate::lowering::emitter) fn block(&mut self, block: &SyntaxNode) {
-        for statement in &block.children {
-            if statement.kind == SyntaxKind::FunctionDeclaration {
-                if !self.active_local_functions.contains(&statement.span) {
-                    self.local_function(statement);
-                }
-            } else {
-                self.statement(statement);
-            }
+    pub(in crate::lowering::emitter) fn block(
+        &mut self,
+        block: crate::checked_program::CheckedBlock<'_>,
+    ) {
+        for statement in block.statements() {
+            self.statement(statement);
         }
     }
 }

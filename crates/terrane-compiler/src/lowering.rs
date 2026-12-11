@@ -25,17 +25,17 @@ mod prelude {
 
     pub(super) use crate::{
         ScalarType, SourceFile, TypeCategory,
+        checked_program::{stmt::binding_initializer, walk::find_node_by_span},
         rust_ir::{GeneratedModule, Item, Module, ModuleDestination, Program},
         semantics::{
             ArithmeticFamily, BuiltinDescriptor, CallableEffects, CallableParameterType,
             ClosureWrites, CoercionPolicy, ContextualConstant, DescriptorContract, ElementType,
             FloatMemberArgument, FloatMemberOperation, FunctionContract, GenericParameterContract,
             InvocationMode, MemberFamily, ObjectIdentity, ObjectKind, SemanticPackage,
-            SemanticUnit, SourceEnumContract, StringFamily, SymbolKind, TaskTransferability,
-            TypedBinding, ValueType, binding_read_value_is_reused,
-            binding_requires_mutable_storage, binding_span_is_mutated, binding_store_value_is_read,
-            bound_method, collection_member_call, contextual_constant,
-            descriptor_binding_is_materialized, descriptor_contract_by_identity,
+            SemanticUnit, SourceEnumContract, SymbolKind, TaskTransferability, TypedBinding,
+            ValueType, binding_read_value_is_reused, binding_requires_mutable_storage,
+            binding_span_is_mutated, binding_store_value_is_read, bound_method,
+            collection_member_call, contextual_constant, descriptor_contract_by_identity,
             effective_object_fields, float_member_contract, is_numeric, narrowed_optional_type,
             narrowed_value_type, object_member_type, promoted_integer_type, rust_value_is_copy,
             string_call_selection,

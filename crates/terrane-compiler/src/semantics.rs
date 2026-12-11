@@ -133,7 +133,9 @@ pub(crate) use descriptors::{
 };
 pub(crate) use diagnostics::{member_invocation_mode_at, warnings};
 pub(crate) use display::display_method;
-pub(crate) use enums::{CheckedEnumConstruction, CheckedEnumTarget, EnumOperandConversion};
+pub(crate) use enums::{
+    CheckedEnumArm, CheckedEnumConstruction, CheckedEnumTarget, EnumOperandConversion,
+};
 pub(crate) use field_moves::field_access_transfers;
 pub(crate) use generics::{bind_generic_type, explicit_callable_arguments, substitute_value_type};
 pub(crate) use member_inference::{object_member_type, string_call_selection};
