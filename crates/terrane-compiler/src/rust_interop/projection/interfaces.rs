@@ -602,11 +602,18 @@ pub(super) fn merge_projected_trait_operations(
         }
     }
 }
-fn defining_traits(
+type TraitPaths = BTreeMap<String, Option<(usize, Id)>>;
+
+fn defining_traits<'metadata>(
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
-) -> BTreeMap<String, Option<(usize, Id)>> {
-    let mut traits = BTreeMap::new();
-    for (dependency_index, (_, document, public_paths)) in rustdocs.iter().enumerate() {
+    packages: &Packages<'metadata>,
+) -> BTreeMap<&'metadata str, TraitPaths> {
+    let mut declarations = BTreeMap::<_, TraitPaths>::new();
+    for (dependency_index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
+        let Some(package) = packages.direct(&dependency.name) else {
+            continue;
+        };
+        let paths = declarations.entry(package).or_default();
         for (id, summary) in &document.paths {
             if summary.crate_id != 0 || traits::declaration(&document.index, *id).is_none() {
                 continue;
@@ -614,7 +621,7 @@ fn defining_traits(
             let source = summary.path.join("::");
             for alias in public_paths.get(id).cloned().into_iter().chain([source]) {
                 let identity = Some((dependency_index, *id));
-                traits
+                paths
                     .entry(alias)
                     .and_modify(|existing| {
                         if *existing != identity {
@@ -625,7 +632,7 @@ fn defining_traits(
             }
         }
     }
-    traits
+    declarations
 }
 
 fn qualify_external_owner(owner: &mut ProjectedType, constructor: &str, name: &str) {
@@ -655,7 +662,7 @@ pub(super) fn project_external_provided_trait_methods(
     future_probes: Option<&super::future_probes::FutureProbes<'_>>,
     packages: &Packages<'_>,
 ) {
-    let traits = defining_traits(rustdocs);
+    let traits = defining_traits(rustdocs, packages);
     let signature_maps = rustdocs
         .iter()
         .map(|_| std::cell::OnceCell::new())
@@ -686,8 +693,17 @@ pub(super) fn project_external_provided_trait_methods(
             if trait_summary.crate_id == 0 || !include_defaults && implementation.items.is_empty() {
                 continue;
             }
+            let Some(ReferenceProvenance::Package(trait_package)) =
+                reference_provenance(packages, document, owner_package, trait_summary.crate_id)
+            else {
+                continue;
+            };
+            let Some(trait_paths) = traits.get(trait_package) else {
+                continue;
+            };
             let trait_path = trait_summary.path.join("::");
-            let Some(Some((trait_dependency_index, trait_id))) = traits.get(&trait_path).copied()
+            let Some(Some((trait_dependency_index, trait_id))) =
+                trait_paths.get(&trait_path).copied()
             else {
                 continue;
             };
@@ -698,14 +714,6 @@ pub(super) fn project_external_provided_trait_methods(
             }
             let (trait_dependency, trait_document, trait_public_paths) =
                 &rustdocs[trait_dependency_index];
-            let Some(trait_package) = packages.direct(&trait_dependency.name) else {
-                continue;
-            };
-            if reference_provenance(packages, document, owner_package, trait_summary.crate_id)
-                != Some(ReferenceProvenance::Package(trait_package))
-            {
-                continue;
-            }
             let rebase = DefaultMethodRebase {
                 packages,
                 origin: (document, owner_package),
@@ -786,6 +794,11 @@ pub(super) fn project_external_provided_trait_methods(
                         .and_then(|proofs| proofs.document(trait_document, Some(trait_dependency)));
                     (paths, public_paths, future_proofs)
                 });
+            // Preserve the matched version's Cargo extern name before global path normalization.
+            let public_trait = super::extern_rust_path(
+                trait_dependency,
+                trait_public_paths.get(&trait_id).unwrap_or(&trait_path),
+            );
             for (method_name, source) in method_candidates {
                 let Some(Item {
                     inner: ItemEnum::Function(function),
@@ -794,7 +807,6 @@ pub(super) fn project_external_provided_trait_methods(
                 }) = traits::named_member(trait_declaration, &trait_document.index, method_name)
                 else {
                     if source != MethodSource::Explicit {
-                        let public_trait = trait_public_paths.get(&trait_id).unwrap_or(&trait_path);
                         declined.push(DeclinedItem {
                             rust_path: format!(
                                 "<{owner_constructor} as {public_trait}>::{method_name}"
@@ -835,16 +847,10 @@ pub(super) fn project_external_provided_trait_methods(
                     .ok()
                     .and_then(|path| path.find('<').map(|start| &path[start..]))
                     .unwrap_or_default();
-                let public_trait_path = format!(
-                    "{}{trait_arguments}",
-                    trait_public_paths
-                        .get(&trait_id)
-                        .unwrap_or(&trait_path)
-                        .replace('-', "_")
-                );
                 let is_explicit = source == MethodSource::Explicit;
-                let method_rust_path =
-                    format!("<{owner_rust_path} as {public_trait_path}>::{method_name}");
+                let method_rust_path = format!(
+                    "<{owner_rust_path} as {public_trait}{trait_arguments}>::{method_name}"
+                );
                 if is_explicit
                     && item_paths
                         .get_or_init(|| {

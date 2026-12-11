@@ -14,7 +14,9 @@ use terrane_ir_interop::views::type_contains_lifetime_argument;
 
 use super::future_probes::DocumentProofs;
 use super::interfaces::project_interface_with_future_proofs;
-use super::type_rendering::{canonicalize_rust_path, render_path_with_proofs};
+use super::type_rendering::{
+    canonicalize_rust_path, render_path_with_proofs, render_type_with_proofs,
+};
 
 use super::{
     BTreeMap, BTreeSet, GenericBound, GenericParamDefKind, HashMap, Id, Item, ItemEnum,
@@ -91,7 +93,7 @@ pub(super) fn invocation_scoped_sequence_impl_trait_input(
     {
         super::rustdoc_support::rewrite_facade_projection_path(summary, public_path);
     }
-    let item = project_invocation_scoped_type(item_type, index, &rendering_paths, generics)?;
+    let item = project_invocation_scoped_type(item_type, index, &rendering_paths, generics, None)?;
     Ok(Some(ProjectedType::Sequence {
         rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
         item: Box::new(item),
@@ -298,19 +300,24 @@ pub(super) fn project_invocation_scoped_type(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<ProjectedType, String> {
-    let projected = project_type(ty, index, paths, generics)?;
+    let projected = project_type_with_proofs(ty, index, paths, generics, future_proofs)?;
     if let ProjectedType::Sequence { rust_path, .. } = &projected
         && let Some(item) = type_arguments(ty).into_iter().next()
     {
         return Ok(ProjectedType::Sequence {
             rust_path: rust_path.clone(),
             item: Box::new(project_invocation_scoped_type(
-                item, index, paths, generics,
+                item,
+                index,
+                paths,
+                generics,
+                future_proofs,
             )?),
         });
     }
-    let rust_type = render_rust_type(ty, index, paths, generics)?;
+    let rust_type = render_type_with_proofs(ty, index, paths, generics, future_proofs)?;
     let lifetimes = rust_lifetimes(&rust_type);
     if lifetimes.is_empty() {
         return Ok(projected);
@@ -329,6 +336,7 @@ pub(super) fn project_invocation_scoped_type(
 struct AssociatedTypeContext<'a, 'doc> {
     active: Option<&'a AssociatedTypeResolution<'a>>,
     retain_template: bool,
+    callback_input: bool,
     future_proofs: Option<&'a DocumentProofs<'doc>>,
 }
 
@@ -451,6 +459,7 @@ fn concrete_associated_type(
                     active: Some(query),
                     retain_template: false,
                     future_proofs,
+                    callback_input: false,
                 },
             )
             .ok()
@@ -472,6 +481,7 @@ fn concrete_associated_type(
                     active: Some(query),
                     retain_template: false,
                     future_proofs,
+                    callback_input: false,
                 },
             )?;
             if result.as_ref().is_some_and(|previous| previous != &value) {
@@ -641,6 +651,28 @@ pub(super) fn project_type_with_proofs(
     )
 }
 
+pub(super) fn project_native_callback_input(
+    ty: &Type,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<ProjectedType, String> {
+    let input = project_type_with_context(
+        ty,
+        index,
+        paths,
+        generics,
+        AssociatedTypeContext {
+            callback_input: true,
+            future_proofs,
+            ..AssociatedTypeContext::default()
+        },
+    )?;
+    super::callback_inputs::require_direct_interface_input(&input)?;
+    Ok(input)
+}
+
 /// Retain equations during recipe collection; resolving them while discovering
 /// the impl graph can recurse through blanket impls before bounds are known.
 pub(super) fn project_type_template(
@@ -670,7 +702,11 @@ fn project_type_with_context(
 ) -> Result<ProjectedType, String> {
     match ty {
         Type::BorrowedRef { type_, .. } => {
-            project_type_with_context(type_, index, paths, generics, active)
+            let projected = project_type_with_context(type_, index, paths, generics, active)?;
+            if active.callback_input && matches!(projected, ProjectedType::OwnedInterface { .. }) {
+                return Err("native callback interface inputs must transfer ownership".to_owned());
+            }
+            Ok(projected)
         }
         Type::Generic(generic) => generics.get(generic).cloned().ok_or_else(|| {
             if generic == "Self" {
@@ -765,6 +801,26 @@ pub(super) fn project_dyn_interface(
     generics: &BTreeMap<String, ProjectedType>,
     future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<ProjectedType, String> {
+    project_dyn_interface_in_context(
+        dynamic,
+        index,
+        paths,
+        generics,
+        AssociatedTypeContext {
+            future_proofs,
+            ..AssociatedTypeContext::default()
+        },
+    )
+}
+
+fn project_dyn_interface_in_context(
+    dynamic: &rustdoc_types::DynTrait,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    active: AssociatedTypeContext<'_, '_>,
+) -> Result<ProjectedType, String> {
+    let future_proofs = active.future_proofs;
     let object = terrane_ir_interop::traits::object(dynamic, index, paths)?;
     let trait_ = object.principal;
     // Admit the principal with the same native evidence as its inventory item.
@@ -777,6 +833,15 @@ pub(super) fn project_dyn_interface(
         future_proofs,
     )
     .map_err(|_| "generic input bound is not a projectable interface".to_owned())?;
+    if active.callback_input {
+        super::callback_inputs::require_bridgeable_interface(
+            &projected_interface,
+            object.declaration,
+            index,
+            paths,
+            future_proofs,
+        )?;
+    }
     let principal_rust_path =
         render_path_with_proofs(trait_, index, paths, generics, future_proofs)?;
     let associated_type =
@@ -832,11 +897,16 @@ fn project_owned_trait_object(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
-    future_proofs: Option<&DocumentProofs<'_>>,
+    active: AssociatedTypeContext<'_, '_>,
 ) -> Result<ProjectedType, String> {
-    if let Some(callback) =
-        super::owning_callbacks::project_owned_callback(dynamic, carrier, index, paths, generics)?
-    {
+    if let Some(callback) = super::owning_callbacks::project_owned_callback(
+        dynamic,
+        carrier,
+        index,
+        paths,
+        generics,
+        active.future_proofs,
+    )? {
         return Ok(callback);
     }
     let ProjectedType::OwnedInterface {
@@ -846,10 +916,13 @@ fn project_owned_trait_object(
         auto_traits,
         associated_type,
         ..
-    } = project_dyn_interface(dynamic, index, paths, generics, future_proofs)?
+    } = project_dyn_interface_in_context(dynamic, index, paths, generics, active)?
     else {
         unreachable!("dynamic interface projection returns its owned-interface shape");
     };
+    if active.callback_input && carrier != OwningCarrier::Box {
+        return Err("native callback interface inputs require a Box owning carrier".to_owned());
+    }
     Ok(ProjectedType::OwnedInterface {
         carrier,
         rust_path: format!("{}<{dynamic}>", carrier.rust_constructor()),
@@ -1106,14 +1179,7 @@ fn project_resolved_type(
     if let Some(carrier) = carrier {
         let pointee = arguments[0];
         if let Type::DynTrait(dynamic) = pointee {
-            return project_owned_trait_object(
-                dynamic,
-                carrier,
-                index,
-                paths,
-                generics,
-                active.future_proofs,
-            );
+            return project_owned_trait_object(dynamic, carrier, index, paths, generics, active);
         }
         if let Type::ResolvedPath(path) = pointee
             && matches!(
@@ -1130,7 +1196,7 @@ fn project_resolved_type(
                     index,
                     paths,
                     &substitutions,
-                    active.future_proofs,
+                    active,
                 );
             }
         }

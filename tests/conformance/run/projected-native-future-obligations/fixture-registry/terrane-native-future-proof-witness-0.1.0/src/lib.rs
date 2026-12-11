@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::fmt::Debug;
 use std::future::{IntoFuture, Ready, ready};
 
@@ -14,6 +15,21 @@ impl<T: Debug> IntoFuture for DebugGate<T> {
 
 pub fn debug_number() -> DebugGate<i64> {
     DebugGate(-17)
+}
+
+pub struct DequeGate<T>(T);
+
+impl<T: Debug> IntoFuture for DequeGate<VecDeque<T>> {
+    type Output = T;
+    type IntoFuture = Ready<T>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        ready(self.0.pop_front().unwrap())
+    }
+}
+
+pub fn deque() -> DequeGate<VecDeque<i64>> {
+    DequeGate(VecDeque::from([-73]))
 }
 
 pub struct NoDebug(pub u32);
@@ -62,4 +78,16 @@ pub fn read_boxed_service(service: Box<dyn Service>) -> i64 {
 
 pub fn read_generic_service(service: impl Service) -> i64 {
     service.service_number().0
+}
+
+struct CallbackService;
+
+impl Service for CallbackService {
+    fn service_number(&self) -> DebugGate<i64> {
+        DebugGate(97)
+    }
+}
+
+pub fn use_service(f: Box<dyn Fn(Box<dyn Service>)>) {
+    f(Box::new(CallbackService));
 }

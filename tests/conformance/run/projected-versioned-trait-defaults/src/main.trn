@@ -1,0 +1,11 @@
+namespace app
+
+from /deps/witness import Legacy, Current
+
+function main;
+    old = Legacy::new;
+    latest = Current::new;
+    count int = old.value;
+    active bool = latest.value;
+    print; count
+    print; active

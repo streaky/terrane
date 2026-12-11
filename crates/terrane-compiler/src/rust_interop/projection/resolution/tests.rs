@@ -285,6 +285,92 @@ fn member_cache_replays() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn reexported_owner_is_version_exact() {
+    let root = std::mem::DropGuard::new(batch_fixture_root("owner-versions"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    fs::create_dir_all(root.join(".cargo")).unwrap();
+    fs::write(
+        root.join(".cargo/config.toml"),
+        "[source.crates-io]\nreplace-with = 'fixture'\n[source.fixture]\ndirectory = 'vendor'\n",
+    )
+    .unwrap();
+    for (name, version, dependencies, source) in [
+        ("identity-owner", "0.1.0", "", "pub struct Value;"),
+        ("identity-owner", "0.2.0", "", "pub struct Value;"),
+        (
+            "identity-facade",
+            "1.0.0",
+            "first = { package = 'identity-owner', version = '=0.1.0' }\n\
+             second = { package = 'identity-owner', version = '=0.2.0' }\n",
+            "#[doc(no_inline)] pub use first::Value as OldValue;\n\
+             #[doc(no_inline)] pub use first::Value as OldAgain;\n\
+             #[doc(no_inline)] pub use second::Value as NewValue;\n\
+             pub fn old() -> OldValue { OldValue }\n\
+             pub fn new() -> NewValue { NewValue }\n\
+             pub trait Extra { fn extra(&self) -> i64 { 7 } }\n\
+             impl Extra for first::Value {}\n",
+        ),
+    ] {
+        let package = root.join("vendor").join(format!("{name}-{version}"));
+        fs::create_dir_all(package.join("src")).unwrap();
+        fs::write(
+            package.join("Cargo.toml"),
+            format!(
+                "[package]\nname = '{name}'\nversion = '{version}'\nedition = '2024'\n\
+                 [dependencies]\n{dependencies}"
+            ),
+        )
+        .unwrap();
+        fs::write(package.join("src/lib.rs"), source).unwrap();
+        fs::write(
+            package.join(".cargo-checksum.json"),
+            r#"{"files":{},"package":null}"#,
+        )
+        .unwrap();
+    }
+    let projection = resolve(
+        &root,
+        &[dependency("identity-facade", "identity-facade", &[])],
+        None,
+    )
+    .unwrap();
+    let native = |namespace, name| {
+        projection.canonical_native_type(projection.foreign_rust_path(namespace, name).unwrap())
+    };
+    let facade = "/deps/identity-facade";
+    assert_ne!(
+        projection.foreign_rust_path(facade, "OldAgain"),
+        projection.foreign_rust_path(facade, "OldValue")
+    );
+    assert_eq!(native(facade, "OldValue"), native(facade, "OldAgain"));
+    assert_ne!(native(facade, "NewValue"), native(facade, "OldValue"));
+    for (function, owner) in [("old", "OldValue"), ("new", "NewValue")] {
+        let item = projection
+            .item(facade, function)
+            .unwrap_or_else(|| panic!("missing projected {function}"));
+        let ProjectedKind::Function(function) = &item.kind else {
+            panic!("expected a projected function");
+        };
+        let result = function.result.rust_type();
+        assert_eq!(
+            projection.canonical_native_type(&result),
+            native(facade, owner)
+        );
+    }
+    assert!(
+        projection
+            .method(facade, "OldValue", "extra", false)
+            .is_some()
+    );
+    assert!(
+        projection
+            .method(facade, "NewValue", "extra", false)
+            .is_none()
+    );
+}
+
 fn publication_fixture(root: &std::path::Path) {
     for (name, manifest, source) in [
         (
@@ -757,6 +843,7 @@ fn future_batch_fixture(root: &Path) {
              }\n\
              pub fn first() -> Gate<keys::First> { Gate(keys::First) }\n\
              pub fn same() -> Gate<keys::First> { Gate(keys::First) }\n\
+             pub fn deque() -> Gate<std::collections::VecDeque<i64>> { Gate([17].into()) }\n\
              pub fn second() -> Gate<keys::Second> { Gate(keys::Second) }\n\
              pub fn unused() -> Gate<keys::Unused> { Gate(keys::Unused) }\n\
              pub struct NoDebug;\n\
@@ -767,7 +854,10 @@ fn future_batch_fixture(root: &Path) {
              }\n\
              pub fn methods() -> Methods { Methods }\n\
              #[derive(Debug)] struct Private;\n\
-             pub fn hidden() -> Gate<Private> { Gate(Private) }\n",
+             pub fn hidden() -> Gate<Private> { Gate(Private) }\n\
+             #[cfg(doc)] pub struct Documented;\n\
+             #[cfg(not(doc))] #[derive(Debug)] struct Documented;\n\
+             pub fn documented_hidden() -> Gate<Documented> { Gate(Documented) }\n",
         ),
     ] {
         let package = root.join("vendor").join(format!("{name}-1.0.0"));
@@ -800,7 +890,15 @@ fn future_batch_recovers() {
     fs::create_dir_all(&oracle).unwrap();
     let namespace = "/deps/batch-facade";
     let demands = [
-        "first", "same", "second", "sync", "hidden", "methods", "supplied",
+        "first",
+        "same",
+        "second",
+        "sync",
+        "hidden",
+        "documented_hidden",
+        "methods",
+        "supplied",
+        "deque",
     ]
     .map(|name| (namespace.to_owned(), name.to_owned()))
     .into_iter()
@@ -836,7 +934,7 @@ fn future_batch_recovers() {
         fs::read_to_string(workspace.join("local-source-identity")).unwrap(),
         sources
     );
-    for name in ["first", "same", "second", "supplied", "sync"] {
+    for name in ["first", "same", "second", "supplied", "sync", "deque"] {
         let item = projection
             .item(namespace, name)
             .unwrap_or_else(|| panic!("missing {name}: {:?}", projection.dependencies[0].declined));
@@ -855,10 +953,23 @@ fn future_batch_recovers() {
             .any(|method| method.name == "step" && method.is_async)
     );
     assert!(projection.item(namespace, "unused").is_none());
-    assert!(projection.item(namespace, "hidden").is_none());
-    assert!(projection.dependencies[0].declined.iter().any(|decline| {
-        decline.rust_path.ends_with("::hidden") && decline.reason.contains("cannot prove")
-    }));
+    for name in ["hidden", "documented_hidden"] {
+        assert!(
+            projection.item(namespace, name).is_none(),
+            "projected {name}"
+        );
+        assert!(projection.dependencies[0].declined.iter().any(|decline| {
+            decline.rust_path.rsplit("::").next() == Some(name)
+                && decline.reason.contains("cannot prove")
+        }));
+    }
+    assert_future_batch_receipts(&oracle);
+    let cached = resolve(&root, &dependencies, Some(&demands)).unwrap();
+    assert_eq!(cached.cache_identity, projection.cache_identity);
+    assert_eq!(cached.resolution.outcome, ResolutionOutcome::ExactCache);
+}
+
+fn assert_future_batch_receipts(oracle: &Path) {
     // Each cold call report comes from one Cargo check. The two factories
     // returning Gate<First> share the same applicability and Output questions.
     let cache: serde_json::Value = serde_json::from_slice(&fs::read(oracle).unwrap()).unwrap();
@@ -867,7 +978,7 @@ fn future_batch_recovers() {
     let evidence = calls.values().next().unwrap()["evidence"]
         .as_array()
         .unwrap();
-    assert_eq!(evidence.len(), 8);
+    assert_eq!(evidence.len(), 12);
     assert!(evidence.iter().any(|entry| {
         entry["question"]["source"]
             .as_str()
@@ -880,7 +991,18 @@ fn future_batch_recovers() {
             .unwrap()
             .contains("::batch_facade::keys::PeerGate<::batch_facade::marker::Third>")
     }));
-    let cached = resolve(&root, &dependencies, Some(&demands)).unwrap();
-    assert_eq!(cached.cache_identity, projection.cache_identity);
-    assert_eq!(cached.resolution.outcome, ResolutionOutcome::ExactCache);
+    assert!(evidence.iter().any(|entry| {
+        entry["answer"] == "Yes"
+            && entry["question"]["source"]
+                .as_str()
+                .unwrap()
+                .contains("::std::collections::VecDeque<i64>")
+    }));
+    assert_eq!(
+        evidence
+            .iter()
+            .filter(|entry| entry["answer"] == "Unnameable")
+            .count(),
+        2
+    );
 }

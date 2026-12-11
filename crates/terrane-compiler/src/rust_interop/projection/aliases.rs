@@ -1366,6 +1366,7 @@ mod tests {
             &document,
             &public_paths,
             &BTreeMap::new(),
+            &BTreeMap::new(),
             false,
             None,
         );

@@ -5420,7 +5420,7 @@ fn specialize_projected_result_batch(
                 Some(
                     crate::rust_interop::ProbeAnswer::No | crate::rust_interop::ProbeAnswer::Yes,
                 ) => format!("{subject} does not satisfy `{displayed_bound}`"),
-                None => format!(
+                Some(crate::rust_interop::ProbeAnswer::Unnameable) | None => format!(
                     "projection oracle returned no answer for {subject} against `{displayed_bound}`"
                 ),
             };

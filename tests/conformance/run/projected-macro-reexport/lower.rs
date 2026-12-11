@@ -4,7 +4,6 @@ mod direct_macro;
 include!("lower.support.rs");
 // Source: src/main.trn
 // Namespace: app
-#[allow(dead_code)]
 fn accepts_direct_owner(value: GeneratedValue) {
     let _ = &value;
 }
@@ -28,4 +27,5 @@ fn main() {
         (), 1 /* terrane-site: src/main.trn:12:13-12:32 */))
     );
     println!("{}", terrane_scalar_support::scalar_text(&direct_value));
+    accepts_direct_owner(facade_value);
 }

@@ -26,7 +26,11 @@ pub struct BoundQuestion {
 pub enum ProbeAnswer {
     Yes,
     No,
-    Unknown { reason: String },
+    /// Rustc could not name the rendered future type, not a refuted bound.
+    Unnameable,
+    Unknown {
+        reason: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -57,6 +61,37 @@ struct FutureAssertion {
     argument: (u64, u64),
 }
 
+const FUTURE_OWNER_PREFIX: &str = "#![deny(elided_lifetimes_in_paths)]\ntype Value = ";
+const FUTURE_OUTPUT_PREFIX: &str = ";\ntype Expected = ";
+
+#[derive(Clone, Copy)]
+struct AliasSpans {
+    owner: (u64, u64),
+    output: Option<(u64, u64)>,
+}
+
+impl AliasSpans {
+    fn new(obligation: &FutureObligation) -> Self {
+        let start = FUTURE_OWNER_PREFIX.len() as u64;
+        let end = start + obligation.owner.len() as u64;
+        Self {
+            owner: (start, end),
+            output: obligation.output.as_ref().map(|output| {
+                let start = end + FUTURE_OUTPUT_PREFIX.len() as u64;
+                (start, start + output.len() as u64)
+            }),
+        }
+    }
+
+    fn contains(self, (start, end): (u64, u64)) -> bool {
+        start < end
+            && [Some(self.owner), self.output]
+                .into_iter()
+                .flatten()
+                .any(|(left, right)| left <= start && end <= right)
+    }
+}
+
 impl CallQuestion {
     #[must_use]
     pub fn new(label: String, source: String) -> Self {
@@ -75,10 +110,11 @@ impl CallQuestion {
     pub fn future(owner: &str, output: Option<&str>) -> Self {
         // Reject elided lifetimes rather than letting Rust infer an existential
         // (for example, 'static) in the proof.
-        let mut aliases = format!("#![deny(elided_lifetimes_in_paths)]\ntype Value = {owner};\n");
+        let mut aliases = format!("{FUTURE_OWNER_PREFIX}{owner}");
         if let Some(output) = output {
-            writeln!(aliases, "type Expected = {output};").unwrap();
+            write!(aliases, "{FUTURE_OUTPUT_PREFIX}{output}").unwrap();
         }
+        aliases.push_str(";\n");
         let mut source = aliases.clone();
         let bound = if output.is_some() {
             "::core::future::IntoFuture<Output = Expected>"
@@ -171,6 +207,11 @@ pub enum FutureProof {
         primary_argument: (u64, u64),
         well_formed: FutureProbeTarget,
     },
+    Unnameable {
+        /// Half-open byte range rejected in both generated type spellings.
+        primary_name: (u64, u64),
+        control: FutureProbeTarget,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -201,6 +242,16 @@ impl CallProbeEvidence {
                 ) => {
                     *primary_argument == question.argument
                         && well_formed.matches(package_id, TYPE_PROBE_PREFIX)
+                }
+                (
+                    ProbeAnswer::Unnameable,
+                    FutureProof::Unnameable {
+                        primary_name,
+                        control,
+                    },
+                ) => {
+                    AliasSpans::new(&question.obligation).contains(*primary_name)
+                        && control.matches(package_id, TYPE_PROBE_PREFIX)
                 }
                 _ => false,
             }
@@ -368,6 +419,7 @@ impl<'a> ProjectionOracle<'a> {
     ///
     /// A successful answer requires Cargo to emit a compiler artifact for that probe target.
     /// Conclusions require diagnostics or artifacts for the matching generated target.
+    /// Type spelling rejections require a matching diagnostic in both targets.
     /// Future failures additionally require the assertion span and a well-formed type witness.
     ///
     /// # Errors
@@ -407,9 +459,11 @@ impl<'a> ProjectionOracle<'a> {
             let mut target = Target::call(index);
             if let Some(future) = &question.future {
                 let next_control = questions.len() + controls.len();
-                let control = *controls
+                let spans = AliasSpans::new(&future.obligation);
+                let (control, _) = *controls
                     .entry(&future.control_source)
-                    .or_insert(next_control);
+                    .or_insert((next_control, spans));
+                target.alias_spans = Some(spans);
                 target.future = Some(FutureTarget {
                     argument: future.argument,
                     control,
@@ -421,10 +475,12 @@ impl<'a> ProjectionOracle<'a> {
                 question.source.as_bytes(),
             )?;
         }
-        for (source, index) in &controls {
+        for (source, (index, spans)) in &controls {
             let name = format!("{TYPE_PROBE_PREFIX}{index}");
             write_if_changed(&bin_directory.join(format!("{name}.rs")), source.as_bytes())?;
-            names.insert(name, Target::type_check(*index));
+            let mut target = Target::type_check(*index);
+            target.alias_spans = Some(*spans);
+            names.insert(name, target);
         }
         let package_id = if self.package_id.is_none() && !controls.is_empty() {
             let output = cargo_output(
@@ -648,6 +704,7 @@ struct Target {
     index: usize,
     future: Option<FutureTarget>,
     type_check: bool,
+    alias_spans: Option<AliasSpans>,
 }
 
 struct FutureTarget {
@@ -661,6 +718,7 @@ impl Target {
             index,
             future: None,
             type_check: false,
+            alias_spans: None,
         }
     }
 
@@ -685,10 +743,20 @@ enum Observation {
         assertion: FutureProbeTarget,
         primary_argument: (u64, u64),
     },
+    RejectedName {
+        target: FutureProbeTarget,
+        span: (u64, u64),
+        code: &'static str,
+    },
     Refuted {
         assertion: FutureProbeTarget,
         primary_argument: (u64, u64),
         well_formed: FutureProbeTarget,
+    },
+    Unnameable {
+        assertion: FutureProbeTarget,
+        control: FutureProbeTarget,
+        primary_name: (u64, u64),
     },
 }
 
@@ -698,8 +766,13 @@ impl Observation {
             Self::Ordinary(answer) => answer,
             Self::Compiled(_) => ProbeAnswer::Yes,
             Self::Refuted { .. } => ProbeAnswer::No,
+            Self::Unnameable { .. } => ProbeAnswer::Unnameable,
             Self::FailedFuture { .. } => ProbeAnswer::Unknown {
                 reason: "rendered future type did not pass the independent type check".to_owned(),
+            },
+            Self::RejectedName { .. } => ProbeAnswer::Unknown {
+                reason: "rendered future rejection was not corroborated by the type check"
+                    .to_owned(),
             },
         }
     }
@@ -723,6 +796,20 @@ impl Observation {
                     },
                 )),
             ),
+            Self::Unnameable {
+                assertion,
+                control,
+                primary_name,
+            } => (
+                ProbeAnswer::Unnameable,
+                Some((
+                    assertion,
+                    FutureProof::Unnameable {
+                        primary_name,
+                        control,
+                    },
+                )),
+            ),
             other => (other.answer(), None),
         };
         let future = question
@@ -738,6 +825,39 @@ impl Observation {
             question,
             answer,
             future,
+        }
+    }
+
+    fn with_control(self, control: &Self) -> Self {
+        match (self, control) {
+            (
+                Self::FailedFuture {
+                    assertion,
+                    primary_argument,
+                },
+                Self::Compiled(well_formed),
+            ) => Self::Refuted {
+                assertion,
+                primary_argument,
+                well_formed: well_formed.clone(),
+            },
+            (
+                Self::RejectedName {
+                    target: assertion,
+                    span,
+                    code,
+                },
+                Self::RejectedName {
+                    target: control,
+                    span: control_span,
+                    code: control_code,
+                },
+            ) if span == *control_span && code == *control_code => Self::Unnameable {
+                assertion,
+                control: control.clone(),
+                primary_name: span,
+            },
+            (other, _) => other,
         }
     }
 }
@@ -826,22 +946,10 @@ fn classify_probe_answers(
         return Err(probe_execution_error(output));
     }
     for probe in targets.values() {
-        if let Some(future) = &probe.future
-            && let Some(Observation::Compiled(well_formed)) = &answers[future.control]
-            && matches!(answers[probe.index], Some(Observation::FailedFuture { .. }))
-        {
-            let well_formed = well_formed.clone();
-            if let Some(Observation::FailedFuture {
-                assertion,
-                primary_argument,
-            }) = answers[probe.index].take()
-            {
-                answers[probe.index] = Some(Observation::Refuted {
-                    assertion,
-                    primary_argument,
-                    well_formed,
-                });
-            }
+        if let Some(future) = &probe.future {
+            let assertion = answers[probe.index].take().unwrap();
+            answers[probe.index] =
+                Some(assertion.with_control(answers[future.control].as_ref().unwrap()));
         }
     }
     Ok(answers.into_iter().flatten().collect())
@@ -863,14 +971,42 @@ fn record_probe_error(
             path == relative || path == source
         })
     });
+    let primary_ranges = |span: &serde_json::Value| {
+        let range = (span["byte_start"].as_u64()?, span["byte_end"].as_u64()?);
+        (span["is_primary"] == true).then_some(range)
+    };
+    // Do not treat missing crates, arbitrary failures in an alias, or errors
+    // on the generated assertion itself as evidence of an unnameable type.
+    let name_error = match code {
+        Some("E0603") => Some("E0603"), // private item
+        Some("E0412") => Some("E0412"), // missing type
+        _ => None,
+    };
+    if let Some(code) = name_error
+        && let Some(spans) = probe.alias_spans
+        && let Some(span) = local_spans
+            .by_ref()
+            .filter_map(primary_ranges)
+            .find(|span| spans.contains(*span))
+    {
+        if !matches!(
+            answer,
+            Some(Observation::Ordinary(ProbeAnswer::Unknown { .. }))
+        ) {
+            *answer = Some(Observation::RejectedName {
+                target: provenance(),
+                span,
+                code,
+            });
+        }
+        return;
+    }
     let rejection = if !matches!(code, Some("E0277" | "E0271")) {
         None
     } else if let Some(future) = &probe.future {
         local_spans
-            .find_map(|span| {
-                let range = (span["byte_start"].as_u64()?, span["byte_end"].as_u64()?);
-                (span["is_primary"] == true && range == future.argument).then_some(range)
-            })
+            .filter_map(primary_ranges)
+            .find(|range| *range == future.argument)
             .map(|range| Observation::FailedFuture {
                 assertion: provenance(),
                 primary_argument: range,
@@ -927,7 +1063,7 @@ fn call_batch_identity(
     })?;
     let mut hash = Sha256::new();
     hash.update(identity.as_bytes());
-    hash.update(b"calls-observed-future-evidence-v6");
+    hash.update(b"calls-observed-future-evidence-v7");
     hash.update(package_id.unwrap_or_default().as_bytes());
     hash.update([0]);
     hash.update(encoded);
@@ -1278,6 +1414,53 @@ mod tests {
             ProbeAnswer::Yes
         );
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn private_future_spelling_keeps_sibling_and_survives_retry() {
+        let workspace = std::mem::DropGuard::new(workspace("private-future"), |path| {
+            fs::remove_dir_all(path).unwrap();
+        });
+        fs::write(
+            workspace.join("src/lib.rs"),
+            "mod private { pub type Hidden = ::core::future::Ready<i64>; }\n",
+        )
+        .unwrap();
+        let oracle = ProjectionOracle::new(&workspace, "stable", Containment::Unavailable);
+        let hidden = CallQuestion::future("::terrane_dependency_projection::private::Hidden", None);
+        let public = CallQuestion::future("::core::future::Ready<i64>", Some("i64"));
+        let questions = [hidden.clone(), public.clone()];
+
+        // Cargo itself cannot run the targets while its output directory is
+        // blocked. Fix only that directory, not the graph or the questions.
+        let target = workspace.join("target");
+        fs::write(&target, "").unwrap();
+        let failure = oracle.prove_calls(&questions).unwrap_err();
+        assert!(
+            failure
+                .message
+                .contains("Cargo did not complete all projection probe targets"),
+            "{failure:?}"
+        );
+        assert!(!workspace.join("oracle.json").exists());
+        fs::remove_file(target).unwrap();
+
+        let report = oracle.prove_calls(&questions).unwrap();
+        for (question, answer) in [
+            (hidden, ProbeAnswer::Unnameable),
+            (public, ProbeAnswer::Yes),
+        ] {
+            let evidence = report
+                .evidence
+                .iter()
+                .find(|item| item.question == question)
+                .unwrap();
+            assert_eq!(evidence.answer, answer);
+            let package_id = &evidence.future.as_ref().unwrap().assertion.package_id;
+            assert!(evidence.matches_future(package_id));
+        }
+        let cached = oracle.prove_calls(&questions).unwrap();
+        assert_eq!(cached, report);
     }
 
     #[test]

@@ -394,6 +394,7 @@ fn resolve_dependencies(
             let projected = project_direct_doc(
                 document,
                 &canonical_public_paths[dependency_index],
+                &BTreeMap::new(),
                 &future_probes,
             );
             progress.finish();
@@ -430,8 +431,12 @@ fn resolve_dependencies(
     )?;
     if hydrated {
         for (index, document) in rustdocs.iter().enumerate() {
-            projected[index] =
-                project_direct_doc(document, &canonical_public_paths[index], &future_probes);
+            projected[index] = project_direct_doc(
+                document,
+                &canonical_public_paths[index],
+                &BTreeMap::new(),
+                &future_probes,
+            );
             rebuild[index] = future_probes.take_missing_name();
             direct_questions[index] = future_probes.take_questions();
         }
@@ -475,12 +480,15 @@ fn resolve_dependencies(
             *rebuild |= old != *new;
         }
     }
+    let exact_public_paths =
+        super::reexports::versioned_render_aliases(&rustdocs, &reexport_rustdocs, &packages);
     future_probes.collect();
     for index in 0..rebuild.len() {
-        if std::mem::take(&mut rebuild[index]) {
+        if std::mem::take(&mut rebuild[index]) || !exact_public_paths[index].is_empty() {
             projected[index] = project_direct_doc(
                 &rustdocs[index],
                 &canonical_public_paths[index],
+                &exact_public_paths[index],
                 &future_probes,
             );
             direct_questions[index] = future_probes.take_questions();
@@ -515,6 +523,7 @@ fn resolve_dependencies(
                 projected[index] = project_direct_doc(
                     &rustdocs[index],
                     &canonical_public_paths[index],
+                    &exact_public_paths[index],
                     &future_probes,
                 );
             }
@@ -733,6 +742,7 @@ type ProjectionDocument<'a> = (
 fn project_direct_doc(
     (dependency, document, public_paths): &ProjectionDocument<'_>,
     canonical_public_paths: &BTreeMap<String, String>,
+    exact_public_paths: &BTreeMap<Id, String>,
     probes: &FutureProbes<'_>,
 ) -> ProjectedDependency {
     project_rustdoc(
@@ -740,6 +750,7 @@ fn project_direct_doc(
         document,
         public_paths,
         canonical_public_paths,
+        exact_public_paths,
         true,
         Some(probes),
     )
@@ -783,6 +794,7 @@ fn project_native_members(
                 &reexport.document,
                 &provider.public_paths,
                 &fragment_public_paths,
+                &BTreeMap::new(),
                 false,
                 Some(future_probes),
             );
@@ -805,6 +817,7 @@ fn project_native_members(
         canonical_public_paths,
         reexport_rustdocs,
         future_probes,
+        packages,
     );
     project_external_provided_trait_methods(
         projected,

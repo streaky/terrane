@@ -359,57 +359,59 @@ pub(super) fn project_function_with_generics(
                     .to_owned(),
             );
         }
-        let (projected_type, impl_trait_parameter, inline_adapter_bounds) =
-            if let Some(bounds) = anonymous_argument(ty) {
-                let generic = format!("TerraneImpl{parameter_index}");
-                if let Some((callback, result_bounds, _)) = project_callable_adapter_bounds(
-                    &generic,
-                    bounds,
-                    index,
-                    paths,
-                    &generic_types,
-                    false,
-                )? {
-                    (callback, Some(generic), Some(result_bounds))
-                } else if let Some(projected) = invocation_scoped_sequence_impl_trait_input(
-                    bounds,
-                    index,
-                    paths,
-                    public_paths,
-                    &generic_types,
-                )? {
-                    (projected, None, None)
-                } else if let Some(projected) = structural_impl_trait_input(bounds, paths) {
-                    (projected, Some(generic), None)
-                } else {
-                    (ProjectedType::Generic(generic.clone()), Some(generic), None)
-                }
-            } else if let Some(element) = reference.and_then(Reference::shared_slice) {
-                let item =
-                    project_type_with_proofs(element, index, paths, &generic_types, future_proofs)
-                        .map_err(|reason| format!("parameter `{name}` slice element: {reason}"))?;
-                (
-                    ProjectedType::Sequence {
-                        rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
-                        item: Box::new(item),
-                    },
-                    None,
-                    None,
-                )
-            } else if view_input == LifetimeInput::ScopedResult {
-                (
-                    project_invocation_scoped_type(ty, index, paths, &generic_types)?,
-                    None,
-                    None,
-                )
+        let (projected_type, impl_trait_parameter, inline_adapter_bounds) = if let Some(bounds) =
+            anonymous_argument(ty)
+        {
+            let generic = format!("TerraneImpl{parameter_index}");
+            if let Some((callback, result_bounds, _)) = project_callable_adapter_bounds(
+                &generic,
+                bounds,
+                index,
+                paths,
+                &generic_types,
+                false,
+                future_proofs,
+            )? {
+                (callback, Some(generic), Some(result_bounds))
+            } else if let Some(projected) = invocation_scoped_sequence_impl_trait_input(
+                bounds,
+                index,
+                paths,
+                public_paths,
+                &generic_types,
+            )? {
+                (projected, None, None)
+            } else if let Some(projected) = structural_impl_trait_input(bounds, paths) {
+                (projected, Some(generic), None)
             } else {
-                (
-                    project_type_with_proofs(ty, index, paths, &generic_types, future_proofs)
-                        .map_err(|reason| format!("parameter `{name}`: {reason}"))?,
-                    None,
-                    None,
-                )
-            };
+                (ProjectedType::Generic(generic.clone()), Some(generic), None)
+            }
+        } else if let Some(element) = reference.and_then(Reference::shared_slice) {
+            let item =
+                project_type_with_proofs(element, index, paths, &generic_types, future_proofs)
+                    .map_err(|reason| format!("parameter `{name}` slice element: {reason}"))?;
+            (
+                ProjectedType::Sequence {
+                    rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
+                    item: Box::new(item),
+                },
+                None,
+                None,
+            )
+        } else if view_input == LifetimeInput::ScopedResult {
+            (
+                project_invocation_scoped_type(ty, index, paths, &generic_types, future_proofs)?,
+                None,
+                None,
+            )
+        } else {
+            (
+                project_type_with_proofs(ty, index, paths, &generic_types, future_proofs)
+                    .map_err(|reason| format!("parameter `{name}`: {reason}"))?,
+                None,
+                None,
+            )
+        };
         let mutable_borrow = reference.is_some_and(|reference| reference.loan.mutable);
         let borrowed = reference.is_some() || static_str_reference;
         if mutable_borrow
@@ -691,7 +693,7 @@ pub(super) fn project_function_with_generics(
         }
         let lifetime = LifetimeOutput::classify(ty, paths);
         if allow_lifetime_output && lifetime.needs_scope() {
-            project_invocation_scoped_type(ty, index, paths, generics)
+            project_invocation_scoped_type(ty, index, paths, generics, future_proofs)
         } else {
             let projected = project_type_with_proofs(ty, index, paths, generics, future_proofs)?;
             if lifetime.needs_scope() {

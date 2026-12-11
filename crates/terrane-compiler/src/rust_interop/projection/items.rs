@@ -318,13 +318,19 @@ pub(super) fn project_rustdoc(
     document: &RustdocCrate,
     public_paths: &BTreeMap<Id, String>,
     canonical_public_paths: &BTreeMap<String, String>,
+    exact_public_paths: &BTreeMap<Id, String>,
     include_canonical_items: bool,
     future_probes: Option<&super::future_probes::FutureProbes<'_>>,
 ) -> ProjectedDependency {
     let index = &document.index;
     let original_paths = &document.paths;
-    let canonical_paths =
+    let mut canonical_paths =
         super::rustdoc_support::facade_projection_paths(original_paths, canonical_public_paths);
+    for (id, public) in exact_public_paths {
+        if let Some(summary) = canonical_paths.get_mut(id) {
+            super::rustdoc_support::rewrite_facade_projection_path(summary, public);
+        }
+    }
     let paths = &canonical_paths;
     let future_proofs = future_probes.and_then(|proofs| {
         proofs.document(document, include_canonical_items.then_some(dependency))

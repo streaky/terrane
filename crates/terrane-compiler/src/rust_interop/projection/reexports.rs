@@ -53,6 +53,72 @@ pub(super) fn provider_fragment_public_paths(
     public_paths
 }
 
+/// Prefer actual facade spellings where a document references incompatible
+/// packages with the same Rustdoc library path. A flat path map cannot choose
+/// the export for each reference in that document.
+pub(super) fn versioned_render_aliases(
+    rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
+    reexports: &[ReexportRustdoc],
+    packages: &super::package_identities::Packages<'_>,
+) -> Vec<BTreeMap<Id, String>> {
+    let mut aliases = vec![BTreeMap::new(); rustdocs.len()];
+    let mut libraries = BTreeMap::new();
+    let mut ambiguous = BTreeSet::new();
+    for package in rustdocs
+        .iter()
+        .filter_map(|(dependency, _, _)| packages.direct(&dependency.name))
+        .chain(reexports.iter().map(|owner| owner.package_id.as_str()))
+    {
+        if let Some(library) = packages.library_name(package)
+            && libraries
+                .insert(library, package)
+                .is_some_and(|prior| prior != package)
+        {
+            ambiguous.insert(library);
+        }
+    }
+    if ambiguous.is_empty() {
+        return aliases;
+    }
+    for (index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
+        let Some(package) = packages.direct(&dependency.name) else {
+            continue;
+        };
+        let mut crate_packages = BTreeMap::new();
+        for (id, summary) in &document.paths {
+            if !super::future_probes::is_nominal(summary.kind)
+                || !summary
+                    .path
+                    .first()
+                    .is_some_and(|root| ambiguous.contains(root.as_str()))
+            {
+                continue;
+            }
+            let owner = *crate_packages
+                .entry(summary.crate_id)
+                .or_insert_with(|| packages.reference(document, package, summary.crate_id));
+            let path = summary.path.join("::");
+            let facade = owner.and_then(|owner| {
+                reexports
+                    .iter()
+                    .filter(|reexport| reexport.package_id == owner)
+                    .flat_map(|reexport| &reexport.providers)
+                    .filter(|provider| provider.dependency_index == index)
+                    .find_map(|provider| {
+                        let public = provider.canonical_public_paths.get(&path)?;
+                        (!provider.rust_path_aliases.contains_key(public)).then_some(public)
+                    })
+            });
+            let spelling = public_paths
+                .get(id)
+                .or(facade)
+                .map_or(path, |public| super::extern_rust_path(dependency, public));
+            aliases[index].insert(*id, spelling);
+        }
+    }
+    aliases
+}
+
 struct ReexportRequest {
     package_spec: String,
     package_name: String,
@@ -767,7 +833,7 @@ pub(super) fn external_reexport_rustdocs(
                 continue;
             }
             let (package_spec, package_name) =
-                match resolved_document_owner(&packages, document, summary.crate_id) {
+                match resolved_document_owner(&packages, dependency, document, summary.crate_id) {
                     Ok(package) => package,
                     Err(reason) => {
                         declines[dependency_index].push(DeclinedItem {
@@ -821,7 +887,7 @@ pub(super) fn external_reexport_rustdocs(
             let (package_spec, package_name) = if owner_crate == "core" {
                 (String::new(), "core".to_owned())
             } else {
-                match resolved_document_owner(&packages, document, reexport.crate_id) {
+                match resolved_document_owner(&packages, dependency, document, reexport.crate_id) {
                     Ok(package) => package,
                     Err(reason) => {
                         declines[dependency_index].push(DeclinedItem {
@@ -893,7 +959,7 @@ pub(super) fn external_reexport_rustdocs(
             let (package_spec, package_name) = if external.name == "core" {
                 (String::new(), "core".to_owned())
             } else {
-                match resolved_document_owner(&packages, document, summary.crate_id) {
+                match resolved_document_owner(&packages, dependency, document, summary.crate_id) {
                     Ok(package) => package,
                     Err(reason) => {
                         declines[dependency_index].push(DeclinedItem {
@@ -967,8 +1033,8 @@ pub(super) fn external_reexport_rustdocs(
                 .chain(request.prefixes.keys())
                 .copied()
                 .collect::<BTreeSet<_>>();
-            for (dependency_index, (_, direct_document, _)) in rustdocs.iter().enumerate() {
-                if packages.document(direct_document) == Some(cache_key.as_str()) {
+            for (dependency_index, (dependency, _, _)) in rustdocs.iter().enumerate() {
+                if packages.direct(&dependency.name) == Some(cache_key.as_str()) {
                     provider_indices.insert(dependency_index);
                 }
             }
@@ -976,8 +1042,8 @@ pub(super) fn external_reexport_rustdocs(
                 .into_iter()
                 .filter_map(|dependency_index| {
                     let dependency = rustdocs[dependency_index].0;
-                    let direct_owner = packages.document(&rustdocs[dependency_index].1)
-                        == Some(cache_key.as_str());
+                    let direct_owner =
+                        packages.direct(&dependency.name) == Some(cache_key.as_str());
                     let aliases = request.aliases.get(&dependency_index);
                     let prefixes = request.prefixes.get(&dependency_index);
                     let mut public_paths = BTreeMap::new();
@@ -1139,9 +1205,7 @@ pub(super) fn external_reexport_rustdocs(
                     let mut canonical_public_paths = primary.canonical_public_paths.clone();
                     canonical_public_paths.insert(canonical_path.clone(), public_path.clone());
                     canonical_public_paths.insert(owner_path.clone(), public_path.clone());
-                    let mut rust_path_aliases = primary.rust_path_aliases.clone();
-                    rust_path_aliases
-                        .insert(public_path.clone(), canonicalize_rust_path(owner_path));
+                    let rust_path_aliases = primary.rust_path_aliases.clone();
                     providers.push(ReexportProvider {
                         dependency_index: *dependency_index,
                         public_paths: BTreeMap::from([(*id, public_path.clone())]),
@@ -1161,10 +1225,12 @@ pub(super) fn external_reexport_rustdocs(
 }
 fn resolved_document_owner(
     packages: &super::package_identities::Packages<'_>,
+    dependency: &RustDependency,
     document: &RustdocCrate,
     crate_id: u32,
 ) -> Result<(String, String), String> {
-    let identity = packages.document(document)
+    let identity = packages
+        .direct(&dependency.name)
         .and_then(|package| packages.reference(document, package, crate_id))
         .ok_or_else(|| format!("external reexport crate {crate_id} has no unambiguous resolved Cargo dependency edge"))?;
     let package = packages

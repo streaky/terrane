@@ -1,11 +1,16 @@
 namespace app
 
-from /deps/terrane-native-future-proof-witness import debug_number, shared_values, no_debug, read_no_debug
-from /deps/terrane-native-future-proof-witness import Service, read_boxed_service, read_generic_service
+from /deps/terrane-native-future-proof-witness import deque, debug_number, shared_values, no_debug, read_no_debug
+from /deps/terrane-native-future-proof-witness import Service, read_boxed_service, read_generic_service, use_service
 
 class app-service implements Service
 
+async function read-callback-service int; incoming Service
+    return await incoming.service_number;
+
 async function main;
+    deque-result int64 = await deque;
+    print; deque-result
     debug-result int64 = await debug_number;
     print; debug-result
     shared-result uint32 = await shared_values;
@@ -16,3 +21,23 @@ async function main;
     service Service = instance app-service;
     service-default int = await service.service_number;
     print; service-default
+    callback = function; incoming Service
+        value int = rust
+            let mut future = std::pin::pin!(read_callback_service(incoming));
+            struct Wake(std::sync::atomic::AtomicBool);
+            impl std::task::Wake for Wake {
+                fn wake(self: std::sync::Arc<Self>) {
+                    self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            let wake = std::sync::Arc::new(Wake(false.into()));
+            let waker = std::task::Waker::from(wake.clone());
+            let mut context = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
+                    break value;
+                }
+                assert!(wake.0.swap(false, std::sync::atomic::Ordering::Relaxed), "service witness should only yield to itself");
+            }
+        print; value
+    use_service; callback

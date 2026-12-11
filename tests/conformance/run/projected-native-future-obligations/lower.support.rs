@@ -509,23 +509,29 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 8] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:9:32-9:45) */
-        { Site { function: 0, file: 0, line: 9, column: 32, end_line: 9, end_column: 45 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:9:26-9:45) */
-        { Site { function: 0, file: 0, line: 9, column: 26, end_line: 9, end_column: 45 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:11:34-11:48) */
-        { Site { function: 0, file: 0, line: 11, column: 34, end_line: 11, end_column: 48 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:11:28-11:48) */
-        { Site { function: 0, file: 0, line: 11, column: 28, end_line: 11, end_column: 48 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:13:29-13:38) */
-        { Site { function: 0, file: 0, line: 13, column: 29, end_line: 13, end_column: 38 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:13:13-13:39) */
-        { Site { function: 0, file: 0, line: 13, column: 13, end_line: 13, end_column: 39 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:14:13-14:56) */
-        { Site { function: 0, file: 0, line: 14, column: 13, end_line: 14, end_column: 56 } },
-        /* terrane-site-row: site 7: /app::main (src/main.trn:15:13-15:58) */
-        { Site { function: 0, file: 0, line: 15, column: 13, end_line: 15, end_column: 58 } },
+    pub static SITES: [Site; 11] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:12:32-12:38) */
+        { Site { function: 0, file: 0, line: 12, column: 32, end_line: 12, end_column: 38 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:12:26-12:38) */
+        { Site { function: 0, file: 0, line: 12, column: 26, end_line: 12, end_column: 38 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:14:32-14:45) */
+        { Site { function: 0, file: 0, line: 14, column: 32, end_line: 14, end_column: 45 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:14:26-14:45) */
+        { Site { function: 0, file: 0, line: 14, column: 26, end_line: 14, end_column: 45 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:16:34-16:48) */
+        { Site { function: 0, file: 0, line: 16, column: 34, end_line: 16, end_column: 48 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:16:28-16:48) */
+        { Site { function: 0, file: 0, line: 16, column: 28, end_line: 16, end_column: 48 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:18:29-18:38) */
+        { Site { function: 0, file: 0, line: 18, column: 29, end_line: 18, end_column: 38 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:18:13-18:39) */
+        { Site { function: 0, file: 0, line: 18, column: 13, end_line: 18, end_column: 39 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:19:13-19:56) */
+        { Site { function: 0, file: 0, line: 19, column: 13, end_line: 19, end_column: 56 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:20:13-20:58) */
+        { Site { function: 0, file: 0, line: 20, column: 13, end_line: 20, end_column: 58 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:43:5-43:26) */
+        { Site { function: 0, file: 0, line: 43, column: 5, end_line: 43, end_column: 26 } },
     ];
     #[cold]
     #[inline(never)]
@@ -1489,6 +1495,26 @@ pub async fn debug_number() -> Result<
         }
     }
 }
+pub async fn deque() -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
+    match crate::__terrane_dependency_await_unwind(
+            std::future::IntoFuture::into_future(
+                terrane_native_future_proof_witness::deque(),
+            ),
+        )
+        .await
+    {
+        Ok(value) => Ok(terrane_int_support::Int::from(i128::from(value))),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-native-future-proof-witness",
+                    "terrane_native_future_proof_witness::deque",
+                ),
+            )
+        }
+    }
+}
 pub fn no_debug() -> Result<
     terrane_native_future_proof_witness::DebugGate<
         terrane_native_future_proof_witness::NoDebug,
@@ -1574,6 +1600,92 @@ pub async fn shared_values() -> Result<
                     payload,
                     "terrane-native-future-proof-witness",
                     "terrane_native_future_proof_witness::shared_values",
+                ),
+            )
+        }
+    }
+}
+pub fn use_service(
+    f: std::sync::Arc<dyn Fn(Service) -> () + Send + Sync>,
+) -> Result<(), crate::TerraneForeignError> {
+    let f = std::boxed::Box::new({
+        let callback = f;
+        move |
+            callback_argument_0: std::boxed::Box<
+                dyn terrane_native_future_proof_witness::Service,
+            >|
+        {
+            match || -> Result<_, crate::TerraneForeignError> {
+                let callback_value = callback({
+                    struct Adapter(
+                        std::sync::Arc<
+                            std::sync::Mutex<
+                                std::boxed::Box<
+                                    dyn terrane_native_future_proof_witness::Service,
+                                >,
+                            >,
+                        >,
+                    );
+                    impl ServiceProtocol for Adapter {
+                        fn clone_box(&self) -> Box<dyn ServiceProtocol> {
+                            Box::new(Self(self.0.clone()))
+                        }
+                        fn separate_box(&self) -> Box<dyn ServiceProtocol> {
+                            self.clone_box()
+                        }
+                        fn service_number(
+                            &self,
+                        ) -> std::pin::Pin<
+                            Box<
+                                dyn Future<Output = terrane_int_support::Int> + Send + '_,
+                            >,
+                        > {
+                            let future = {
+                                let receiver = self
+                                    .0
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                std::future::IntoFuture::into_future(
+                                    terrane_native_future_proof_witness::Service::service_number(
+                                        &**receiver,
+                                    ),
+                                )
+                            };
+                            Box::pin(async move {
+                                let value = future.await;
+                                terrane_int_support::Int::from(i128::from(value))
+                            })
+                        }
+                    }
+                    Service(
+                        Box::new(
+                            Adapter(
+                                std::sync::Arc::new(
+                                    std::sync::Mutex::new(callback_argument_0),
+                                ),
+                            ),
+                        ),
+                    )
+                });
+                Ok(callback_value)
+            }() {
+                Ok(value) => value,
+                Err(error) => std::panic::panic_any(error.0),
+            }
+        }
+    });
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_native_future_proof_witness::use_service(
+            f,
+        )),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-native-future-proof-witness",
+                    "terrane_native_future_proof_witness::use_service",
                 ),
             )
         }

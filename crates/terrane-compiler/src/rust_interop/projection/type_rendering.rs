@@ -197,7 +197,7 @@ pub(super) fn render_rust_type(
     render_type_with_proofs(ty, index, paths, generics, None)
 }
 
-fn render_type_with_proofs(
+pub(super) fn render_type_with_proofs(
     ty: &Type,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,

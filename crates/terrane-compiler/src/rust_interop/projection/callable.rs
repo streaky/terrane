@@ -4,13 +4,13 @@ use terrane_ir_interop::callback::{self, CaptureMarker, DirectResult, Invocation
 use terrane_ir_interop::futures::future_bound;
 
 use super::future_probes::DocumentProofs;
-use super::type_rendering::render_path_with_proofs;
+use super::type_rendering::{render_path_with_proofs, render_type_with_proofs};
+use super::types::{project_native_callback_input, project_type_with_proofs};
 use super::{
     BTreeMap, BTreeSet, Function, GenericBound, GenericParamDef, GenericParamDefKind, Generics,
     HashMap, Id, InvocationMode, Item, ItemEnum, ItemSummary, ProjectedDestinationParameter,
     ProjectedDestinationResult, ProjectedType, RustdocPath, Type, immediate_generic_input,
-    project_invocation_scoped_type, project_type, projectable_interface_bound,
-    render_resolved_path, render_rust_type, resolved_path_name,
+    project_invocation_scoped_type, project_type, projectable_interface_bound, resolved_path_name,
 };
 fn native_invocation_mode(
     path: &RustdocPath,
@@ -64,25 +64,27 @@ pub(super) fn is_builtin_marker_trait(
 ) -> bool {
     callback::is_marker_trait(resolved_path_name(path, paths).split("::"), name)
 }
-pub(super) fn future_output_from_generics(
+fn future_output_from_generics(
     name: &str,
     declaration_generics: &Generics,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
     callback::future_completion(name, declaration_generics, |bound| {
         future_bound(bound, paths)
     })?
-    .map(|output| project_invocation_scoped_type(output, index, paths, generics))
+    .map(|output| project_invocation_scoped_type(output, index, paths, generics, future_proofs))
     .transpose()
 }
-pub(super) fn project_callback_generic(
+fn project_callback_generic(
     parameter: &GenericParamDef,
     function: &Function,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
     let bounds = generic_bounds(parameter, function);
     project_callback_bounds(
@@ -93,6 +95,7 @@ pub(super) fn project_callback_generic(
         paths,
         known,
         false,
+        future_proofs,
     )
 }
 
@@ -166,6 +169,10 @@ pub(super) fn validate_owning_trait_arguments(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "callback projection shares the Rustdoc scope and proof context of its signature"
+)]
 pub(super) fn project_callback_bounds(
     name: &str,
     bounds: &[GenericBound],
@@ -174,6 +181,7 @@ pub(super) fn project_callback_bounds(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
     owning_carrier: bool,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
     let Some(shape) =
         callback::direct_shape(name, bounds, |path| native_invocation_mode(path, paths))?
@@ -183,7 +191,7 @@ pub(super) fn project_callback_bounds(
     let parameters = shape
         .inputs
         .iter()
-        .map(|input| project_type(input, index, paths, known))
+        .map(|input| project_native_callback_input(input, index, paths, known, future_proofs))
         .collect::<Result<Vec<_>, _>>()?;
     super::callback_inputs::validate_native_inputs(&parameters)?;
     let unit = Type::Tuple(Vec::new());
@@ -193,22 +201,37 @@ pub(super) fn project_callback_bounds(
     }
     let (result, is_async) = match shape.direct_result() {
         DirectResult::Scoped(ty) => (
-            project_invocation_scoped_type(ty, index, paths, known)
+            project_invocation_scoped_type(ty, index, paths, known, future_proofs)
                 .map_err(|reason| format!("callback result: {reason}"))?,
             false,
         ),
         DirectResult::Binder(future) => {
             if let Some(output) = function
-                .map(|function| future_output(future, function, index, paths, known))
+                .map(|function| {
+                    future_output_from_generics(
+                        future,
+                        &function.generics,
+                        index,
+                        paths,
+                        known,
+                        future_proofs,
+                    )
+                })
                 .transpose()?
                 .flatten()
             {
                 (output, true)
             } else {
-                (project_type(direct_output, index, paths, known)?, false)
+                (
+                    project_type_with_proofs(direct_output, index, paths, known, future_proofs)?,
+                    false,
+                )
             }
         }
-        DirectResult::Ordinary => (project_type(direct_output, index, paths, known)?, false),
+        DirectResult::Ordinary => (
+            project_type_with_proofs(direct_output, index, paths, known, future_proofs)?,
+            false,
+        ),
     };
     let capture = callback::capture(bounds, |path| capture_marker(path, paths));
     let mut callback = ProjectedType::Callback {
@@ -222,7 +245,7 @@ pub(super) fn project_callback_bounds(
         parameter_rust_types: shape
             .inputs
             .iter()
-            .map(|input| render_rust_type(input, index, paths, known))
+            .map(|input| render_type_with_proofs(input, index, paths, known, future_proofs))
             .collect::<Result<Vec<_>, _>>()?,
         parameter_borrows: shape.borrowed_inputs(true).collect(),
         admitted_shapes: Vec::new(),
@@ -332,6 +355,7 @@ fn apply_terminal_alias_defaults(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> (
     BTreeMap<String, ProjectedType>,
     BTreeMap<String, ProjectedType>,
@@ -357,7 +381,9 @@ fn apply_terminal_alias_defaults(
         let Type::Generic(argument_name) = argument else {
             continue;
         };
-        if let Ok(projected) = project_type(default, index, paths, &selected) {
+        if let Ok(projected) =
+            project_type_with_proofs(default, index, paths, &selected, future_proofs)
+        {
             defaults.insert(argument_name.clone(), projected.clone());
             if matches!(
                 selected.get(argument_name),
@@ -394,12 +420,13 @@ fn has_callable_blanket(
         })
     })
 }
-pub(super) fn project_callable_adapter_generic(
+fn project_callable_adapter_generic(
     parameter: &GenericParamDef,
     function: &Function,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<CallableAdapterCandidate>, String> {
     project_callable_adapter_bounds(
         &parameter.name,
@@ -408,6 +435,7 @@ pub(super) fn project_callable_adapter_generic(
         paths,
         known,
         false,
+        future_proofs,
     )
 }
 
@@ -515,6 +543,7 @@ pub(super) fn project_callable_adapter_bounds(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
     owning_carrier: bool,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<CallableAdapterCandidate>, String> {
     let mut candidates = Vec::new();
     let mut unsupported_owning_blanket = false;
@@ -555,14 +584,21 @@ pub(super) fn project_callable_adapter_bounds(
             .and_then(|(_, function)| function.sig.output.as_ref())
             .map_or_else(
                 || (known.clone(), BTreeMap::new()),
-                |output| apply_terminal_alias_defaults(output, index, paths, known),
+                |output| apply_terminal_alias_defaults(output, index, paths, known, future_proofs),
             );
         if unsupported_shape {
             let invocation_scoped = native_function
                 .as_ref()
                 .and_then(|(_, function)| function.sig.output.as_ref())
                 .and_then(|output| {
-                    project_invocation_scoped_type(output, index, paths, &callback_known).ok()
+                    project_invocation_scoped_type(
+                        output,
+                        index,
+                        paths,
+                        &callback_known,
+                        future_proofs,
+                    )
+                    .ok()
                 })
                 .is_some_and(|result| matches!(result, ProjectedType::InvocationScoped { .. }));
             if invocation_scoped {
@@ -582,8 +618,16 @@ pub(super) fn project_callable_adapter_bounds(
         let native_method = native_function.as_ref().map(|(name, _)| name.clone());
         let native_result = native_function
             .and_then(|(_, function)| function.sig.output.as_ref())
-            .and_then(|output| render_rust_type(output, index, paths, &callback_known).ok());
-        let native_trait = render_resolved_path(requested_trait, index, paths, &callback_known)?;
+            .and_then(|output| {
+                render_type_with_proofs(output, index, paths, &callback_known, future_proofs).ok()
+            });
+        let native_trait = render_path_with_proofs(
+            requested_trait,
+            index,
+            paths,
+            &callback_known,
+            future_proofs,
+        )?;
         let native_bound = if requested_higher_ranked.is_empty() {
             native_trait
         } else {
@@ -639,8 +683,14 @@ pub(super) fn project_callable_adapter_bounds(
                             .get(requested)
                             .cloned()
                             .unwrap_or_else(|| ProjectedType::Generic(requested.clone())),
-                        _ => project_type(requested_argument, index, paths, known)
-                            .map_err(|reason| format!("callable trait argument: {reason}"))?,
+                        _ => project_type_with_proofs(
+                            requested_argument,
+                            index,
+                            paths,
+                            known,
+                            future_proofs,
+                        )
+                        .map_err(|reason| format!("callable trait argument: {reason}"))?,
                     };
                     implementation_types.insert(name.clone(), projected);
                 }
@@ -674,15 +724,29 @@ pub(super) fn project_callable_adapter_bounds(
                 .inputs
                 .iter()
                 .map(|input| {
-                    project_type(input, index, paths, &implementation_types)
-                        .map_err(|reason| format!("callable input: {reason}"))
+                    project_native_callback_input(
+                        input,
+                        index,
+                        paths,
+                        &implementation_types,
+                        future_proofs,
+                    )
+                    .map_err(|reason| format!("callable input: {reason}"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             super::callback_inputs::validate_native_inputs(&parameters)?;
             let parameter_rust_types = shape
                 .inputs
                 .iter()
-                .map(|input| render_rust_type(input, index, paths, &implementation_types))
+                .map(|input| {
+                    render_type_with_proofs(
+                        input,
+                        index,
+                        paths,
+                        &implementation_types,
+                        future_proofs,
+                    )
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let unit = Type::Tuple(Vec::new());
             let direct_output = shape.output.unwrap_or(&unit);
@@ -696,6 +760,7 @@ pub(super) fn project_callable_adapter_bounds(
                     index,
                     paths,
                     &implementation_types,
+                    future_proofs,
                 )? {
                 (output, true)
             } else {
@@ -705,6 +770,7 @@ pub(super) fn project_callable_adapter_bounds(
                         index,
                         paths,
                         &implementation_types,
+                        future_proofs,
                     )
                     .map_err(|reason| format!("callable result: {reason}"))?,
                     false,
@@ -722,12 +788,13 @@ pub(super) fn project_callable_adapter_bounds(
                 generic_bounds_from_generics(result_parameter, &implementation.generics)
                     .iter()
                     .map(|result_bound| {
-                        render_generic_bound(
+                        render_generic_bound_with_proofs(
                             result_bound,
                             &implementation.generics.params,
                             index,
                             paths,
                             &implementation_types,
+                            future_proofs,
                         )
                     })
                     .collect::<Result<Vec<_>, _>>()?
@@ -812,16 +879,6 @@ pub(super) fn generic_bounds(
     generic_bounds_from_generics(parameter, &function.generics)
 }
 
-pub(super) fn future_output(
-    name: &str,
-    function: &Function,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    generics: &BTreeMap<String, ProjectedType>,
-) -> Result<Option<ProjectedType>, String> {
-    future_output_from_generics(name, &function.generics, index, paths, generics)
-}
-
 type CallableAdapterCandidate = (ProjectedType, Vec<String>, BTreeMap<String, ProjectedType>);
 
 pub(super) fn rust_lifetimes(rust_type: &str) -> Vec<String> {
@@ -901,7 +958,7 @@ pub(super) fn generic_monomorphisations(
     // implementation selected while monomorphising `T`.
     for parameter in &function.generics.params {
         if let Some(callback) =
-            project_callback_generic(parameter, function, index, paths, &result)?
+            project_callback_generic(parameter, function, index, paths, &result, future_proofs)?
         {
             result.insert(parameter.name.clone(), callback);
         }
@@ -920,9 +977,14 @@ pub(super) fn generic_monomorphisations(
         if !refinable {
             continue;
         }
-        if let Some((callback, result_bounds, defaults)) =
-            project_callable_adapter_generic(parameter, function, index, paths, &result)?
-        {
+        if let Some((callback, result_bounds, defaults)) = project_callable_adapter_generic(
+            parameter,
+            function,
+            index,
+            paths,
+            &result,
+            future_proofs,
+        )? {
             let open_callback_result = match &callback {
                 ProjectedType::Callback { result, .. } => match result.as_ref() {
                     ProjectedType::Generic(name) => Some(name.as_str()),
@@ -945,7 +1007,9 @@ pub(super) fn generic_monomorphisations(
         if result.contains_key(&parameter.name) {
             continue;
         }
-        if project_callback_generic(parameter, function, index, paths, &result)?.is_some() {
+        if project_callback_generic(parameter, function, index, paths, &result, future_proofs)?
+            .is_some()
+        {
             unreachable!("callback parameters were resolved in the first pass");
         }
         if is_callback_future_parameter(&parameter.name, function) {

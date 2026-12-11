@@ -11,8 +11,7 @@ use super::namespace_overlays::NamespaceOverlay;
 use super::output_aliases::{visit_bounds, visit_generics, visit_type};
 use super::package_identities::Packages;
 use super::{
-    ProjectionError, RustDependency, RustdocCrate, canonicalize_rust_path, dependency_namespace,
-    extern_rust_path,
+    ProjectionError, RustDependency, RustdocCrate, dependency_namespace, extern_rust_path,
 };
 use crate::rust_interop::{CallProbeReport, CallQuestion, ProbeAnswer, ProjectionOracle};
 use crate::rust_ir::native_member_name;
@@ -409,7 +408,7 @@ impl<'a> FutureProbes<'a> {
                     message: "Rust future probe reported an unexpected question".to_owned(),
                 });
             };
-            if evidence.answer == ProbeAnswer::No {
+            if matches!(evidence.answer, ProbeAnswer::No | ProbeAnswer::Unnameable) {
                 needs_replay = true;
                 for index in indices {
                     rebuild[index] = true;
@@ -514,9 +513,7 @@ impl DocumentProofs<'_> {
             return Some(name.clone());
         }
         if matches!(*package, "core" | "alloc" | "std") {
-            return Some(absolute_path(&canonicalize_rust_path(
-                &summary.path.join("::"),
-            )));
+            return public_sysroot_type(&summary.path.join("::")).map(absolute_path);
         }
         if self.phase == Phase::Discover {
             self.missing_name.set(true);
@@ -529,6 +526,69 @@ impl DocumentProofs<'_> {
         }
         None
     }
+}
+
+// Rustdoc records defining paths, including private implementation modules.
+// Only spell known public re-exports here: stripping arbitrary modules (or
+// replacing `alloc` with `std`) can produce an inaccessible or different type.
+fn public_sysroot_type(path: &str) -> Option<&str> {
+    Some(match path {
+        "alloc::boxed::Box" => "std::boxed::Box",
+        "alloc::borrow::Cow" => "std::borrow::Cow",
+        "alloc::collections::binary_heap::BinaryHeap" => "std::collections::BinaryHeap",
+        "alloc::collections::btree::map::BTreeMap" => "std::collections::BTreeMap",
+        "alloc::collections::btree::set::BTreeSet" => "std::collections::BTreeSet",
+        "alloc::collections::linked_list::LinkedList" => "std::collections::LinkedList",
+        "alloc::collections::vec_deque::VecDeque" => "std::collections::VecDeque",
+        "alloc::rc::Rc" | "alloc::rcs::rc::Rc" => "std::rc::Rc",
+        "alloc::rc::Weak" | "alloc::rcs::rc::Weak" => "std::rc::Weak",
+        "alloc::string::String" => "std::string::String",
+        "alloc::sync::Arc" | "alloc::rcs::arc::Arc" => "std::sync::Arc",
+        "alloc::sync::Weak" | "alloc::rcs::arc::Weak" => "std::sync::Weak",
+        "alloc::vec::Vec" => "std::vec::Vec",
+        "core::future::future::Future" => "core::future::Future",
+        "core::future::into_future::IntoFuture" => "core::future::IntoFuture",
+        "core::future::ready::Ready" => "core::future::Ready",
+        "core::ops::deref::Deref" => "core::ops::Deref",
+        "core::ops::deref::DerefMut" => "core::ops::DerefMut",
+        "std::collections::hash::map::HashMap" => "std::collections::HashMap",
+        "std::collections::hash::set::HashSet" => "std::collections::HashSet",
+        "std::io::error::Error" => "std::io::Error",
+        "std::io::error::ErrorKind" => "std::io::ErrorKind",
+        "std::sync::poison::mutex::Mutex" => "std::sync::Mutex",
+        "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock",
+        "core::cell::Cell"
+        | "core::cell::RefCell"
+        | "core::convert::Infallible"
+        | "core::fmt::Debug"
+        | "core::future::Future"
+        | "core::future::IntoFuture"
+        | "core::future::Ready"
+        | "core::marker::PhantomData"
+        | "core::option::Option"
+        | "core::pin::Pin"
+        | "core::result::Result"
+        | "std::borrow::Cow"
+        | "std::boxed::Box"
+        | "std::collections::BinaryHeap"
+        | "std::collections::BTreeMap"
+        | "std::collections::BTreeSet"
+        | "std::collections::HashMap"
+        | "std::collections::HashSet"
+        | "std::collections::LinkedList"
+        | "std::collections::VecDeque"
+        | "std::io::Error"
+        | "std::io::ErrorKind"
+        | "std::rc::Rc"
+        | "std::rc::Weak"
+        | "std::string::String"
+        | "std::sync::Arc"
+        | "std::sync::Mutex"
+        | "std::sync::RwLock"
+        | "std::sync::Weak"
+        | "std::vec::Vec" => path,
+        _ => return terrane_ir_interop::standard::network_owner(path),
+    })
 }
 
 fn resolved_application(

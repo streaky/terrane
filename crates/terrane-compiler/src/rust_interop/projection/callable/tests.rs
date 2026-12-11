@@ -141,3 +141,106 @@ fn restrictive_custom_traits_decline() {
         ));
     }
 }
+
+#[test]
+fn owning_interface_callback_input_rejects_mutable_receiver() {
+    let generics = || Generics {
+        params: Vec::new(),
+        where_predicates: Vec::new(),
+    };
+    let path = |id, name: &str| RustdocPath {
+        path: name.to_owned(),
+        id: Id(id),
+        args: None,
+    };
+    let item = |id, name: &str, inner| Item {
+        id: Id(id),
+        crate_id: 0,
+        name: Some(name.to_owned()),
+        span: None,
+        visibility: rustdoc_types::Visibility::Public,
+        docs: None,
+        links: HashMap::new(),
+        attrs: Vec::new(),
+        deprecation: None,
+        const_stability: None,
+        stability: None,
+        inner,
+    };
+    let service = item(
+        1,
+        "Service",
+        ItemEnum::Trait(Trait {
+            is_auto: false,
+            is_unsafe: false,
+            is_dyn_compatible: true,
+            items: vec![Id(2)],
+            generics: generics(),
+            bounds: vec![GenericBound::TraitBound {
+                trait_: path(3, "Send"),
+                generic_params: Vec::new(),
+                modifier: rustdoc_types::TraitBoundModifier::None,
+            }],
+            implementations: Vec::new(),
+        }),
+    );
+    let update = item(
+        2,
+        "update",
+        ItemEnum::Function(Function {
+            sig: rustdoc_types::FunctionSignature {
+                inputs: vec![(
+                    "self".to_owned(),
+                    Type::BorrowedRef {
+                        lifetime: None,
+                        is_mutable: true,
+                        type_: Box::new(Type::Generic("Self".to_owned())),
+                    },
+                )],
+                output: None,
+                is_c_variadic: false,
+            },
+            generics: generics(),
+            header: rustdoc_types::FunctionHeader {
+                is_const: false,
+                is_unsafe: false,
+                is_async: false,
+                abi: rustdoc_types::Abi::Rust,
+            },
+            has_body: false,
+            default_unstable: None,
+        }),
+    );
+    let summary = |name: &str, kind| ItemSummary {
+        crate_id: 0,
+        path: name.split("::").map(str::to_owned).collect(),
+        kind,
+    };
+    let index = HashMap::from([(service.id, service), (update.id, update)]);
+    let paths = HashMap::from([
+        (Id(1), summary("witness::Service", ItemKind::Trait)),
+        (Id(3), summary("core::marker::Send", ItemKind::Trait)),
+        (Id(4), summary("alloc::boxed::Box", ItemKind::Struct)),
+    ]);
+    let input = Type::ResolvedPath(RustdocPath {
+        args: Some(Box::new(rustdoc_types::GenericArgs::AngleBracketed {
+            args: vec![rustdoc_types::GenericArg::Type(Type::DynTrait(
+                rustdoc_types::DynTrait {
+                    traits: vec![rustdoc_types::PolyTrait {
+                        trait_: path(1, "Service"),
+                        generic_params: Vec::new(),
+                    }],
+                    lifetime: None,
+                },
+            ))],
+            constraints: Vec::new(),
+        })),
+        ..path(4, "Box")
+    });
+    let error = project_native_callback_input(&input, &index, &paths, &BTreeMap::new(), None)
+        .expect_err("a mutable native receiver cannot share the callback's owned interface");
+    assert!(
+        error.contains("native callback interface method `update`"),
+        "{error}"
+    );
+}

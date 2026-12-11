@@ -2,6 +2,8 @@
 //! The carrier owns the adapter, never the invocation's borrowed event input.
 use terrane_ir_interop::callback::{self, OwningCarrier as NativeCarrier};
 
+use super::callable::render_generic_bound_with_proofs;
+use super::future_probes::DocumentProofs;
 use super::{BTreeMap, GenericBound, HashMap, Id, Item, ItemSummary, OwningCarrier, ProjectedType};
 
 pub(super) fn project_owned_callback(
@@ -10,6 +12,7 @@ pub(super) fn project_owned_callback(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
     terrane_ir_interop::traits::require_owned_object_lifetime(dynamic)?;
     let bounds = dynamic
@@ -29,6 +32,7 @@ pub(super) fn project_owned_callback(
         paths,
         known,
         true,
+        future_proofs,
     )?;
     let selected = match direct {
         Some(callback) => Some(callback),
@@ -39,6 +43,7 @@ pub(super) fn project_owned_callback(
             paths,
             known,
             true,
+            future_proofs,
         )?
         .map(|(callback, _, _)| callback),
     };
@@ -82,7 +87,9 @@ pub(super) fn project_owned_callback(
         .collect();
     let native_bounds = bounds
         .iter()
-        .map(|bound| super::render_generic_bound(bound, &[], index, paths, known))
+        .map(|bound| {
+            render_generic_bound_with_proofs(bound, &[], index, paths, known, future_proofs)
+        })
         .collect::<Result<Vec<_>, _>>()?
         .join(" + ");
     *rust_name = format!("{}<dyn {native_bounds}>", carrier.rust_constructor());
