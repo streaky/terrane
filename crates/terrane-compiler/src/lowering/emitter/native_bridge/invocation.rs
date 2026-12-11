@@ -4,7 +4,7 @@ use super::{
     InvocationSite, NativeBridgeCall,
     construct::{StructConstruction, macro_invocation},
     inputs::{OperandAbi, PreparedInputs},
-    result::{CallSetup, Completion},
+    result::{CallSetup, Completion, MacroCompletion},
     target::{CallableField, InvocationTarget, TargetContext},
 };
 use crate::lowering::prelude::*;
@@ -39,13 +39,20 @@ impl Emitter<'_> {
                 },
             );
         let native_macro_path = native_macro.map(terrane_interface_ir::BoundMacro::path);
-        let macro_graph = native_macro_path.map(|_| {
-            bridge.selection.is_some_and(|s| {
-                matches!(
-                    s.value_type,
-                    ValueType::InvocationScopedNative { concrete: true, .. }
-                )
-            }) || self.unit.invocation_scoped_result_at(node.span).is_some()
+        let macro_completion = native_macro.map(|binding| {
+            // A jointly proven graph needs no conversion Result in an abort build.
+            if self.package.profile.panic == crate::package::PanicProfile::Abort
+                && (bridge.selection.is_some_and(|s| {
+                    matches!(
+                        s.value_type,
+                        ValueType::InvocationScopedNative { concrete: true, .. }
+                    )
+                }) || self.unit.invocation_scoped_result_at(node.span).is_some())
+            {
+                MacroCompletion::Inline
+            } else {
+                MacroCompletion::ForeignResult(binding)
+            }
         });
         let specialization = bridge.selection;
         let projected_operation = bridge.instantiated_operation(self, source_callee);
@@ -262,7 +269,7 @@ impl Emitter<'_> {
                 binding_target: bridge.target_path,
                 specialization,
                 native_struct_view,
-                macro_graph,
+                native_macro: macro_completion,
                 callable_field,
                 projected_interface_dispatch,
                 uses_direct_native_receiver,

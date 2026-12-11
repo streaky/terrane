@@ -854,6 +854,8 @@ fn checked_call_uses_the_published_conversion() {
 
 #[test]
 fn indexed_native_members_choose_the_exact_closed_owner() {
+    use terrane_interface_ir::native::BindingError;
+
     use crate::rust_interop::projection::{ProjectedType, checked_calls};
 
     let (_, mut projection) = checked_call_fixture();
@@ -891,6 +893,24 @@ fn indexed_native_members_choose_the_exact_closed_owner() {
             ProjectedType::RustInt(integer.to_owned())
         );
     }
+
+    // The public owner and parameter types match; only the closed Rust owners differ.
+    let mut wire = serde_json::to_value(&publication).unwrap();
+    let entries = wire["methods"]["/deps/one"]["Counter"]["reserve"]
+        .as_array_mut()
+        .unwrap();
+    let first_binding = entries[0]["binding"].take();
+    entries[0]["binding"] = entries[1]["binding"].take();
+    entries[1]["binding"] = first_binding;
+    projection.checked_calls = serde_json::from_value(wire).unwrap();
+    for owner in ["one::Counter<A>", "one::Counter<B>"] {
+        assert_eq!(
+            projection
+                .bind_native_method("/deps/one", "Counter", Some(owner), "reserve", false, false)
+                .unwrap_err(),
+            BindingError::DeclarationMismatch
+        );
+    }
 }
 
 #[test]
@@ -921,6 +941,100 @@ fn caller_uses_published_native_signature_not_operation_spelling() {
         contract.parameters[0].value_type,
         Some(ValueType::Scalar(ScalarType::Int))
     );
+}
+
+fn borrowed_string_call_fixture() -> (Package, Projection) {
+    use crate::rust_interop::projection::{ProjectedType, checked_calls};
+
+    let (package, mut projection) = checked_call_fixture();
+    let item = &mut projection.dependencies[0].items[0];
+    let ProjectedKind::ForeignType { methods, .. } = &mut item.kind else {
+        unreachable!()
+    };
+    let mut function = methods.remove(0);
+    function.checked_native = false;
+    function.native_owner = None;
+    function.receiver = None;
+    function.name = "read_text".to_owned();
+    function.parameters[0].name = "text".to_owned();
+    function.parameters[0].ty = ProjectedType::String;
+    function.parameters[0].borrowed = true;
+    function.parameters[0].borrowed_str = true;
+    item.rust_path = "one::read_text".to_owned();
+    item.name = function.name.clone();
+    item.kind = ProjectedKind::Function(function);
+    projection.checked_calls = checked_calls::Handoff::produce(&projection);
+    let mut caller = Package::implicit(
+        "main.trn",
+        concat!(
+            "namespace app\n",
+            "from /deps/one import read_text\n",
+            "function main;\n",
+            "    read_text; \"hello\"\n",
+        )
+        .to_owned(),
+    );
+    caller.rust_dependencies = package.rust_dependencies;
+    (caller, projection)
+}
+
+#[test]
+fn published_free_function_rejects_missing_slot() {
+    let (package, projection) = borrowed_string_call_fixture();
+    for remove_item in [false, true] {
+        let mut wire = serde_json::to_value(&projection.checked_calls).unwrap();
+        if remove_item {
+            wire["slots"].as_object_mut().unwrap().remove("/deps/one");
+        } else {
+            wire["slots"]["/deps/one"]["read_text"][0]["free"] = serde_json::Value::Null;
+        }
+        let mut missing = projection.clone();
+        missing.checked_calls = serde_json::from_value(wire).unwrap();
+        let error = analyze_with_projection(&package, missing).unwrap_err();
+        let diagnostic = &error.diagnostics[0];
+        assert_eq!(diagnostic.code.as_ref(), "T0119");
+        assert_eq!(diagnostic.message, "`read_text`: missing native binding");
+        let span = diagnostic.primary.unwrap();
+        assert_eq!(&error.source.text()[span.start..span.end], "read_text");
+    }
+}
+
+#[test]
+fn string_borrow_stays_in_native_plan() {
+    let (package, mut projection) = borrowed_string_call_fixture();
+    let wire = serde_json::to_value(&projection.checked_calls).unwrap();
+    let entry = &wire["operations"]["function"]["/deps/one"][""]["read_text"][0];
+    let named_string = serde_json::json!({"named": "string"});
+    assert_eq!(
+        entry["declaration"]["signature"]["portable"]["params"][0]["ty"],
+        named_string
+    );
+    projection.checked_calls = serde_json::from_value(wire.clone()).unwrap();
+    analyze_with_projection(&package, projection.clone()).expect("a Terrane string fits the call");
+    let binding = projection
+        .bind_native_function("/deps/one", "read_text")
+        .unwrap()
+        .unwrap();
+    assert!(binding.operation.parameters[0].borrowed_str);
+
+    let stale = serde_json::json!({"ref": named_string});
+    for also_change_public_signature in [false, true] {
+        let mut wire = wire.clone();
+        let entry = &mut wire["operations"]["function"]["/deps/one"][""]["read_text"][0];
+        entry["binding"]["declaration"]["signature"]["portable"]["params"][0]["ty"] = stale.clone();
+        if also_change_public_signature {
+            // Matching wire signatures must still agree with the typed declaration.
+            entry["declaration"]["signature"]["portable"]["params"][0]["ty"] = stale.clone();
+        }
+        projection.checked_calls = serde_json::from_value(wire).unwrap();
+        let error = analyze_with_projection(&package, projection.clone()).unwrap_err();
+        let diagnostic = &error.diagnostics[0];
+        assert_eq!(diagnostic.code.as_ref(), "T0119");
+        assert_eq!(
+            diagnostic.message,
+            "`read_text`: native binding has a stale public signature"
+        );
+    }
 }
 
 #[test]

@@ -16,12 +16,6 @@ pub(crate) struct RecordBinding<'a> {
     pub(crate) storage: RecordStorage,
 }
 
-impl<'a> RecordBinding<'a> {
-    pub(crate) fn field(self, source_name: &str) -> Option<&'a ProjectedField> {
-        self.fields.iter().find(|field| field.name == source_name)
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct EnumBinding<'a> {
     pub(crate) item: &'a ProjectedItem,
@@ -58,9 +52,8 @@ impl<'a> EnumBinding<'a> {
     }
 }
 
-impl Projection {
-    pub(crate) fn native_record(&self, namespace: &str, name: &str) -> Option<RecordBinding<'_>> {
-        let item = self.item(namespace, name)?;
+impl<'a> RecordBinding<'a> {
+    pub(super) fn from_item(item: &'a ProjectedItem) -> Option<Self> {
         let ProjectedKind::ForeignType {
             fields,
             borrowed_view,
@@ -73,7 +66,7 @@ impl Projection {
         if fields.is_empty() && enum_payload.is_none() {
             return None;
         }
-        Some(RecordBinding {
+        Some(Self {
             rust_path: &item.rust_path,
             fields,
             storage: if enum_payload.is_some() {
@@ -84,6 +77,16 @@ impl Projection {
                 RecordStorage::Native
             },
         })
+    }
+
+    pub(crate) fn field(self, source_name: &str) -> Option<&'a ProjectedField> {
+        self.fields.iter().find(|field| field.name == source_name)
+    }
+}
+
+impl Projection {
+    pub(crate) fn native_record(&self, namespace: &str, name: &str) -> Option<RecordBinding<'_>> {
+        RecordBinding::from_item(self.item(namespace, name)?)
     }
 
     pub(crate) fn native_enum(&self, namespace: &str, name: &str) -> Option<EnumBinding<'_>> {

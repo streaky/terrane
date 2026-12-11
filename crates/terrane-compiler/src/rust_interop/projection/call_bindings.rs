@@ -18,16 +18,18 @@ pub(crate) fn bound_operation(binding: BoundOperation<'_>) -> Option<&ProjectedF
 
 impl Projection {
     pub(crate) fn bind_native_function(&self, namespace: &str, name: &str) -> BoundOperation<'_> {
-        let [item] = self.checked_calls.item_slots(namespace, name) else {
-            return Ok(None);
-        };
-        item.free
-            .as_ref()
-            .map(|slot| {
-                self.checked_calls
-                    .bind_slot(self.resolved_build_id(), namespace, None, name, slot)
-            })
-            .transpose()
+        if let [item] = self.checked_calls.item_slots(namespace, name)
+            && let Some(slot) = &item.free
+        {
+            return self
+                .checked_calls
+                .bind_slot(self.resolved_build_id(), namespace, None, name, slot)
+                .map(Some);
+        }
+        if self.checked_calls.has_free_declaration(namespace, name) {
+            return Err(BindingError::Missing);
+        }
+        Ok(None)
     }
 
     pub(crate) fn bind_native_constructor(

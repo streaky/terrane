@@ -259,6 +259,7 @@ impl<'a> CheckedStmt<'a> {
             S::FunctionDeclaration => StmtKind::LocalFunction(CheckedFunction::new(syntax, unit)),
             S::UnaryExpression => StmtKind::Discard { debug_point: true },
             S::AnonymousFunction
+            | S::AppliedType
             | S::BinaryExpression
             | S::TypeMembershipExpression
             | S::MemberExpression
@@ -320,7 +321,6 @@ impl<'a> CheckedStmt<'a> {
             | S::RenderingKey
             | S::UnionType
             | S::PrefixType
-            | S::AppliedType
             | S::FunctionType
             | S::Error
             | S::Unsupported => {

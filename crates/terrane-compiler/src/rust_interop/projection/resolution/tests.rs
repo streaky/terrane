@@ -718,6 +718,24 @@ fn batch_fixture_root(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn rejects_json_before_fetch() {
+    let root = std::mem::DropGuard::new(batch_fixture_root("json-target"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    let dependencies = [dependency("not-fetched", "not-fetched", &[])];
+    let error = terrane_rust_analysis::with_cargo_target("targets/custom.json", || {
+        resolve(&root, &dependencies, None).unwrap_err()
+    });
+    assert!(
+        error
+            .message
+            .contains("JSON target specifications are not supported for dependency projection"),
+        "{error:?}"
+    );
+    assert!(error.message.contains("`targets/custom.json`"));
+}
+
+#[test]
 fn batch_isolates_root_state() {
     let cleanup = std::mem::DropGuard::new(batch_fixture_root("isolation"), |root| {
         let _ = fs::remove_dir_all(root);
@@ -856,9 +874,8 @@ fn batch_isolates_path_inputs() {
         let metadata = resolved_dependency_metadata(&first_workspace).unwrap();
         let first_inputs = crate::cache_identity::local_rust_inputs(&first_workspace).unwrap();
         let second_inputs = crate::cache_identity::local_rust_inputs(&second_workspace).unwrap();
-        let target = "x86_64-unknown-linux-gnu";
-        assert!(can_share_generated(&metadata, &first_inputs, target));
-        assert!(!can_share_generated(&metadata, &second_inputs, target));
+        assert!(can_share_generated(&metadata, &first_inputs));
+        assert!(!can_share_generated(&metadata, &second_inputs));
     });
 }
 
@@ -1030,7 +1047,10 @@ fn future_batch_recovers() {
     assert!(!workspace.join("projection.json").exists());
     let lock = fs::read(workspace.join("Cargo.lock")).unwrap();
     let sources = fs::read_to_string(workspace.join("local-source-identity")).unwrap();
-    let (native_inputs, _) = native_input_identity(&workspace, &sources).unwrap();
+    let rustc_verbose = stable_rustc_verbose().unwrap();
+    let target = selected_target(&workspace, &rustc_verbose).unwrap();
+    let native_inputs =
+        native_input_identity(&workspace, &sources, &target, &rustc_verbose).unwrap();
     let failed_identity =
         projection_cache_identity(&native_inputs, &dependencies, Some(&demands), containment());
 

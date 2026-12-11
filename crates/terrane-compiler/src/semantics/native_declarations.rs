@@ -41,6 +41,16 @@ struct NativeField {
     has_value: bool,
 }
 
+impl NativeNominal {
+    /// Source-level instance fields, also used to build the checker's descriptor.
+    pub(crate) fn instance_fields(&self) -> impl Iterator<Item = (&str, &ValueType)> {
+        self.fields
+            .iter()
+            .filter(|field| !field.is_static)
+            .map(|field| (field.name.as_str(), &field.value_type))
+    }
+}
+
 struct Producer<'a> {
     projection: &'a Projection,
     plan: &'a ProjectedNamespace<'a>,

@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use rustdoc_types::Id;
 
+use super::cache_identity::{selected_target, stable_rustc_verbose};
 use super::cargo_workspace::fetch_offline;
 use super::future_probes::FutureProbes;
 use super::resolution_batch::{PreparedProjection, can_share_generated};
@@ -143,6 +144,8 @@ fn resolve_dependencies(
     seed_dependency_lock(root, workspace)?;
     write_workspace(workspace, dependencies)?;
     dependency_workspace.finish();
+    let rustc_verbose = stable_rustc_verbose()?;
+    let target = selected_target(workspace, &rustc_verbose)?;
     let dependency_fetch = crate::compilation_progress::start(
         "resolving and fetching Rust dependencies",
         root.display(),
@@ -165,7 +168,7 @@ fn resolve_dependencies(
     let local_inputs = crate::cache_identity::local_rust_inputs(workspace)
         .map_err(|message| ProjectionError { message })?;
     let local_sources = &local_inputs.identity;
-    let (native_inputs, target) = native_input_identity(workspace, local_sources)?;
+    let native_inputs = native_input_identity(workspace, local_sources, &target, &rustc_verbose)?;
     let identity = projection_cache_identity(&native_inputs, dependencies, demands, sandbox);
     let local_identity_path = workspace.join("local-source-identity");
     write_if_changed(&local_identity_path, local_sources.as_bytes()).map_err(|error| {
@@ -749,7 +752,7 @@ fn resolve_dependencies(
     finalization.finish();
     let prepared = in_batch
         .then(|| {
-            let share_on_miss = can_share_generated(&metadata, &local_inputs, &target);
+            let share_on_miss = can_share_generated(&metadata, &local_inputs);
             PreparedProjection::new(&projection, bytes, share_on_miss)
         })
         .flatten();

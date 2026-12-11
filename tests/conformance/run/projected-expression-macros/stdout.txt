@@ -17,3 +17,4 @@ false
 42
 10
 empty collection selected
+macro panic attributed: true

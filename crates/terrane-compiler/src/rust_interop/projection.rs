@@ -188,7 +188,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "410";
+const PROJECTION_SCHEMA: &str = "411";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -1908,11 +1908,13 @@ impl Projection {
     /// Renders a complete human-readable inventory plus compiler-owned Terrane source units.
     ///
     /// Report metadata and residual obligations remain comments. Every `Generated source unit`
-    /// marker introduces an ordinary one-namespace Terrane unit; package analysis splits and
-    /// syntax-validates those units before replacing the artifact. Admitted nominal declarations
-    /// are active source. A demanded unavailable struct, enum, alias, or trait also receives an
-    /// active class/interface skeleton when its nominal shape is recoverable, but remains
-    /// unregistered for lowering until its documented residual obligations are satisfied.
+    /// marker introduces an ordinary one-namespace Terrane unit. Candidate member renderings
+    /// are syntax-screened for active source; package analysis does not reparse the assembled
+    /// report, and semantic checking consumes published typed declarations instead.
+    /// Admitted nominal declarations are active source. A demanded unavailable struct, enum,
+    /// alias, or trait also receives an active class/interface skeleton when its nominal shape
+    /// is recoverable, but remains unregistered for lowering until its documented residual
+    /// obligations are satisfied.
     ///
     /// Namespace cycles are valid between these separate generated units and therefore do not
     /// suppress unrelated nominal declarations.

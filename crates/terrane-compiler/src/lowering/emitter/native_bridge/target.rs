@@ -74,6 +74,17 @@ impl Emitter<'_> {
             )
         });
         let mut native_member_receiver = None;
+        let expression_scoped_receiver = projected_function.is_some()
+            && callee.kind == SyntaxKind::MemberExpression
+            && callee.children.first().is_some_and(|receiver| {
+                matches!(
+                    self.value_type(receiver),
+                    Some(ValueType::InvocationScopedNative {
+                        expression_scoped: true,
+                        ..
+                    })
+                )
+            });
         // Source receiver/argument evaluation belongs to the caller's error/async
         // context, not inside the native call's synchronous panic catcher.
         let stage_native_inputs = native_macro_path.is_none()
@@ -90,14 +101,9 @@ impl Emitter<'_> {
                 || (callee.kind == SyntaxKind::MemberExpression
                     && callee.children.first().is_some_and(|receiver| {
                         // Keep temporary-owner borrow graphs in one expression.
-                        !matches!(
-                            self.value_type(receiver),
-                            Some(ValueType::InvocationScopedNative {
-                                expression_scoped: true,
-                                ..
-                            })
-                        ) && (self.contains_await(receiver)
-                            || self.expression_throws_synchronously(receiver))
+                        !expression_scoped_receiver
+                            && (self.contains_await(receiver)
+                                || self.expression_throws_synchronously(receiver))
                     })));
         let mut native_input_setup = String::new();
         let mut native_receiver_setup = String::new();
@@ -325,17 +331,11 @@ impl Emitter<'_> {
             && let Some(native_path) = &projected.native_path
         {
             let receiver = crate::semantics::ungrouped_expression(receiver);
-            let stage_receiver = stage_native_inputs
-                || (receiver.kind != SyntaxKind::Name
-                    && projected.chain_role.is_none()
-                    && projected.native_execution() == NativeExecution::Immediate
-                    && !matches!(
-                        self.value_type(receiver),
-                        Some(ValueType::InvocationScopedNative {
-                            expression_scoped: true,
-                            ..
-                        })
-                    ));
+            let stage_receiver = !expression_scoped_receiver
+                && (stage_native_inputs
+                    || (receiver.kind != SyntaxKind::Name
+                        && projected.chain_role.is_none()
+                        && projected.native_execution() == NativeExecution::Immediate));
             let receiver = match projected.native_receiver() {
                 Some(
                     mode @ (crate::rust_interop::projection::Receiver::Borrow
@@ -409,30 +409,20 @@ impl Emitter<'_> {
             format!("(|input| match input {{ Some({path}(value)) => Some(value), _ => None }})")
         } else if let [receiver, _member] = callee.children.as_slice()
             && let Some(projected) = projected_function
-            && matches!(
-                self.value_type(receiver),
-                Some(ValueType::InvocationScopedNative {
-                    expression_scoped: true,
-                    ..
-                })
-            )
+            && expression_scoped_receiver
         {
             let mutable = matches!(
                 projected.native_receiver(),
                 Some(crate::rust_interop::projection::Receiver::MutableBorrow)
             );
+            // Keep the producer with the terminal in its panic catcher. Checked
+            // argument conversions are already staged before this loan.
             let receiver = self.native_receiver_expression(receiver, mutable);
             let receiver = if native_owned_argument_future {
                 Self::staged_native_future_receiver(
                     format_args!("&{}({receiver})", if mutable { "mut " } else { "" }),
                     shared_argument_setup,
                 )
-            } else if stage_native_inputs {
-                stage_native_input(if mutable {
-                    format!("&mut ({receiver})")
-                } else {
-                    format!("&({receiver})")
-                })
             } else {
                 receiver
             };

@@ -8,7 +8,13 @@ use crate::{
     },
     semantics::ProjectedCallSpecialization,
 };
-use terrane_interface_ir::native::operations::NativeFailure;
+use terrane_interface_ir::{BoundMacro, native::operations::NativeFailure};
+
+#[derive(Clone, Copy)]
+pub(super) enum MacroCompletion<'a> {
+    Inline,
+    ForeignResult(BoundMacro<'a>),
+}
 
 pub(super) struct Completion<'a> {
     pub(super) contract: Option<&'a FunctionContract>,
@@ -16,7 +22,7 @@ pub(super) struct Completion<'a> {
     pub(super) binding_target: Option<&'a str>,
     pub(super) specialization: Option<&'a ProjectedCallSpecialization>,
     pub(super) native_struct_view: Option<bool>,
-    pub(super) macro_graph: Option<bool>,
+    pub(super) native_macro: Option<MacroCompletion<'a>>,
     pub(super) callable_field: Option<super::target::CallableField>,
     pub(super) projected_interface_dispatch: bool,
     pub(super) uses_direct_native_receiver: bool,
@@ -64,7 +70,7 @@ impl Emitter<'_> {
             binding_target,
             specialization,
             native_struct_view,
-            macro_graph,
+            native_macro,
             callable_field,
             projected_interface_dispatch,
             uses_direct_native_receiver,
@@ -92,11 +98,6 @@ impl Emitter<'_> {
                 projected_function
                     .filter(|method| !contract.is_static || method.enum_operation.is_some())
             })
-        };
-        let call = if macro_graph == Some(false) && foreign_method.is_none() {
-            format!("(|| -> Result<_, crate::TerraneForeignError> {{ Ok({call}) }})()")
-        } else {
-            call
         };
         let enum_operation = foreign_method
             .and_then(|method| method.enum_operation.as_ref())
@@ -179,11 +180,13 @@ impl Emitter<'_> {
         }
         let direct_projected_call =
             specialization.is_some_and(|specialization| specialization.direct_projected_call);
-        // A jointly proven macro expansion yields its native value directly;
-        // any fallible producer inside an operand handles its own completion.
+        let macro_binding = match native_macro {
+            Some(MacroCompletion::ForeignResult(binding)) => Some(binding),
+            Some(MacroCompletion::Inline) | None => None,
+        };
         let foreign_error = native_struct_view.is_some()
-            || (macro_graph == Some(false))
-            || (direct_projected_call && macro_graph.is_none())
+            || macro_binding.is_some()
+            || (direct_projected_call && native_macro.is_none())
             || foreign_method.is_some()
             || (callee.kind == SyntaxKind::Name
                 && self
@@ -197,7 +200,9 @@ impl Emitter<'_> {
                             crate::rust_interop::projection::ProjectedKind::Function(_)
                         )
                     }));
-        let call = if let Some(method) = foreign_method {
+        let call = if let Some(binding) = macro_binding {
+            self.wrap_native_macro(binding, &call)
+        } else if let Some(method) = foreign_method {
             self.wrap_foreign_method(node, callee, method, specialization, name, call)
         } else {
             call
@@ -291,6 +296,25 @@ impl Emitter<'_> {
         } else {
             Self::render_native_region(&prefix, result)
         }
+    }
+
+    fn wrap_native_macro(&self, binding: BoundMacro<'_>, call: &str) -> String {
+        // Operand conversions use `?` inside this Result, but the macro still
+        // controls if and how often each operand is evaluated.
+        if self.package.profile.panic == crate::package::PanicProfile::Abort {
+            return format!("(|| -> Result<_, crate::TerraneForeignError> {{ Ok({call}) }})()");
+        }
+        let path = binding.path();
+        let (crate_name, member) = crate::rust_ir::rust_callable_origin(path)
+            .expect("bound expression macro has a dependency-qualified Rust path");
+        let dependency = self
+            .package
+            .projection
+            .package_for_rust_crate(&crate_name)
+            .unwrap_or(&crate_name);
+        format!(
+            "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_, crate::TerraneForeignError> {{ Ok({call}) }})).unwrap_or_else(|payload| Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})))"
+        )
     }
 
     #[expect(

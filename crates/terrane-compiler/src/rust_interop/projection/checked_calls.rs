@@ -174,9 +174,11 @@ pub(crate) struct Callable {
     native_owner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     native_path: Option<String>,
-    slot_fingerprint: String,
+    slot_fingerprint: Arc<str>,
     #[serde(skip)]
     source_fingerprint: OnceLock<Arc<str>>,
+    #[serde(skip)]
+    portable_signature_matches: OnceLock<bool>,
     binding: Option<NativeBinding<CompilerPlan, DeclarationSignature>>,
 }
 
@@ -206,10 +208,8 @@ struct CompilerPlan {
     target_path: Arc<str>,
     operation: Arc<ProjectedFunction>,
     compiler_signature: Arc<str>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    typed_error: Option<String>,
     #[serde(skip)]
-    portable_signature: OnceLock<Option<CallableSignature>>,
+    operation_fingerprint: OnceLock<Arc<str>>,
 }
 
 impl PartialEq for CompilerPlan {
@@ -218,7 +218,6 @@ impl PartialEq for CompilerPlan {
             && self.target_path == other.target_path
             && self.operation == other.operation
             && self.compiler_signature == other.compiler_signature
-            && self.typed_error == other.typed_error
     }
 }
 
@@ -236,30 +235,27 @@ impl NativePlan<DeclarationSignature> for CompilerPlan {
             }
             kind => kind == CallableKind::for_operation(&self.operation, associated),
         };
-        if self.target_path.is_empty() || !valid_kind {
-            return false;
-        }
-        match &public.signature {
-            DeclarationSignature::Portable(signature) => {
-                self.portable_signature
-                    .get_or_init(|| {
-                        binding_signature::signature(
-                            &self.operation,
-                            associated,
-                            self.typed_error.as_deref(),
-                        )
-                    })
-                    .as_ref()
-                    == Some(signature)
+        !self.target_path.is_empty()
+            && valid_kind
+            && match &public.signature {
+                // The complete portable shape is checked against `Callable::source`
+                // in `bind_operation`; a native operation alone cannot reconstruct it.
+                DeclarationSignature::Portable(signature) => {
+                    signature.params.len() == self.operation.parameters.len()
+                }
+                DeclarationSignature::Compiler(fingerprint) => {
+                    &self.compiler_signature == fingerprint
+                }
             }
-            DeclarationSignature::Compiler(fingerprint) => &self.compiler_signature == fingerprint,
-        }
     }
 }
 
 impl Handoff {
     pub(crate) fn is_empty(&self) -> bool {
-        self.slots.is_empty() && self.macros.is_empty()
+        self.slots.is_empty()
+            && self.macros.is_empty()
+            && self.operations.is_empty()
+            && self.methods.is_empty()
     }
 
     pub(crate) fn produce(projection: &Projection) -> Self {
@@ -491,21 +487,19 @@ impl Handoff {
             return CallSlot::new(operation, kind, None, false);
         };
         let compiler_signature: Arc<str> = binding_signature::compiler_fingerprint(&source).into();
-        let portable = if kind.is_protocol() {
-            None
-        } else {
-            let typed_error = binding_signature::typed_error(&source);
-            binding_signature::signature(operation, !free, typed_error.as_deref())
-                .map(|signature| (signature, typed_error))
-        };
-        let (signature, typed_error) = if let Some((signature, typed_error)) = portable {
-            (DeclarationSignature::Portable(signature), typed_error)
-        } else {
-            (
-                DeclarationSignature::Compiler(compiler_signature.clone()),
-                None,
-            )
-        };
+        let signature = (!kind.is_protocol())
+            .then(|| {
+                binding_signature::signature(
+                    &source,
+                    &operation.generic_parameters,
+                    kind == CallableKind::Constructor,
+                )
+            })
+            .flatten()
+            .map_or_else(
+                || DeclarationSignature::Compiler(compiler_signature.clone()),
+                DeclarationSignature::Portable,
+            );
         let (owner, name, id) = if free {
             (
                 "",
@@ -533,6 +527,7 @@ impl Handoff {
                 )
             }
         });
+        let slot_fingerprint: Arc<str> = binding_signature::slot_fingerprint(operation).into();
         let binding = NativeBinding::from_plan(
             &declaration,
             build.clone(),
@@ -541,8 +536,7 @@ impl Handoff {
                 target_path: target_path.into(),
                 operation: Arc::new(operation.clone()),
                 compiler_signature: compiler_signature.clone(),
-                typed_error,
-                portable_signature: OnceLock::new(),
+                operation_fingerprint: OnceLock::from(slot_fingerprint.clone()),
             },
         )
         .ok();
@@ -563,8 +557,9 @@ impl Handoff {
             source: Arc::new(source),
             native_owner: operation.native_owner.clone(),
             native_path: operation.native_path.clone(),
-            slot_fingerprint: binding_signature::slot_fingerprint(operation),
+            slot_fingerprint,
             source_fingerprint: OnceLock::from(compiler_signature),
+            portable_signature_matches: OnceLock::from(true),
         });
         CallSlot::new(operation, kind, Some(index), false)
     }
@@ -595,7 +590,7 @@ impl Handoff {
                 .and_then(|entries| entries.get(index))
                 .ok_or(BindingError::Missing)?;
             return entry
-                .bind(build, namespace, owner, name)
+                .bind(build, namespace, owner, name, slot.native_owner.as_deref())
                 .map(|operation| BoundNativeCall {
                     operation,
                     target_path: None,
@@ -622,6 +617,15 @@ impl Handoff {
             .map(Vec::as_slice)
     }
 
+    pub(super) fn has_free_declaration(&self, namespace: &str, name: &str) -> bool {
+        [CallableKind::Function, CallableKind::UnsafeFunction]
+            .into_iter()
+            .any(|kind| {
+                self.candidates(namespace, None, name, kind)
+                    .is_some_and(|entries| !entries.is_empty())
+            })
+    }
+
     #[cfg(test)]
     pub(crate) fn bind_selected(
         &self,
@@ -638,7 +642,13 @@ impl Handoff {
             return self
                 .scalar_declaration_for(namespace, owner, function)
                 .ok_or(BindingError::Missing)?
-                .bind(build, namespace, owner, &function.name)
+                .bind(
+                    build,
+                    namespace,
+                    owner,
+                    &function.name,
+                    function.native_owner.as_deref(),
+                )
                 .map(|operation| BoundNativeCall {
                     operation,
                     target_path: None,
@@ -686,7 +696,7 @@ impl Handoff {
         [first, second]
             .into_iter()
             .chain(slots)
-            .find(|callable| callable.slot_fingerprint == fingerprint)
+            .find(|callable| callable.slot_fingerprint.as_ref() == fingerprint)
     }
 
     pub(crate) fn scalar_declaration_for(
@@ -738,14 +748,17 @@ impl ProjectedFunction {
 impl ScalarCallable {
     /// The common bridge takes compiler types, not wire IR. Prepare that view
     /// once per callable, and check the pairing before returning it every time.
-    pub(crate) fn bind(
+    fn bind(
         &self,
         build: &ResolvedBuildId,
         namespace: &str,
         owner: &str,
         name: &str,
+        native_owner: Option<&str>,
     ) -> Result<&Arc<ProjectedFunction>, BindingError> {
-        if !self.declaration.id.matches_method(namespace, owner, name) {
+        if !self.declaration.id.matches_method(namespace, owner, name)
+            || self.native_owner.as_deref() != native_owner
+        {
             return Err(BindingError::DeclarationMismatch);
         }
         if !matches!(
@@ -755,6 +768,13 @@ impl ScalarCallable {
             return Err(BindingError::Unsupported);
         }
         let binding = self.declaration.bind(build, self.binding.as_ref())?;
+        // The slot and the binding are published independently. A closed
+        // application can share its Terrane name and signature with another.
+        if !matches!(binding.target(), NativeTarget::InherentMethod { owner, name: target_name }
+            if Some(owner.as_str()) == native_owner && target_name == name)
+        {
+            return Err(BindingError::DeclarationMismatch);
+        }
         Ok(self
             .operation
             .get_or_init(|| Arc::new(bridge_operation(&self.declaration, binding))))
@@ -784,10 +804,29 @@ impl Callable {
         if plan.kind != kind {
             return Err(BindingError::DeclarationMismatch);
         }
+        let operation_fingerprint = plan
+            .operation_fingerprint
+            .get_or_init(|| binding_signature::slot_fingerprint(&plan.operation).into());
+        if operation_fingerprint != &self.slot_fingerprint {
+            return Err(BindingError::DeclarationMismatch);
+        }
         let source_fingerprint = self
             .source_fingerprint
             .get_or_init(|| binding_signature::compiler_fingerprint(&self.source).into());
         if source_fingerprint != &plan.compiler_signature {
+            return Err(BindingError::SignatureMismatch);
+        }
+        if let DeclarationSignature::Portable(signature) = &self.declaration.signature
+            && !*self.portable_signature_matches.get_or_init(|| {
+                binding_signature::signature(
+                    &self.source,
+                    &plan.operation.generic_parameters,
+                    kind == CallableKind::Constructor,
+                )
+                .as_ref()
+                    == Some(signature)
+            })
+        {
             return Err(BindingError::SignatureMismatch);
         }
         Ok(BoundNativeCall {

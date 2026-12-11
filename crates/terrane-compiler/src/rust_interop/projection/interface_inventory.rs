@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ProjectedItem, ProjectedKind, Projection, RequirementKnowledge, checked_calls::CallableKind,
-    namespace_for_rust_path,
+    namespace_for_rust_path, native_nominals::RecordBinding,
 };
 use crate::semantics::native_declarations::{BindingDeclarations, NativeNominal};
 use crate::semantics::{FunctionContract, ValueType};
@@ -86,13 +86,7 @@ impl NativeInterfaceInventory {
         let declarations = BindingDeclarations::new(projection);
         for dependency in &projection.dependencies {
             for item in &dependency.items {
-                if let Ok(Some(nominal)) = declarations.nominal(item) {
-                    inventory
-                        .nominals
-                        .entry(item.namespace.clone())
-                        .or_default()
-                        .insert(item.name.clone(), nominal);
-                }
+                let nominal = declarations.nominal(item).ok().flatten();
                 let mut declaration = NativeInterfaceItem {
                     name: item.name.clone(),
                     origin: item.rust_path.clone(),
@@ -137,14 +131,12 @@ impl NativeInterfaceInventory {
                     } => {
                         declaration.chain_only =
                             methods.iter().any(|method| method.chain_role.is_some());
-                        declaration.signature = constructor.as_ref().and_then(|constructor| {
-                            published_signature(
-                                projection,
-                                item,
-                                constructor,
-                                CallableKind::Constructor,
-                            )
-                        });
+                        declaration.signature = published_constructor_signature(
+                            projection,
+                            item,
+                            constructor.as_ref(),
+                            nominal.as_ref(),
+                        );
                     }
                     ProjectedKind::Interface(interface) => {
                         declaration.is_unsafe = interface.is_unsafe;
@@ -153,6 +145,13 @@ impl NativeInterfaceInventory {
                         declaration.variants =
                             variants.iter().map(NativeInterfaceVariant::from).collect();
                     }
+                }
+                if let Some(nominal) = nominal {
+                    inventory
+                        .nominals
+                        .entry(item.namespace.clone())
+                        .or_default()
+                        .insert(item.name.clone(), nominal);
                 }
                 inventory
                     .items
@@ -250,6 +249,19 @@ fn published_signature(
         .map(|contract| signature(contract, construction))
 }
 
+fn published_constructor_signature(
+    projection: &Projection,
+    item: &ProjectedItem,
+    constructor: Option<&super::ProjectedFunction>,
+    nominal: Option<&NativeNominal>,
+) -> Option<NativeInterfaceSignature> {
+    if let Some(constructor) = constructor {
+        return published_signature(projection, item, constructor, CallableKind::Constructor);
+    }
+    RecordBinding::from_item(item)?;
+    nominal.map(implicit_record_signature)
+}
+
 fn signature(contract: &FunctionContract, construction: bool) -> NativeInterfaceSignature {
     NativeInterfaceSignature {
         construction,
@@ -262,6 +274,19 @@ fn signature(contract: &FunctionContract, construction: bool) -> NativeInterface
                     .value_type
                     .as_ref()
                     .map_or_else(|| "unresolved".to_owned(), signature_type),
+            })
+            .collect(),
+    }
+}
+
+fn implicit_record_signature(nominal: &NativeNominal) -> NativeInterfaceSignature {
+    NativeInterfaceSignature {
+        construction: true,
+        parameters: nominal
+            .instance_fields()
+            .map(|(name, value_type)| NativeInterfaceParameter {
+                name: name.to_owned(),
+                value_type: signature_type(value_type),
             })
             .collect(),
     }

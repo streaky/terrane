@@ -7,12 +7,12 @@ use terrane_interface_ir::{
     native::CallableSignature,
 };
 
-use crate::semantics::{FunctionContract, ValueType};
+use crate::semantics::{CallableEffects, CallableParameterType, FunctionContract, ValueType};
+use crate::{InvocationMode, ScalarType};
 
-use super::{ProjectedFunction, ProjectedType, Receiver};
+use super::{ProjectedFunction, ProjectedGenericParameter};
 
-/// Fingerprint the existing checker declaration, excluding its synthetic spans.
-/// This is used only where the portable signature cannot carry the same shape.
+/// Fingerprint the full checker declaration, excluding its synthetic spans.
 pub(super) fn compiler_fingerprint(contract: &FunctionContract) -> String {
     let generics = contract
         .generic_parameters
@@ -61,218 +61,172 @@ pub(super) fn slot_fingerprint(operation: &ProjectedFunction) -> String {
     format!("{:x}", Sha256::digest(encoded))
 }
 
-/// Preserve visible native error identity independently of local import aliases.
-/// The core fallback retains its existing portable spelling.
-pub(super) fn typed_error(contract: &FunctionContract) -> Option<String> {
-    let [ValueType::Object(error)] = contract.thrown_types.as_slice() else {
-        return None;
-    };
-    (error.namespace != "/core/errors" || error.name != "dependency-error")
-        .then(|| format!("{}/{}", error.namespace, error.name))
-}
-
 pub(super) fn signature(
-    operation: &ProjectedFunction,
-    associated: bool,
-    typed_error: Option<&str>,
+    source: &FunctionContract,
+    projected_generics: &[ProjectedGenericParameter],
+    constructor: bool,
 ) -> Option<CallableSignature> {
-    let receiver = match operation.receiver {
-        Some(Receiver::Borrow) => PublicReceiver::Shared,
-        Some(Receiver::MutableBorrow) => PublicReceiver::Mutable,
-        Some(Receiver::Move | Receiver::BoxedMove | Receiver::DerefMove(_)) => {
-            PublicReceiver::Consuming
+    let receiver = if source.owner_identity.is_none() {
+        PublicReceiver::Free
+    } else if source.is_static || constructor {
+        PublicReceiver::Static
+    } else {
+        match source.written_invocation_mode {
+            InvocationMode::Shared => PublicReceiver::Shared,
+            InvocationMode::Mutable => PublicReceiver::Mutable,
+            InvocationMode::Consuming => PublicReceiver::Consuming,
         }
-        None if associated => PublicReceiver::Static,
-        None => PublicReceiver::Free,
     };
-    let generics = operation
-        .generic_parameters
+    // Native binders are carried separately from the checker contract. Do not
+    // erase an obligation or visible default to put it in the portable model.
+    let generics = projected_generics
         .iter()
         .map(|parameter| {
-            // Do not erase a public bound or a visible default from the pairing.
             (parameter.rust_bounds.is_empty() && parameter.default.is_none()).then(|| Generic {
                 name: parameter.name.clone(),
                 bounds: Vec::new(),
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    let params = operation
+    let params = source
         .parameters
         .iter()
         .map(|parameter| {
-            let ty = public_type(&parameter.ty)?;
-            let ty = if parameter.mutable_borrow {
-                Type::MutRef(Box::new(ty))
-            } else if parameter.borrowed {
-                Type::Ref(Box::new(ty))
-            } else {
-                ty
-            };
+            if parameter.optional || parameter.mutable || parameter.variadic {
+                return None;
+            }
             Some(Param {
                 name: parameter.name.clone(),
-                ty,
+                ty: public_type(parameter.value_type.as_ref()?)?,
             })
         })
         .collect::<Option<Vec<_>>>()?;
+    let throws = match source.thrown_types.as_slice() {
+        [] if !source.throws => None,
+        [bound] if source.throws => Some(public_error(bound)?),
+        _ => return None,
+    };
     Some(CallableSignature {
         receiver,
         generics,
         params,
-        result: public_result(&operation.result).ok()?,
-        throws: operation
-            .error
-            .as_ref()
-            .map(|_| Type::Named(typed_error.unwrap_or("dependency-error").to_owned())),
-        is_async: operation.is_async,
+        result: public_result(source.return_type.as_ref()).ok()?,
+        throws,
+        is_async: source.is_async,
     })
 }
 
-fn public_result(ty: &ProjectedType) -> Result<Option<Type>, ()> {
-    if matches!(ty, ProjectedType::None) {
-        Ok(None)
+fn public_error(bound: &ValueType) -> Option<Type> {
+    if let ValueType::Object(error) = bound
+        && error.namespace == "/core/errors"
+        && error.name == "dependency-error"
+    {
+        Some(Type::Named(error.name.clone()))
     } else {
-        public_type(ty).map(Some).ok_or(())
+        public_type(bound)
     }
 }
 
-fn public_type(ty: &ProjectedType) -> Option<Type> {
+fn public_result(ty: Option<&ValueType>) -> Result<Option<Type>, ()> {
+    match ty {
+        None | Some(ValueType::Scalar(ScalarType::None)) => Ok(None),
+        Some(ty) => public_type(ty).map(Some).ok_or(()),
+    }
+}
+
+fn public_type(ty: &ValueType) -> Option<Type> {
     let named = |name: &str| Type::Named(name.to_owned());
     Some(match ty {
-        ProjectedType::None => named("none"),
-        ProjectedType::Bool => named("bool"),
-        ProjectedType::Int | ProjectedType::RustInt(_) => named("int"),
-        ProjectedType::FixedInt(integer) => named(
-            terrane_ir_interop::scalar::Primitive::classify(integer)?.fixed_integer_spelling()?,
-        ),
-        ProjectedType::Float => named("float64"),
-        ProjectedType::Float32 => named("float32"),
-        // Direct native loans of string or bytes materialize as source values;
-        // the selected ABI still retains the live lender when a raw loan escapes.
-        ProjectedType::Char | ProjectedType::String | ProjectedType::BorrowedString => {
-            named("string")
-        }
-        ProjectedType::Bytes | ProjectedType::BorrowedBytes => named("bytes"),
-        ProjectedType::Generic(name)
-        | ProjectedType::OwnedInterface {
-            name,
-            associated_type: None,
-            ..
-        } => named(name),
-        ProjectedType::Foreign {
-            name, arguments, ..
-        } => {
-            if arguments.is_empty() {
-                named(name)
+        ValueType::Scalar(scalar) => named(scalar.source_name()),
+        ValueType::ProjectedGeneric(name) => named(name),
+        ValueType::Object(identity) if identity.application.is_none() => {
+            let name = format!(
+                "{}/{}",
+                identity.namespace.trim_end_matches('/'),
+                identity.name,
+            );
+            if identity.type_arguments.is_empty() {
+                Type::Named(name)
             } else {
                 Type::Apply(
-                    name.clone(),
-                    arguments.iter().map(public_type).collect::<Option<_>>()?,
+                    name,
+                    identity
+                        .type_arguments
+                        .iter()
+                        .map(public_type)
+                        .collect::<Option<_>>()?,
                 )
             }
         }
-        ProjectedType::Associated(associated)
-            if associated.owner_arguments.is_empty()
-                && associated.owner_type.is_none()
-                && associated.trait_arguments.is_empty()
-                && !associated.owner.contains("::") =>
-        {
-            Type::Associated(
-                Box::new(named(&associated.owner)),
-                associated.member.clone(),
-            )
+        ValueType::Reference(inner) => Type::Ref(Box::new(public_type(inner.value_type_ref())?)),
+        ValueType::MutableReference(inner) => {
+            Type::MutRef(Box::new(public_type(inner.value_type_ref())?))
         }
-        ProjectedType::Reference { inner, mutable, .. } => {
-            let inner = Box::new(public_type(inner)?);
-            if *mutable {
-                Type::MutRef(inner)
+        ValueType::Optional(inner) => Type::Optional(Box::new(public_type(inner)?)),
+        ValueType::List(inner) => Type::List(Box::new(public_type(inner.value_type_ref())?)),
+        ValueType::Map(key, value) | ValueType::UnorderedMap(key, value) => Type::Apply(
+            if matches!(ty, ValueType::Map(..)) {
+                "map"
             } else {
-                Type::Ref(inner)
+                "unordered-map"
             }
-        }
-        ProjectedType::Optional(inner) => Type::Optional(Box::new(public_type(inner)?)),
-        ProjectedType::Sequence { item, .. } => Type::List(Box::new(public_type(item)?)),
-        ProjectedType::Mapping {
-            key,
-            value,
-            ordered,
-            ..
-        } => Type::Apply(
-            if *ordered { "map" } else { "unordered-map" }.to_owned(),
-            vec![public_type(key)?, public_type(value)?],
+            .to_owned(),
+            vec![
+                public_type(key.value_type_ref())?,
+                public_type(value.value_type_ref())?,
+            ],
         ),
-        ProjectedType::Set { item, ordered, .. } => Type::Apply(
-            if *ordered { "set" } else { "unordered-set" }.to_owned(),
-            vec![public_type(item)?],
+        ValueType::Set(item) | ValueType::UnorderedSet(item) => Type::Apply(
+            if matches!(ty, ValueType::Set(_)) {
+                "set"
+            } else {
+                "unordered-set"
+            }
+            .to_owned(),
+            vec![public_type(item.value_type_ref())?],
         ),
-        ProjectedType::Tuple(items) => Type::Apply(
-            "tuple".to_owned(),
-            items.iter().map(public_type).collect::<Option<_>>()?,
+        ValueType::AsyncIterationStep(item) => Type::Apply(
+            "async-iteration-step".to_owned(),
+            vec![public_type(item.value_type_ref())?],
         ),
-        ProjectedType::AsyncIterationStep(item) => {
-            Type::Apply("async-iteration-step".to_owned(), vec![public_type(item)?])
-        }
-        ProjectedType::AsyncSinkOutcome => named("async-sink-outcome"),
-        ProjectedType::Callback {
-            parameters,
-            parameter_borrows,
-            parameter_rust_types,
-            result,
-            invocation_mode,
-            is_async,
-            parameters_destination_selected: false,
-            ..
-        } => public_callback(
-            parameters,
-            parameter_borrows,
-            parameter_rust_types,
-            result,
-            *invocation_mode,
-            *is_async,
+        ValueType::AsyncSinkOutcome => named("async-sink-outcome"),
+        ValueType::Function(params, result, effects)
+        | ValueType::AsyncFunction(params, result, _, effects) => public_callback(
+            params,
+            result.value_type_ref(),
+            effects,
+            matches!(ty, ValueType::AsyncFunction(..)),
         )?,
         _ => return None,
     })
 }
 
 fn public_callback(
-    parameters: &[ProjectedType],
-    parameter_borrows: &[bool],
-    parameter_rust_types: &[String],
-    result: &ProjectedType,
-    invocation_mode: crate::InvocationMode,
+    parameters: &[CallableParameterType],
+    result: &ValueType,
+    effects: &CallableEffects,
     is_async: bool,
 ) -> Option<Type> {
     let parameters = parameters
         .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            let parameter = public_type(parameter)?;
-            if parameter_borrows.get(index) != Some(&true)
-                || matches!(parameter, Type::Ref(_) | Type::MutRef(_))
-            {
-                return Some(parameter);
+        .map(|parameter| {
+            if parameter.is_variadic() {
+                return None;
             }
-            let mutable = parameter_rust_types.get(index).is_some_and(|rust| {
-                matches!(
-                    syn::parse_str::<syn::Type>(rust),
-                    Ok(syn::Type::Reference(reference)) if reference.mutability.is_some()
-                )
-            });
-            let inner = Box::new(parameter);
-            Some(if mutable {
-                Type::MutRef(inner)
-            } else {
-                Type::Ref(inner)
-            })
+            public_type(parameter.value_type_ref())
         })
         .collect::<Option<_>>()?;
     Some(Type::Callable(Box::new(CallableType {
         parameters,
-        result: public_result(result).ok()?,
-        throws: None,
-        mode: match invocation_mode {
-            crate::InvocationMode::Shared => CallableMode::Shared,
-            crate::InvocationMode::Mutable => CallableMode::Mutable,
-            crate::InvocationMode::Consuming => CallableMode::Once,
+        result: public_result(Some(result)).ok()?,
+        throws: match effects.upper_bound.as_deref() {
+            Some(bound) => Some(public_error(bound)?),
+            None => None,
+        },
+        mode: match effects.modes.written {
+            InvocationMode::Shared => CallableMode::Shared,
+            InvocationMode::Mutable => CallableMode::Mutable,
+            InvocationMode::Consuming => CallableMode::Once,
         },
         is_async,
     })))
