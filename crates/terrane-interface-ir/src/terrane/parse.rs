@@ -312,19 +312,19 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn at_method(&self) -> bool {
-        matches!(
-            self.tokens[self.pos..]
-                .iter()
-                .map(|token| &token.kind)
-                .find(|kind| {
-                    !matches!(
-                        kind,
-                        TokenKind::Text("public" | "static" | "mutable" | "consuming" | "async")
-                    )
-                }),
-            Some(TokenKind::Text("function"))
-        )
+    fn at_method(&self, pos: usize) -> bool {
+        let mut words = self.tokens[pos..].iter().map(|token| &token.kind);
+        let mut head = words.next();
+        if matches!(
+            head,
+            Some(TokenKind::Text("static" | "mutable" | "consuming"))
+        ) {
+            head = words.next();
+        }
+        if matches!(head, Some(TokenKind::Text("async"))) {
+            head = words.next();
+        }
+        matches!(head, Some(TokenKind::Text("function")))
     }
 
     fn enumeration(&mut self) -> Result<(&'a str, Enum), String> {
@@ -348,7 +348,7 @@ impl<'a> Parser<'a> {
                 return Err(at.error("unexpected indentation: enum members must align"));
             }
             let docs = self.docs()?;
-            if self.at_method() {
+            if self.at_method(self.pos + usize::from(self.text() == Some("public"))) {
                 self.visibility()?;
                 let (name, function) = self.function(FunctionScope::Class)?;
                 if enumeration

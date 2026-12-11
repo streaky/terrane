@@ -133,13 +133,23 @@ fn assert_baseline(
                 // import are both absent; no synthetic owner should survive.
                 continue;
             }
-            let Some(Kind::Class(owner) | Kind::Interface(owner)) = target_scope
+            match target_scope
                 .and_then(|scope| scope.declarations.get(owner))
                 .map(|decl| &decl.kind)
-            else {
-                panic!("{context}: the enclosing owner of {target} must survive");
-            };
-            assert_no_member(owner, member, context);
+            {
+                Some(Kind::Class(owner) | Kind::Interface(owner)) => {
+                    assert_no_member(owner, member, context);
+                }
+                Some(Kind::Enum(enumeration)) => assert!(
+                    !enumeration.methods.contains_key(member)
+                        && !enumeration
+                            .variants
+                            .iter()
+                            .any(|variant| variant.name == member),
+                    "{context}: unsupported enum member {target} was projected"
+                ),
+                _ => panic!("{context}: the enclosing owner of {target} must survive"),
+            }
         } else {
             assert!(
                 target_scope.is_none_or(|scope| {
@@ -355,9 +365,7 @@ fn selected_gate() -> String {
     gate
 }
 
-fn exercise(category: &str, name: &str) {
-    let path = root().join(category).join(name);
-    let spec: Spec = serde_json::from_slice(&fs::read(path.join("case.json")).unwrap()).unwrap();
+fn assert_frozen_evidence(spec: &Spec) {
     assert!(!spec.contract.is_empty() && !spec.evidence.is_empty());
     for case in &spec.evidence {
         assert!(
@@ -367,7 +375,18 @@ fn exercise(category: &str, name: &str) {
             "not an accepted native case in the frozen compiler baseline: {case}"
         );
     }
-    let gate = selected_gate();
+}
+
+fn exercise(category: &str, name: &str) {
+    let output = env::var_os("TERRANE_SURFACE_OUTPUT").map(PathBuf::from);
+    exercise_with_gate(category, name, &selected_gate(), output.as_deref());
+}
+
+fn exercise_with_gate(category: &str, name: &str, gate: &str, output: Option<&Path>) {
+    let path = root().join(category).join(name);
+    let spec: Spec = serde_json::from_slice(&fs::read(path.join("case.json")).unwrap()).unwrap();
+    assert_frozen_evidence(&spec);
+    let expected = expected_contract(&path, &spec);
     let actual = project_specimen(&path, name, &spec);
     let (yaml, trn) = round_trip(&actual.interface);
     assert_eq!(
@@ -375,12 +394,11 @@ fn exercise(category: &str, name: &str) {
         spec.render_error.as_ref(),
         "unexpected Terrane rendering outcome"
     );
-    let expected = expected_contract(&path, &spec);
-    if let Some(output) = env::var_os("TERRANE_SURFACE_OUTPUT") {
-        let out = PathBuf::from(output).join(category).join(name);
+    if let Some(output) = output {
+        let out = output.join(category).join(name);
         fs::create_dir_all(&out).unwrap();
         fs::write(out.join("actual.ir.yaml"), yaml).unwrap();
-        match trn {
+        match &trn {
             Ok(text) => fs::write(out.join("actual.trn"), text).unwrap(),
             Err(error) => fs::write(out.join("render-error.txt"), error).unwrap(),
         }
@@ -405,6 +423,23 @@ fn exercise(category: &str, name: &str) {
         promoted,
         &context,
     );
+    if gate == "projection" {
+        if let Err(error) = &trn {
+            panic!("{context}: projection gate requires Terrane rendering: {error}");
+        }
+        assert!(
+            actual.gaps.is_empty(),
+            "{context}: projection gate requires no native gaps: {:?}",
+            actual.gaps
+        );
+        assert!(
+            expected.is_some(),
+            "missing model contract: {context}: {}",
+            spec.gap
+                .as_deref()
+                .unwrap_or("no authored Terrane interface")
+        );
+    }
     if let Some((_, wanted)) = expected {
         if spec.gap.is_none() || gate == "projection" {
             assert_eq!(actual.interface, wanted, "{context}");
@@ -431,12 +466,6 @@ fn exercise(category: &str, name: &str) {
                 .map(|g| (g.path, g.reason))
                 .collect();
             assert_eq!(observed, expected_gaps, "{context}");
-            if gate == "projection" {
-                assert!(
-                    observed.is_empty() && spec.render_error.is_none(),
-                    "{context}: incomplete projection"
-                );
-            }
         } else if !promoted && actual.interface == wanted && actual.gaps.is_empty() {
             panic!("projection now matches: remove the recorded producer gap for {context}");
         }
@@ -448,6 +477,22 @@ fn exercise(category: &str, name: &str) {
             spec.gap.unwrap()
         );
     }
+}
+
+#[test]
+#[should_panic(expected = "projection gate requires Terrane rendering")]
+fn projection_gate_rejects_native_only_macro() {
+    exercise_with_gate("bindings", "expression_macro", "projection", None);
+}
+
+#[test]
+#[should_panic(expected = "native-only contract needs a macro oracle")]
+fn native_only_specimen_requires_macro_oracle() {
+    let path = root().join("bindings/expression_macro");
+    let mut spec: Spec =
+        serde_json::from_str(include_str!("surfaces/bindings/expression_macro/case.json")).unwrap();
+    spec.native_macro = None;
+    drop(expected_contract(&path, &spec));
 }
 
 #[derive(Deserialize)]

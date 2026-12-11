@@ -381,6 +381,13 @@ pub fn type_mentions_generic(ty: &Type, generic: &str) -> bool {
                     .and_then(|path| path.args.as_deref())
                     .is_some_and(|args| generic_args_mention(args, generic))
         }
+        Type::DynTrait(object) => object.traits.iter().any(|bound| {
+            bound
+                .trait_
+                .args
+                .as_deref()
+                .is_some_and(|arguments| generic_args_mention(arguments, generic))
+        }),
         Type::BorrowedRef { type_, .. }
         | Type::RawPointer { type_, .. }
         | Type::Slice(type_)

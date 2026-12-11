@@ -18,6 +18,12 @@ pub struct Ordered {
 
 pub struct Ordinal(pub i32, pub String);
 
+impl Ordinal {
+    pub fn construct() -> Self {
+        Self(0, String::new())
+    }
+}
+
 pub struct Materialized<'a> {
     pub rows: Vec<(&'a str, String)>,
     pub slice: &'a [u16],

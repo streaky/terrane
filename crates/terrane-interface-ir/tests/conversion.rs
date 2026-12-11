@@ -265,6 +265,7 @@ fn callable_projection_retains_native_identity_constraints() {
     for (name, reason) in [
         ("correlated", "Rust `Fn` callback bound"),
         ("correlated_future", "Rust `FnOnce` callback bound"),
+        ("dependent_trait_object", "Rust `Fn` callback bound"),
         ("shared_once", "requires an exclusive owning carrier"),
     ] {
         assert!(

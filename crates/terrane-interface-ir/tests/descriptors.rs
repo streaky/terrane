@@ -14,8 +14,10 @@ fn authored_fields_and_constructor_round_trip_in_order() {
         "    maybe T|none\n",
         "    value T\n",
         "    static label string\n",
+        "    static async int\n",
         "    associated uint8\n",
         "    constant version uint32\n",
+        "    static async function load T;\n",
         "    function construct; value T, maybe T|none\n",
         "        this.value = move value\n",
         "        this.maybe = move maybe\n",
@@ -34,10 +36,12 @@ fn authored_fields_and_constructor_round_trip_in_order() {
             ("maybe", FieldAccess::Instance),
             ("value", FieldAccess::Instance),
             ("label", FieldAccess::Static),
+            ("async", FieldAccess::Static),
             ("associated", FieldAccess::Instance),
             ("version", FieldAccess::Constant),
         ]
     );
+    assert!(owner.methods["load"].function.is_async);
     assert_eq!(
         owner.fields[0].ty,
         Type::Optional(Box::new(Type::Named("T".into())))
@@ -86,6 +90,7 @@ fn native_descriptors_match_handwritten_declarations() {
             "nested borrowed parameter",
         ),
         ("Escaping::value", "static borrowed fields"),
+        ("Ordinal::construct", "reserved for a Terrane constructor"),
     ] {
         let path = format!("/descriptor/{owner}");
         assert!(
@@ -98,7 +103,7 @@ fn native_descriptors_match_handwritten_declarations() {
         );
     }
     assert_eq!(
-        read_artifact(&write_artifact(&oracle).unwrap()).unwrap(),
+        read_artifact(&write_artifact(&projection.interface).unwrap()).unwrap(),
         oracle
     );
     assert_eq!(

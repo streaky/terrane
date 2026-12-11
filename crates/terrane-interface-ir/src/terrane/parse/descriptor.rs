@@ -34,11 +34,11 @@ impl Parser<'_> {
             });
             return Ok(true);
         }
+        if self.at_method(self.pos) {
+            return Ok(false);
+        }
         let access = match self.text() {
-            Some("function" | "async" | "mutable" | "consuming" | "unsafe") | None => {
-                return Ok(false);
-            }
-            Some("static") if matches!(next, Some(TokenKind::Text("function" | "async"))) => {
+            Some("function" | "mutable" | "consuming" | "unsafe") | None => {
                 return Ok(false);
             }
             Some("static") => {

@@ -1,0 +1,17 @@
+namespace surface
+
+public enum PointChoice of (T)
+    TextValue(T)
+    HttpValue(T)
+    HTTPValue(T)
+    HttpValueVariant3(T)
+    public consuming function into-HTTPValue T|none;
+    public consuming function into-HttpValue T|none;
+    public consuming function into-HttpValueVariant3 T|none;
+    public consuming function into-TextValue T|none;
+    public function variant-name string;
+
+public class PointRecords
+
+public class PublicPoint
+    public x int

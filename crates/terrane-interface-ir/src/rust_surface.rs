@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{
@@ -414,6 +415,7 @@ struct Surface<'a, 'g> {
     documents: &'g Documents<'a>,
     modules: BTreeSet<String>,
     items: BTreeMap<String, Export<'a>>,
+    collisions: BTreeSet<String>,
     gaps: &'g mut Vec<Gap>,
 }
 
@@ -423,8 +425,30 @@ impl<'a> Surface<'a, '_> {
             documents,
             modules: BTreeSet::new(),
             items: BTreeMap::new(),
+            collisions: BTreeSet::new(),
             gaps,
         }
+    }
+
+    fn record_item(&mut self, path: String, export: Option<Export<'a>>) {
+        // Once ambiguous, a path stays unpublished even if visited again.
+        if self.collisions.contains(&path) {
+            return;
+        }
+        let path = match (self.items.entry(path), export) {
+            (Entry::Vacant(entry), Some(export)) => {
+                entry.insert(export);
+                return;
+            }
+            (Entry::Vacant(entry), None) => entry.into_key(),
+            (Entry::Occupied(entry), _) => entry.remove_entry().0,
+        };
+        gap(
+            self.gaps,
+            &path,
+            "multiple Rust exports collide at this Terrane name",
+        );
+        self.collisions.insert(path);
     }
 
     fn walk(
@@ -478,21 +502,17 @@ impl<'a> Surface<'a, '_> {
             if let Some((macro_, export)) = expression_macro {
                 let macro_namespace = macro_.namespace(namespace);
                 let macro_path = format!("/{macro_namespace}/{name}");
-                if macro_collision || self.items.contains_key(&macro_path) {
-                    gap(
-                        self.gaps,
-                        &macro_path,
-                        "multiple Rust exports collide at this Terrane name",
-                    );
-                } else {
+                if !macro_collision {
                     self.modules.insert(macro_namespace);
-                    self.items.insert(macro_path, export);
                 }
+                self.record_item(macro_path, (!macro_collision).then_some(export));
             }
             // A module and a value use different Terrane maps. Native type-slot
             // ambiguity still suppresses the competing module and declaration.
             let native_collision = module.is_some() && type_declaration;
-            if module_collision || declaration_collision || native_collision {
+            if declaration_collision || native_collision {
+                self.record_item(path.clone(), None);
+            } else if module_collision {
                 gap(
                     self.gaps,
                     &path,
@@ -517,7 +537,7 @@ impl<'a> Surface<'a, '_> {
                     _ => true,
                 };
                 if accepted {
-                    self.items.insert(path, export);
+                    self.record_item(path, Some(export));
                 } else {
                     gap(
                         self.gaps,
@@ -986,7 +1006,7 @@ fn project_struct<'a>(
             }
             shadowed |= member.name.as_deref() == Some(NativeFrom::MEMBER)
                 && matches!(&member.inner, ItemEnum::Function(_));
-            let Some(name) = valid_member_name(member, path, gaps) else {
+            let Some(name) = valid_descriptor_member_name(member, path, gaps) else {
                 continue;
             };
             if !matches!(&member.inner, ItemEnum::Function(_)) {
@@ -1122,6 +1142,23 @@ fn member_item<'a>(doc: &'a Crate, id: Id, path: &str, gaps: &mut Vec<Gap>) -> O
         );
     }
     member
+}
+
+fn valid_descriptor_member_name<'a>(
+    item: &'a Item,
+    path: &str,
+    gaps: &mut Vec<Gap>,
+) -> Option<&'a str> {
+    let name = valid_member_name(item, path, gaps)?;
+    if name == "construct" && matches!(item.inner, ItemEnum::Function(_)) {
+        gap(
+            gaps,
+            &member_path(path, name),
+            "`construct` is reserved for a Terrane constructor",
+        );
+        return None;
+    }
+    Some(name)
 }
 
 fn valid_member_name<'a>(item: &'a Item, path: &str, gaps: &mut Vec<Gap>) -> Option<&'a str> {

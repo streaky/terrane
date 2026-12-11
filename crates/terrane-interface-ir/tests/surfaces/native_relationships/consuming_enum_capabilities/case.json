@@ -4,6 +4,6 @@
     "run/native-copy-enum-reuse",
     "run/native-clone-enum-reuse"
   ],
-  "contract": "All three native enums expose code(self) -> u64. The non-Clone enum is consumed, the Copy enum is reusable by copying, and the Clone-only enum is reusable by cloning rather than copying.",
+  "contract": "NE, CE and CloneEnum expose code(self) -> u64; they are respectively consumed, copied and cloned. Equality against a different RHS, implementations adding predicates, and specializations do not become owner-wide capabilities. Uniform supports self-equality and display across all applications.",
   "model": "represented"
 }

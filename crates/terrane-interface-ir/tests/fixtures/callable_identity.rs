@@ -18,3 +18,7 @@ where
 pub fn shared_once(callback: std::sync::Arc<dyn FnOnce()>) {
     drop(callback);
 }
+
+pub fn dependent_trait_object<F: Fn()>(first: F, second: Box<dyn Fn(F)>) {
+    second(first);
+}

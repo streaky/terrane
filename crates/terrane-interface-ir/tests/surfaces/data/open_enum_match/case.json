@@ -2,6 +2,9 @@
   "evidence": [
     "run/projected-payload-enum"
   ],
-  "contract": "OpenEvent is #[non_exhaustive]; a caller can match Known(String), but must provide case else for other native values such as the hidden Future returned by future_event.",
-  "model": "represented"
+  "contract": "OpenEvent is #[non_exhaustive]; callers may match Known(String) but must account for its hidden Future. VariantEvent is otherwise exhaustive, but its non-exhaustive Changed variant cannot be constructed outside the native crate, so the surface retains Known and requires a fallback.",
+  "model": "represented",
+  "omissions": {
+    "VariantEvent::Changed": "non-exhaustive Rust variant cannot be constructed outside its crate"
+  }
 }

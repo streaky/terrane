@@ -1,7 +1,8 @@
-use rustdoc_types::Id;
+use rustdoc_types::{GenericArg, GenericArgs, Id, Impl, Type as RustType};
 use terrane_ir_interop::{
+    fields::can_construct_record,
     public_bindings::is_documented_public,
-    traits::declared_impls_of,
+    traits::{declared_impls_of, is_explicit_impl},
     variants::{self, Layout, Scalar, UnavailableField},
 };
 
@@ -31,23 +32,36 @@ pub(super) fn project(
         ..Owner::default()
     };
     let methods = inherent_methods(doc, &converter, item.id, native, &owner, path, gaps);
-    let declared = |trait_| declared_impls_of(&native.impls, &doc.index, &doc.paths, trait_).next();
-    let copyable = variants::is_copyable(native, &doc.index, &doc.paths);
+    // Capability flags apply to the whole enum, just like an inherent member.
+    // Reuse the owner-domain check rather than promoting a conditional impl.
+    let capability = |trait_, accepts: fn(&Impl) -> bool| {
+        declared_impls_of(&native.impls, &doc.index, &doc.paths, trait_).any(|implementation| {
+            is_explicit_impl(implementation)
+                && implementation.blanket_impl.is_none()
+                && accepts(implementation)
+                && impl_parameters(&converter, item.id, &owner.generics, implementation).is_ok()
+        })
+    };
+    let copyable = capability("core::marker::Copy", |_| true);
+    let cloneable = copyable || capability("core::clone::Clone", |_| true);
+    let comparable = capability("core::cmp::PartialEq", compares_with_self);
+    let displayable = capability("core::fmt::Display", |_| true);
     let mut enumeration = Enum {
         generics: owner.generics,
         methods,
         open: !variants::exhaustive(native, &item.attrs, &doc.index),
-        comparable: variants::is_comparable(native, &doc.index, &doc.paths),
+        comparable,
         copyable,
-        cloneable: copyable
-            || (native.generics.params.is_empty() && declared("core::clone::Clone").is_some()),
-        displayable: declared("core::fmt::Display").is_some(),
+        cloneable,
+        displayable,
         ..Enum::default()
     };
     let mut data_carrying = false;
     for (variant, name, layout) in variants::documented_variants(native, &doc.index) {
         data_carrying |= !matches!(layout, Layout::Unit);
-        let projected = if declaration_name(name) {
+        let projected = if !can_construct_record(&variant.attrs) {
+            Err("non-exhaustive Rust variant cannot be constructed outside its crate".into())
+        } else if declaration_name(name) {
             project_shape(doc, &converter, layout)
         } else {
             Err("Rust variant name has no Terrane representation".into())
@@ -89,6 +103,30 @@ pub(super) fn project(
     }
     enumeration.validate()?;
     Ok(enumeration)
+}
+
+fn compares_with_self(implementation: &Impl) -> bool {
+    let Some(trait_) = &implementation.trait_ else {
+        return false;
+    };
+    let rhs = match trait_.args.as_deref() {
+        None => return true, // PartialEq's default RHS is Self.
+        Some(GenericArgs::AngleBracketed { args, constraints }) if constraints.is_empty() => {
+            match args.as_slice() {
+                [] => return true,
+                [GenericArg::Type(rhs)] => rhs,
+                _ => return false,
+            }
+        }
+        _ => return false,
+    };
+    match (&implementation.for_, rhs) {
+        (_, RustType::Generic(rhs)) => rhs == "Self",
+        (RustType::ResolvedPath(owner), RustType::ResolvedPath(rhs)) => {
+            owner.id == rhs.id && owner.args == rhs.args
+        }
+        _ => false,
+    }
 }
 
 fn inherent_methods<'a>(
