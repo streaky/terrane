@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-native-callable-specialization"
+  ],
+  "contract": "Cell<T>::get returns Option<&T> with its element borrowed from the receiver; a Cell<Marker> preserves Marker for the optional map callback.",
+  "model": "represented"
+}

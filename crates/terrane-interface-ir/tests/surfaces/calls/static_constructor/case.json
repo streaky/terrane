@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-borrowed-interior-graphs"
+  ],
+  "contract": "Request::new has no receiver and creates an owned Request from the i64 argument.",
+  "model": "represented"
+}

@@ -1,0 +1,7 @@
+namespace surface
+
+public class OriginalTarget
+    public static function new Self; path ref string
+
+public class RequestTarget
+    public function path ref string;

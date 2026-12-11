@@ -1,7 +1,14 @@
-use super::functions::project_function_inner;
+use super::dependency_owners::{has_unresolved_owner, unresolved_type_owner};
 use super::*;
+use terrane_ir_interop::binders::{self, TypeParameter};
+use terrane_ir_interop::constants::projected_name;
+use terrane_ir_interop::fields::{
+    FieldInteger, constructor_signature, record_has_lifetime, require_complete_struct_fields,
+    struct_field_slots,
+};
 #[path = "descriptor_fields.rs"]
 mod descriptor_fields;
+
 pub(super) fn normalize_projected_inventory(items: &mut [ProjectedItem]) {
     items.sort_unstable_by(|left, right| {
         (&left.namespace, &left.name, &left.rust_path).cmp(&(
@@ -61,7 +68,9 @@ fn exact_projected_field_type(ty: ProjectedType) -> ProjectedType {
     match ty {
         // Pointer-sized integers have no fixed-width source descriptor. Retain
         // their checked adaptive facade and their exact native ABI spelling.
-        ProjectedType::RustInt(name) if matches!(name.as_str(), "usize" | "isize") => {
+        ProjectedType::RustInt(name)
+            if FieldInteger::classify(&name) == Some(FieldInteger::TargetSized) =>
+        {
             ProjectedType::RustInt(name)
         }
         ProjectedType::RustInt(name) => ProjectedType::FixedInt(name),
@@ -117,7 +126,7 @@ fn owned_field_is_directly_constructible(ty: &ProjectedType) -> bool {
 
 fn projected_field_name(rust_name: &str) -> String {
     let unescaped = rust_name.trim_end_matches('_');
-    let projected = projected_constant_name(unescaped);
+    let projected = projected_name(unescaped);
     if crate::syntax::is_keyword(unescaped) {
         format!("native-{projected}")
     } else {
@@ -131,35 +140,17 @@ pub(super) fn project_struct_fields(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<(Vec<ProjectedField>, bool), String> {
-    let tuple_fields;
-    let fields = match &structure.kind {
-        rustdoc_types::StructKind::Tuple(fields) => {
-            tuple_fields = fields
-                .iter()
-                .copied()
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| "tuple struct has private or hidden fields".to_owned())?;
-            &tuple_fields
-        }
-        rustdoc_types::StructKind::Plain {
-            fields,
-            has_stripped_fields: false,
-        } => fields,
-        rustdoc_types::StructKind::Plain {
-            has_stripped_fields: true,
-            ..
-        } => return Err("struct has private or hidden fields".to_owned()),
-        rustdoc_types::StructKind::Unit => return Ok((Vec::new(), false)),
-    };
-    let borrowed_view = structure
-        .generics
-        .params
-        .iter()
-        .any(|parameter| matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }));
-    let mut projected = Vec::with_capacity(fields.len());
-    for field_id in fields {
+    require_complete_struct_fields(&structure.kind)?;
+    if matches!(structure.kind, rustdoc_types::StructKind::Unit) {
+        return Ok((Vec::new(), false));
+    }
+    let slots = struct_field_slots(&structure.kind);
+    let borrowed_view = record_has_lifetime(structure);
+    let mut projected = Vec::with_capacity(slots.size_hint().0);
+    for slot in slots {
+        let field_id = slot.id.expect("complete native struct field slots");
         let field = index
-            .get(field_id)
+            .get(&field_id)
             .ok_or_else(|| "struct field is missing from rustdoc".to_owned())?;
         let rust_name = field
             .name
@@ -176,11 +167,21 @@ pub(super) fn project_struct_fields(
                 "field `{rust_name}` requires a non-identity owned conversion"
             ));
         }
+        let rust_type = render_rust_type(field_type, index, paths, generics)?;
+        // An omitted optional field still has a type in the backing struct and
+        // participates in the native ABI.
+        if has_unresolved_owner(&rust_type) || unresolved_type_owner(&ty) {
+            return Err(format!(
+                "field `{rust_name}` has no proven public package binding for its Rust type"
+            ));
+        }
         projected.push(ProjectedField {
-            name: projected_field_name(&rust_name),
+            name: slot
+                .ordinal_name()
+                .unwrap_or_else(|| projected_field_name(&rust_name)),
             rust_name,
             ty,
-            rust_type: render_rust_type(field_type, index, paths, generics)?,
+            rust_type,
             conversion,
         });
     }
@@ -196,60 +197,22 @@ pub(super) fn project_struct_constructor(
     public_paths: &BTreeMap<Id, String>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<ProjectedFunction, String> {
-    if fields.is_empty() {
-        return Err("native generic constructor requires public payload fields".to_owned());
-    }
-    let ids = match &structure.kind {
-        rustdoc_types::StructKind::Plain { fields, .. } => fields.clone(),
-        rustdoc_types::StructKind::Tuple(fields) => fields.iter().flatten().copied().collect(),
-        rustdoc_types::StructKind::Unit => Vec::new(),
-    };
-    let inputs = fields
-        .iter()
-        .map(|field| {
-            ids.iter()
-                .filter_map(|id| index.get(id))
-                .find_map(|item| {
-                    if item.name.as_deref() != Some(&field.rust_name) {
-                        return None;
-                    }
-                    let ItemEnum::StructField(ty) = &item.inner else {
-                        return None;
-                    };
-                    Some((field.name.clone(), ty.clone()))
-                })
-                .ok_or_else(|| {
-                    format!(
-                        "native constructor field `{}` has no declaration",
-                        field.name
-                    )
-                })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let function = Function {
-        sig: rustdoc_types::FunctionSignature {
-            inputs,
-            output: Some(Type::Generic("Self".to_owned())),
-            is_c_variadic: false,
-        },
-        generics: structure.generics.clone(),
-        header: rustdoc_types::FunctionHeader {
-            is_const: false,
-            is_unsafe: false,
-            is_async: false,
-            abi: rustdoc_types::Abi::Rust,
-        },
-        has_body: false,
-        default_unstable: None,
-    };
-    project_function_inner(
+    let function = constructor_signature(
+        structure,
+        fields
+            .iter()
+            .map(|field| (field.name.as_str(), field.rust_name.as_str())),
+        index,
+    )?;
+    project_function_with_generics(
         &function,
         index,
         paths,
         public_paths,
         Some("construct"),
-        generics,
+        (generics, None),
         false,
+        None,
     )
 }
 
@@ -386,32 +349,26 @@ pub(super) fn default_generic_instantiation(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
 ) -> Result<BTreeMap<String, ProjectedType>, String> {
-    let mut substitutions = BTreeMap::new();
-    for parameter in &structure.generics.params {
-        match &parameter.kind {
-            GenericParamDefKind::Type {
-                default: Some(default),
-                ..
-            } => {
-                let projected = project_type(default, index, paths, &substitutions)?;
-                substitutions.insert(parameter.name.clone(), projected);
-            }
-            GenericParamDefKind::Type { default: None, .. } => {
-                return Err(format!(
-                    "generic type parameter `{}` has no default instantiation",
-                    parameter.name
-                ));
-            }
-            GenericParamDefKind::Lifetime { .. } => {}
-            GenericParamDefKind::Const { .. } => {
-                return Err(format!(
-                    "const parameter `{}` has no projected value identity",
-                    parameter.name
-                ));
-            }
+    let slots = structure.generics.params.iter().filter_map(|parameter| {
+        if let Some(parameter) = TypeParameter::from_parameter(parameter) {
+            Some(Ok((parameter.name, parameter.default)))
+        } else if matches!(parameter.kind, GenericParamDefKind::Const { .. }) {
+            Some(Err(format!(
+                "const parameter `{}` has no projected value identity",
+                parameter.name
+            )))
+        } else {
+            None
         }
-    }
-    Ok(substitutions)
+    });
+    binders::bind_application(slots, [], |name, default, substitutions| {
+        let Some(default) = default else {
+            return Err(format!(
+                "generic type parameter `{name}` has no default instantiation"
+            ));
+        };
+        project_type(default, index, paths, substitutions)
+    })
 }
 
 pub(super) fn extern_rust_path(dependency: &RustDependency, path: &str) -> String {
@@ -423,18 +380,6 @@ pub(super) fn extern_rust_path(dependency: &RustDependency, path: &str) -> Strin
         .join("::")
 }
 
-pub(super) fn projected_constant_name(name: &str) -> String {
-    name.split('_')
-        .map(|segment| {
-            if segment.chars().all(|character| character.is_ascii_digit()) {
-                format!("n{segment}")
-            } else {
-                segment.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("-")
-}
 pub(super) fn project_rust_constant_expression(expression: &str) -> Option<String> {
     fn translate(expression: &syn::Expr) -> Option<String> {
         match expression {

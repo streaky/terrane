@@ -509,7 +509,7 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 22] = [
+    pub static SITES: [Site; 23] = [
         /* terrane-site-row: site 0: /app::main (src/main.trn:6:10-6:30) */
         { Site { function: 0, file: 0, line: 6, column: 10, end_line: 6, end_column: 30 } },
         /* terrane-site-row: site 1: /app::main (src/main.trn:7:11-7:29) */
@@ -554,6 +554,8 @@ mod __terrane_trace {
         { Site { function: 0, file: 0, line: 41, column: 15, end_line: 41, end_column: 44 } },
         /* terrane-site-row: site 21: /app::main (src/main.trn:42:22-42:35) */
         { Site { function: 0, file: 0, line: 42, column: 22, end_line: 42, end_column: 35 } },
+        /* terrane-site-row: site 22: /app::main (src/main.trn:48:24-48:37) */
+        { Site { function: 0, file: 0, line: 48, column: 24, end_line: 48, end_column: 37 } },
     ];
     #[cold]
     #[inline(never)]
@@ -631,6 +633,7 @@ fn __terrane_enum_payload_74657272616e655f7061796c6f61645f656e756d5f7769746e6573
 ) -> EventPair {
     EventPair::terrane_construct(field_0, field_1)
 }
+pub use terrane_payload_enum_witness::HiddenEvent;
 pub use terrane_payload_enum_witness::NonClonePayload;
 pub use terrane_payload_enum_witness::OpenEvent;
 pub use terrane_payload_enum_witness::OwnedEvent;
@@ -666,6 +669,22 @@ pub fn future_event() -> Result<OpenEvent, crate::TerraneForeignError> {
                     payload,
                     "terrane-payload-enum-witness",
                     "terrane_payload_enum_witness::future_event",
+                ),
+            )
+        }
+    }
+}
+pub fn hidden_event() -> Result<HiddenEvent, crate::TerraneForeignError> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_payload_enum_witness::hidden_event()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-payload-enum-witness",
+                    "terrane_payload_enum_witness::hidden_event",
                 ),
             )
         }

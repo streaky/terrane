@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-foreign-owner-trait-operation"
+  ],
+  "contract": "Doubled::doubled in terrane_foreign_owner_contract adds a shared operation to the already identified Value of terrane_foreign_owner_value, without declaring another Value.",
+  "model": "unrepresented",
+  "gap": "An implements clause cannot add an operation to a foreign owner from a separate implementation document without duplicating its nominal identity.",
+  "partial_declarations": {
+    "Doubled": ["trait implementation on foreign owner `terrane_foreign_owner_value::Value` is not represented"]
+  }
+}

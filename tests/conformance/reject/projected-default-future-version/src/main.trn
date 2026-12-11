@@ -1,0 +1,7 @@
+namespace app
+
+from /deps/witness import Wrong
+
+async function main;
+    wrong = Wrong::new;
+    await wrong.ready;

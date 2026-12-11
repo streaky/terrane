@@ -43,7 +43,8 @@ pub mod projection;
 
 pub(crate) use terrane_rust_analysis::configure_projection_cargo_command;
 pub use terrane_rust_analysis::{
-    BoundQuestion, CallProbeEvidence, CallProbeReport, CallQuestion, ImplProbeEvidence,
-    ImplProbeReport, ImplQuestion, ProbeAnswer, ProbeEvidence, ProbeReport, ProjectionOracle,
+    BoundQuestion, CallProbeEvidence, CallProbeReport, CallQuestion, FutureObligation,
+    FutureProbeEvidence, FutureProbeTarget, FutureProof, ImplProbeEvidence, ImplProbeReport,
+    ImplQuestion, ProbeAnswer, ProbeEvidence, ProbeReport, ProjectionOracle,
     configure_cargo_command,
 };

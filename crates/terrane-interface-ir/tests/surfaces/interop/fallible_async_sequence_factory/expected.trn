@@ -1,0 +1,9 @@
+namespace surface
+
+public class SequenceError
+
+public class TextSequence
+    public consuming async function close bool throws SequenceError;
+    public mutable async function next async-iteration-step of string throws SequenceError;
+
+public async function make_sequence TextSequence throws SequenceError;

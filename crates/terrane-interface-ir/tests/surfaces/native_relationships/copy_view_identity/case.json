@@ -1,0 +1,14 @@
+{
+  "evidence": [
+    "run/native-alias-helper-rebind",
+    "run/native-alias-opposite-branch-helper"
+  ],
+  "contract": "copy_identity takes a CopyView by value and returns a view with the same lender; reassigning the argument variable cannot redirect the returned view to a different holder.",
+  "model": "unrepresented",
+  "omissions": {
+    "CopyView": "lifetime-bearing Copy view",
+    "Holder::copy_view": "lifetime, const, or inferred arguments of `CopyView`",
+    "copy_identity": "lifetime, const, or inferred arguments of `CopyView`"
+  },
+  "gap": "A nominal CopyView in both positions erases the shared lifetime and the Copy capability of the applied value."
+}

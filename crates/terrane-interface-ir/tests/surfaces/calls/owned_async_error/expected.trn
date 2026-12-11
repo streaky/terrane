@@ -1,0 +1,5 @@
+namespace surface
+
+public class ValidationError
+
+public async function checked_echo string throws ValidationError; value string

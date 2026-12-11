@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-owned-opaque-result"
+  ],
+  "contract": "SelectedLayer<F,T> can be passed to serve because its conditional Service<T> implementation ties the same T to F: Fn(T) -> i64 and T: Default.",
+  "model": "unrepresented",
+  "gap": "An applied trait name fits, but no implementation rule can bind both owner parameters and retain its callable and native default predicates.",
+  "omissions": {"choose": "parameter `function` is not a representable binding name"},
+  "partial_declarations": {
+    "SelectedLayer": ["conditional trait implementation `Service<T>` for `SelectedLayer<F, T>` requires native selection"]
+  }
+}

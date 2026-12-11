@@ -1,0 +1,22 @@
+{
+  "evidence": [
+    "run/projected-destination-results"
+  ],
+  "contract": "sample_rows and sample_numeric_rows place the destination-selected Sample only in the value position of BTreeMap; separate concrete Sample impls admit scalar and collection destinations.",
+  "model": "unrepresented",
+  "gap": "Native impl availability and ordered maps with a destination-selected element type cannot be discharged by guessing a name for the result.",
+  "omissions": {
+    "sample_numeric_rows": "ordered BTreeMap from i64 to T cannot be represented",
+    "sample_rows": "ordered BTreeMap from String to T cannot be represented"
+  },
+  "partial_declarations": {
+    "Sample": [
+      "trait implementation on owner `i64` is not represented",
+      "trait implementation on foreign owner `core::option::Option<i64>` is not represented",
+      "trait implementation on foreign owner `alloc::vec::Vec<u8>` is not represented",
+      "trait implementation on foreign owner `alloc::vec::Vec<i64>` is not represented",
+      "trait implementation on foreign owner `alloc::collections::btree::map::BTreeMap<alloc::string::String, i64>` is not represented",
+      "trait implementation on foreign owner `alloc::collections::btree::set::BTreeSet<alloc::string::String>` is not represented"
+    ]
+  }
+}

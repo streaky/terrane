@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/native-copy-view-list-lender"
+  ],
+  "contract": "Holder::copy_view lends CopyView tied to Holder; the by-value CopyView::size receiver can be reused, but copying the view into containers must not copy or detach its lender.",
+  "model": "unrepresented",
+  "omissions": {
+    "CopyView": "lifetime-bearing Copy view",
+    "Holder::copy_view": "lifetime, const, or inferred arguments of `CopyView`"
+  },
+  "gap": "The IR lacks both the view lifetime and Copy eligibility for the by-value receiver."
+}

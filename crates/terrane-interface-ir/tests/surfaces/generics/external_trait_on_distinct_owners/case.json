@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-foreign-trait-method-collision"
+  ],
+  "contract": "The shared Transform::transform operation resolves for First and Second through their distinct implementations of the same external terrane_trait_collision_contract::ops::Transform trait.",
+  "model": "represented"
+}

@@ -1,0 +1,14 @@
+{
+  "evidence": [
+    "run/retained-callback-carriers"
+  ],
+  "contract": "An applied alias chain Arc<ObjectListener<Event>> keeps the same erased EventListener<Event> contract for direct invocation. Weak handles to that object can be cloned, checked for liveness, and compared by allocation identity without increasing the strong ownership count.",
+  "model": "unrepresented",
+  "gap": "The model cannot preserve erased native carriers through applied aliases or describe a weak handle to the same erased allocation.",
+  "omissions": {
+    "clone_local_token": "native cloneable Weak allocation identity has no interface representation",
+    "clone_token": "native cloneable Send + Sync Weak allocation identity has no interface representation",
+    "same_token": "native cloneable Send + Sync Weak allocation identity has no interface representation",
+    "token_alive": "native cloneable Send + Sync Weak allocation identity has no interface representation"
+  }
+}

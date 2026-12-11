@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-owned-borrowed-struct"
+  ],
+  "contract": "NativeSizes.count is a native usize field read as int; assignment checks the target pointer-width unsigned range, and assigning -1 throws integer-conversion-overflow without overwriting the field.",
+  "model": "unrepresented",
+  "gap": "No writable place contract records the target-sized unsigned integer and the checked conversion needed when crossing from int.",
+  "omissions": {
+    "NativeSizes::count": "target-sized native type `usize`"
+  }
+}

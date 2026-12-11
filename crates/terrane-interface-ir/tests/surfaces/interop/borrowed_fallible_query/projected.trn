@@ -1,0 +1,7 @@
+namespace surface
+
+public class Database
+
+public class LookupError
+
+public async function memory_database Database;

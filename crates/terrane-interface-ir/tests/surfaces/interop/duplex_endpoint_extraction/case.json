@@ -1,0 +1,6 @@
+{
+  "evidence": ["run/rust-dependency-async-sinks"],
+  "contract": "Duplex::split consumes the resource and yields SplitEndpoints or SinkError. Taking Incoming mutably borrows SplitEndpoints and transfers an owned endpoint into an async drain; taking Outgoing then consumes SplitEndpoints and returns the distinct outgoing owner.",
+  "model": "represented",
+  "other_impls": ["SinkError: Debug", "SinkError: Display", "SinkError: Error"]
+}

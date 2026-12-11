@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/native-loan-fluent-nested-rebind"
+  ],
+  "contract": "Holder::view returns an owned View handle borrowing Holder; View::chain consumes the handle without detaching its lender and View::size only observes its contents.",
+  "model": "unrepresented",
+  "omissions": {
+    "Holder::view": "lifetime, const, or inferred arguments of `View`",
+    "View": "unrepresentable lifetime parameter `'a`"
+  },
+  "gap": "A lifetime-parameterized owner and a lifetime-preserving consuming Self result cannot be expressed by an opaque owned class."
+}

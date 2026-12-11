@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/rust-dependency-async-function"
+  ],
+  "contract": "checked_echo consumes a String and separates awaited owned success from the concrete ValidationError catch.",
+  "model": "represented",
+  "other_impls": [
+    "ValidationError: Debug",
+    "ValidationError: Display",
+    "ValidationError: Error"
+  ]
+}

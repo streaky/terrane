@@ -1,0 +1,16 @@
+{
+  "evidence": [
+    "run/projected-plain-record-constructor-effects"
+  ],
+  "contract": "NativeOptions has a scalar char and optional enum; Nested has Vec<Option<char>>. Passing one scalar to char_code is distinct from passing any string.",
+  "model": "unrepresented",
+  "gap": "No recursive field and enum descriptor carries the native scalar constraint on present values; no scalar-constrained text parameter shape.",
+  "omissions": {
+    "Mark::mark": "checked Unicode scalar `char`",
+    "Count::n": "native type `i64` (int)",
+    "Nested::marks": "Vec list of optional checked Unicode scalar `char` payload",
+    "OptionalMark::mark": "optional checked Unicode scalar `char` payload",
+    "NativeOptions::mode": "optional native type `ConfigurationMode` payload",
+    "NativeOptions::mark": "checked Unicode scalar `char`"
+  }
+}

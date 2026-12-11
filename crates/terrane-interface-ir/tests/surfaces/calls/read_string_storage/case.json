@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "same_string compares the addresses of two &String owners. Passing the same caller string twice must permit observing the same String object, not just equal UTF-8 bytes.",
+  "model": "unrepresented",
+  "gap": "The IR has no distinct native String-object borrow/identity contract as opposed to &str buffer views."
+}

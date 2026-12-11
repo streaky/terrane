@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/projected-native-generic-clone"
+  ],
+  "contract": "CloneBox<T>::read<U> is available only for Copy T, accepts an independent U, and returns a future borrowing the receiver whose Output is Result<T, io::Error>.",
+  "model": "unrepresented",
+  "gap": "The method-specific owner condition, receiver-lent future, independent binder and associated Output must survive together.",
+  "omissions": {
+    "CloneBox::read": "unsupported inherent impl constraints: Rust type `Copy`",
+    "CloneBox::reject": "unsupported inherent impl constraints: Rust type `Copy`",
+    "Read": "unrepresentable lifetime parameter"
+  }
+}

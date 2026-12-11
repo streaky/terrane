@@ -1,0 +1,5 @@
+namespace surface
+
+public class Entry
+
+public function consume int64; entry ref Entry

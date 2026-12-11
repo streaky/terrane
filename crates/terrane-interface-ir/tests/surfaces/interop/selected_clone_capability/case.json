@@ -1,0 +1,7 @@
+{
+  "evidence": ["run/selected-native-clone-capability"],
+  "contract": "make_text returns Opaque<String>, and consume_text takes that application by value. Its derived Clone implementation permits reuse by cloning before the first consuming call; Opaque<T> is not Clone for arbitrary T.",
+  "model": "unrepresented",
+  "gap": "The model can describe the applied nominal type in the signatures but cannot carry a conditional native Clone capability that becomes available for the selected type argument.",
+  "partial_declarations": {"Opaque": ["conditional trait implementation `Clone` for `Opaque<T>` requires native selection"]}
+}

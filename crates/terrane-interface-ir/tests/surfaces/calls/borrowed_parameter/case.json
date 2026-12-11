@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-borrowed-interior-graphs"
+  ],
+  "contract": "consume takes a shared &Entry and observes its value without cloning or transferring the entry.",
+  "model": "represented"
+}

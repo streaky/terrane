@@ -514,7 +514,7 @@ mod __terrane_trace {
         "/app::send-blocked",
         "/app::main",
     ];
-    pub static SITES: [Site; 19] = [
+    pub static SITES: [Site; 23] = [
         /* terrane-site-row: site 0: /app::consume (src/main.trn:5:16-5:38) */
         { Site { function: 0, file: 0, line: 5, column: 16, end_line: 5, end_column: 38 } },
         /* terrane-site-row: site 1: /app::send-blocked (src/main.trn:8:16-8:36) */
@@ -553,6 +553,14 @@ mod __terrane_trace {
         { Site { function: 2, file: 0, line: 41, column: 23, end_line: 41, end_column: 35 } },
         /* terrane-site-row: site 18: /app::main (src/main.trn:43:25-43:37) */
         { Site { function: 2, file: 0, line: 43, column: 25, end_line: 43, end_column: 37 } },
+        /* terrane-site-row: site 19: /app::main (src/main.trn:45:16-45:32) */
+        { Site { function: 2, file: 0, line: 45, column: 16, end_line: 45, end_column: 32 } },
+        /* terrane-site-row: site 20: /app::main (src/main.trn:46:25-46:49) */
+        { Site { function: 2, file: 0, line: 46, column: 25, end_line: 46, end_column: 49 } },
+        /* terrane-site-row: site 21: /app::main (src/main.trn:47:24-47:43) */
+        { Site { function: 2, file: 0, line: 47, column: 24, end_line: 47, end_column: 43 } },
+        /* terrane-site-row: site 22: /app::main (src/main.trn:48:14-48:34) */
+        { Site { function: 2, file: 0, line: 48, column: 14, end_line: 48, end_column: 34 } },
     ];
     #[cold]
     #[inline(never)]
@@ -1674,6 +1682,7 @@ async fn terrane_time_sleep_until(_target: terrane_int_support::Int) {
 }
 // Source: <terrane>/projected/deps/terrane-sink-witness.trn
 // Namespace: deps/terrane-sink-witness
+pub use terrane_sink_witness::ConfiguredSink;
 pub use terrane_sink_witness::Duplex;
 pub use terrane_sink_witness::Incoming;
 pub use terrane_sink_witness::Outgoing;
@@ -1690,6 +1699,22 @@ pub fn blocked_sink() -> Result<Outgoing, crate::TerraneForeignError> {
                     payload,
                     "terrane-sink-witness",
                     "terrane_sink_witness::blocked_sink",
+                ),
+            )
+        }
+    }
+}
+pub fn configured_sink() -> Result<ConfiguredSink, crate::TerraneForeignError> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_sink_witness::configured_sink()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-sink-witness",
+                    "terrane_sink_witness::configured_sink",
                 ),
             )
         }

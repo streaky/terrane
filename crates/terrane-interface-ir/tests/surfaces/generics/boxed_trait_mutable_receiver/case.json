@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-boxed-trait-receivers"
+  ],
+  "contract": "A Terrane implementation of BoxedCounter::increment can supply a mutable method, while the native operation accepts self: Box<Self>. The conformance caller drives this adapter through a Rust body.",
+  "model": "unrepresented",
+  "gap": "No contract connects a mutable surface receiver to the typed Box<Self> receiver consumed by native invocation.",
+  "omissions": {
+    "BoxedCounter::increment": "boxed self receiver",
+    "increment_boxed": "Box<dyn boxed_trait_mutable_receiver::BoxedCounter>"
+  }
+}

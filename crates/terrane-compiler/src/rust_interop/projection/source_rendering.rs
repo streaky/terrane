@@ -878,9 +878,9 @@ fn projected_selector_type_name(
     aliases: &BTreeMap<String, String>,
 ) -> Option<String> {
     match ty {
-        ProjectedType::RustInt(name) => crate::ScalarType::ALL.into_iter().find_map(|scalar| {
-            (scalar.rust_type() == Some(name.as_str())).then(|| scalar.source_name().to_owned())
-        }),
+        ProjectedType::RustInt(name) => terrane_ir_interop::scalar::Primitive::classify(name)
+            .and_then(terrane_ir_interop::scalar::Primitive::fixed_integer_spelling)
+            .map(str::to_owned),
         ProjectedType::FixedInt(_)
         | ProjectedType::Float32
         | ProjectedType::Float

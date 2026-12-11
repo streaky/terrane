@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "The native success value Option<Vec<AlphaReply>> preserves absence separately from a present list of AlphaReply, recursively mapping std::vec::Vec to list and core::option::Option to none.",
+  "model": "represented"
+}

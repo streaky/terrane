@@ -1,0 +1,4 @@
+namespace surface
+
+public class Options
+    public consuming function with_owned_label string; label string

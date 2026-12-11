@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/projected-nominal-specializations"
+  ],
+  "contract": "Point<f32>::snap consumes a Point<f32> and changes its application to Point<u32>; total is available on Point<u32>, not on the open Point<T>.",
+  "model": "unrepresented",
+  "gap": "Inherent members cannot be attached to a particular application of one nominal owner; opening these methods on Point<T> would broaden their applicability.",
+  "omissions": {
+    "Point::new": "inherent impl does not cover every owner type argument",
+    "Point::snap": "inherent impl does not cover every owner type argument",
+    "Point::total": "inherent impl does not cover every owner type argument"
+  }
+}

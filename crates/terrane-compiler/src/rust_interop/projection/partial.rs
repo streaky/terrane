@@ -6,6 +6,7 @@ use rustdoc_types::{
     AssocItemConstraintKind, Function, GenericArg, GenericArgs, GenericBound, GenericParamDefKind,
     Id, Item, ItemEnum, ItemKind, ItemSummary, Term, Type, WherePredicate,
 };
+use terrane_ir_interop::public_bindings::require_fixed_arity;
 
 use super::{
     PartialCallbackShape, PartialProjection, ProjectedType, RustDependency, extern_rust_path,
@@ -157,9 +158,7 @@ fn partial_function_projection(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
 ) -> Result<PartialProjection, String> {
-    if function.sig.is_c_variadic {
-        return Err("C-variadic functions are unavailable to Terrane".to_owned());
-    }
+    require_fixed_arity(&function.sig)?;
     let generics = function
         .generics
         .params

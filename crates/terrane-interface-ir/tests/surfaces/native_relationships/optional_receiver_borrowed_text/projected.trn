@@ -1,0 +1,5 @@
+namespace surface
+
+public class ReasonPhrase
+    public static function new Self; text ref string
+    public function get (ref string)|none;

@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-owned-borrowed-struct"
+  ],
+  "contract": "Writing the list in NativeSizes.offsets initializes or replaces a native Vec<isize> in order, retaining sign for each element; the caller does not pass a list of unsigned ordinals.",
+  "model": "unrepresented",
+  "gap": "The model has no field descriptor or target-sized native element type with checked conversion under Vec.",
+  "omissions": {
+    "NativeSizes::offsets": "Vec list of target-sized native type `isize`"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-payload-enum"
+  ],
+  "contract": "NonClonePayload(String) is a nominal opaque owner: the caller obtains it from non_clone_payload and moves it to consume_payload, not to or from a structurally accessible String slot.",
+  "model": "represented"
+}

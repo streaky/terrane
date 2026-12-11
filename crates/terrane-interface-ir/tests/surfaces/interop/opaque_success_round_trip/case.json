@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-httpdate"
+  ],
+  "contract": "A borrowed-text parser returns a typed Result with a signature-only external nominal success. The related formatter consumes that exact success type, without declaring or exposing a local substitute for it.",
+  "model": "represented",
+  "other_impls": ["ParseError: Debug", "ParseError: Display", "ParseError: Error"]
+}

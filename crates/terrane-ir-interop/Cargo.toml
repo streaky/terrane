@@ -1,0 +1,13 @@
+[package]
+name = "terrane-ir-interop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Native Rust surface decisions shared by Terrane interface producers"
+
+[dependencies]
+rustdoc-types.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+namespace surface
+
+public class Error
+
+public class Document
+    public static function from_text Self throws Error; text string

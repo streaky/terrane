@@ -1,0 +1,7 @@
+namespace surface
+
+public interface Sample
+    public static function sample Self;
+
+public class Holder of (T__Inner)
+    public static function make of (U implements Sample) U;

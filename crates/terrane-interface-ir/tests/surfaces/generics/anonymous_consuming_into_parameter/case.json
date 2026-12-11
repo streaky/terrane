@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/projected-native-input-bound"
+  ],
+  "contract": "Border::rounded consumes the receiver and accepts an unnamed impl Into<Radius> by value; both Radius and f32 are admitted through the applicable native conversion to Radius.",
+  "model": "unrepresented",
+  "gap": "The anonymous input type must retain the real native Into<Radius> proof; projecting it as Radius would reject a valid f32 argument.",
+  "omissions": {"Border::rounded": "default or synthetic Rust generic `impl Into<Radius>`"}
+}

@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-borrowed-interior-graphs"
+  ],
+  "contract": "render invokes for<'view> Fn(&'view Request) -> View<'view>; make_view can lend an interior Entry along that same loan and render observes it without cloning.",
+  "model": "unrepresented",
+  "gap": "The IR cannot quantify a fresh invocation lifetime or relate it to both the callback argument and the returned native view.",
+  "omissions": {
+    "render": "for<'view> Fn(&'view Request) -> View<'view> (invocation-scoped result)"
+  }
+}

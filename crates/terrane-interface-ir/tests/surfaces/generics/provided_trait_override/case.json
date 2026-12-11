@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/cross-crate-native-default-methods"
+  ],
+  "contract": "The selected NativeValue implementation uses the default owner_value when not overridden, but Overridden::owner_value calls the concrete override with the same Self::Owner = u8.",
+  "model": "unrepresented",
+  "gap": "No native provided-versus-overridden dispatch metadata; the owner-dependent result equations alone would not identify the selected body.",
+  "omissions": {"NativeValue": "associated type `Owner` has unrepresentable bounds"},
+  "partial_declarations": {
+    "Wrapped": ["selected default of `provided_trait_override::NativeValue::owner_value`"],
+    "Overridden": ["selected override of `provided_trait_override::NativeValue::owner_value`"]
+  }
+}

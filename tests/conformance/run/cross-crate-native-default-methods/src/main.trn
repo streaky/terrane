@@ -1,6 +1,6 @@
 namespace app
 
-from /deps/witness import Overridden, Wrapped, Mutator, panic_free, panic_generic
+from /deps/witness import Overridden, Wrapped, Scoped, Mutator, panic_free, panic_generic
 from /core/errors import throwable
 from /deps/custom-lib-panic-witness import Panicker as CustomPanicker, fail_free as custom-fail-free
 
@@ -65,6 +65,17 @@ async function main;
     explicit-owner uint8 = overridden.owner_value;
     explicit-selected uint16 = overridden.selected;
     print; '' + explicit-owner + ':' + explicit-selected + ':' + (overridden.label;)
+    provided bool = await overridden.ready_value; true
+    generic-provided bool = await value.ready_value; false
+    specialized-provided bool = await value.specialized_ready;
+    sized-provided uint8 = await value.sized_ready;
+    scoped Scoped of uint8 = instance Scoped; seed
+    bounded-provided bool = await scoped.bounded_ready; true
+    print; provided
+    print; generic-provided
+    print; specialized-provided
+    print; sized-provided
+    print; bounded-provided
 
     mutator = Mutator::new; 10
     print; (update-twice; mutator)

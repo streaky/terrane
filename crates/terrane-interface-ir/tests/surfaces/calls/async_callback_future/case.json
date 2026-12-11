@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "apply_async receives an owned Fn(String) -> Fut with Send + Sync + static captures and awaits a distinct Send + static Future<Output = String>. The callback result is not an immediately returned String.",
+  "model": "unrepresented",
+  "gap": "The callable and returned future require independent constraints plus the Future::Output equation.",
+  "omissions": {
+    "apply_async": "Fn(String) -> Fut + Send + Sync + 'static where Fut: Future<Output = String> + Send + 'static"
+  }
+}

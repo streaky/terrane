@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "Builder::reject and reject_value await with a shared receiver borrow and return the same typed native Rejection; discarding a successful value does not discard the fallible boundary.",
+  "model": "represented",
+  "other_impls": [
+    "Rejection: Debug",
+    "Rejection: Display",
+    "Rejection: Error"
+  ]
+}

@@ -1,0 +1,9 @@
+namespace surface
+
+public interface Factory
+    associated type Output
+    public static function create Self.Output;
+
+public class Response
+
+public class Token

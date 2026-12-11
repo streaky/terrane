@@ -1,0 +1,7 @@
+package = "projected-hidden-enum-no-catch-all"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-hidden-enum-facade]
+version = "=0.1.0"

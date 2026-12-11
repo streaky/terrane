@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/projected-invocation-scoped-callback"
+  ],
+  "contract": "render_exact accepts a callback implementing ExactViewFn for every invocation lifetime; the blanket impl converts its BorrowedLabel result to ScopedView at that same lifetime via native Into.",
+  "model": "unrepresented",
+  "gap": "Neither the scoped higher-ranked receiver/result relation nor the conditional blanket Into conversion is expressible as a simple interface bound.",
+  "omissions": {
+    "BorrowedLabel": "unrepresentable lifetime parameter",
+    "borrowed_label": "lifetime, const, or inferred arguments of `BorrowedLabel`",
+    "render_exact": "default or synthetic Rust generic `impl for<'view> ExactViewFn"
+  }
+}

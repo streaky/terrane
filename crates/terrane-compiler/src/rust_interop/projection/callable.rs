@@ -1,81 +1,90 @@
+use terrane_ir_interop::binders::{self, TypeParameter, type_mentions_generic};
+use terrane_ir_interop::bounds::{self, trait_bound};
+use terrane_ir_interop::callback::{self, CaptureMarker, DirectResult, Invocation};
+use terrane_ir_interop::futures::future_bound;
+
+use super::future_probes::DocumentProofs;
+use super::type_rendering::{render_path_with_proofs, render_type_with_proofs};
+use super::types::{project_native_callback_input, project_type_with_proofs};
 use super::{
-    AssocItemConstraintKind, BTreeMap, BTreeSet, Function, GenericArg, GenericArgs, GenericBound,
-    GenericParamDef, GenericParamDefKind, Generics, HashMap, Id, InvocationMode, Item, ItemEnum,
-    ItemSummary, ProjectedDestinationParameter, ProjectedDestinationResult, ProjectedType,
-    RustdocPath, Term, Type, WherePredicate, immediate_generic_input,
-    project_invocation_scoped_type, project_type, projectable_interface_bound,
-    render_resolved_path, render_rust_type, resolved_path_name, type_arguments,
+    BTreeMap, BTreeSet, Function, GenericBound, GenericParamDef, GenericParamDefKind, Generics,
+    HashMap, Id, InvocationMode, Item, ItemEnum, ItemSummary, ProjectedDestinationParameter,
+    ProjectedDestinationResult, ProjectedType, RustdocPath, Type, immediate_generic_input,
+    project_invocation_scoped_type, project_type, projectable_interface_bound, resolved_path_name,
 };
+fn native_invocation_mode(
+    path: &RustdocPath,
+    paths: &HashMap<Id, ItemSummary>,
+) -> Option<Invocation> {
+    Invocation::from_path(resolved_path_name(path, paths).split("::"))
+}
+
 pub(super) fn builtin_callable_mode(
     path: &RustdocPath,
     paths: &HashMap<Id, ItemSummary>,
 ) -> Option<InvocationMode> {
-    match resolved_path_name(path, paths).as_str() {
-        "core::ops::function::FnOnce" => Some(InvocationMode::Consuming),
-        "core::ops::function::FnMut" => Some(InvocationMode::Mutable),
-        "core::ops::function::Fn" => Some(InvocationMode::Shared),
-        _ => None,
+    native_invocation_mode(path, paths).map(InvocationMode::from)
+}
+
+impl From<Invocation> for InvocationMode {
+    fn from(mode: Invocation) -> Self {
+        match mode {
+            Invocation::Shared => Self::Shared,
+            Invocation::Mutable => Self::Mutable,
+            Invocation::Consuming => Self::Consuming,
+        }
     }
 }
-pub(super) fn is_builtin_clone(path: &RustdocPath, paths: &HashMap<Id, ItemSummary>) -> bool {
-    resolved_path_name(path, paths) == "core::clone::Clone"
+
+impl From<InvocationMode> for Invocation {
+    fn from(mode: InvocationMode) -> Self {
+        match mode {
+            InvocationMode::Shared => Self::Shared,
+            InvocationMode::Mutable => Self::Mutable,
+            InvocationMode::Consuming => Self::Consuming,
+        }
+    }
 }
+
+pub(super) fn is_builtin_clone(path: &RustdocPath, paths: &HashMap<Id, ItemSummary>) -> bool {
+    matches!(capture_marker(path, paths), Some(CaptureMarker::Clone))
+}
+
+pub(super) fn capture_marker(
+    path: &RustdocPath,
+    paths: &HashMap<Id, ItemSummary>,
+) -> Option<CaptureMarker> {
+    CaptureMarker::from_path(resolved_path_name(path, paths).split("::"))
+}
+
 pub(super) fn is_builtin_marker_trait(
     path: &RustdocPath,
     paths: &HashMap<Id, ItemSummary>,
     name: &str,
 ) -> bool {
-    resolved_path_name(path, paths) == format!("core::marker::{name}")
+    callback::is_marker_trait(resolved_path_name(path, paths).split("::"), name)
 }
-pub(super) fn future_output_from_generics(
+fn future_output_from_generics(
     name: &str,
     declaration_generics: &Generics,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
-    let Some(parameter) = declaration_generics
-        .params
-        .iter()
-        .find(|parameter| parameter.name == name)
-    else {
-        return Ok(None);
-    };
-    let bounds = generic_bounds_from_generics(parameter, declaration_generics);
-    for bound in bounds {
-        let Some((trait_, generic_params)) = trait_bound_name(&bound) else {
-            continue;
-        };
-        if resolved_path_name(trait_, paths) != "core::future::future::Future" {
-            continue;
-        }
-        if !generic_params.is_empty() {
-            return Err("higher-ranked callback future is not projectable".to_owned());
-        }
-        let Some(GenericArgs::AngleBracketed { constraints, .. }) = trait_.args.as_deref() else {
-            return Err("callback future has no concrete Output type".to_owned());
-        };
-        let output = constraints.iter().find_map(|constraint| {
-            if constraint.name != "Output" {
-                return None;
-            }
-            let AssocItemConstraintKind::Equality(Term::Type(output)) = &constraint.binding else {
-                return None;
-            };
-            Some(output)
-        });
-        return output
-            .map(|output| project_invocation_scoped_type(output, index, paths, generics))
-            .transpose();
-    }
-    Ok(None)
+    callback::future_completion(name, declaration_generics, |bound| {
+        future_bound(bound, paths)
+    })?
+    .map(|output| project_invocation_scoped_type(output, index, paths, generics, future_proofs))
+    .transpose()
 }
-pub(super) fn project_callback_generic(
+fn project_callback_generic(
     parameter: &GenericParamDef,
     function: &Function,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
     let bounds = generic_bounds(parameter, function);
     project_callback_bounds(
@@ -86,6 +95,7 @@ pub(super) fn project_callback_generic(
         paths,
         known,
         false,
+        future_proofs,
     )
 }
 
@@ -98,8 +108,8 @@ fn validate_owning_result(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
 ) -> Result<(), String> {
-    if super::types::type_contains_borrowed_ref(ty) || type_contains_lifetime_argument(ty) {
-        return Err("owning callbacks require owned results; borrowed results need an invocation-bound result adapter".to_owned());
+    if let Some(reason) = callback::owning_result_syntax_gap(ty) {
+        return Err(reason.to_owned());
     }
     match ty {
         Type::ResolvedPath(path) => {
@@ -148,21 +158,21 @@ pub(super) fn validate_owning_trait_arguments(
 ) -> Result<(), String> {
     // Source type substitution erases native references. Do not let a borrowed
     // argument (including an alias) silently become an owned callback result.
-    for principal in &dynamic.traits {
-        let Some(GenericArgs::AngleBracketed { args, .. }) = principal.trait_.args.as_deref()
-        else {
-            continue;
-        };
-        for argument in args {
-            if let GenericArg::Type(argument) = argument {
-                validate_owning_result(argument, index, paths, known)
-                    .map_err(|reason| format!("owning callback type argument: {reason}"))?;
-            }
-        }
+    for argument in dynamic
+        .traits
+        .iter()
+        .flat_map(|principal| binders::path_type_arguments(&principal.trait_))
+    {
+        validate_owning_result(argument, index, paths, known)
+            .map_err(|reason| format!("owning callback type argument: {reason}"))?;
     }
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "callback projection shares the Rustdoc scope and proof context of its signature"
+)]
 pub(super) fn project_callback_bounds(
     name: &str,
     bounds: &[GenericBound],
@@ -171,71 +181,59 @@ pub(super) fn project_callback_bounds(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
     owning_carrier: bool,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
-    let callback = bounds.iter().find_map(|bound| {
-        let (trait_, generic_params) = trait_bound_name(bound)?;
-        Some((
-            trait_,
-            generic_params,
-            builtin_callable_mode(trait_, paths)?,
-        ))
-    });
-    let Some((trait_, generic_params, kind)) = callback else {
+    let Some(shape) =
+        callback::direct_shape(name, bounds, |path| native_invocation_mode(path, paths))?
+    else {
         return Ok(None);
     };
-    if generic_params.iter().any(|parameter| {
-        !matches!(
-            parameter.kind,
-            rustdoc_types::GenericParamDefKind::Lifetime { .. }
-        )
-    }) {
-        return Err(format!(
-            "callback generic `{name}` uses higher-ranked type or const parameters"
-        ));
-    }
-    let Some(GenericArgs::Parenthesized { inputs, output }) = trait_.args.as_deref() else {
-        return Err(format!(
-            "callback generic `{}` bound `{}` has no concrete call signature",
-            name, trait_.path
-        ));
-    };
-    let parameters = inputs
+    let parameters = shape
+        .inputs
         .iter()
-        .map(|input| project_type(input, index, paths, known))
+        .map(|input| project_native_callback_input(input, index, paths, known, future_proofs))
         .collect::<Result<Vec<_>, _>>()?;
     super::callback_inputs::validate_native_inputs(&parameters)?;
-    let direct_output = output.clone().unwrap_or(Type::Tuple(Vec::new()));
+    let unit = Type::Tuple(Vec::new());
+    let direct_output = shape.output.unwrap_or(&unit);
     if owning_carrier {
-        validate_owning_result(&direct_output, index, paths, known)?;
+        validate_owning_result(direct_output, index, paths, known)?;
     }
-    let (result, is_async) = if type_contains_lifetime_argument(&direct_output) {
-        (
-            project_invocation_scoped_type(&direct_output, index, paths, known)
+    let (result, is_async) = match shape.direct_result() {
+        DirectResult::Scoped(ty) => (
+            project_invocation_scoped_type(ty, index, paths, known, future_proofs)
                 .map_err(|reason| format!("callback result: {reason}"))?,
             false,
-        )
-    } else if let Type::Generic(future) = &direct_output {
-        if let Some(output) = function
-            .map(|function| future_output(future, function, index, paths, known))
-            .transpose()?
-            .flatten()
-        {
-            (output, true)
-        } else {
-            (project_type(&direct_output, index, paths, known)?, false)
+        ),
+        DirectResult::Binder(future) => {
+            if let Some(output) = function
+                .map(|function| {
+                    future_output_from_generics(
+                        future,
+                        &function.generics,
+                        index,
+                        paths,
+                        known,
+                        future_proofs,
+                    )
+                })
+                .transpose()?
+                .flatten()
+            {
+                (output, true)
+            } else {
+                (
+                    project_type_with_proofs(direct_output, index, paths, known, future_proofs)?,
+                    false,
+                )
+            }
         }
-    } else {
-        (project_type(&direct_output, index, paths, known)?, false)
+        DirectResult::Ordinary => (
+            project_type_with_proofs(direct_output, index, paths, known, future_proofs)?,
+            false,
+        ),
     };
-    let has_trait = |name: &str| {
-        bounds.iter().any(|bound| {
-            trait_bound_name(bound)
-                .is_some_and(|(trait_, _)| is_builtin_marker_trait(trait_, paths, name))
-        })
-    };
-    let retained = bounds
-        .iter()
-        .any(|bound| matches!(bound, GenericBound::Outlives(name) if name == "'static" || name == "static"));
+    let capture = callback::capture(bounds, |path| capture_marker(path, paths));
     let mut callback = ProjectedType::Callback {
         carrier: None,
         rust_name: name.to_owned(),
@@ -244,36 +242,26 @@ pub(super) fn project_callback_bounds(
         native_result: None,
         native_substitutions: BTreeMap::new(),
         parameters,
-        parameter_rust_types: inputs
+        parameter_rust_types: shape
+            .inputs
             .iter()
-            .map(|input| render_rust_type(input, index, paths, known))
+            .map(|input| render_type_with_proofs(input, index, paths, known, future_proofs))
             .collect::<Result<Vec<_>, _>>()?,
-        parameter_borrows: inputs
-            .iter()
-            .map(|input| matches!(input, Type::BorrowedRef { .. }))
-            .collect(),
+        parameter_borrows: shape.borrowed_inputs(true).collect(),
         admitted_shapes: Vec::new(),
         parameters_destination_selected: false,
         result: Box::new(result),
-        invocation_mode: kind,
+        invocation_mode: shape.invocation.into(),
         is_async,
-        retained,
-        send: has_trait("Send"),
-        sync: has_trait("Sync"),
+        retained: capture.requires_static(),
+        send: capture.send,
+        sync: capture.sync,
     };
     super::callback_inputs::normalize(&mut callback);
     Ok(Some(callback))
 }
 pub(super) fn resolved_path_type_arguments(path: &RustdocPath) -> Vec<&Type> {
-    let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() else {
-        return Vec::new();
-    };
-    args.iter()
-        .filter_map(|argument| match argument {
-            GenericArg::Type(ty) => Some(ty),
-            _ => None,
-        })
-        .collect()
+    binders::path_type_arguments(path).collect()
 }
 fn merge_destination_selected_callable_candidates(
     candidates: &[CallableAdapterCandidate],
@@ -367,6 +355,7 @@ fn apply_terminal_alias_defaults(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> (
     BTreeMap<String, ProjectedType>,
     BTreeMap<String, ProjectedType>,
@@ -381,30 +370,20 @@ fn apply_terminal_alias_defaults(
     else {
         return (known.clone(), BTreeMap::new());
     };
-    let arguments = resolved_path_type_arguments(path);
-    let parameters = alias.generics.params.iter().filter(|parameter| {
-        matches!(
-            parameter.kind,
-            GenericParamDefKind::Type {
-                is_synthetic: false,
-                ..
-            }
-        )
-    });
+    let parameters =
+        binders::type_parameters(&alias.generics).filter(|parameter| !parameter.is_synthetic);
     let mut selected = known.clone();
     let mut defaults = BTreeMap::new();
-    for (parameter, argument) in parameters.zip(arguments) {
-        let GenericParamDefKind::Type {
-            default: Some(default),
-            ..
-        } = &parameter.kind
-        else {
+    for (parameter, argument) in parameters.zip(binders::path_type_arguments(path)) {
+        let Some(default) = parameter.default else {
             continue;
         };
         let Type::Generic(argument_name) = argument else {
             continue;
         };
-        if let Ok(projected) = project_type(default, index, paths, &selected) {
+        if let Ok(projected) =
+            project_type_with_proofs(default, index, paths, &selected, future_proofs)
+        {
             defaults.insert(argument_name.clone(), projected.clone());
             if matches!(
                 selected.get(argument_name),
@@ -421,21 +400,7 @@ pub(super) fn has_supported_callable_trait_shape(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
 ) -> bool {
-    !declaration.is_auto
-        && declaration.bounds.iter().all(|bound| {
-            trait_bound_name(bound).is_some_and(|(trait_, parameters)| {
-                parameters.is_empty()
-                    && (is_builtin_marker_trait(trait_, paths, "Send")
-                        || is_builtin_marker_trait(trait_, paths, "Sync"))
-            })
-        })
-        && declaration.items.len() == 1
-        && declaration.items.first().is_some_and(|item_id| {
-            matches!(
-                index.get(item_id).map(|item| &item.inner),
-                Some(ItemEnum::Function(function)) if !function.has_body
-            )
-        })
+    callback::supported_trait_shape(declaration, index, |path| capture_marker(path, paths))
 }
 fn has_callable_blanket(
     declaration: &rustdoc_types::Trait,
@@ -450,31 +415,18 @@ fn has_callable_blanket(
         else {
             return false;
         };
-        let Type::Generic(self_name) = &implementation.for_ else {
-            return false;
-        };
-        implementation
-            .generics
-            .params
-            .iter()
-            .find(|candidate| candidate.name == *self_name)
-            .is_some_and(|self_parameter| {
-                generic_bounds_from_generics(self_parameter, &implementation.generics)
-                    .iter()
-                    .any(|candidate| {
-                        trait_bound_name(candidate).is_some_and(|(trait_, _)| {
-                            builtin_callable_mode(trait_, paths).is_some()
-                        })
-                    })
-            })
+        callback::Blanket::of(implementation).is_some_and(|blanket| {
+            blanket.has_call_trait(|path| native_invocation_mode(path, paths))
+        })
     })
 }
-pub(super) fn project_callable_adapter_generic(
+fn project_callable_adapter_generic(
     parameter: &GenericParamDef,
     function: &Function,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<CallableAdapterCandidate>, String> {
     project_callable_adapter_bounds(
         &parameter.name,
@@ -483,17 +435,23 @@ pub(super) fn project_callable_adapter_generic(
         paths,
         known,
         false,
+        future_proofs,
     )
 }
+
+// Keep the legacy generic-bookkeeping heuristic separate from native identity
+// resolution: the spelling alone cannot select a callback projection.
+fn has_callable_spelling(trait_: &RustdocPath) -> bool {
+    matches!(
+        trait_.path.rsplit("::").next(),
+        Some("Fn" | "FnMut" | "FnOnce")
+    )
+}
+
 pub(super) fn is_callback_parameter(parameter: &GenericParamDef, function: &Function) -> bool {
-    generic_bounds(parameter, function).iter().any(|bound| {
-        trait_bound_name(bound).is_some_and(|(trait_, _)| {
-            matches!(
-                trait_.path.rsplit("::").next(),
-                Some("Fn" | "FnMut" | "FnOnce")
-            )
-        })
-    })
+    generic_bounds(parameter, function)
+        .iter()
+        .any(|bound| trait_bound(bound).is_some_and(|(trait_, _)| has_callable_spelling(trait_)))
 }
 pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> bool {
     let future_bound = function
@@ -503,7 +461,7 @@ pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> b
         .find(|parameter| parameter.name == name)
         .is_some_and(|parameter| {
             generic_bounds(parameter, function).iter().any(|bound| {
-                trait_bound_name(bound)
+                trait_bound(bound)
                     .is_some_and(|(trait_, _)| trait_.path.rsplit("::").next() == Some("Future"))
             })
         });
@@ -513,78 +471,13 @@ pub(super) fn is_callback_future_parameter(name: &str, function: &Function) -> b
     function.generics.params.iter().any(|parameter| {
         let bounds = generic_bounds(parameter, function);
         bounds.iter().any(|bound| {
-            let Some((trait_, _)) = trait_bound_name(bound) else {
+            let Some((trait_, _)) = trait_bound(bound) else {
                 return false;
             };
-            if !matches!(
-                trait_.path.rsplit("::").next(),
-                Some("Fn" | "FnMut" | "FnOnce")
-            ) {
-                return false;
-            }
-            matches!(
-                trait_.args.as_deref(),
-                Some(GenericArgs::Parenthesized {
-                    output: Some(Type::Generic(output)),
-                    ..
-                }) if output == name
-            )
+            has_callable_spelling(trait_)
+                && matches!(callback::signature(trait_), Some((_, Some(Type::Generic(output)))) if output == name)
         })
     })
-}
-pub(super) fn type_mentions_generic(ty: &Type, generic: &str) -> bool {
-    match ty {
-        Type::Generic(name) => name == generic,
-        Type::ResolvedPath(path) => path
-            .args
-            .as_deref()
-            .is_some_and(|arguments| generic_args_mention(arguments, generic)),
-        Type::BorrowedRef { type_, .. }
-        | Type::RawPointer { type_, .. }
-        | Type::Slice(type_)
-        | Type::Array { type_, .. }
-        | Type::Pat { type_, .. } => type_mentions_generic(type_, generic),
-        Type::Tuple(types) => types
-            .iter()
-            .any(|item| type_mentions_generic(item, generic)),
-        _ => false,
-    }
-}
-fn generic_args_mention(arguments: &GenericArgs, generic: &str) -> bool {
-    match arguments {
-        GenericArgs::AngleBracketed { args, constraints } => {
-            args.iter().any(|argument| {
-                matches!(argument, GenericArg::Type(ty) if type_mentions_generic(ty, generic))
-            }) || constraints.iter().any(|constraint| match &constraint.binding {
-                AssocItemConstraintKind::Equality(Term::Type(ty)) => {
-                    type_mentions_generic(ty, generic)
-                }
-                AssocItemConstraintKind::Constraint(bounds) => bounds
-                    .iter()
-                    .any(|bound| generic_bound_mentions(bound, generic)),
-                AssocItemConstraintKind::Equality(Term::Constant(_)) => false,
-            })
-        }
-        GenericArgs::Parenthesized { inputs, output } => {
-            inputs
-                .iter()
-                .any(|input| type_mentions_generic(input, generic))
-                || output
-                    .as_ref()
-                    .is_some_and(|output| type_mentions_generic(output, generic))
-        }
-        GenericArgs::ReturnTypeNotation => false,
-    }
-}
-fn generic_bound_mentions(bound: &GenericBound, generic: &str) -> bool {
-    matches!(
-        bound,
-        GenericBound::TraitBound { trait_, .. }
-            if trait_
-                .args
-                .as_deref()
-                .is_some_and(|arguments| generic_args_mention(arguments, generic))
-    )
 }
 pub(super) fn render_generic_bounds(
     parameter: &GenericParamDef,
@@ -592,6 +485,7 @@ pub(super) fn render_generic_bounds(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Vec<String>, String> {
     render_generic_bounds_from_generics(
         parameter,
@@ -600,6 +494,7 @@ pub(super) fn render_generic_bounds(
         index,
         paths,
         generics,
+        future_proofs,
     )
 }
 pub(super) fn render_generic_bounds_from_generics(
@@ -609,48 +504,11 @@ pub(super) fn render_generic_bounds_from_generics(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Vec<String>, String> {
-    let mut rendered = Vec::new();
-    if let GenericParamDefKind::Type { bounds, .. } = &parameter.kind {
-        for bound in bounds {
-            rendered.push(render_generic_bound(
-                bound,
-                outer_generic_params,
-                index,
-                paths,
-                generics,
-            )?);
-        }
-    }
-    for predicate in &declaration.where_predicates {
-        let WherePredicate::BoundPredicate {
-            type_: Type::Generic(name),
-            bounds,
-            generic_params,
-        } = predicate
-        else {
-            continue;
-        };
-        if name == &parameter.name {
-            let outer_generic_params = outer_generic_params
-                .iter()
-                .chain(generic_params)
-                .cloned()
-                .collect::<Vec<_>>();
-            for bound in bounds {
-                rendered.push(render_generic_bound(
-                    bound,
-                    &outer_generic_params,
-                    index,
-                    paths,
-                    generics,
-                )?);
-            }
-        }
-    }
-    rendered.sort();
-    rendered.dedup();
-    Ok(rendered)
+    bounds::render_parameter_bounds(parameter, declaration, outer_generic_params, |trait_| {
+        render_path_with_proofs(trait_, index, paths, generics, future_proofs)
+    })
 }
 pub(super) fn render_generic_bound(
     bound: &GenericBound,
@@ -659,76 +517,21 @@ pub(super) fn render_generic_bound(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<String, String> {
-    match bound {
-        GenericBound::TraitBound {
-            trait_,
-            generic_params,
-            modifier,
-        } => {
-            let mut quantified = outer_generic_params
-                .iter()
-                .chain(generic_params)
-                .filter_map(|parameter| {
-                    matches!(parameter.kind, GenericParamDefKind::Lifetime { .. })
-                        .then_some(parameter.name.as_str())
-                })
-                .collect::<Vec<_>>();
-            quantified.sort_unstable();
-            quantified.dedup();
-            let higher_ranked = if quantified.is_empty() {
-                String::new()
-            } else {
-                format!("for<{}> ", quantified.join(", "))
-            };
-            let modifier = match modifier {
-                rustdoc_types::TraitBoundModifier::None => "",
-                rustdoc_types::TraitBoundModifier::Maybe => "?",
-                rustdoc_types::TraitBoundModifier::MaybeConst => "~const ",
-            };
-            Ok(format!(
-                "{higher_ranked}{modifier}{}",
-                render_resolved_path(trait_, index, paths, generics)?
-            ))
-        }
-        GenericBound::Outlives(lifetime) => Ok(lifetime.clone()),
-        GenericBound::Use(_) => {
-            Err("precise-capturing generic bound has no stable projection".to_owned())
-        }
-    }
-}
-fn owning_blanket_obligations_supported(
-    implementation: &rustdoc_types::Impl,
-    self_name: &str,
-    self_bounds: &[GenericBound],
-    paths: &HashMap<Id, ItemSummary>,
-) -> bool {
-    self_bounds.iter().all(|bound| match bound {
-        GenericBound::TraitBound { trait_, .. } => {
-            builtin_callable_mode(trait_, paths).is_some()
-                || is_builtin_clone(trait_, paths)
-                || ["Send", "Sync", "Sized"]
-                    .iter()
-                    .any(|name| is_builtin_marker_trait(trait_, paths, name))
-        }
-        GenericBound::Outlives(lifetime) => lifetime == "'static",
-        GenericBound::Use(_) => false,
-    }) && implementation.generics.params.iter().all(|parameter| {
-        parameter.name == self_name
-            || match &parameter.kind {
-                GenericParamDefKind::Type { bounds, .. } => bounds.is_empty(),
-                GenericParamDefKind::Lifetime { outlives } => outlives.is_empty(),
-                GenericParamDefKind::Const { .. } => false,
-            }
-    }) && implementation
-        .generics
-        .where_predicates
-        .iter()
-        .all(|predicate| {
-            matches!(predicate, WherePredicate::BoundPredicate { type_: Type::Generic(name), .. }
-            if name == self_name)
-        })
+    render_generic_bound_with_proofs(bound, outer_generic_params, index, paths, generics, None)
 }
 
+pub(super) fn render_generic_bound_with_proofs(
+    bound: &GenericBound,
+    outer_generic_params: &[GenericParamDef],
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<String, String> {
+    bounds::render_native_bound(bound, outer_generic_params, &[], |trait_| {
+        render_path_with_proofs(trait_, index, paths, generics, future_proofs)
+    })
+}
 #[expect(
     clippy::too_many_lines,
     reason = "callable blanket recipe selection keeps candidate unification and proof metadata together"
@@ -740,11 +543,12 @@ pub(super) fn project_callable_adapter_bounds(
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
     owning_carrier: bool,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<CallableAdapterCandidate>, String> {
     let mut candidates = Vec::new();
     let mut unsupported_owning_blanket = false;
     for bound in bounds {
-        let Some((requested_trait, requested_higher_ranked)) = trait_bound_name(bound) else {
+        let Some((requested_trait, requested_higher_ranked)) = trait_bound(bound) else {
             continue;
         };
         let Some(Item {
@@ -780,14 +584,21 @@ pub(super) fn project_callable_adapter_bounds(
             .and_then(|(_, function)| function.sig.output.as_ref())
             .map_or_else(
                 || (known.clone(), BTreeMap::new()),
-                |output| apply_terminal_alias_defaults(output, index, paths, known),
+                |output| apply_terminal_alias_defaults(output, index, paths, known, future_proofs),
             );
         if unsupported_shape {
             let invocation_scoped = native_function
                 .as_ref()
                 .and_then(|(_, function)| function.sig.output.as_ref())
                 .and_then(|output| {
-                    project_invocation_scoped_type(output, index, paths, &callback_known).ok()
+                    project_invocation_scoped_type(
+                        output,
+                        index,
+                        paths,
+                        &callback_known,
+                        future_proofs,
+                    )
+                    .ok()
                 })
                 .is_some_and(|result| matches!(result, ProjectedType::InvocationScoped { .. }));
             if invocation_scoped {
@@ -807,8 +618,16 @@ pub(super) fn project_callable_adapter_bounds(
         let native_method = native_function.as_ref().map(|(name, _)| name.clone());
         let native_result = native_function
             .and_then(|(_, function)| function.sig.output.as_ref())
-            .and_then(|output| render_rust_type(output, index, paths, &callback_known).ok());
-        let native_trait = render_resolved_path(requested_trait, index, paths, &callback_known)?;
+            .and_then(|output| {
+                render_type_with_proofs(output, index, paths, &callback_known, future_proofs).ok()
+            });
+        let native_trait = render_path_with_proofs(
+            requested_trait,
+            index,
+            paths,
+            &callback_known,
+            future_proofs,
+        )?;
         let native_bound = if requested_higher_ranked.is_empty() {
             native_trait
         } else {
@@ -829,9 +648,9 @@ pub(super) fn project_callable_adapter_bounds(
             else {
                 continue;
             };
-            let Type::Generic(self_name) = &implementation.for_ else {
+            if !matches!(&implementation.for_, Type::Generic(_)) {
                 continue;
-            };
+            }
             let Some(implemented_trait) = &implementation.trait_ else {
                 continue;
             };
@@ -864,71 +683,73 @@ pub(super) fn project_callable_adapter_bounds(
                             .get(requested)
                             .cloned()
                             .unwrap_or_else(|| ProjectedType::Generic(requested.clone())),
-                        _ => project_type(requested_argument, index, paths, known)
-                            .map_err(|reason| format!("callable trait argument: {reason}"))?,
+                        _ => project_type_with_proofs(
+                            requested_argument,
+                            index,
+                            paths,
+                            known,
+                            future_proofs,
+                        )
+                        .map_err(|reason| format!("callable trait argument: {reason}"))?,
                     };
                     implementation_types.insert(name.clone(), projected);
                 }
             }
-            let Some(self_parameter) = implementation
-                .generics
-                .params
-                .iter()
-                .find(|candidate| candidate.name == *self_name)
-            else {
+            let Some(blanket) = callback::Blanket::of(implementation) else {
                 continue;
             };
-            let self_bounds =
-                generic_bounds_from_generics(self_parameter, &implementation.generics);
             if owning_carrier
-                && !owning_blanket_obligations_supported(
-                    implementation,
-                    self_name,
-                    &self_bounds,
-                    paths,
+                && !blanket.supports_owning(
+                    |path| native_invocation_mode(path, paths),
+                    |path| {
+                        is_builtin_clone(path, paths)
+                            || ["Send", "Sync", "Sized"]
+                                .iter()
+                                .any(|name| is_builtin_marker_trait(path, paths, name))
+                    },
                 )
             {
                 unsupported_owning_blanket = true;
                 continue;
             }
-            let Some((call_trait, call_higher_ranked, mut invocation_mode)) =
-                self_bounds.iter().find_map(|candidate| {
-                    let (trait_, generic_params) = trait_bound_name(candidate)?;
-                    let invocation_mode = builtin_callable_mode(trait_, paths)?;
-                    Some((trait_, generic_params, invocation_mode))
-                })
-            else {
+            let capture = callback::capture(blanket.bounds(), |path| capture_marker(path, paths));
+            let Some(shape) = callback::blanket_shape(
+                blanket.bounds(),
+                |path| native_invocation_mode(path, paths),
+                capture,
+            ) else {
                 continue;
             };
-            if invocation_mode == InvocationMode::Consuming
-                && self_bounds.iter().any(|candidate| {
-                    trait_bound_name(candidate)
-                        .is_some_and(|(trait_, _)| is_builtin_clone(trait_, paths))
-                })
-            {
-                invocation_mode = InvocationMode::Shared;
-            }
-            if !call_higher_ranked.is_empty() {
-                continue;
-            }
-            let Some(GenericArgs::Parenthesized { inputs, output }) = call_trait.args.as_deref()
-            else {
-                continue;
-            };
-            let parameters = inputs
+            let parameters = shape
+                .inputs
                 .iter()
                 .map(|input| {
-                    project_type(input, index, paths, &implementation_types)
-                        .map_err(|reason| format!("callable input: {reason}"))
+                    project_native_callback_input(
+                        input,
+                        index,
+                        paths,
+                        &implementation_types,
+                        future_proofs,
+                    )
+                    .map_err(|reason| format!("callable input: {reason}"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             super::callback_inputs::validate_native_inputs(&parameters)?;
-            let parameter_rust_types = inputs
+            let parameter_rust_types = shape
+                .inputs
                 .iter()
-                .map(|input| render_rust_type(input, index, paths, &implementation_types))
+                .map(|input| {
+                    render_type_with_proofs(
+                        input,
+                        index,
+                        paths,
+                        &implementation_types,
+                        future_proofs,
+                    )
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let unit = Type::Tuple(Vec::new());
-            let direct_output = output.as_ref().unwrap_or(&unit);
+            let direct_output = shape.output.unwrap_or(&unit);
             if owning_carrier {
                 validate_owning_result(direct_output, index, paths, &implementation_types)?;
             }
@@ -939,6 +760,7 @@ pub(super) fn project_callable_adapter_bounds(
                     index,
                     paths,
                     &implementation_types,
+                    future_proofs,
                 )? {
                 (output, true)
             } else {
@@ -948,6 +770,7 @@ pub(super) fn project_callable_adapter_bounds(
                         index,
                         paths,
                         &implementation_types,
+                        future_proofs,
                     )
                     .map_err(|reason| format!("callable result: {reason}"))?,
                     false,
@@ -965,12 +788,13 @@ pub(super) fn project_callable_adapter_bounds(
                 generic_bounds_from_generics(result_parameter, &implementation.generics)
                     .iter()
                     .map(|result_bound| {
-                        render_generic_bound(
+                        render_generic_bound_with_proofs(
                             result_bound,
                             &implementation.generics.params,
                             index,
                             paths,
                             &implementation_types,
+                            future_proofs,
                         )
                     })
                     .collect::<Result<Vec<_>, _>>()?
@@ -999,30 +823,15 @@ pub(super) fn project_callable_adapter_bounds(
                     native_substitutions: terminal_defaults.clone(),
                     parameters,
                     parameter_rust_types,
-                    parameter_borrows: if exact_invocation_result {
-                        inputs
-                            .iter()
-                            .map(|input| matches!(input, Type::BorrowedRef { .. }))
-                            .collect()
-                    } else {
-                        vec![false; inputs.len()]
-                    },
+                    parameter_borrows: shape.borrowed_inputs(exact_invocation_result).collect(),
                     admitted_shapes: Vec::new(),
                     parameters_destination_selected: false,
                     result: Box::new(result),
-                    invocation_mode,
+                    invocation_mode: shape.invocation.into(),
                     is_async,
                     retained: false,
-                    send: self_bounds.iter().any(|candidate| {
-                        trait_bound_name(candidate).is_some_and(|(trait_, _)| {
-                            is_builtin_marker_trait(trait_, paths, "Send")
-                        })
-                    }),
-                    sync: self_bounds.iter().any(|candidate| {
-                        trait_bound_name(candidate).is_some_and(|(trait_, _)| {
-                            is_builtin_marker_trait(trait_, paths, "Sync")
-                        })
-                    }),
+                    send: capture.send,
+                    sync: capture.sync,
                 },
                 result_bounds,
                 terminal_defaults.clone(),
@@ -1048,41 +857,17 @@ pub(super) fn project_callable_adapter_bounds(
             }),
     }
 }
-pub(super) fn trait_bound_name(bound: &GenericBound) -> Option<(&RustdocPath, &[GenericParamDef])> {
-    let GenericBound::TraitBound {
-        trait_,
-        generic_params,
-        ..
-    } = bound
-    else {
-        return None;
-    };
-    Some((trait_, generic_params))
-}
-
 pub(super) fn generic_bounds_from_generics(
     parameter: &GenericParamDef,
     generics: &Generics,
 ) -> Vec<GenericBound> {
-    let mut bounds = match &parameter.kind {
-        GenericParamDefKind::Type { bounds, .. } => bounds.clone(),
-        _ => Vec::new(),
-    };
-    for predicate in &generics.where_predicates {
-        let WherePredicate::BoundPredicate {
-            type_: Type::Generic(name),
-            bounds: predicate_bounds,
-            generic_params,
-        } = predicate
-        else {
-            continue;
-        };
-        if name == &parameter.name {
-            if !generic_params.is_empty() {
-                bounds.push(GenericBound::Outlives("__higher_ranked__".to_owned()));
-            }
-            bounds.extend(predicate_bounds.iter().cloned());
+    let inline = TypeParameter::from_parameter(parameter).map_or(&[][..], |ty| ty.bounds);
+    let mut bounds = Vec::new();
+    for (local, selected) in binders::parameter_bounds(&parameter.name, inline, generics) {
+        if !local.is_empty() {
+            bounds.push(GenericBound::Outlives("__higher_ranked__".to_owned()));
         }
+        bounds.extend_from_slice(selected);
     }
     bounds
 }
@@ -1092,99 +877,6 @@ pub(super) fn generic_bounds(
     function: &Function,
 ) -> Vec<GenericBound> {
     generic_bounds_from_generics(parameter, &function.generics)
-}
-
-pub(super) fn concrete_into_future_output(
-    ty: &Type,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    outer_generics: &BTreeMap<String, ProjectedType>,
-) -> Option<(Type, BTreeMap<String, ProjectedType>)> {
-    let Type::ResolvedPath(path) = ty else {
-        return None;
-    };
-    let Item {
-        inner: ItemEnum::Struct(structure),
-        ..
-    } = index.get(&path.id)?
-    else {
-        return None;
-    };
-    let mut concrete_generics = outer_generics.clone();
-    for (parameter, argument) in structure
-        .generics
-        .params
-        .iter()
-        .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-        .zip(type_arguments(ty))
-    {
-        let projected = match argument {
-            Type::Generic(name) => outer_generics
-                .get(name)
-                .cloned()
-                .unwrap_or_else(|| ProjectedType::Generic(name.clone())),
-            _ => project_type(argument, index, paths, outer_generics).ok()?,
-        };
-        concrete_generics.insert(parameter.name.clone(), projected);
-    }
-    for implementation_id in &structure.impls {
-        let Some(Item {
-            inner: ItemEnum::Impl(implementation),
-            ..
-        }) = index.get(implementation_id)
-        else {
-            continue;
-        };
-        // Rustdoc lists blanket IntoFuture candidates even when their predicate
-        // is not established. Read the concrete implementation's Output instead.
-        if implementation.blanket_impl.is_some() || implementation.is_negative {
-            continue;
-        }
-        let trait_path = implementation
-            .trait_
-            .as_ref()
-            .and_then(|trait_| paths.get(&trait_.id))
-            .map(|summary| summary.path.join("::"));
-        if !matches!(
-            trait_path.as_deref(),
-            Some(
-                "core::future::into_future::IntoFuture"
-                    | "core::future::future::Future"
-                    | "core::future::Future"
-                    | "std::future::Future"
-            )
-        ) {
-            continue;
-        }
-        for item_id in &implementation.items {
-            let Some(Item {
-                name: Some(name),
-                inner:
-                    ItemEnum::AssocType {
-                        type_: Some(output),
-                        ..
-                    },
-                ..
-            }) = index.get(item_id)
-            else {
-                continue;
-            };
-            if name == "Output" {
-                return Some((output.clone(), concrete_generics));
-            }
-        }
-    }
-    None
-}
-
-pub(super) fn future_output(
-    name: &str,
-    function: &Function,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    generics: &BTreeMap<String, ProjectedType>,
-) -> Result<Option<ProjectedType>, String> {
-    future_output_from_generics(name, &function.generics, index, paths, generics)
 }
 
 type CallableAdapterCandidate = (ProjectedType, Vec<String>, BTreeMap<String, ProjectedType>);
@@ -1214,63 +906,6 @@ pub(super) fn rust_lifetimes(rust_type: &str) -> Vec<String> {
     lifetimes
 }
 
-pub(super) fn type_contains_lifetime_argument(ty: &Type) -> bool {
-    match ty {
-        Type::ResolvedPath(path) => path
-            .args
-            .as_deref()
-            .is_some_and(generic_args_contain_lifetime),
-        Type::QualifiedPath {
-            args, self_type, ..
-        } => {
-            args.as_deref().is_some_and(generic_args_contain_lifetime)
-                || type_contains_lifetime_argument(self_type)
-        }
-        Type::BorrowedRef { type_, .. }
-        | Type::RawPointer { type_, .. }
-        | Type::Slice(type_)
-        | Type::Array { type_, .. }
-        | Type::Pat { type_, .. } => type_contains_lifetime_argument(type_),
-        Type::Tuple(types) => types.iter().any(type_contains_lifetime_argument),
-        _ => false,
-    }
-}
-
-fn generic_args_contain_lifetime(arguments: &GenericArgs) -> bool {
-    match arguments {
-        GenericArgs::AngleBracketed { args, constraints } => {
-            args.iter().any(|argument| match argument {
-                GenericArg::Lifetime(_) => true,
-                GenericArg::Type(ty) => type_contains_lifetime_argument(ty),
-                GenericArg::Const(_) | GenericArg::Infer => false,
-            }) || constraints
-                .iter()
-                .any(|constraint| match &constraint.binding {
-                    AssocItemConstraintKind::Equality(Term::Type(ty)) => {
-                        type_contains_lifetime_argument(ty)
-                    }
-                    AssocItemConstraintKind::Constraint(bounds) => bounds.iter().any(|bound| {
-                        matches!(bound, GenericBound::Outlives(_))
-                            || matches!(
-                                bound,
-                                GenericBound::TraitBound { generic_params, trait_, .. }
-                                    if !generic_params.is_empty()
-                                        || trait_.args.as_deref().is_some_and(
-                                            generic_args_contain_lifetime
-                                        )
-                            )
-                    }),
-                    AssocItemConstraintKind::Equality(Term::Constant(_)) => false,
-                })
-        }
-        GenericArgs::Parenthesized { inputs, output } => {
-            inputs.iter().any(type_contains_lifetime_argument)
-                || output.as_ref().is_some_and(type_contains_lifetime_argument)
-        }
-        GenericArgs::ReturnTypeNotation => false,
-    }
-}
-
 pub(super) struct GenericMonomorphisations {
     pub(super) types: BTreeMap<String, ProjectedType>,
     pub(super) destination_result: Option<ProjectedDestinationResult>,
@@ -1286,6 +921,7 @@ pub(super) fn generic_monomorphisations(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     supplied: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<GenericMonomorphisations, String> {
     let mut result = supplied.clone();
     let mut destination_parameters = Vec::new();
@@ -1300,56 +936,29 @@ pub(super) fn generic_monomorphisations(
         {
             continue;
         }
-        let mentioned_inputs = function
-            .sig
-            .inputs
-            .iter()
-            .filter(|(_, ty)| type_mentions_generic(ty, &parameter.name))
-            .collect::<Vec<_>>();
-        if mentioned_inputs.is_empty() {
-            let output_selected = function
-                .sig
-                .output
-                .as_ref()
-                .is_some_and(|output| type_mentions_generic(output, &parameter.name));
-            result.insert(
-                parameter.name.clone(),
-                ProjectedType::Generic(parameter.name.clone()),
-            );
-            if output_selected
-                && matches!(
-                    parameter.kind,
-                    GenericParamDefKind::Type {
-                        is_synthetic: false,
-                        ..
-                    }
-                )
-            {
-                let rust_bounds =
-                    render_generic_bounds(parameter, function, index, paths, &result)?;
-                destination_bound_roots
-                    .extend(rust_bounds.iter().flat_map(|bound| rust_bound_roots(bound)));
-                destination_parameters.push(ProjectedDestinationParameter {
-                    name: parameter.name.clone(),
-                    rust_bounds,
-                });
-            }
-            continue;
-        }
-        // Preserve the actual native argument ABI until the call site. A
-        // projectable trait does not make its native implementors source objects;
-        // source-interface adapter evidence is retained separately on parameters.
+        let is_destination = bounds::destination_selected(parameter, &function.sig);
+        // Keep the input's native ABI distinct from its adapter contract.
         result.insert(
             parameter.name.clone(),
             ProjectedType::Generic(parameter.name.clone()),
         );
+        if is_destination {
+            let rust_bounds =
+                render_generic_bounds(parameter, function, index, paths, &result, future_proofs)?;
+            destination_bound_roots
+                .extend(rust_bounds.iter().flat_map(|bound| rust_bound_roots(bound)));
+            destination_parameters.push(ProjectedDestinationParameter {
+                name: parameter.name.clone(),
+                rust_bounds,
+            });
+        }
     }
     // Resolve callable parameters before unrelated generic parameters. A callback whose
     // signature mentions an open `T` must decline; it must not inherit a guessed closed
     // implementation selected while monomorphising `T`.
     for parameter in &function.generics.params {
         if let Some(callback) =
-            project_callback_generic(parameter, function, index, paths, &result)?
+            project_callback_generic(parameter, function, index, paths, &result, future_proofs)?
         {
             result.insert(parameter.name.clone(), callback);
         }
@@ -1368,9 +977,14 @@ pub(super) fn generic_monomorphisations(
         if !refinable {
             continue;
         }
-        if let Some((callback, result_bounds, defaults)) =
-            project_callable_adapter_generic(parameter, function, index, paths, &result)?
-        {
+        if let Some((callback, result_bounds, defaults)) = project_callable_adapter_generic(
+            parameter,
+            function,
+            index,
+            paths,
+            &result,
+            future_proofs,
+        )? {
             let open_callback_result = match &callback {
                 ProjectedType::Callback { result, .. } => match result.as_ref() {
                     ProjectedType::Generic(name) => Some(name.as_str()),
@@ -1393,7 +1007,9 @@ pub(super) fn generic_monomorphisations(
         if result.contains_key(&parameter.name) {
             continue;
         }
-        if project_callback_generic(parameter, function, index, paths, &result)?.is_some() {
+        if project_callback_generic(parameter, function, index, paths, &result, future_proofs)?
+            .is_some()
+        {
             unreachable!("callback parameters were resolved in the first pass");
         }
         if is_callback_future_parameter(&parameter.name, function) {
@@ -1415,7 +1031,16 @@ pub(super) fn generic_monomorphisations(
                     anonymous_chain: false,
                     bounds: generic_bounds(parameter, function)
                         .iter()
-                        .map(|bound| render_generic_bound(bound, &[], index, paths, &result))
+                        .map(|bound| {
+                            render_generic_bound_with_proofs(
+                                bound,
+                                &[],
+                                index,
+                                paths,
+                                &result,
+                                future_proofs,
+                            )
+                        })
                         .collect::<Result<Vec<_>, _>>()?,
                 },
             );
@@ -1446,8 +1071,11 @@ pub(super) fn generic_monomorphisations(
         }
         if caller_chosen_input {
             let all_bounds = generic_bounds(parameter, function);
-            if let Ok(trait_) = projectable_interface_bound(&all_bounds, index, paths) {
-                let rust_path = render_resolved_path(trait_, index, paths, &result)?;
+            if let Ok(trait_) =
+                projectable_interface_bound(&all_bounds, index, paths, future_proofs)
+            {
+                let rust_path =
+                    render_path_with_proofs(trait_, index, paths, &result, future_proofs)?;
                 result.insert(
                     parameter.name.clone(),
                     ProjectedType::Foreign {

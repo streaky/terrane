@@ -1,0 +1,8 @@
+namespace surface
+
+public class Outgoing
+    public consuming async function close bool throws SinkError;
+    public mutable async function flush bool throws SinkError;
+    public mutable async function send bool throws SinkError; value string
+
+public class SinkError

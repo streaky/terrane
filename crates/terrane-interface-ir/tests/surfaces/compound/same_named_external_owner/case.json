@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-response-owner"
+  ],
+  "contract": "receive consumes the transport-defined wire::Response<i64> and returns the distinct, nongeneric client Response. A matching leaf name is not matching nominal identity.",
+  "model": "unrepresented",
+  "gap": "The projected declarations keep the local and wire responses distinct, but the interface cannot also expose the wire name as an alias of the original dependency declaration."
+}

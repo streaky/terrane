@@ -1,0 +1,15 @@
+namespace surface
+
+public class ConfiguredClose
+    public consuming function close int64; mode int64
+    public mutable async function next int64|none throws SequenceError;
+
+public class KeyedNext
+    public consuming function close;
+    public mutable async function next int64|none throws SequenceError; key int64
+
+public class QueueSequence
+    public consuming function close bool throws SequenceError;
+    public mutable async function next async-iteration-step of string throws SequenceError;
+
+public class SequenceError

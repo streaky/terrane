@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-recursive-descriptor",
+    "run/projected-plain-tuple-fields"
+  ],
+  "contract": "A Terrane tuple of two uint32 values is accepted for the native (u32, u32) input; tuple arity is checked rather than treating an arbitrary homogeneous list as a pair.",
+  "model": "unrepresented",
+  "omissions": {
+    "window_sum": "Rust tuple of arity 2"
+  },
+  "gap": "The model has no fixed-arity positional tuple type or mapping to the caller tuple shape."
+}

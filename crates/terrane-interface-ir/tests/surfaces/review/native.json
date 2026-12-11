@@ -1,0 +1,252 @@
+[
+  {
+    "cases": ["run/native-alias-branch-rebind", "run/native-alias-local-rebind", "run/native-alias-opposite-branch-ordinary", "run/native-alias-transitive-rebind", "run/native-loan-storage-alias-copy"],
+    "surface": ["calls/copy_view_receiver", "calls/mutable_receiver"],
+    "scope": "Holder::copy_view lends a CopyView consumed by size; Holder::bump mutably borrows its receiver. A local copy, explicit move of a Copy view, transitive copy, or copy only on the branch opposite a rebind keeps the original lender independently of later assignment. Permission to mutate the other Holder is caller alias and path analysis."
+  },
+  {
+    "cases": ["run/native-alias-helper-rebind", "run/native-alias-opposite-branch-helper"],
+    "surface": ["calls/copy_view_receiver", "calls/mutable_receiver", "native_relationships/copy_view_identity"],
+    "scope": "Copy views originate from Holder and size takes them by value; bump separately takes a mutable receiver. copy_identity takes and returns CopyView by value, preserving the input's existing lifetime rather than borrowing its argument slot. Caller rebound storage and opposite-branch assignment do not alter that lender, including when the function is imported under another name."
+  },
+  {
+    "cases": ["run/native-borrowed-byte-ranges"],
+    "surface": ["calls/borrowed_byte_result"],
+    "scope": "Octets::bytes lends &[u8] from the receiver. UTF-8 range scanning, predicate invocation, invalid-range skipping, optional move of the prefix, and ordinary/shared Terrane bytes controls exercise caller/core operations, not native callbacks."
+  },
+  {
+    "cases": ["run/native-borrowed-bytes"],
+    "surface": ["calls/borrowed_byte_result", "native_relationships/nested_borrowed_bytes"],
+    "scope": "Octets::bytes lends a byte slice which is copied to owned Terrane bytes while reading a shared receiver. Octets::select adds a native usize input and distinguishes Some receiver-lent bytes, absence and I/O error; guard duration, conversion to owned bytes, and catch are caller behavior."
+  },
+  {
+    "cases": ["run/native-borrowed-future"],
+    "surface": ["calls/borrowed_future_receiver", "calls/borrowed_future_argument", "calls/owned_async_argument", "calls/mutable_receiver", "calls/mutable_async_receiver", "calls/consuming_receiver", "calls/read_str_storage", "calls/read_string_storage", "generics/consuming_owner_type_parameter", "native_relationships/borrowed_receiver_async_error", "native_relationships/aliased_borrowed_future", "native_relationships/consuming_text_options", "native_relationships/aliased_text_async_query"],
+    "scope": "Builder::serve and read_literal_later are synchronous factories of borrowed futures, unlike owned-String read_owned_later and Builder::reject/reject_value which are fallible async methods with shared receivers. Builder::set and async advance take &mut self. Options::with_owned_label consumes self and String; the direct text alternatives take &str or &String (specimens cover those argument shapes). Envelope<bool>::into_value returns the selected owner argument. Task groups, literal escaping, optional Terrane field move/reset, ignored await results, and callable error widening/catching are caller controls."
+  },
+  {
+    "cases": ["run/native-borrowed-iterator"],
+    "surface": ["calls/borrowed_iterator_result", "calls/borrowed_tuple_iterator"],
+    "scope": "Records::values and RecordValues::iter lend a view and then an Iterator<Item = &MetadataText>; Records::pairs returns a native iterator whose Item is a pair of shared references into Records. The find/map/filter/fold adapters, short circuit, callback use and owned output collection are Terrane operations over the native iteration contracts, tested for owned, borrowed and shared Records."
+  },
+  {
+    "cases": ["run/native-borrowed-label-controls", "run/native-shared-field-owned-result"],
+    "surface": ["calls/shared_receiver", "data/native_usize_return"],
+    "scope": "Holder::label_len takes &self and returns an owned native usize; the specimens respectively isolate receiver mode and result width. Reading the same method on an owned Holder, through ref Holder, or through a field of a shared Terrane wrapper changes only caller borrowing and guard placement."
+  },
+  {
+    "cases": ["run/native-borrowed-slice"],
+    "surface": ["calls/borrowed_slice_result"],
+    "scope": "SliceCatalog::entries lends &[SliceEntry] and title lends &str from an entry. map_collect's borrowed callback, string materialization, and looping over owned results belong to the Terrane caller."
+  },
+  {
+    "cases": ["run/native-borrowed-sum"],
+    "surface": ["calls/borrowed_sum_result", "data/named_field_read", "native_relationships/colliding_borrowed_variant_names"],
+    "scope": "Records::parameters returns optional Choice with borrowed slice and text arms, while PointRecords lends an optional applied enum whose arms contain slices of public records. PublicPoint.x is a native named field. Arm selection, clone-on-success, unknown/missing results, checked index, and panic attribution are caller behavior."
+  },
+  {
+    "cases": ["run/native-capture-controls"],
+    "surface": ["calls/shared_receiver", "calls/mutable_receiver", "native_relationships/retained_nominal_slice"],
+    "scope": "Counter and OpaqueValue value calls use shared receivers; the inline Rust increment witness takes a mutable receiver. Native checksum retains &[OpaqueValue] across suspension. Read-only, mixed and consuming closure captures, a Terrane callback taking &mut Counter, and wrapped/shared/mutable Terrane async handlers are compiler/use-site controls rather than native callback ABI evidence."
+  },
+  {
+    "cases": ["run/native-checked-ordinal"],
+    "surface": ["data/checked_native_ordinal", "calls/lifetime_view_receiver", "native_relationships/borrowed_view_ordinal"],
+    "scope": "OrdinalRow::cell selects usize through Ordinal<Self>, then is fallible, and the accepted native success lends a View used by size. The ordinal fixture witnesses native-width argument selection and distinct failure with borrowed text as success; the view fixture witnesses the lifetime-bearing nominal owner. The negative pre-call check and catch distinctions require the Terrane caller."
+  },
+  {
+    "cases": ["run/native-clone-enum-reuse"],
+    "surface": ["native_relationships/consuming_enum_capabilities"],
+    "scope": "CloneEnum::A constructs a native unit variant and code takes self and returns u64. Reusing this enum relies on caller-inserted Clone, not Copy."
+  },
+  {
+    "cases": ["run/native-copy-capture-effect"],
+    "surface": ["data/fixed_u64_result", "bindings/same_nominal_reexports", "native_relationships/reexported_reference_identity"],
+    "scope": "Token::value consumes a Copy token; repeat closure invocation relies on caller capture analysis. Address is a re-export of IpAddr; optional narrowing and rendering via Terrane/inline Rust do not define native optional-field or text-call contracts."
+  },
+  {
+    "cases": ["run/native-copy-enum-reuse"],
+    "surface": ["native_relationships/consuming_enum_capabilities"],
+    "scope": "CE::A constructs a native unit variant and code takes self and returns u64. Repeated calls exercise caller Copy selection of the native enum."
+  },
+  {
+    "cases": ["run/native-copy-field-effect"],
+    "surface": ["data/fixed_u64_result"],
+    "scope": "Token::value takes a Copy native token by value and returns u64. The field projected from a read-only Terrane receiver and the repeated reads test caller use of the native Copy capability; this is not a native field declaration."
+  },
+  {
+    "cases": ["run/native-copy-scoped-receiver"],
+    "surface": ["calls/copy_view_receiver", "native_relationships/copy_view_chain"],
+    "scope": "Holder::copy_view lends CopyView; size consumes a copy of the view and bind takes self and returns Self while preserving its lifetime. Grouping, repetition, branching, reassignment and loop use do not vary the Rust signatures."
+  },
+  {
+    "cases": ["run/native-copy-view-list-lender", "run/native-copy-view-reassignment-snapshot", "run/native-loan-helper-view-origin", "run/native-loan-last-use-control", "run/native-loan-loop-live-lender", "run/native-loan-map-set-lender", "run/native-unordered-map-dead-lender-control", "run/native-view-local-map-storage"],
+    "surface": ["calls/copy_view_receiver", "calls/mutable_receiver"],
+    "scope": "Holder::copy_view lends a Copy nominal view with size(self); bump mutably borrows Holder after the applicable loan's last use. Lists (including nested/aliased/appended), ordered and unordered map inserts (including mutable aliases), iteration, Terrane identity/wrapper/ref helpers, and preserving an old snapshot when the local is reassigned are caller storage/lender behavior."
+  },
+  {
+    "cases": ["run/native-deferred-executor"],
+    "surface": ["calls/consuming_async_receiver", "native_relationships/async_executor_owned_arguments", "native_relationships/async_executor_lifetime_bound", "native_relationships/path_configured_connection"],
+    "scope": "SQLite's connection is closed by a fallible consuming async method. Owned SQL and moved Arguments select an applied query with a consuming persistent method. The lifetime-bound executor variant takes E by value where E: Executor<'c, Database = DB>, selecting &mut Connection and awaiting fallible DB::QueryResult or DB::Row. The SQL and Row helpers use inline Rust; result annotations, forwarding a Terrane mutable ref, and finally cleanup are caller behavior."
+  },
+  {
+    "cases": ["run/native-deref-panic-attribution"],
+    "surface": ["bindings/deref_members", "calls/mutex_guard_loan"],
+    "scope": "Locks::locked lends a concrete MutexGuard whose dereference target supplies Record::value. Scoped access and attributing a dependency panic to Record::value rather than the wrapper are caller behavior."
+  },
+  {
+    "cases": ["run/native-deref-receivers"],
+    "surface": ["bindings/deref_members", "calls/consuming_boxed_receiver", "calls/selected_argument_loan", "native_relationships/dereference_pointer_carriers", "native_relationships/cloned_view_reborrow", "calls/mutex_guard_loan", "calls/rwlock_guard_loans"],
+    "scope": "Shared/mutable Record methods forward through RecordHandle; Record::boxed consumes Box<Record>; view_from selects only its owner argument as the lender. Caller covers direct/temporary/scoped access, nested borrowed views, guard release, loan use across await, and named argument routing."
+  },
+  {
+    "cases": ["run/native-enum-field-consume", "run/native-nonclone-enum-consume", "run/native-required-enum-field"],
+    "surface": ["native_relationships/consuming_enum_capabilities"],
+    "scope": "NE::A constructs a unit variant and NE::code(self) consumes the non-Copy, non-Clone enum into u64. Extracting the object from an initialized, required or nested Terrane field and using its sibling are caller place/initialization controls, not native field declarations."
+  },
+  {
+    "cases": ["run/native-explicit-mutable-reborrow"],
+    "surface": ["calls/mutable_receiver", "calls/shared_receiver", "calls/opaque_future_boxed_receiver", "data/optional_value", "data/owned_list", "native_relationships/retained_nominal_slice", "native_relationships/checked_slice_argument"],
+    "scope": "Counter increment/value isolate mutable/shared receivers, finish consumes Box<Self> into an opaque Send future, optional_counter returns owned Option<Counter>, and rows returns an ordinary owned Vec of nominal rows. Native checksum is async with a retained &[OpaqueValue]. Reborrow syntax in inline Rust, mutable optional forwarding, closure formals, Rust shadowing, Terrane async forwarding and overflow handling are caller behavior."
+  },
+  {
+    "cases": ["run/native-field-copy-clone-conversion", "run/native-ref-clone-repeat"],
+    "surface": ["data/fixed_u64_result", "native_relationships/consuming_enum_capabilities"],
+    "scope": "Token::value(self) and CloneEnum::code(self) both return u64 but the native Token is Copy and the unit enum is Clone-only. Calls through borrowed, mutable-borrowed or Terrane field storage test caller receiver conversion and continued reuse."
+  },
+  {
+    "cases": ["run/native-field-index-lenders"],
+    "surface": ["calls/lifetime_view_receiver", "native_relationships/text_query_lifetime", "native_relationships/config_view_callback"],
+    "scope": "Holder::view lends View from a receiver followed by shared size. A free query call borrows text from local, nested, indexed or field places. The separate render call takes FnOnce(&'a Config) -> View<'a> and the Terrane callback uses Config.sql as the lender. Source-place region tracking is caller behavior."
+  },
+  {
+    "cases": ["run/native-field-text"],
+    "surface": ["data/public_ordinal_read", "calls/static_borrowed_return", "native_relationships/ordinal_field_text_loan"],
+    "scope": "OriginalTarget.0 exposes an ordinal native field as n0, and the separate status method has a static optional text result. Borrowing the native field rather than cloning it, ignoring an unrelated same-named local, and materializing its path as owned text are caller behavior."
+  },
+  {
+    "cases": ["run/native-field-transfer"],
+    "surface": ["calls/static_constructor"],
+    "scope": "The only foreign operation is Builder::new() -> Self, a receiverless owned constructor. The optional field belongs to a Terrane class, and moving it out/resetting it to none (including a second move from self) is Terrane field lowering, not an optional native-field write or native consuming method."
+  },
+  {
+    "cases": ["run/native-finally-only-rewrite", "run/native-try-body-rewrite-control", "run/native-try-catch-dominating-rewrite", "run/native-try-finally-dominating-rewrite", "run/native-try-finally-rewrite-control", "run/native-try-local-consume", "run/native-try-outer-view-finally", "run/native-try-unconditional-rewrite-control"],
+    "surface": ["calls/lifetime_view_receiver", "native_relationships/consuming_view_chain"],
+    "scope": "Holder::view creates a non-Copy lent View. Several controls observe size through &self; the initial or cleanup call to into_size consumes the view and returns an owned scalar. Establishing fresh assignments for each applicable try/catch/finally path, including try-local values and reinitialization before an outer read or loop backedge, is Terrane control flow."
+  },
+  {
+    "cases": ["run/native-from-conversion"],
+    "surface": ["bindings/conversion_overloads", "calls/read_string_storage", "data/public_ordinal_read", "native_relationships/nominal_conversion_overloads"],
+    "scope": "FromText's borrowed str and owned String conversions are distinct; string_allocation_id reads &String, and InherentFrom.n0 is a native public ordinal. Call-site ownership selects borrowing/copying versus reusing a moved allocation."
+  },
+  {
+    "cases": ["run/native-generic-copy-scoped-receiver"],
+    "surface": ["generics/lifetime_applied_receiver"],
+    "scope": "Holder::generic_copy lends GenericView<'_, i64>; size takes self by value without ending the lender. Repeated calls require the caller to select Copy for this application, not for all GenericView<'_, T>."
+  },
+  {
+    "cases": ["run/native-generic-executor"],
+    "surface": ["native_relationships/synchronous_executor_bounds", "data/unit_enum_variant"],
+    "scope": "Query::fetch and fetch_outlives pass E by value where E implements lifetime-applied Executor with database equality; in these calls the implementation is for &mut Connection. fetch_outlives adds E: 'executor and 'connection: 'executor, while OwnerQuery uses a higher-ranked borrowed implementation predicate. Stage uses native unit cases. Optional narrowing, deferred bind, field reborrow, local and captured places, and a Terrane implementor of Advance are caller controls."
+  },
+  {
+    "cases": ["run/native-indexed-field-borrow-mutation"],
+    "surface": ["calls/shared_receiver", "calls/mutable_receiver"],
+    "scope": "Record::value and Record::set have shared and mutable native receivers, respectively; no dereference forwarding is used. Reborrow through a local list index and then a Terrane record field must target the original list slot."
+  },
+  {
+    "cases": ["run/native-inferred-copy-view", "run/native-view-loop-binders", "run/native-view-loop-declared-mut-ref", "run/native-view-loop-declared-ref", "run/native-view-loop-declared-value", "run/native-view-loop-inferred-ref", "run/native-view-loop-inferred-value", "run/native-view-loop-parameter-ref", "run/native-view-value-iteration"],
+    "surface": ["calls/copy_view_receiver"],
+    "scope": "All call Holder::copy_view and CopyView::size(self). Declared/inferred list types, value/ref/mutable-ref binders, a borrowed list parameter, helper reborrows and reuse of the list (including snapshot iteration while appending) do not add Rust call signatures."
+  },
+  {
+    "cases": ["run/native-lender-chain-sibling-control", "run/native-lender-place-controls"],
+    "surface": ["native_relationships/text_query_lifetime", "calls/lifetime_view_receiver"],
+    "scope": "The free query(&str) lends View from text; View::size uses shared self and, in the sibling-chain case, View::chain(self) returns Self carrying that same lifetime. Reassigning the disjoint Terrane field during the loan and the SQL field after last use is caller place analysis."
+  },
+  {
+    "cases": ["run/native-loan-append-transfer", "run/native-noncopy-view-loop-append"],
+    "surface": ["calls/lifetime_view_receiver"],
+    "scope": "Holder::view lends a non-Copy owning handle and View::size borrows it. Appending the handle to an inferred or declared Terrane list transfers the handle without transferring the lender; iteration and reinitializing it after append on each loop pass are caller controls."
+  },
+  {
+    "cases": ["run/native-loan-chain-rebind-receiver", "run/native-loan-fluent-nested-rebind", "run/native-loan-rebound-alias-chain"],
+    "surface": ["calls/lifetime_view_receiver"],
+    "scope": "View::chain consumes a view and returns Self carrying its prior lender. Rebinding the receiver after the call, moving a rebound view through chain, and preserving the lender through Terrane nested list storage are caller controls; the cases that mutate an unrelated/old Holder separately borrow it mutably."
+  },
+  {
+    "cases": ["run/native-loan-exclusive-branch", "run/native-loan-helper-reassign-region", "run/native-loan-loop-refreshed", "run/native-loan-owned-observation", "run/native-loan-predicate-last-use", "run/native-loan-predicate-switch", "run/native-loan-predicate-three-arms", "run/native-loan-rebound-other", "run/native-loan-rebound-same", "run/native-loan-return-branch", "run/native-loan-try-local", "run/native-loan-whole-last-use", "run/native-loan-whole-move-last-use"],
+    "surface": ["calls/lifetime_view_receiver"],
+    "scope": "Holder::view lends a non-Copy View, with size(&self) returning an owned count; exceptional paths and some whole-place controls also read Holder::label_len. Moving or replacing the lender after last use, disjoint if/switch/return paths, reborrow from a new or same field, scoped try/loop locals, and a Terrane native-value identity helper test caller flow and region tracking."
+  },
+  {
+    "cases": ["run/native-loan-finally-copy-rebind", "run/native-try-copy-finally-control"],
+    "surface": ["calls/copy_view_receiver"],
+    "scope": "Holder lends CopyView and size takes self. In a finally loop a view is reread and refreshed, and a try assignment may supply the view read in finally and after completion; lender selection and completion edges belong to the caller."
+  },
+  {
+    "cases": ["run/native-loan-storage-alias-last-use", "run/native-loan-try-finally-last-use", "run/native-loan-whole-mutate-last-use"],
+    "surface": ["calls/lifetime_view_receiver", "calls/mutable_receiver", "calls/shared_receiver", "data/native_usize_return"],
+    "scope": "Holder lends non-Copy View; size reads the view, then bump takes &mut Holder and label_len returns an owned usize from a shared receiver. The control variations move the view into an alias and rebind it, mutate during finally, or mutate the original whole local after its last lender use."
+  },
+  {
+    "cases": ["run/native-loop-consuming-condition-break", "run/native-loop-exit-conditional-break", "run/native-loop-exit-for-break", "run/native-loop-exit-nested-break", "run/native-loop-exit-return", "run/native-loop-exit-while-break", "run/native-loop-finally-consume", "run/native-loop-finally-owned-argument", "run/native-loop-finally-rebind"],
+    "surface": ["calls/lifetime_view_receiver", "native_relationships/consuming_view_chain"],
+    "scope": "Holder lends non-Copy View; into_size consumes it into an owned usize whether called on a loop test, before break/return, in finally, or inside a Terrane helper taking View by value. The source exit paths permit the move without a second use, or the cleanup reinitializes the view before the backedge."
+  },
+  {
+    "cases": ["run/native-loop-exit-object-break"],
+    "surface": ["calls/consuming_receiver", "data/native_usize_return"],
+    "scope": "Holder::into_label_len(self) consumes an owned native receiver and returns usize. The two specimens isolate receiver ownership and target-sized result; the immediate break permits consumption without a loop backedge in Terrane."
+  },
+  {
+    "cases": ["run/native-optional-text"],
+    "surface": ["calls/static_borrowed_return", "calls/fallible_borrowed_text", "native_relationships/optional_receiver_borrowed_text"],
+    "scope": "ResponseCode::canonical_reason lends optional static text; ReasonPhrase::get lends optional text from its receiver; choose_reason returns fallible optional text lent from the explicit reason argument. Terrane narrows none, converts text to owned form and catches the native failure."
+  },
+  {
+    "cases": ["run/native-query-computed-lender-bound"],
+    "surface": ["calls/read_str_storage", "data/owned_bytes", "calls/consuming_async_receiver", "native_relationships/async_executor_result", "native_relationships/shared_async_connection"],
+    "scope": "operation_len takes &str; query(&str) lends Query<'_, Store, ()>; bind takes owned Vec<u8> and consumes the query into Self. Async execute takes E by value with E: Executor<Database = DB> implemented for &mut Connection and returns fallible DB::QueryResult. Connection::close is separately fallible and consuming. The caller maintains the awaited/computed or Terrane-borrowed SQL lender through the consuming chain and awaits execution while the connection is mutably borrowed."
+  },
+  {
+    "cases": ["run/native-query-with-arguments"],
+    "surface": ["calls/owned_parameter", "calls/mutable_receiver", "native_relationships/async_executor_owned_arguments"],
+    "scope": "query_with<'q, A>(SqlToken, A) -> Query<'q, Store, A> takes owned SQL rather than borrowing it and imposes A: IntoArguments<'q, Store>. persistent consumes self into Self and async execute takes E: Executor<Database = DB> by value into an unwrapped DB::QueryResult. Arguments::push takes a mutable receiver. The caller moves arguments, selects &mut Connection and annotates the awaited StoreResult."
+  },
+  {
+    "cases": ["run/native-read-storage"],
+    "surface": ["calls/read_str_storage", "calls/read_string_storage", "calls/read_bytes_storage", "calls/read_slice_storage", "calls/owned_parameter", "calls/mutable_parameter", "calls/mutable_receiver", "calls/retained_text_read", "calls/retained_slice_read", "data/named_field_read", "native_relationships/native_generic_read", "native_relationships/async_receiver_and_text_argument", "native_relationships/provided_storage_inspection"],
+    "scope": "Free functions distinguish shared &str, &String, &Vec<u8> and &[String] reads, by-value String, and &mut Record consuming a field. Async free functions retain text or contiguous slice backing; native Record fields are public places. Caller exercises COW list aliases, pending reads across replacement, grouped shared/indexed field guards, later side effects in arguments, bound method metadata and first-class functions. That does not add Rust callback parameters to the free calls."
+  },
+  {
+    "cases": ["run/native-return-parameter-single"],
+    "surface": ["calls/copy_view_receiver", "calls/mutable_receiver"],
+    "scope": "Holder::copy_view lends CopyView with a by-value size observation; bump requires a mutable receiver. Propagating the loan through a Terrane helper whose only input is ref Holder is caller signature/region inference, not a native free function."
+  },
+  {
+    "cases": ["run/native-scoped-text"],
+    "surface": ["data/public_ordinal_read", "calls/optional_borrowed_return", "native_relationships/fallible_receiver_borrowed_text"],
+    "scope": "OriginalTarget.0 supplies the native field lender and RequestTarget::parts returns optional borrowed TargetParts. checked_text returns receiver-lent text on I/O success. Terrane invokes map or and_then during that loan, materializes text and converts rejected input to none without cloning the field owner."
+  },
+  {
+    "cases": ["run/native-typed-metadata"],
+    "surface": ["calls/borrowed_or_owned_return", "calls/selected_receiver_loan", "calls/shared_return", "calls/borrowed_byte_result", "generics/borrowed_applied_owner_result", "generics/impl_at_owner_default", "native_relationships/aliased_metadata_lookup", "native_relationships/cloned_metadata_loans"],
+    "scope": "TypedRecord::metadata returns a receiver-lent or owned Cow arm; find and find_aliased lend only from the receiver, not the key, including through Lookup<T> = Option<T>. Describe::raw_label lends nominal metadata; MetadataRequest::metadata gives &MetadataTable<MetadataText> via the owner's default, and its specialized snapshot_text lends text. MetadataText::bytes lends &[u8]. Explicit clone, optional map, shared access, panic attribution and clone counting are caller observations."
+  },
+  {
+    "cases": ["run/native-view-list-rebind"],
+    "surface": ["calls/lifetime_view_receiver", "calls/copy_view_receiver", "calls/mutable_receiver"],
+    "scope": "Holder lends View or CopyView and the size receiver mode differs accordingly; unrelated Holder mutations use &mut self. Terrane tests inferred lists, append/literal transfer including a source import alias, rebinding without a read, and catch assignment of a copied view. Neither list aliases nor exception paths are native APIs."
+  },
+  {
+    "cases": ["run/native-view-loop-noncopy-ref", "run/nested-noncopy-view-loops"],
+    "surface": ["calls/lifetime_view_receiver"],
+    "scope": "Holder::view lends a non-Copy View and View::size uses &self. Shared binders through a single or nested Terrane list preserve that handle and lender; they are not Rust Iterator signatures."
+  },
+  {
+    "cases": ["run/native-view-map-entry-iteration", "run/native-view-tuple-iteration", "run/native-view-tuple-storage", "run/nested-view-loops", "run/nested-view-ref-value-loop", "run/nested-view-value-ref-loop", "run/nested-view-value-value-loop"],
+    "surface": ["calls/copy_view_receiver"],
+    "scope": "Holder lends CopyView and size consumes only a copy. Ordered/unordered map entries (including nested entries and updates), tuple storage/indexing and iteration, and nested lists with all value/ref binder combinations are Terrane storage and iteration controls, not Rust collection or tuple crossings."
+  }
+]

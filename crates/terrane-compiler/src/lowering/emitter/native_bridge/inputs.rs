@@ -1,4 +1,6 @@
 //! Stage source operands in evaluation order, adapting them to the selected native ABI.
+use terrane_ir_interop::public_bindings::ExpressionMacro;
+
 use super::InvocationSite;
 use crate::{
     lowering::{
@@ -50,7 +52,7 @@ impl Emitter<'_> {
                     )
                 })
                 .collect::<Vec<_>>();
-            return format!("{path}!({})", values.join(", "));
+            return ExpressionMacro.invoke(&path, &values).to_string();
         }
         let parameter =
             crate::semantics::macro_argument(self.package, self.unit, node, 0, joint_native_graph)
@@ -78,10 +80,8 @@ impl Emitter<'_> {
                 return value;
             }
             let value = self.native_receiver_expression(operand, parameter.mutable_borrow);
-            return format!(
-                "&{}({value})",
-                if parameter.mutable_borrow { "mut " } else { "" }
-            );
+            return ExpressionMacro
+                .borrowed_operand(format_args!("({value})"), parameter.mutable_borrow);
         }
         let value = self.expression(node);
         projected_argument_expression(&value, &parameter.ty, self.package)
@@ -116,6 +116,11 @@ impl Emitter<'_> {
             projected_interface_dispatch,
         } = *abi;
         let projected_chain_role = projected_function.and_then(|f| f.chain_role);
+        let direct_native_arguments = !projected_interface_dispatch
+            && (specialization.is_some_and(|specialization| specialization.direct_projected_call)
+                || projected_chain_role.is_some()
+                || callee.kind == SyntaxKind::MemberExpression
+                || native_struct_view == Some(false));
         let projected_chain_root = projected_chain_role == Some(ChainRole::Root);
         let native_struct_construction = struct_fields.is_some();
         let is_macro = macro_graph.is_some();
@@ -330,6 +335,7 @@ impl Emitter<'_> {
                         substitutions: specialization
                             .map(|specialization| &specialization.substitutions),
                         borrowed_input_abi,
+                        direct_native_arguments,
                         guarded_receiver: guarded_method_receiver.is_some(),
                         lifetime: if native_owned_argument_future {
                             NativeArgumentLifetime::OwnedFuture
@@ -412,7 +418,7 @@ impl Emitter<'_> {
                     }
                 } else if let Some(projected) = projected_parameter.filter(|parameter| {
                     !has_invocation_callback
-                        && !projected_interface_dispatch
+                        && direct_native_arguments
                         && !matches!(
                             parameter.ty,
                             crate::rust_interop::projection::ProjectedType::InvocationScoped { .. }
@@ -422,11 +428,6 @@ impl Emitter<'_> {
                                 parameter.ty,
                                 crate::rust_interop::projection::ProjectedType::Callback { .. }
                             ))
-                        && (specialization
-                            .is_some_and(|specialization| specialization.direct_projected_call)
-                            || projected_chain_role.is_some()
-                            || callee.kind == SyntaxKind::MemberExpression
-                            || native_struct_view == Some(false))
                 }) {
                     if native_struct_construction {
                         native_field_converted[index] = true;

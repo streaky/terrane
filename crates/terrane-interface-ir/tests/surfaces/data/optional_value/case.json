@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-core-result-facade"
+  ],
+  "contract": "The return of maybe is core::option::Option<i64>; callers see an ordinary int64 or none, not a nominal enum or a failure.",
+  "model": "represented"
+}

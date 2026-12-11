@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "echo_after_yield borrows &str across suspension; a later caller string replacement must leave the read tied to the string backing selected when the future was created.",
+  "model": "unrepresented",
+  "gap": "The async ref string signature is only partial: it has no future capture/retention or backing-storage contract."
+}

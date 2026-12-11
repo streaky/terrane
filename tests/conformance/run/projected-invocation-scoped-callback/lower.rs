@@ -1336,7 +1336,7 @@ fn main() {
         (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
         callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
         match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
@@ -1377,7 +1377,7 @@ fn main() {
         ::TerraneForeignError > { Ok(witness::render_default:: < i64, String, bool >
         (&state, { let callback = __terrane_conversion_input_1; move |
         callback_argument_0 : &'_ i64 | { match | | -> Result < _, crate
-        ::TerraneForeignError > { let callback_value = callback(&* callback_argument_0);
+        ::TerraneForeignError > { let callback_value = callback(callback_argument_0);
         Ok(callback_value) } () { Ok(value) => value, Err(error) =>
         std::panic::panic_any(error.0) } } })) })) { Ok(result) => result ?, Err(payload)
         => return Err(crate ::__terrane_dependency_panic(payload,
@@ -1608,7 +1608,7 @@ fn main() {
         (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
         callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
         match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
@@ -1625,7 +1625,7 @@ fn main() {
         (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
         callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
         match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
@@ -1642,7 +1642,7 @@ fn main() {
         (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
         callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
         match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
@@ -1659,7 +1659,7 @@ fn main() {
         (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
         callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
         match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
@@ -1677,7 +1677,7 @@ fn main() {
         (&zero, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
         callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
         match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
@@ -1695,7 +1695,7 @@ fn main() {
         (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
         callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
         match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
@@ -1705,8 +1705,9 @@ fn main() {
     application = DemoApplication::terrane_construct();
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
-        application; __terrane_raised(launch(__terrane_conversion_input_0,
-        borrowed_title), 80 /* terrane-site: src/main.trn:179:13-179:48 */) })
+        application; let __terrane_conversion_input_1 = borrowed_title;
+        __terrane_raised(launch(__terrane_conversion_input_0,
+        __terrane_conversion_input_1), 80 /* terrane-site: src/main.trn:179:13-179:48 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
@@ -1722,14 +1723,14 @@ fn main() {
         std::panic::panic_any(error.0) } } }, { let callback =
         __terrane_conversion_input_1; move | callback_argument_0 : &mut
         witness::MutableState, callback_argument_1 : i64 | { match | | -> Result < _,
-        crate ::TerraneForeignError > { let callback_value = callback(&mut *
-        callback_argument_0,
+        crate ::TerraneForeignError > { let callback_value =
+        callback(callback_argument_0,
         terrane_int_support::Int::from(i128::from(callback_argument_1)));
         Ok(callback_value) } () { Ok(value) => value, Err(error) =>
         std::panic::panic_any(error.0) } } }, application_view, { let callback =
         __terrane_conversion_input_3; move | callback_argument_0 : &witness::MutableState
         | { match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(&* callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
+        callback(callback_argument_0); Ok(callback_value) } () { Ok(value) => value,
         Err(error) => std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::run_application")) }; Ok:: < _,

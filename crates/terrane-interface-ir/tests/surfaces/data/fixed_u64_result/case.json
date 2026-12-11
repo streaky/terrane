@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-copy-field-effect"
+  ],
+  "contract": "Token::value consumes the nominal token and returns native u64 usable directly in a uint64 return destination, not the signed-width counterpart.",
+  "model": "represented",
+  "other_impls": [
+    "Token: Clone",
+    "Token: Copy"
+  ]
+}

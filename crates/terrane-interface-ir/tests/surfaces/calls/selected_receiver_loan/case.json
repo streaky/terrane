@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-typed-metadata"
+  ],
+  "contract": "TypedRecord::find borrows both its receiver and a search &str, but Some lends &MetadataText only from the receiver; the key must not extend the result loan.",
+  "model": "unrepresented",
+  "omissions": {
+    "TypedRecord::find": "one unambiguous, matching input or receiver lender"
+  },
+  "gap": "The IR cannot identify the receiver rather than the independent reference argument as the optional result lender."
+}

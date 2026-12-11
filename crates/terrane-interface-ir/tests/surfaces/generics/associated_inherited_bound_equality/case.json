@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/rust-dependency-associated-interface"
+  ],
+  "contract": "named_total accepts a NamedSequence whose inherited Sequence::Item equals i64, not a same-named slot declared independently on NamedSequence.",
+  "model": "unrepresented",
+  "gap": "An inherited associated equality requires both the supertrait edge and the defining slot identity, neither expressed by a positional application of NamedSequence.",
+  "omissions": {
+    "NamedSequence": "native supertrait edge to `associated_inherited_bound_equality::Sequence` is not represented",
+    "Sequence": "associated type `Item` has unrepresentable bounds",
+    "named_total": "associated type equality `Item = i64` cannot be represented"
+  }
+}

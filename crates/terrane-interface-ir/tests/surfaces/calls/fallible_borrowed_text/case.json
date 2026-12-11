@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-optional-text"
+  ],
+  "contract": "choose_reason returns Result<Option<&str>, std::io::Error>: the caller materializes optional string success from the sole argument's native loan and catches errors as throwable rather than a public io::Error binding; None is not failure.",
+  "model": "unrepresented",
+  "gap": "Neither ref string nor string records the native borrowed text view and its materialization into owned text after success, independently of the dependency error boundary.",
+  "omissions": {
+    "choose_reason": "Rust type `std::io::Result` has no projected declaration"
+  }
+}

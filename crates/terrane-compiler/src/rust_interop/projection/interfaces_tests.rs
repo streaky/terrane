@@ -2,9 +2,9 @@ use super::interfaces::project_external_provided_trait_methods;
 use super::test_support::{dependency, projected_foreign_type_item};
 use super::{DeclinedItem, ProjectedDependency, ProjectedKind, RustDependency};
 use rustdoc_types::{
-    Abi, Crate as RustdocCrate, Function, FunctionHeader, FunctionSignature, Generics, Id, Impl,
-    Item, ItemEnum, ItemKind, ItemSummary, Path, Struct, StructKind, Target, Trait, Type,
-    Visibility,
+    Abi, Crate as RustdocCrate, ExternalCrate, Function, FunctionHeader, FunctionSignature,
+    Generics, Id, Impl, Item, ItemEnum, ItemKind, ItemSummary, Path, Struct, StructKind, Target,
+    Trait, Type, Visibility,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -134,7 +134,16 @@ fn owner_document(traits: &[&str], explicit: bool) -> RustdocCrate {
             impls,
         }),
     ));
-    document(entries, paths)
+    let mut document = document(entries, paths);
+    document.external_crates.insert(
+        1,
+        ExternalCrate {
+            name: "traits".to_owned(),
+            html_root_url: None,
+            path: "/traits.rmeta".into(),
+        },
+    );
+    document
 }
 
 fn defining_document(traits: &[&str]) -> RustdocCrate {
@@ -166,6 +175,7 @@ fn defining_document(traits: &[&str]) -> RustdocCrate {
 fn recover(
     traits: &[&str],
     defining: &[(&str, &[&str])],
+    trait_artifact_package: Option<&str>,
     explicit: bool,
     include_defaults: bool,
 ) -> ProjectedDependency {
@@ -206,7 +216,29 @@ fn recover(
         reason: "not initially projectable".to_owned(),
     });
     let aliases = vec![BTreeMap::new(); rustdocs.len()];
-    project_external_provided_trait_methods(&mut projected, &rustdocs, &aliases, include_defaults);
+    let package_names = dependencies
+        .iter()
+        .map(|dependency| &dependency.name)
+        .collect::<Vec<_>>();
+    let metadata = serde_json::json!({
+        "packages": package_names.iter().map(|name| serde_json::json!({"id": name})).collect::<Vec<_>>(),
+        "resolve": {"root": "root", "nodes": [{"id": "root", "deps": package_names.iter().map(
+            |name| serde_json::json!({"name": name, "pkg": name})
+        ).collect::<Vec<_>>()}]}
+    });
+    let artifacts = trait_artifact_package
+        .into_iter()
+        .map(|package| ("/traits.rmeta".into(), package.to_owned()))
+        .collect();
+    let packages = super::package_identities::Packages::new(&metadata, artifacts);
+    project_external_provided_trait_methods(
+        &mut projected,
+        &rustdocs,
+        (&aliases, &[]),
+        include_defaults,
+        None,
+        &packages,
+    );
     projected.remove(0)
 }
 
@@ -215,6 +247,7 @@ fn keeps_both_explicit_trait_operations() {
     let projected = recover(
         &["First", "Second"],
         &[("traits", &["First", "Second"])],
+        Some("traits"),
         true,
         false,
     );
@@ -246,6 +279,7 @@ fn default_only_operations_gated() {
         let projected = recover(
             &["First"],
             &[("traits", &["First"])],
+            Some("traits"),
             false,
             include_defaults,
         );
@@ -261,19 +295,18 @@ fn default_only_operations_gated() {
 }
 
 #[test]
-fn skips_ambiguous_defining_trait() {
-    let projected = recover(
-        &["Shared"],
-        &[("first", &["Shared"]), ("second", &["Shared"])],
-        true,
-        false,
-    );
-    let [owner] = projected.items.as_slice() else {
-        panic!("ambiguous trait unexpectedly recovered a qualified operation");
-    };
-    let ProjectedKind::ForeignType { static_methods, .. } = &owner.kind else {
-        panic!("expected a native owner");
-    };
-    assert_eq!(static_methods.as_slice(), []);
-    assert_eq!(projected.declined[0].rust_path, "owner::Owner::act");
+fn requires_package_evidence() {
+    let first = ("first", &["Shared"][..]);
+    let second = ("second", &["Shared"][..]);
+    for definitions in [&[first][..], &[first, second]] {
+        let projected = recover(&["Shared"], definitions, None, true, false);
+        let [owner] = projected.items.as_slice() else {
+            panic!("unverified trait unexpectedly recovered a qualified operation");
+        };
+        let ProjectedKind::ForeignType { static_methods, .. } = &owner.kind else {
+            panic!("expected a native owner");
+        };
+        assert_eq!(static_methods.as_slice(), []);
+        assert_eq!(projected.declined[0].rust_path, "owner::Owner::act");
+    }
 }

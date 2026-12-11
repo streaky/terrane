@@ -1,5 +1,7 @@
 //! Declares checked native conversion candidates; a call must prove its concrete ABI.
 
+use terrane_ir_interop::public_bindings::NativeFrom;
+
 use super::{
     ProjectedFunction, ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedParameter,
     ProjectedType,
@@ -8,7 +10,7 @@ use super::{
 const SOURCE: &str = "__TerraneFromSource";
 
 pub(crate) fn from_destination(function: &ProjectedFunction) -> Option<&str> {
-    (function.name == "from"
+    (function.name == NativeFrom::MEMBER
         && function
             .generic_parameters
             .first()
@@ -22,14 +24,21 @@ pub(crate) fn from_destination(function: &ProjectedFunction) -> Option<&str> {
 
 pub(crate) fn from_bound(input: &str) -> String {
     if let Some(referent) = input.strip_prefix('&') {
-        format!("for<'terrane_from> ::core::convert::From<&'terrane_from {referent}>")
+        format!(
+            "for<'terrane_from> {}<&'terrane_from {referent}>",
+            NativeFrom::TRAIT
+        )
     } else {
-        format!("::core::convert::From<{input}>")
+        format!("{}<{input}>", NativeFrom::TRAIT)
     }
 }
 
 pub(crate) fn from_target(destination: &str, input: &str) -> String {
-    format!("<{destination} as ::core::convert::From<{input}>>::from")
+    format!(
+        "<{destination} as {}<{input}>>::{}",
+        NativeFrom::TRAIT,
+        NativeFrom::MEMBER
+    )
 }
 
 pub(crate) fn input_abi(parameter: &mut ProjectedParameter) -> Option<String> {
@@ -69,12 +78,13 @@ pub(super) fn add_from(item: &mut ProjectedItem) {
     else {
         return;
     };
-    if !generic_parameters.is_empty()
-        || methods
+    if !NativeFrom::offers_checked_fallback(
+        generic_parameters.is_empty(),
+        methods
             .iter()
             .chain(static_methods.iter())
-            .any(|method| method.name == "from")
-        || syn::parse_str::<syn::TypePath>(&item.rust_path).is_err()
+            .map(|method| method.name.as_str()),
+    ) || syn::parse_str::<syn::TypePath>(&item.rust_path).is_err()
     {
         return;
     }
@@ -82,7 +92,7 @@ pub(super) fn add_from(item: &mut ProjectedItem) {
     static_methods.push(ProjectedFunction {
         native_path: Some(from_target(&owner, SOURCE)),
         native_owner: Some(owner),
-        name: "from".to_owned(),
+        name: NativeFrom::MEMBER.to_owned(),
         parameters: vec![ProjectedParameter {
             name: "value".to_owned(),
             ty: ProjectedType::Generic(SOURCE.to_owned()),

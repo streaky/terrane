@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "Constructors may supply Tree.children as a list of Tree and omit it at leaves; the exact native recursive field type is Option<Vec<Tree>>.",
+  "model": "unrepresented",
+  "gap": "The optional/list type nodes do not provide a public recursive field declaration and construction contract.",
+  "omissions": {
+    "Tree::children": "optional Vec list of native type `Tree` payload"
+  }
+}

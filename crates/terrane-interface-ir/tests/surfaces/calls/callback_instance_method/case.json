@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "Registrar::apply borrows Registrar while taking ownership of a transferable Fn(i64) -> i64 environment, without consuming the registry.",
+  "model": "unrepresented",
+  "gap": "The shared native method receiver is representable, but the owned callback parameter and its Fn/capture obligations are not.",
+  "omissions": {
+    "Registrar::apply": "Fn(i64) -> i64 + Send + Sync + 'static"
+  }
+}

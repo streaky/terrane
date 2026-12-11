@@ -1,0 +1,3 @@
+[patch.crates-io]
+terrane-default-version-provider = { path = "fixture-registry/provider" }
+terrane-default-version-witness = { path = "fixture-registry/witness" }

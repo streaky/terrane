@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "adjust_value takes an exclusive borrow of the selected concrete Adjustable, not ownership or an erased interface value. Dispatch mutates that same implementor; selection also requires the native Send and Sync bounds of Adjustable.",
+  "model": "unrepresented",
+  "gap": "The model can combine a named generic bound with mutable borrowing but cannot carry the native auto-trait requirements on the implementing type.",
+  "partial_declarations": {"Adjustable": ["::Send` is not represented", "::Sync` is not represented"]}
+}

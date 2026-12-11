@@ -1,7 +1,24 @@
 //! Publish opaque native backing owners as real importable nominal declarations.
 //! A source-only placeholder cannot carry binding, native identity or capability
 //! proofs. Descriptor fields and closed weak handles share this publication path.
-use super::{BTreeMap, ProjectedBoundaryCapabilities, ProjectedItem, ProjectedKind, ProjectedType};
+use super::{
+    BTreeMap, HashMap, Id, Item, ItemSummary, ProjectedBoundaryCapabilities,
+    ProjectedFieldConversion, ProjectedItem, ProjectedKind, ProjectedType,
+};
+use terrane_ir_interop::fields::native_field_capabilities;
+
+pub(super) fn owned_field_conversion(
+    canonical: &str,
+    id: Id,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+) -> ProjectedFieldConversion {
+    let capabilities = native_field_capabilities(canonical, id, index, paths);
+    ProjectedFieldConversion::OwnedNative {
+        cloneable: capabilities.cloneable,
+        copyable: capabilities.copyable,
+    }
+}
 
 pub(super) fn add_backing_owners(items: &mut Vec<ProjectedItem>, namespace: &str) {
     let mut referenced = BTreeMap::new();
@@ -109,7 +126,9 @@ fn collect_signature_types(kind: &ProjectedKind, foreign: &mut BTreeMap<String, 
 // Send and Sync on its pointee. The admission recipe preserves those exact
 // dyn bounds rather than inferring them from a callback's invocation mode.
 fn is_weak_path(rust_path: &str) -> bool {
-    rust_path.starts_with("std::sync::Weak<") || rust_path.starts_with("alloc::sync::Weak<")
+    rust_path
+        .split_once('<')
+        .is_some_and(|(owner, _)| terrane_ir_interop::protocols::is_sync_weak(owner))
 }
 
 fn weak_capabilities(rust_path: &str) -> Option<bool> {
@@ -119,34 +138,27 @@ fn weak_capabilities(rust_path: &str) -> Option<bool> {
     let syn::Type::Path(path) = syn::parse_str::<syn::Type>(rust_path).ok()? else {
         return None;
     };
-    let owner = &path.path;
-    if owner.segments.len() != 3
-        || !(owner.segments[0].ident == "std" || owner.segments[0].ident == "alloc")
-        || owner.segments[1].ident != "sync"
-        || owner.segments[2].ident != "Weak"
-    {
-        return None;
-    }
-    let syn::PathArguments::AngleBracketed(arguments) = &owner.segments[2].arguments else {
+    let syn::PathArguments::AngleBracketed(arguments) = &path.path.segments.last()?.arguments
+    else {
         return None;
     };
     let syn::GenericArgument::Type(syn::Type::TraitObject(dynamic)) = arguments.args.first()?
     else {
         return None;
     };
-    let has_marker = |marker: &str| {
+    Some(terrane_ir_interop::protocols::weak_is_thread_safe(|path| {
         dynamic.bounds.iter().any(|bound| {
             let syn::TypeParamBound::Trait(bound) = bound else {
                 return false;
             };
             let segments = &bound.path.segments;
-            segments.len() == 3
-                && (segments[0].ident == "std" || segments[0].ident == "core")
-                && segments[1].ident == "marker"
-                && segments[2].ident == marker
+            segments.len() == path.len()
+                && segments
+                    .iter()
+                    .zip(path)
+                    .all(|(segment, name)| segment.ident == name)
         })
-    };
-    Some(has_marker("Send") && has_marker("Sync"))
+    }))
 }
 
 pub(super) fn result_retains_view(ty: &ProjectedType) -> bool {

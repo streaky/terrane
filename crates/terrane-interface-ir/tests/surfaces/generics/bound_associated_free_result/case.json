@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "execute<C: Request> consumes a C and returns the unambiguous Response slot of its Request bound, or Failure; the generic signature does not determine any concrete C::Response equation.",
+  "model": "represented"
+}

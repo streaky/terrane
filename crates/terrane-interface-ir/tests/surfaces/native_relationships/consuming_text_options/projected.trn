@@ -1,0 +1,5 @@
+namespace surface
+
+public class Options
+    public consuming function with_borrowed_label string; label ref string
+    public consuming function with_string_ref string; label ref string

@@ -1,0 +1,10 @@
+{
+  "evidence": [
+    "run/cross-crate-native-default-methods"
+  ],
+  "contract": "Wrapped<u8>::selected uses the provided NativeValue::selected<U> with U separately inferred as u16 (or u32) from the destination; U is not the owner parameter u8.",
+  "model": "unrepresented",
+  "gap": "No provided generic native method dispatch after destination selection; the native bound and implementation predicate must also be preserved.",
+  "omissions": {"NativeValue::selected": "has no projected declaration"},
+  "partial_declarations": {"Wrapped": ["selected default of `provided_generic_trait_method::NativeValue::selected`"]}
+}

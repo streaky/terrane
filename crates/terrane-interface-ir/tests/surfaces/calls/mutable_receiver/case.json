@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "Builder::set requires &mut Builder and writes the u8 into that same receiver, not a copy.",
+  "model": "represented"
+}

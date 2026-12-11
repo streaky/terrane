@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-owned-borrowed-struct"
+  ],
+  "contract": "NativeSizes.delta is a native isize field; a negative Terrane int initializes it and reads back with the original sign, respecting the native target width.",
+  "model": "unrepresented",
+  "gap": "No public field type describes the target-sized signed native integer or its int crossing.",
+  "omissions": {
+    "NativeSizes::delta": "native name `delta` of target-sized native type `isize`"
+  }
+}

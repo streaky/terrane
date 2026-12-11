@@ -148,7 +148,7 @@ fn add_tracked(
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
                                             {
                                                 match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(&*callback_argument_0);
+                                                    let callback_value = callback(callback_argument_0);
                                                     Ok(callback_value)
                                                 }() {
                                                     Ok(value) => value,
@@ -198,7 +198,7 @@ fn forget_token(listeners: &Registry) {
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
                                             {
                                                 match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(&*callback_argument_0);
+                                                    let callback_value = callback(callback_argument_0);
                                                     Ok(callback_value)
                                                 }() {
                                                     Ok(value) => value,
@@ -327,7 +327,7 @@ fn main() {
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
                                             {
                                                 match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(&*callback_argument_0);
+                                                    let callback_value = callback(callback_argument_0);
                                                     Ok(callback_value)
                                                 }() {
                                                     Ok(value) => value,
@@ -388,7 +388,7 @@ fn main() {
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
                                             {
                                                 match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(&*callback_argument_0);
+                                                    let callback_value = callback(callback_argument_0);
                                                     Ok(callback_value)
                                                 }() {
                                                     Ok(value) => value,
@@ -758,7 +758,7 @@ fn main() {
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
                                             {
                                                 match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(&*callback_argument_0);
+                                                    let callback_value = callback(callback_argument_0);
                                                     Ok(callback_value)
                                                 }() {
                                                     Ok(value) => value,

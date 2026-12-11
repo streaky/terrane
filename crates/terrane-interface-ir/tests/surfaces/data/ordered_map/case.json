@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-opaque-native-generics"
+  ],
+  "contract": "lookup returns a std::collections::BTreeMap<String, bool> and mapping_value consumes that same native collection; the key is String and values are bool, not nominal opaque substitutions for either.",
+  "model": "unrepresented",
+  "omissions": {
+    "lookup": "ordered BTreeMap",
+    "mapping_value": "ordered BTreeMap"
+  },
+  "gap": "No structural map shape or native collection identity/ordered-key bridge is defined in the interface model."
+}

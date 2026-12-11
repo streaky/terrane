@@ -1,0 +1,9 @@
+{
+  "evidence": ["run/projected-local-cleanup"],
+  "contract": "Native::inspect is async and returns int64 or the Error defined in errors, through a public local Result alias. It borrows text and bytes; the root Error re-export must not change the thrown owner.",
+  "model": "represented",
+  "omissions": {
+    "Result": "unsupported public Rust type alias",
+    "Error": "public type re-export alias of /surface/errors/Error has no interface representation"
+  }
+}

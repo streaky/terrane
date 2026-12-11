@@ -7,8 +7,11 @@ mod survey;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustdoc_types::{Crate as RustdocCrate, Id, Item, ItemEnum, ItemKind, Visibility};
+use rustdoc_types::{Crate as RustdocCrate, Id, Item, ItemEnum};
 use serde::Deserialize;
+use terrane_ir_interop::public_bindings::{
+    expands_descendants, external_target, is_documented_public, is_module, prefers_public_path,
+};
 
 pub use cargo_toolchain::{
     cargo_target_override, configure_cargo_command, configure_projection_cargo_command,
@@ -89,15 +92,7 @@ pub fn prefer_public_path(paths: &mut BTreeMap<Id, String>, id: Id, candidate: S
     paths
         .entry(id)
         .and_modify(|current| {
-            let candidate_prelude = candidate.split("::").any(|part| part == "prelude");
-            let current_prelude = current.split("::").any(|part| part == "prelude");
-            let candidate_depth = candidate.matches("::").count();
-            let current_depth = current.matches("::").count();
-            if (current_prelude && !candidate_prelude)
-                || (candidate_prelude == current_prelude
-                    && (candidate_depth < current_depth
-                        || (candidate_depth == current_depth && candidate < *current)))
-            {
+            if prefers_public_path(current, &candidate, "::") {
                 current.clone_from(&candidate);
             }
         })
@@ -172,7 +167,7 @@ fn visit_public_surface(
         let Some(item) = document
             .index
             .get(child)
-            .filter(|item| item.visibility == Visibility::Public && !is_hidden_surface(item))
+            .filter(|item| is_documented_public(item))
         else {
             continue;
         };
@@ -185,27 +180,19 @@ fn visit_public_surface(
                 candidate.push(import.name.clone());
                 prefer_public_path(&mut surface.paths, target, candidate.join("::"));
             }
-            if let Some(summary) = document
-                .paths
-                .get(&target)
-                .filter(|summary| summary.crate_id != 0)
-            {
+            if let Some(summary) = external_target(document, 0, target) {
                 if let Some(external) = document.external_crates.get(&summary.crate_id) {
                     surface.external_reexports.push(ExternalReexport {
                         crate_id: summary.crate_id,
                         crate_name: external.name.clone(),
                         canonical_path: summary.path.join("::"),
                         public_path: candidate.join("::"),
-                        expands_descendants: import.is_glob || summary.kind == ItemKind::Module,
+                        expands_descendants: expands_descendants(import, summary),
                     });
                 }
             } else if import.is_glob {
                 visit_public_surface(document, target, prefix, surface, visiting);
-            } else if document
-                .index
-                .get(&target)
-                .is_some_and(|target| matches!(target.inner, ItemEnum::Module(_)))
-            {
+            } else if document.index.get(&target).is_some_and(is_module) {
                 visit_public_surface(document, target, &candidate, surface, visiting);
             }
             continue;
@@ -216,24 +203,18 @@ fn visit_public_surface(
         let mut candidate = prefix.to_vec();
         candidate.push(name.clone());
         prefer_public_path(&mut surface.paths, *child, candidate.join("::"));
-        if matches!(item.inner, ItemEnum::Module(_)) {
+        if is_module(item) {
             visit_public_surface(document, *child, &candidate, surface, visiting);
         }
     }
     visiting.remove(&id);
 }
-pub(crate) fn is_hidden_surface(item: &Item) -> bool {
-    item.attrs.iter().any(|attribute| {
-        matches!(
-            attribute,
-            rustdoc_types::Attribute::Other(text) if text == "#[doc(hidden)]"
-        )
-    })
-}
 
 #[cfg(test)]
 mod tests {
+    use rustdoc_types::{ItemKind, Visibility};
     use std::collections::HashMap;
+    use terrane_ir_interop::public_bindings::is_doc_hidden;
 
     use super::*;
 
@@ -501,8 +482,8 @@ mod tests {
                 (doc_hidden_target, "sample::DocHidden".to_owned()),
             ])
         );
-        assert!(!is_hidden_surface(&document.index[&Id(3)]));
-        assert!(is_hidden_surface(&document.index[&Id(5)]));
+        assert!(!is_doc_hidden(&document.index[&Id(3)]));
+        assert!(is_doc_hidden(&document.index[&Id(5)]));
     }
 
     #[test]

@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-deferred-callback-template"
+  ],
+  "contract": "produce obtains its generic T from the selected nullary Fn() -> T callback, with no ordinary value input from which to select T.",
+  "model": "unrepresented",
+  "gap": "The output type equation and a nullary native invocation contract cannot be conveyed by a named bound.",
+  "omissions": {
+    "produce": "Fn() -> T"
+  }
+}

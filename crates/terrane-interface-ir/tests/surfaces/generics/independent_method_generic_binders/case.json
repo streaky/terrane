@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-native-callable-specialization",
+    "run/projected-destination-results"
+  ],
+  "contract": "A Holder<T__Inner> static member can introduce an independent T__Inner result binder even when the names match; the single named Sample obligation is on the method result type rather than the owner.",
+  "model": "represented"
+}

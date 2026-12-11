@@ -1,0 +1,4 @@
+namespace surface
+
+public class TargetParts
+    public function text ref string;

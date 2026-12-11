@@ -1,10 +1,10 @@
-use terrane_compiler::{
-    SourceFile,
-    lexer::lex,
-    tokens::{Attachment, TokenKind, TriviaKind},
+use terrane_compiler::{SourceFile, lexer::lex};
+use terrane_lexer::{
+    interpreted_text, string_literal_value,
+    tokens::{Attachment, LexedSource, TokenKind, TriviaKind},
 };
 
-fn lex_source(text: &str) -> terrane_compiler::tokens::LexedSource {
+fn lex_source(text: &str) -> LexedSource {
     lex(&SourceFile::new(0, "case.trn".into(), text.to_owned())).unwrap()
 }
 
@@ -223,6 +223,24 @@ fn strings_comments_and_trivia_retain_exact_source() {
 }
 
 #[test]
+fn compiler_lexer_decodes_quoted_tokens_for_consumers() {
+    let lexed = lex_source(r#"name = 'it\'s\\' ; "a{{b}}\u{21}" ; "{1}{{c}}\n""#);
+    let literals: Vec<_> = lexed
+        .tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::String)
+        .map(|token| string_literal_value(&token.text))
+        .collect();
+    assert_eq!(literals, ["it's\\", "a{b}!"]);
+    let fragment = lexed
+        .tokens
+        .iter()
+        .find(|token| token.kind == TokenKind::StringText)
+        .unwrap();
+    assert_eq!(interpreted_text(&fragment.text), "{c}\n");
+}
+
+#[test]
 fn comments_do_not_change_expression_start() {
     let lexed = lex_source("x = /* c */ >tail text");
     assert!(
@@ -405,6 +423,68 @@ fn comments_and_shift_operators_do_not_open_block_strings() {
                 .any(|token| token.text == "kept" || token.text == "8"),
             "{source}"
         );
+    }
+}
+
+#[test]
+fn lexes_reported_body_layouts() {
+    let cases = [
+        concat!(
+            "public function banner string;\n",
+            "    operation = (function string;\n",
+            "        return >>\n",
+            "            /* literal\n",
+            "    )\n",
+            "    return operation;\n",
+        ),
+        concat!(
+            "public function banner string;\n",
+            "    ignored string = rust\n",
+            "        String::from(std::any::type_name::<&'static str>())\n",
+            "    return >>\n",
+            "        /* literal\n",
+        ),
+        concat!(
+            "function identity int; value int\n",
+            "    return value\n",
+            "\n",
+            "public function shifted int;\n",
+            "    return identity;\n",
+            "        8\n",
+            "        >>\n",
+            "            /* comment\n",
+            "function hidden;\n",
+            "        */ 1\n",
+        ),
+    ];
+    for (index, text) in cases.into_iter().enumerate() {
+        let source = SourceFile::new(0, "case.trn".into(), text.into());
+        let lexed = lex(&source).unwrap();
+        let markers: Vec<_> = lexed
+            .tokens
+            .iter()
+            .filter(|token| token.text.starts_with(">>"))
+            .map(|token| token.kind)
+            .collect();
+        assert_eq!(
+            markers,
+            [if index == 2 {
+                TokenKind::Operator
+            } else {
+                TokenKind::BlockString
+            }],
+            "{text}"
+        );
+        if index == 1 {
+            assert!(lexed.tokens.iter().any(|token| {
+                token.kind == TokenKind::RawRust && token.text.contains("&'static str")
+            }));
+        }
+        if index == 2 {
+            assert!(lexed.tokens.iter().all(|token| token.text != "hidden"));
+        }
+        let parsed = terrane_compiler::parser::parse(&source, lexed);
+        assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     }
 }
 

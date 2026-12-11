@@ -1,0 +1,207 @@
+[
+  {
+    "cases": ["check/namespace-qualified-projected-object-identity"],
+    "surface": ["compound/same_named_external_owner"],
+    "scope": "The caller binds reqwest::Response and reqwest::blocking::Response under separate names and passes two matching Terrane function values. The specimen isolates distinct nominal owners with the same leaf name; the source function signatures check that distinction without constructing either owner or invoking any native member."
+  },
+  {
+    "cases": ["check/rust-dependency-reqwest"],
+    "surface": ["calls/mutable_return", "calls/shared_receiver", "data/typed_result", "interop/blocking_response_owner"],
+    "scope": "Checks projected blocking get on a text URL, Response::headers_mut lending mutable HeaderMap, status returning an owned HTTP StatusCode subsequently read by is_success, and text consuming the response with Result<String, reqwest::Error>. The specimens cover the mutable loan, by-reference observation, and ordinary Result shape, not a live HTTP request."
+  },
+  {
+    "cases": ["run/associated-native-conditional-yes"],
+    "surface": ["generics/associated_conditional_blanket"],
+    "scope": "The native allowed factory returns Allowed; its Enabled implementation activates the blanket Request equation Response = bool when execute consumes it. Source inference chooses that equation without a result annotation."
+  },
+  {
+    "cases": ["run/associated-native-contracts"],
+    "surface": ["generics/associated_slot_self_reference", "generics/bound_associated_member_result", "generics/bound_associated_free_result", "generics/bound_associated_static_result", "generics/foreign_bound_associated_result", "generics/associated_concrete_equation", "generics/associated_nested_result_equation", "generics/associated_generic_equation", "generics/associated_same_name_defining_trait", "generics/associated_borrowed_receiver_equation", "generics/associated_specialized_owner_equation", "generics/associated_qualified_borrowed_base", "generics/associated_conditional_blanket", "compound/specialized_collection_equations", "bindings/deref_members", "data/typed_result", "data/optional_list", "data/native_identifier_field", "data/recursive_named_field", "data/native_usize_return", "compound/equatable_enum", "data/native_optional_field_write", "compound/checked_optional_field"],
+    "scope": "The local command interface's dispatchers exercise native bound associated results on Executor::call, execute and Executor::send; concrete, aliased, nested optional-list, generic, borrowed-input, distinct defining-trait, qualified borrowed-base, and conditional blanket equations; distinct Vec/set/map Batch specializations; typed Failure catches and Arc<Executor> deref dispatch; raw-identifier and recursive optional-list fields, usize count, optional unit-enum equality, and writable Option<f64> and checked Option<u32>. Local interface storage, reuse of a request, optional narrowing and preserving the previous field value after a failed write are caller and lowering behavior."
+  },
+  {
+    "cases": ["run/blocking-runtime-tokio-alias"],
+    "surface": [],
+    "scope": "The caller uses Terrane core stdout write-all, flush and close from a blocking main. The Tokio alias belongs to runtime/dependency configuration; no Tokio operation is called through a Terrane Rust projection."
+  },
+  {
+    "cases": ["run/c-variadic-fixed-arity-sibling"],
+    "surface": ["bindings/fixed_c_abi"],
+    "scope": "Only the safe fixed-arity extern C function fixed_value(i32) -> i32 is called. The adjacent variadic declaration is not a caller crossing and is not evidenced as a supported call."
+  },
+  {
+    "cases": ["run/cancelled-finally-error-wins", "run/cancelled-foreign-await-runs-finally", "run/cancelled-nested-finally-order"],
+    "surface": ["calls/owned_async_argument"],
+    "scope": "All cancel a task suspended on the native async wait_forever -> String after a native started handshake. The latter two additionally await the specimen's owned-text echo in cleanup and read the native drop counter. The first throws a source error in finally; scheduling and dropping the pending native operation, cleanup execution, inside-out ordering, error precedence, and successful subsequent spawning are runtime behavior, not new Future declaration shapes."
+  },
+  {
+    "cases": ["run/completion-finally-view-post-read"],
+    "surface": ["calls/static_constructor", "calls/lifetime_view_receiver", "data/native_usize_return"],
+    "scope": "Holder::new constructs two owners; Holder::view lends a non-Copy View, View::into_size consumes that handle and View::size observes the replacement issued from a different owner. The view specimen exercises consuming the view in chain and observing it with size, while native_usize_return covers the width convention. The finally rebind and post-completion loan are caller flow analysis."
+  },
+  {
+    "cases": ["run/completion-native-catch-post-read", "run/completion-native-post-read"],
+    "surface": ["calls/static_constructor", "calls/consuming_receiver", "calls/shared_receiver"],
+    "scope": "Both construct Cl, consume it via into_value returning i64, replace it with a fresh Cl, and read value by shared receiver after the try. The specimens cover the ordinary receiver effects, not Cl's Clone capability or a proof of completion through catch versus finally. The reinitialization and post-try read are source flow."
+  },
+  {
+    "cases": ["run/concrete-result-callable-blanket"],
+    "surface": ["interop/concrete_callable_blanket"],
+    "scope": "The named Terrane predicate truth is passed to use_handler and invoked indirectly through Handler::handle. Its concrete bool result is part of the selected Rust blanket's Fn(i64) -> bool obligation; adapting the named function value to that blanket is compiler work."
+  },
+  {
+    "cases": ["run/core-native-transport"],
+    "surface": [],
+    "scope": "Terrane core listen/connect transfer listener and stream via into-native and pass borrowed native handles into Rust blocks. Raw accept/read/write, option checks, and half-close are embedded Rust, not projected operations. Task group, error handling, and the exported-handle handoff exercise the core runtime/FFI ownership path."
+  },
+  {
+    "cases": ["run/cross-crate-native-default-methods"],
+    "surface": ["generics/provided_generic_trait_method", "generics/provided_trait_override", "calls/static_borrowed_return", "interop/external_fallible_trait_method"],
+    "scope": "Externally defined NativeValue dispatch supplies default and overridden owner_value and label, and destination-selects the provided generic selected on Wrapped<u8> and Overridden; label returns static borrowed text. External MutableValue::update mutably reborrows Mutator twice and can fail with a boxed native error alias. The companion test also calls the Terrane panic probes for generic member, free generic/non-generic, and custom-lib free, shared and async member crossings. Panic translation and display labels are runtime/compiler effects."
+  },
+  {
+    "cases": ["run/dependency-observability"],
+    "surface": [],
+    "scope": "Terrane projects two unit no-argument emit functions and checks their log/tracing records through the installed core logging bridge. Field and span extraction, origin tags and source location belong to runtime subscriber wiring, not to the emitters' Rust declaration surface."
+  },
+  {
+    "cases": ["run/generic-field-conditional-clone"],
+    "surface": [],
+    "scope": "Holder is a native type argument to source F, but no Holder is constructed, stored or passed through a native call; only F's int field exists. Moving the source G.value as F<Holder> and selecting source conditional Clone behavior are Terrane analysis, not a native generic field operation. The imported View is unused."
+  },
+  {
+    "cases": ["run/generic-method-native-explicit", "run/generic-method-native-inferred", "run/generic-method-native-inline", "run/generic-method-native-typed"],
+    "surface": ["calls/static_constructor", "calls/shared_receiver", "data/native_usize_return"],
+    "scope": "Every caller constructs native Holder with Holder::new and calls its shared usize label_len after moving it through source Box and unbox. Explicit type application, inference, nested inline use, annotated locals, generic boxing and consuming extraction all concern Terrane free functions and methods, not native generics. The specimens cover constructor/observation and target-sized result conventions separately."
+  },
+  {
+    "cases": ["run/intentional-bindings"],
+    "surface": [],
+    "scope": "probe(String) returns an owned Probe with Rust Drop. The two discard spellings release it immediately, the named underscore guard retains it, and a used underscore-prefixed int is reusable. No projected destructor is called: drop placement and diagnostics belong to source binding lowering."
+  },
+  {
+    "cases": ["run/local-callable-non-send-controls"],
+    "surface": ["calls/static_constructor", "calls/shared_receiver"],
+    "scope": "Constructs an Rc-backed native Local and observes it by shared get returning u32. The shared, mutable and consuming callables that capture its reference are called only by Terrane, never passed to a native callable carrier."
+  },
+  {
+    "cases": ["run/optional-callback-carriers"],
+    "surface": ["calls/callback_optional_arc", "calls/callback_optional_box"],
+    "scope": "Exercises present and absent optional erased callables: direct and aliased Arc Fn(&Event) -> bool, and Box FnMut(&mut MutableEvent) -> bool with source-visible mutation. Callback creation, the choice to move a mutable closure, and present/absent value narrowing are source behavior."
+  },
+  {
+    "cases": ["run/owning-blanket-candidates"],
+    "surface": ["interop/applied_erased_callable_blanket"],
+    "scope": "The named function inspect crosses through invoke_good(Arc<dyn Handler<Good>>, &Event). The Rust blanket for Handler<Good> can accept Fn(&Event) -> i64 without inheriting Debug from Handler<Bad>. Source never invokes the same dependency's array, unsized slice or associated-return rejection witnesses."
+  },
+  {
+    "cases": ["run/retained-callback-carriers"],
+    "surface": ["calls/retained_listener", "calls/callback_arc_invocation", "calls/callback_box_mut", "calls/callback_box_send_mut", "calls/callback_box_once", "calls/callback_box_once_borrow", "interop/owning_arc_trait", "interop/aliased_listener_and_weak_identity", "interop/erased_primitive_borrow_callbacks"],
+    "scope": "Covers native registry retention of Arc listener with Weak token, emitting through an Event loan and removing ownership; Arc shared Fn, boxed mutable FnMut with and without Send, boxed consuming FnOnce with owned or borrowed Event; and owning Arc<dyn Sink> invocation with concrete and erased source values. Copied source callback state, capture drop timing, snapshot behavior and reentrancy are execution behavior."
+  },
+  {
+    "cases": ["run/rust-dependency-associated-interface"],
+    "surface": ["generics/associated_bound_equality", "generics/associated_collection_bound_equality", "generics/associated_inherited_bound_equality", "generics/associated_slot_bounds", "generics/erased_associated_equality"],
+    "scope": "Source classes supply Sequence::Item as int, Nested, or Vec<int>, and NamedSequence inherits that slot. Native generic functions select associated equalities, and erased_total consumes a boxed Sequence<Item = i64> from both concrete and interface-typed classes. Terrane subclass inheritance, explicit interface refolding, list/optional storage and calls to interface-length are caller behavior."
+  },
+  {
+    "cases": ["run/rust-dependency-async-function"],
+    "surface": ["calls/owned_async_argument", "calls/owned_async_error"],
+    "scope": "Awaits owned-input echo, catches typed ValidationError from checked_echo, and invokes native timer, TCP, sibling handshake and pending-operation observers. wait_forever itself is an ordinary async declaration returning String. Spawning, selecting between native and source awaits, pending/drop behavior, fairness and reactor readiness are runtime behavior."
+  },
+  {
+    "cases": ["run/rust-dependency-async-sequences"],
+    "surface": ["calls/async_sequence_async_close", "calls/async_sequence_sync_close", "interop/fallible_async_sequence_factory"],
+    "scope": "TokioSequence and TcpSequence use mutable async next returning Result<Option<owned item>, SequenceError> and consuming async close; QueueSequence uses that step shape with sync consuming close. The specimens cover i64 plus async close and String plus sync close. Source inspects value/end, catches typed native errors and cancels pending next tasks; backing reactor and scheduling are integration behavior."
+  },
+  {
+    "cases": ["run/rust-dependency-async-sinks"],
+    "surface": ["calls/async_sink_async_flush_close", "calls/async_sink_sync_flush_close", "interop/duplex_endpoint_extraction"],
+    "scope": "The fallible consuming Duplex split yields complementary endpoints; mutable take_incoming moves one into an owned async drain and consuming take_outgoing gives the other. Outgoing takes owned String in mutable async send with accepted/peer-closed outcomes, mutable async flush and consuming async close; QueueSink pairs send with typed sync flush/close. Backpressure, scheduling a slow consumer, and task-scope cancellation are integration behavior."
+  },
+  {
+    "cases": ["run/rust-dependency-callbacks"],
+    "surface": ["calls/callback_fn", "calls/callback_fn_mut", "calls/callback_fn_once", "calls/callback_instance_method", "calls/async_callback_future", "calls/concurrent_async_callbacks", "calls/retained_async_callback", "calls/retained_generic_trait", "calls/retained_boxed_trait", "calls/retained_local_trait", "generics/anonymous_borrowed_trait_parameter", "generics/provided_trait_member", "generics/boxed_erased_trait_argument", "generics/static_lifetime_trait_retention", "interop/native_drop_supertrait", "interop/native_async_trait_receivers", "interop/owned_heterogeneous_callback", "interop/mutable_generic_trait_forwarding", "interop/provided_native_adapted_members"],
+    "scope": "Exercises direct Fn/FnMut/FnOnce and an instance callback method; owned async, concurrent cloned async and retained cancellable callbacks; borrowed Renderable and provided decorated, direct mutable generic forwarding, and local/generic/boxed Adjustable owners retaining Terrane implementors (including an interface-typed input). DropAware and shared/mutable/consuming async trait entry call back into source implementations. Field-place projection, captured source state, finally bodies and task outcomes are Terrane caller/runtime behavior."
+  },
+  {
+    "cases": ["run/rust-dependency-chain-only"],
+    "surface": ["calls/consuming_async_view", "calls/lifetime_view_receiver", "interop/borrowed_fallible_query"],
+    "scope": "An async factory returns Database. lookup_scalar borrows it while taking an owned key, bind consumes and returns the loaned query, and async fetch_one consumes it with a typed result. The separate line factory borrows prefix; number consumes and returns the same loaned builder, pause preserves that loan across an async consuming Self result, and finish consumes the builder. Inline chaining versus a rebound local is source use."
+  },
+  {
+    "cases": ["run/rust-dependency-deferred-surface"],
+    "surface": ["calls/static_constructor", "data/native_usize_return", "compound/equatable_enum", "interop/wide_optional_owner_factory"],
+    "scope": "Demands only BytesMut::with_capacity, its BufMut::remaining_mut count, Number::from_u128 returning optional opaque Number, and inequality of Category::Data and Category::Io. Constructor, target-sized output and unit-case equality are separate evidence slices. Which declarations are deferred/demanded is projector behavior."
+  },
+  {
+    "cases": ["run/rust-dependency-error-catch"],
+    "surface": ["data/typed_result"],
+    "scope": "parse_http_date takes borrowed text and returns a direct Result with explicitly imported httpdate::Error; the caller catches that typed failure, without using the success. The companion Rust test directly checks the generated dependency-panic renderer with a synthetic payload; it is not a projected call to a panicking dependency."
+  },
+  {
+    "cases": ["run/rust-dependency-explicit-io-error"],
+    "surface": ["data/explicit_io_error"],
+    "scope": "An explicit Error reexport preserves std::io::Error visibility. The caller obtains one as an owned value, reads its ErrorKind, passes the kind to is_occupied and catches a fallible call as Error. Rendering failure.message is source error adaptation."
+  },
+  {
+    "cases": ["run/rust-dependency-httpdate"],
+    "surface": ["calls/read_str_storage", "data/typed_result", "interop/opaque_success_round_trip"],
+    "scope": "A dependency renamed date-codec takes borrowed text in parse_http_date and supplies an owned SystemTime success that is moved to fmt_http_date. The named specimens cover str borrowing and the direct Result envelope, not the opaque-value round trip or the alias-specific dependency resolution."
+  },
+  {
+    "cases": ["run/rust-dependency-nonclone-field"],
+    "surface": ["calls/shared_receiver"],
+    "scope": "The native factory creates a non-Clone owner stored in a Terrane field; the caller only calls its shared value(&self) -> i64 observation. Borrowing this source field instead of cloning or moving it is source lowering, not a native projected field operation."
+  },
+  {
+    "cases": ["run/rust-dependency-signature-io-fallback"],
+    "surface": ["data/opaque_dependency_error"],
+    "scope": "Calls fail() -> Result<(), std::io::Error> with Error reachable only in the signature and catches dependency-error, observing its Display message. The specimen covers the unimported native error envelope, not explicit IO owner visibility; the compiler makes that visibility decision."
+  },
+  {
+    "cases": ["run/rust-dependency-supertrait-interface"],
+    "surface": ["generics/linear_trait_inheritance", "generics/diamond_trait_inheritance", "generics/erased_supertrait_dispatch"],
+    "scope": "Terrane implementations cross into generic Child and Diamond dispatch, each using inherited members with a provided root default; a boxed Child also dispatches through its supertrait. Source implementation synthesis and avoiding duplicated common bases are compiler obligations."
+  },
+  {
+    "cases": ["run/selected-native-auto-traits"],
+    "surface": ["generics/trait_auto_bounds", "generics/opaque_generic_default", "interop/selected_auto_trait_capability"],
+    "scope": "A native factory returns Opaque<String> while the source field writes Opaque using its default. Worker demands Send + Sync of the source implementation containing that selected native field. The caller does not invoke work; proving the containing source class has the required capabilities is compiler checking."
+  },
+  {
+    "cases": ["run/selected-native-clone-capability"],
+    "surface": ["interop/selected_clone_capability"],
+    "scope": "make_text returns Opaque<String>; two consume_text calls take Opaque<String> by value and return String. The derived Clone predicate applies to this selected native owner; source lowering elects to clone for reuse rather than making an explicit projected clone call."
+  },
+  {
+    "cases": ["run/sequential-pipeline-native-copy"],
+    "surface": ["calls/static_constructor", "calls/shared_receiver", "data/native_usize_return", "interop/copy_precedes_observable_clone"],
+    "scope": "Constructs native CopyProbe values, reads i64 by shared receiver and uses native static reset/usize count observers. Probe is Copy with intentionally observable Clone; no Clone call is itself projected. The list, sequential pipeline, take/filter/map/collect and choosing a copy instead of a clone are Terrane operations."
+  },
+  {
+    "cases": ["run/shared-loop-read-control"],
+    "surface": ["calls/copy_view_receiver"],
+    "scope": "The initial int list only controls source shared iteration. The native part creates CopyView values from Holder and calls by-value size on views held in the same source list during nested shared iterations. Nested reads, list snapshot/mutation and append after the loops are source lifetime rules."
+  },
+  {
+    "cases": ["run/shared-native-call-arguments"],
+    "surface": ["calls/shared_receiver", "calls/mutable_receiver", "data/native_usize_return", "interop/native_sized_mutable_member"],
+    "scope": "HeaderMap<HeaderValue> is initialized in an embedded Rust escape; new, insert and from_static are not projected calls here. Terrane calls shared len and mutable reserve/clear on the same native map under shared and ordinary source aliases, evaluating lengths before reserve. Receiver effects and usize results have separate specimens; reentrancy avoidance/argument evaluation before taking an exclusive guard are source lowering."
+  },
+  {
+    "cases": ["run/shared-native-header-owner"],
+    "surface": [],
+    "scope": "Native request Builder is a type annotation for a shared source owner placed in a list and class field. Construction, Method parsing, method_ref and mutex/replace are inside Rust escapes, not projected methods. Source exercises ownership after scope exit, alias identity through class copies, and a separate source enum with a shared resource payload."
+  },
+  {
+    "cases": ["run/source-required-field-reinitialize"],
+    "surface": ["calls/static_constructor", "calls/mutable_receiver", "calls/borrowed_future_receiver"],
+    "scope": "Constructs Builder, moves the old one from a required Terrane field, configures and writes back a replacement, then awaits each Builder::serve borrowing its receiver. Source move/reinitialization analysis is distinct from the native mutable set and fallible receiver-borrowing future."
+  },
+  {
+    "cases": ["run/typed-channels"],
+    "surface": [],
+    "scope": "All sends, receives, closes, policy changes and task outcomes are Terrane core channels. The native contribution is remotely_closed_sink() creating an Outgoing resource that is moved into and received from a typed channel; the caller never invokes any Outgoing sink operation. Transfer through channel storage is caller/runtime behavior, not evidence of projected sink send, flush or close."
+  }
+]

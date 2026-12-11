@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0055"
+contains = "no instance member `ready`"
+line = "7"

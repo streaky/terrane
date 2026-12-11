@@ -1,0 +1,4 @@
+namespace surface
+
+public class Entry
+    public function value int64;

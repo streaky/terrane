@@ -1,0 +1,4 @@
+namespace surface
+
+public class Label
+public function label Label; value int64

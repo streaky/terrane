@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/projected-reachable-standard-network-types"
+  ],
+  "contract": "The IpAddr returned through SocketAddr::ip is the same standard owner advertised under a separate dependency path; a core-native socket-address alias must permit the same shared receiver.",
+  "model": "unrepresented",
+  "gap": "Independent public and core-native aliases need a common nominal target; repeated opaque declarations with matching names do not establish identity.",
+  "omissions": {
+    "network/IpAddr": "binding for `std::net::IpAddr`",
+    "transport/SocketAddr": "binding for `std::net::SocketAddr`",
+    "ip": "defining owner `std::net::SocketAddr`"
+  }
+}

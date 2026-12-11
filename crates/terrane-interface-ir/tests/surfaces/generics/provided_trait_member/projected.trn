@@ -1,0 +1,5 @@
+namespace surface
+
+public interface Renderable
+    public function decorated string; label string
+    public function render string; label string

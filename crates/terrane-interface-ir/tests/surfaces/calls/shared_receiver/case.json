@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-borrowed-interior-graphs"
+  ],
+  "contract": "Entry::value takes &Entry without consuming it and returns its i64 by value.",
+  "model": "represented"
+}

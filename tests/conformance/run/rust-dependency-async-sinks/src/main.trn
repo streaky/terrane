@@ -1,5 +1,5 @@
 namespace app
-from /deps/terrane-sink-witness import duplex, drain_slowly, remotely_closed_sink, blocked_sink, queue_sink, Outgoing, Incoming
+from /deps/terrane-sink-witness import duplex, drain_slowly, remotely_closed_sink, blocked_sink, queue_sink, configured_sink, Outgoing, Incoming
 
 async function consume string; incoming Incoming
   return await drain_slowly; incoming
@@ -42,3 +42,8 @@ async function main;
   print; queue-flushed
   queue-closed string = queue.close;
   print; queue-closed
+  configured = configured_sink;
+  accepted bool = await configured.send; 'value'
+  refused bool = await configured.send; ''
+  mode int = configured.close; 42
+  print; accepted, refused, mode

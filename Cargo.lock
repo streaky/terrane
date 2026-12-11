@@ -2234,6 +2234,8 @@ dependencies = [
  "tar",
  "terrane-collection-support",
  "terrane-int-support",
+ "terrane-ir-interop",
+ "terrane-lexer",
  "terrane-rust-analysis",
  "terrane-string-support",
  "tokio",
@@ -2263,6 +2265,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrane-interface-ir"
+version = "0.1.0"
+dependencies = [
+ "rustdoc-types 0.61.0",
+ "serde",
+ "serde_json",
+ "terrane-ir-interop",
+ "terrane-lexer",
+ "terrane-rust-analysis",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "terrane-ir-interop"
+version = "0.1.0"
+dependencies = [
+ "rustdoc-types 0.61.0",
+]
+
+[[package]]
 name = "terrane-language-server"
 version = "0.1.0"
 dependencies = [
@@ -2271,6 +2293,13 @@ dependencies = [
  "terrane-compiler",
  "tokio",
  "tower-lsp-server",
+]
+
+[[package]]
+name = "terrane-lexer"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -2327,6 +2356,7 @@ dependencies = [
  "serde_json",
  "serde_stacker",
  "sha2",
+ "terrane-ir-interop",
  "toml",
 ]
 

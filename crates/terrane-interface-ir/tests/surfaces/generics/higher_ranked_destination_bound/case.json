@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/projected-destination-results"
+  ],
+  "contract": "renamed_bound_value::<String> selects T by its destination and proves T: Decode<'value> for every input lifetime, not just one inferred lifetime.",
+  "model": "unrepresented",
+  "gap": "No lifetime-generic interface arguments or universally quantified trait predicates.",
+  "omissions": {"renamed_bound_value": "higher-ranked Rust where predicate cannot be represented"}
+}

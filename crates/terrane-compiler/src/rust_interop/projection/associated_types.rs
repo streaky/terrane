@@ -2,6 +2,7 @@
 
 use super::instantiate_projected_container;
 use std::collections::BTreeMap;
+use terrane_ir_interop::collections::same_constructor;
 
 use super::{
     AssociatedNormalizationError, ProjectedAssociatedEqualityObligation,
@@ -94,28 +95,6 @@ fn unify(
         }
         _ => pattern == concrete,
     }
-}
-fn same_constructor(pattern: &str, concrete: &str) -> bool {
-    fn identity(path: &str) -> &str {
-        let path = path.split('<').next().unwrap_or(path);
-        match path {
-            "Vec" | "std::vec::Vec" | "alloc::vec::Vec" => "alloc::vec::Vec",
-            "std::collections::BTreeSet"
-            | "alloc::collections::btree::set::BTreeSet"
-            | "alloc::collections::BTreeSet" => "alloc::collections::BTreeSet",
-            "std::collections::HashSet" | "std::collections::hash::set::HashSet" => {
-                "std::collections::HashSet"
-            }
-            "std::collections::BTreeMap"
-            | "alloc::collections::btree::map::BTreeMap"
-            | "alloc::collections::BTreeMap" => "alloc::collections::BTreeMap",
-            "std::collections::HashMap" | "std::collections::hash::map::HashMap" => {
-                "std::collections::HashMap"
-            }
-            _ => path,
-        }
-    }
-    identity(pattern) == identity(concrete)
 }
 
 struct Frame<'a> {

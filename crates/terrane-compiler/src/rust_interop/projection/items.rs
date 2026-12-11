@@ -3,9 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rustdoc_types::{
-    Attribute, Crate as RustdocCrate, GenericParamDefKind, Generics, Id, Item, ItemEnum,
-    ItemSummary, Type, VariantKind, Visibility,
+    Crate as RustdocCrate, GenericParamDefKind, Generics, Id, Item, ItemEnum, ItemSummary, Type,
+    Visibility,
 };
+use terrane_ir_interop::associated::TraitEquations;
+use terrane_ir_interop::binders::TypeParameter;
+use terrane_ir_interop::fields::{can_construct_record, record_has_lifetime};
+use terrane_ir_interop::public_bindings::ExpressionMacro;
+use terrane_ir_interop::variants::{self, Layout};
+use terrane_ir_interop::views::{implements_unconditionally_copy, type_contains_lifetime_argument};
 
 use super::types::project_type_template;
 
@@ -16,15 +22,14 @@ use super::{
     ProjectedKind, ProjectedParameter, ProjectedTraitOperation, ProjectedType, Receiver,
     RustDependency, RustdocPath, SourceConstantCache, borrowed_graph, callable,
     canonicalize_rust_path, data, dependency_namespace, enum_payload, extern_rust_path,
-    implements_trait, implements_unconditionally_copy, macros, merge_projected_trait_operations,
-    normalize_projected_items, owner_trait_namespace, partial_projection,
-    partial_projection_references, project_boundary_capabilities, project_chain_owner,
-    project_enum_payload, project_function, project_interface, project_macro, project_methods,
-    project_multi_enum_payload, project_struct_fields, project_type,
-    promote_async_endpoint_methods, render_generic_bound, render_rust_type, resolved_nominal_id,
-    resolved_path_name, resolved_path_type_arguments, rewrite_projected_function_root,
-    rewrite_projected_rust_root, rewrite_rust_bound_root, rust_lifetimes, trait_fallback_namespace,
-    trait_operation_docs, type_contains_lifetime_argument,
+    implements_trait, macros, merge_projected_trait_operations, normalize_projected_items,
+    owner_trait_namespace, partial_projection, partial_projection_references,
+    project_boundary_capabilities, project_chain_owner, project_enum_payload,
+    project_function_with_generics, project_macro, project_methods, project_multi_enum_payload,
+    project_struct_fields, project_type, promote_async_endpoint_methods, render_generic_bound,
+    render_rust_type, resolved_nominal_id, resolved_path_name, resolved_path_type_arguments,
+    rewrite_projected_function_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
+    rust_lifetimes, trait_fallback_namespace, trait_operation_docs,
 };
 
 pub(super) fn projected_nominal_generic_parameters(
@@ -36,20 +41,16 @@ pub(super) fn projected_nominal_generic_parameters(
     generics
         .params
         .iter()
-        .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-        .map(|parameter| {
+        .filter_map(|parameter| Some((parameter, TypeParameter::from_parameter(parameter)?)))
+        .map(|(parameter, ty)| {
             let rust_bounds = callable::generic_bounds_from_generics(parameter, generics)
                 .iter()
                 .map(|bound| render_generic_bound(bound, &[], index, paths, substitutions))
                 .collect::<Result<Vec<_>, _>>()?;
-            let default = match &parameter.kind {
-                GenericParamDefKind::Type {
-                    default: Some(default),
-                    ..
-                } => Some(project_type(default, index, paths, substitutions)?),
-                GenericParamDefKind::Type { default: None, .. } => None,
-                _ => unreachable!("only type generic parameters are retained"),
-            };
+            let default = ty
+                .default
+                .map(|default| project_type(default, index, paths, substitutions))
+                .transpose()?;
             Ok(ProjectedGenericParameter {
                 name: parameter.name.clone(),
                 input_selected: true,
@@ -242,12 +243,14 @@ fn project_associated_implementations(
         let ItemEnum::Impl(implementation) = &item.inner else {
             continue;
         };
-        if implementation.is_negative || implementation.is_synthetic {
-            continue;
-        }
-        let Some(trait_) = &implementation.trait_ else {
+        let Some(equations) = TraitEquations::of(implementation) else {
             continue;
         };
+        let mut bindings = equations.bindings(index).peekable();
+        if bindings.peek().is_none() {
+            continue;
+        }
+        let trait_ = equations.trait_;
         let mut generics = BTreeMap::new();
         for parameter in &implementation.generics.params {
             if matches!(parameter.kind, GenericParamDefKind::Type { .. }) {
@@ -278,36 +281,17 @@ fn project_associated_implementations(
         else {
             continue;
         };
-        for associated_id in &implementation.items {
-            let Some(Item {
-                name: Some(member),
-                inner:
-                    ItemEnum::AssocType {
-                        type_: Some(ty), ..
-                    },
-                ..
-            }) = index.get(associated_id)
-            else {
-                continue;
-            };
+        let requires_native_selection = equations.requires_native_selection();
+        for (member, ty) in bindings {
             if let Ok(ty) = project_type_template(ty, index, paths, &generics) {
                 recipes.push(ProjectedAssociatedImplementation {
                     owner_rust_path: owner_rust_path.clone(),
                     owner_pattern: owner_pattern.clone(),
                     trait_rust_path: trait_path.clone(),
                     trait_arguments: trait_arguments.clone(),
-                    member: member.clone(),
+                    member: member.to_owned(),
                     ty,
-                    requires_native_selection: !implementation.generics.where_predicates.is_empty()
-                        || implementation
-                            .generics
-                            .params
-                            .iter()
-                            .any(|parameter| match &parameter.kind {
-                                GenericParamDefKind::Type { bounds, .. } => !bounds.is_empty(),
-                                GenericParamDefKind::Lifetime { outlives } => !outlives.is_empty(),
-                                GenericParamDefKind::Const { .. } => true,
-                            }),
+                    requires_native_selection,
                 });
             }
         }
@@ -334,17 +318,23 @@ pub(super) fn project_rustdoc(
     document: &RustdocCrate,
     public_paths: &BTreeMap<Id, String>,
     canonical_public_paths: &BTreeMap<String, String>,
+    exact_public_paths: &BTreeMap<Id, String>,
     include_canonical_items: bool,
+    future_probes: Option<&super::future_probes::FutureProbes<'_>>,
 ) -> ProjectedDependency {
     let index = &document.index;
     let original_paths = &document.paths;
-    let mut canonical_paths = original_paths.clone();
-    for summary in canonical_paths.values_mut() {
-        if let Some(public_path) = canonical_public_paths.get(&summary.path.join("::")) {
-            summary.path = public_path.split("::").map(str::to_owned).collect();
-        }
-    }
+    let mut canonical_paths =
+        super::rustdoc_support::facade_projection_paths(original_paths, canonical_public_paths);
+    super::rustdoc_support::rewrite_exact_projection_paths(
+        &mut canonical_paths,
+        exact_public_paths,
+    );
     let paths = &canonical_paths;
+    let future_proofs = future_probes.and_then(|proofs| {
+        proofs.document(document, include_canonical_items.then_some(dependency))
+    });
+    let future_proofs = future_proofs.as_ref();
     let mut items = Vec::new();
     let mut declined = Vec::new();
     let mut candidates = BTreeMap::<Id, Vec<String>>::new();
@@ -444,14 +434,23 @@ pub(super) fn project_rustdoc(
         if matches!(item.inner, ItemEnum::Module(_) | ItemEnum::Use(_)) {
             continue;
         }
+        let _candidate = future_probes.map(|probes| {
+            probes.candidate(
+                &namespace,
+                &name,
+                !matches!(item.inner, ItemEnum::Function(_)),
+            )
+        });
         let projected = match &item.inner {
-            ItemEnum::Function(function) => project_function(
+            ItemEnum::Function(function) => project_function_with_generics(
                 function,
                 index,
                 paths,
                 public_paths,
                 Some(&name),
+                (&BTreeMap::new(), None),
                 true,
+                future_proofs,
             )
             .and_then(|mut projected_function| {
                 // Open native producers without a declared input lender stay
@@ -490,6 +489,7 @@ pub(super) fn project_rustdoc(
                     &mut source_constants,
                     &mut scoped_owner_keys,
                     &mut projected_associated_items,
+                    future_proofs,
                 );
                 let has_external_terminal_conversion =
                     function.sig.output.as_ref().is_some_and(|output| {
@@ -620,6 +620,7 @@ pub(super) fn project_rustdoc(
                         &mut source_constants,
                         &mut scoped_owner_keys,
                         &mut projected_associated_items,
+                        future_proofs,
                     );
                 }
                 if ordinary_chain_owner && !invocation_scoped_chain || expression_graph {
@@ -696,17 +697,12 @@ pub(super) fn project_rustdoc(
                             continue;
                         }
                     };
-                let has_lifetime = structure.generics.params.iter().any(|parameter| {
-                    matches!(parameter.kind, GenericParamDefKind::Lifetime { .. })
-                });
-                let field_projection = if item
-                    .attrs
-                    .iter()
-                    .any(|attribute| matches!(attribute, rustdoc_types::Attribute::NonExhaustive))
-                {
-                    Err("non-exhaustive struct cannot be constructed outside its crate".to_owned())
-                } else {
+                let has_lifetime = record_has_lifetime(structure);
+                let can_construct = can_construct_record(&item.attrs);
+                let field_projection = if can_construct {
                     project_struct_fields(structure, index, paths, &owner_generics)
+                } else {
+                    Err("non-exhaustive struct cannot be constructed outside its crate".to_owned())
                 };
                 let (fields, borrowed_view) = match field_projection {
                     Ok(projected) => projected,
@@ -764,16 +760,7 @@ pub(super) fn project_rustdoc(
                     .values()
                     .any(|ty| matches!(ty, ProjectedType::Generic(_)))
                 {
-                    if item
-                        .attrs
-                        .contains(&rustdoc_types::Attribute::NonExhaustive)
-                    {
-                        declined.push(DeclinedItem {
-                            rust_path: rust_path.clone(),
-                            reason: "non-exhaustive native structs cannot be constructed outside their defining crate".to_owned(),
-                        });
-                        None
-                    } else {
+                    if can_construct {
                         match data::project_struct_constructor(
                             structure,
                             &fields,
@@ -791,6 +778,12 @@ pub(super) fn project_rustdoc(
                                 None
                             }
                         }
+                    } else {
+                        declined.push(DeclinedItem {
+                            rust_path: rust_path.clone(),
+                            reason: "non-exhaustive native structs cannot be constructed outside their defining crate".to_owned(),
+                        });
+                        None
                     }
                 } else {
                     None
@@ -825,6 +818,7 @@ pub(super) fn project_rustdoc(
                             &mut source_constants,
                             &mut scoped_owner_keys,
                             &mut projected_associated_items,
+                            future_proofs,
                         );
                     let projected_methods = projected_methods.into_iter().filter(|method| {
                         let reason = if borrowed_view && method.receiver == Some(Receiver::MutableBorrow) {
@@ -1002,6 +996,7 @@ pub(super) fn project_rustdoc(
                             &mut source_constants,
                             &mut scoped_owner_keys,
                             &mut projected_associated_items,
+                            future_proofs,
                         );
                     let (mut methods, mut static_methods): (Vec<_>, Vec<_>) = projected_methods
                         .into_iter()
@@ -1045,149 +1040,60 @@ pub(super) fn project_rustdoc(
                     let mut variant_names = Vec::new();
                     let mut variants = Vec::new();
                     let mut data_carrying = false;
-                    for variant_id in &enumeration.variants {
-                        let Some(variant_item) = index.get(variant_id) else {
-                            continue;
-                        };
-                        let Some(variant_name) = variant_item.name.as_deref() else {
-                            continue;
-                        };
-                        let ItemEnum::Variant(variant) = &variant_item.inner else {
-                            continue;
-                        };
+                    let exhaustive = variants::exhaustive(enumeration, &item.attrs, index);
+                    for (variant_item, variant_name, layout) in
+                        variants::documented_variants(enumeration, index)
+                    {
+                        let unit = matches!(layout, Layout::Unit);
+                        data_carrying |= !unit;
                         variant_names.push(variant_name.to_owned());
                         variants.push(enum_payload::project_variant(
                             variant_name,
-                            variant,
+                            layout,
                             index,
                             paths,
                             &owner_generics,
                         ));
-                        let projected_payload = match &variant.kind {
-                            VariantKind::Plain => None,
-                            VariantKind::Tuple(fields) if fields.len() == 1 => {
-                                data_carrying = true;
-                                let Some(field_id) = fields[0].as_ref() else {
-                                    declined.push(DeclinedItem {
-                                        rust_path: format!("{rust_path}::{variant_name}"),
-                                        reason: "payload enum variant field is stripped".to_owned(),
-                                    });
-                                    continue;
-                                };
-                                let Some(Item {
-                                    inner: ItemEnum::StructField(field_type),
-                                    ..
-                                }) = index.get(field_id)
-                                else {
-                                    declined.push(DeclinedItem {
-                                        rust_path: format!("{rust_path}::{variant_name}"),
-                                        reason:
-                                            "payload enum variant field metadata is unavailable"
-                                                .to_owned(),
-                                    });
-                                    continue;
-                                };
-                                match project_enum_payload(
-                                    field_type,
-                                    index,
-                                    paths,
-                                    &owner_generics,
-                                ) {
-                                    Ok((
-                                        constructor,
-                                        constructor_conversion,
-                                        extraction,
-                                        extraction_conversion,
-                                        rust_type,
-                                    )) => Some((
-                                        constructor,
-                                        constructor_conversion,
-                                        extraction,
-                                        extraction_conversion,
-                                        rust_type,
-                                        None,
-                                    )),
-                                    Err(reason) => {
-                                        declined.push(DeclinedItem {
-                                            rust_path: format!("{rust_path}::{variant_name}"),
-                                            reason,
-                                        });
-                                        continue;
-                                    }
-                                }
+                        let payload = match layout {
+                            Layout::Unit => Ok(None),
+                            Layout::Single(field) => {
+                                project_enum_payload(field, index, paths, &owner_generics).map(Some)
                             }
-                            VariantKind::Tuple(fields) => {
-                                data_carrying = true;
-                                match project_multi_enum_payload(
+                            Layout::Named { stripped: true, .. } => {
+                                Err("payload enum variant has stripped named fields".to_owned())
+                            }
+                            Layout::Positional(_) | Layout::Named { .. } => {
+                                let style = if matches!(layout, Layout::Positional(_)) {
+                                    ProjectedEnumPayloadStyle::Tuple
+                                } else {
+                                    ProjectedEnumPayloadStyle::Struct
+                                };
+                                project_multi_enum_payload(
                                     &namespace,
                                     &name,
                                     &rust_path,
                                     variant_name,
                                     variant_item.docs.clone(),
-                                    ProjectedEnumPayloadStyle::Tuple,
-                                    fields.iter().enumerate().map(|(index, field)| {
-                                        (format!("item-n{index}"), index.to_string(), *field)
-                                    }),
+                                    style,
+                                    layout,
                                     index,
                                     paths,
                                     &owner_generics,
-                                ) {
-                                    Ok((item, payload)) => {
-                                        enum_payload_items.push(item);
-                                        Some(payload)
-                                    }
-                                    Err(reason) => {
-                                        declined.push(DeclinedItem {
-                                            rust_path: format!("{rust_path}::{variant_name}"),
-                                            reason,
-                                        });
-                                        continue;
-                                    }
-                                }
+                                )
+                                .map(|(item, payload)| {
+                                    enum_payload_items.push(item);
+                                    Some(payload)
+                                })
                             }
-                            VariantKind::Struct {
-                                fields,
-                                has_stripped_fields,
-                            } => {
-                                data_carrying = true;
-                                if *has_stripped_fields {
-                                    declined.push(DeclinedItem {
-                                        rust_path: format!("{rust_path}::{variant_name}"),
-                                        reason: "payload enum variant has stripped named fields"
-                                            .to_owned(),
-                                    });
-                                    continue;
-                                }
-                                match project_multi_enum_payload(
-                                    &namespace,
-                                    &name,
-                                    &rust_path,
-                                    variant_name,
-                                    variant_item.docs.clone(),
-                                    ProjectedEnumPayloadStyle::Struct,
-                                    fields.iter().map(|field| {
-                                        let field_name = index
-                                            .get(field)
-                                            .and_then(|item| item.name.clone())
-                                            .unwrap_or_default();
-                                        (field_name.clone(), field_name, Some(*field))
-                                    }),
-                                    index,
-                                    paths,
-                                    &owner_generics,
-                                ) {
-                                    Ok((item, payload)) => {
-                                        enum_payload_items.push(item);
-                                        Some(payload)
-                                    }
-                                    Err(reason) => {
-                                        declined.push(DeclinedItem {
-                                            rust_path: format!("{rust_path}::{variant_name}"),
-                                            reason,
-                                        });
-                                        continue;
-                                    }
-                                }
+                        };
+                        let projected_payload = match payload {
+                            Ok(payload) => payload,
+                            Err(reason) => {
+                                declined.push(DeclinedItem {
+                                    rust_path: format!("{rust_path}::{variant_name}"),
+                                    reason,
+                                });
+                                continue;
                             }
                         };
                         let (
@@ -1239,7 +1145,7 @@ pub(super) fn project_rustdoc(
                             execution_requirements: None,
                             enum_operation: Some(ProjectedEnumOperation::Construct {
                                 variant: variant_name.to_owned(),
-                                unit: matches!(variant.kind, VariantKind::Plain),
+                                unit,
                                 conversion: constructor_conversion,
                                 payload_rust_type: payload_rust_type.clone(),
                                 payload: payload.clone(),
@@ -1300,10 +1206,7 @@ pub(super) fn project_rustdoc(
                             execution_requirements: None,
                             enum_operation: Some(ProjectedEnumOperation::VariantName {
                                 variants: variant_names,
-                                exhaustive: !enumeration.has_stripped_variants
-                                    && !item.attrs.iter().any(|attribute| {
-                                        matches!(attribute, Attribute::NonExhaustive)
-                                    }),
+                                exhaustive,
                             }),
                             error_optional_depth: 0,
                             chain_role: None,
@@ -1313,23 +1216,12 @@ pub(super) fn project_rustdoc(
                     }
                     Ok(ProjectedKind::Enum {
                         variants,
-                        exhaustive: !enumeration.has_stripped_variants
-                            && !item
-                                .attrs
-                                .iter()
-                                .any(|attribute| matches!(attribute, Attribute::NonExhaustive)),
+                        exhaustive,
                         methods,
                         static_methods,
                         constants: projected_constants,
                         send: false,
-                        copyable: !enumeration.generics.params.iter().any(|parameter| {
-                            matches!(parameter.kind, GenericParamDefKind::Type { .. })
-                        }) && implements_trait(
-                            &enumeration.impls,
-                            index,
-                            paths,
-                            "core::marker::Copy",
-                        ),
+                        copyable: variants::is_copyable(enumeration, index, paths),
                         sync: false,
                         displayable: implements_trait(
                             &enumeration.impls,
@@ -1338,12 +1230,7 @@ pub(super) fn project_rustdoc(
                             "core::fmt::Display",
                         ),
                         data_carrying,
-                        comparable: implements_trait(
-                            &enumeration.impls,
-                            index,
-                            paths,
-                            "core::cmp::PartialEq",
-                        ),
+                        comparable: variants::is_comparable(enumeration, index, paths),
                         generic_parameters,
                     })
                 }
@@ -1365,15 +1252,23 @@ pub(super) fn project_rustdoc(
                             .to_owned(),
                     )
                 } else {
-                    project_interface(declaration, index, paths, &rust_path)
-                        .map(ProjectedKind::Interface)
+                    super::interfaces::project_interface_with_future_proofs(
+                        declaration,
+                        index,
+                        paths,
+                        &rust_path,
+                        future_proofs,
+                    )
+                    .map(ProjectedKind::Interface)
                 }
             }
-            ItemEnum::Macro(_) => {
-                namespace.push_str("/macros");
-                Ok(ProjectedKind::Macro(project_macro(&name)))
-            }
-            _ => Err("item kind has no Terrane projection".to_owned()),
+            _ => ExpressionMacro::declaration(item).map_or_else(
+                || Err("item kind has no Terrane projection".to_owned()),
+                |macro_| {
+                    namespace = macro_.namespace(&namespace);
+                    Ok(ProjectedKind::Macro(project_macro(&name)))
+                },
+            ),
         };
         match projected {
             Ok(kind) => {

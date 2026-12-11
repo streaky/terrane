@@ -69,9 +69,10 @@ impl Emitter<'_> {
         {
             let unsafe_call = crate::syntax::call_is_unsafe(value);
             let contract = self.contract_for_call(callee, unsafe_call);
-            if self
+            if (self
                 .projected_function_for_call(callee, unsafe_call)
                 .is_some()
+                && !self.interface_call_dispatch(callee))
                 || contract.as_ref().is_some_and(|contract| contract.throws)
                 || (contract.is_none()
                     && self.value_type(callee).is_some_and(|value_type| {

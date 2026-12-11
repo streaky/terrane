@@ -1,0 +1,4 @@
+namespace surface
+
+public class Boxed of (T)
+    public consuming function into_value T;

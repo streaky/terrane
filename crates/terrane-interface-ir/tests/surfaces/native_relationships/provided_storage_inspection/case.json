@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "Provided Inspect methods can be invoked through erased receivers or bound methods. The provided bodies observe the original backing for paired &str or &[String] arguments, not owned copies of either argument.",
+  "model": "unrepresented",
+  "gap": "The IR cannot preserve native str and slice argument borrows in these default trait methods and therefore cannot specify the caller-visible storage identity they observe.",
+  "omissions": {
+    "Inspect::inspect_strings": "borrowed Rust slice view of `String` cannot be represented"
+  }
+}

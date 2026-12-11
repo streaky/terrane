@@ -1,0 +1,8 @@
+{
+  "evidence": ["run/retained-callback-carriers"],
+  "contract": "invoke_sink takes an owning shared Arc<dyn Sink + Send + Sync> by value, adapting either a concrete Sink implementor or an already-erased Sink value, and lends the Event separately for that invocation.",
+  "model": "unrepresented",
+  "gap": "The model lacks the shared owning carrier and native auto traits for an erased named interface argument; neither an ordinary ref Sink nor direct Arc<dyn Fn> describes admissibility.",
+  "omissions": {"invoke_sink": "Arc<dyn owning_arc_trait::Sink + Send + Sync>"},
+  "partial_declarations": {"Sink": ["marker::Send", "marker::Sync"]}
+}

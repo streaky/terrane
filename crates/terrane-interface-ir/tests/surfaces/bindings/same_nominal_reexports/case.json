@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-native-alias-identity"
+  ],
+  "contract": "PublicHolder and OtherHolder both designate the exact same owner::Holder<T>; assignment between them cannot require a conversion or change which impls apply.",
+  "model": "unrepresented",
+  "gap": "No exported same-identity alias declaration; two classes or two private imports are not equivalent.",
+  "omissions": {
+    "PublicHolder": "public type re-export alias of /surface/OtherHolder"
+  }
+}

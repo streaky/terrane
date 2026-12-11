@@ -1,0 +1,8 @@
+namespace surface
+
+public class Fault
+
+public class Channel
+    public function outer string|none throws Fault;
+
+public function channel Channel; mode int64

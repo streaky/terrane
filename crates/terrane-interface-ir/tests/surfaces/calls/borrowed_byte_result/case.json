@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-borrowed-byte-ranges"
+  ],
+  "contract": "Octets::bytes lends &[u8] into Octets so the caller can inspect UTF-8 ranges over actual bytes rather than iterate or consume a list of uint8.",
+  "model": "unrepresented",
+  "omissions": {
+    "Octets::bytes": "borrowed Rust byte ranges cannot be represented"
+  },
+  "gap": "Although ref bytes names the caller-facing type, there is no native slice-view representation or lender contract for its range operations."
+}

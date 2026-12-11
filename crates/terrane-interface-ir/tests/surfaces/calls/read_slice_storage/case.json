@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "same_sequence compares the native &[String] backing storage of two Terrane list borrows. Sharing the list’s storage is observable without copying its elements.",
+  "model": "unrepresented",
+  "omissions": {
+    "same_sequence": "borrowed Rust slice view of `String`"
+  },
+  "gap": "Neither an owned list nor a reference to an owned Vec expresses a borrowed contiguous slice view of the caller’s storage."
+}

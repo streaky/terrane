@@ -1,0 +1,7 @@
+namespace app
+from /deps/terrane-hidden-enum-facade import OpenEvent
+
+function inspect; value OpenEvent
+    match value
+        case OpenEvent::Known; text
+            return

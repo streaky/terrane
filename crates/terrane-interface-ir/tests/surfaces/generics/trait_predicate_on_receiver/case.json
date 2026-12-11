@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/projected-concrete-trait-operations"
+  ],
+  "contract": "Token::contains<T> is selected only when its own receiver type satisfies Contains<T>; the admitted &Token and OwnedToken arguments use distinct native implementations.",
+  "model": "unrepresented",
+  "gap": "The predicate is on the receiver Self, not on the method parameter T; it depends on the exact applied Contains<T> implementation.",
+  "omissions": {"Token::contains": "receiver Self predicate has no interface representation"}
+}

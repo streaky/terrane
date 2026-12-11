@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0217"
+line = "5"
+contains = "non-exhaustive native enum match requires an `else` arm"

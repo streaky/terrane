@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/rust-dependency-supertrait-interface"
+  ],
+  "contract": "Diamond requires Left and Right, each refining the same Base. A Diamond implementation reaches the single Base::base declaration as well as Left::left and Right::right.",
+  "model": "unrepresented",
+  "gap": "Neither convergent supertrait edges nor deduplicated origin of an inherited native operation can be carried by flattened signatures.",
+  "partial_declarations": {
+    "Diamond": ["native supertrait edge to `diamond_trait_inheritance::Left`", "native supertrait edge to `diamond_trait_inheritance::Right`"],
+    "Diamond::base": ["default implementation is not represented"]
+  }
+}

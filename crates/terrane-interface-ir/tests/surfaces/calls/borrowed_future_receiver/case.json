@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "Builder::serve borrows its receiver into the synchronous return Connection<'_, u8>, whose Future::Output is Result<u8, std::io::Error>. Settling the future ends the lender use before later Builder mutations.",
+  "model": "unrepresented",
+  "omissions": { "Builder::serve": "lifetime-bearing Rust Future return has no interface representation for its lender and Output relationship" },
+  "gap": "An async method declaration would erase the synchronous native factory and the applied Future owner with its receiver loan and Output equation."
+}

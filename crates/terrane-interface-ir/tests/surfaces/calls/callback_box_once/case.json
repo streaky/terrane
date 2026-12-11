@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/retained-callback-carriers"
+  ],
+  "contract": "invoke_once moves both Box<dyn FnOnce(Event)> and its Event into a single call; the callback takes ownership rather than borrowing the event.",
+  "model": "unrepresented",
+  "gap": "The model lacks an erased consuming call with a separately owned native argument.",
+  "omissions": {
+    "invoke_once": "Rust `Box<dyn FnOnce>` callback carrier has no lossless interface representation"
+  }
+}

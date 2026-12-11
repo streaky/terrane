@@ -1,0 +1,6 @@
+namespace surface
+
+public class RequestTarget
+    public function parts (ref TargetParts)|none;
+
+public class TargetParts

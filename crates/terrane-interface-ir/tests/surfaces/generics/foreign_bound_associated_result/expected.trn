@@ -1,0 +1,6 @@
+namespace surface
+
+from /deps/protocol import Failure
+from /deps/protocol import Request as Command
+
+public function execute of (C implements Command) C.Response throws Failure; command C

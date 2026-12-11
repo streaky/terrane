@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-optional-text"
+  ],
+  "contract": "ReasonPhrase::get returns optional native text borrowed from the receiver; the caller can materialize a present phrase into owned text before releasing its receiver guard.",
+  "model": "unrepresented",
+  "gap": "An optional string or optional ref string cannot specify a native str loan and its materialization into optional owned text."
+}

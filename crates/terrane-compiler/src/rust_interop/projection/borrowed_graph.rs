@@ -1,9 +1,60 @@
+use terrane_ir_interop::loans::Reference;
+use terrane_ir_interop::public_bindings::StaticInput;
+
 use super::{
-    BTreeMap, BTreeSet, ChainRole, DeclinedItem, InvocationMode, ProjectedBoundaryCapabilities,
-    ProjectedDestinationParameter, ProjectedDestinationResult, ProjectedFunction,
-    ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedParameter, ProjectedType,
-    Receiver, source_rendering,
+    BTreeMap, BTreeSet, ChainRole, DeclinedItem, HashMap, Id, InvocationMode, Item, ItemEnum,
+    ItemSummary, ProjectedBoundaryCapabilities, ProjectedDestinationParameter,
+    ProjectedDestinationResult, ProjectedFunction, ProjectedGenericParameter, ProjectedItem,
+    ProjectedKind, ProjectedParameter, ProjectedType, Receiver, Type, source_rendering,
 };
+
+pub(super) fn shared_text_reference<'a>(
+    reference: Reference<'a>,
+    index: &'a HashMap<Id, Item>,
+) -> bool {
+    reference.is_shared_text_after_aliases(|path| match &index.get(&path.id)?.inner {
+        ItemEnum::TypeAlias(alias) => Some(&alias.type_),
+        _ => None,
+    })
+}
+
+/// Expand an outer alias once. The compiler records an aliased reference's
+/// lifetime, but only applies input reference adaptation to direct Rust
+/// references and the established aliased static-text special case.
+pub(super) fn input_loan(
+    ty: &Type,
+    direct: Option<Reference<'_>>,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    name: &str,
+) -> Result<(Option<String>, bool), String> {
+    let expanded;
+    let reference = if matches!(ty, Type::ResolvedPath(path)
+        if index.get(&path.id).is_some_and(|item| matches!(item.inner, ItemEnum::TypeAlias(_))))
+    {
+        expanded = super::expand_output_alias(ty.clone(), index, paths, generics.clone())?.0;
+        Reference::direct(&expanded)
+    } else {
+        direct
+    };
+    let Some(reference) = reference else {
+        return Ok((None, false));
+    };
+    let static_input = StaticInput::classify(reference, |path| match &index.get(&path.id)?.inner {
+        ItemEnum::TypeAlias(alias) => Some(&alias.type_),
+        _ => None,
+    });
+    if static_input == StaticInput::UnsupportedReference {
+        return Err(format!(
+            "parameter `{name}` requires a static reference; Terrane arguments cannot guarantee a static lifetime"
+        ));
+    }
+    Ok((
+        Some(reference.loan.projected_lifetime().to_owned()),
+        static_input == StaticInput::TextLiteral,
+    ))
+}
 
 pub(super) fn add_owners(items: &mut Vec<ProjectedItem>) {
     add_slice_owners(items);

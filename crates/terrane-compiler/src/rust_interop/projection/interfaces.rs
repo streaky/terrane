@@ -1,37 +1,44 @@
 //! Rustdoc interface projection decisions.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
-use rustdoc_types::{
-    Crate as RustdocCrate, GenericBound, GenericParamDefKind, Id, Item, ItemEnum, ItemSummary,
+use rustdoc_types::{Crate as RustdocCrate, Id, Item, ItemEnum, ItemSummary, Type};
+use terrane_ir_interop::associated::{self, SlotError};
+use terrane_ir_interop::binders::{path_type_arguments, positional_binders, type_parameters};
+use terrane_ir_interop::loans::contains_reference;
+use terrane_ir_interop::traits::{
+    self, Capability, InterfaceMethod, Member, MethodSource, Supertrait,
 };
 
+use super::callable::render_generic_bound_with_proofs;
+use super::methods::{disambiguate_static_method_owner_generics, project_operation_owner_generics};
+use super::package_identities::Packages;
+use super::type_rendering::render_path_with_proofs;
 use super::{
     DeclinedItem, ProjectedAssociatedType, ProjectedDependency, ProjectedInterface,
     ProjectedInterfaceMethod, ProjectedItem, ProjectedKind, ProjectedParameter,
     ProjectedSupertrait, ProjectedType, Receiver, RustDependency, project_function_with_generics,
-    project_type, render_generic_bound, render_resolved_path, type_contains_borrowed_ref,
+    project_type, render_resolved_path,
 };
 
-pub(super) fn project_interface(
-    declaration: &rustdoc_types::Trait,
-    index: &HashMap<Id, Item>,
-    paths: &HashMap<Id, ItemSummary>,
-    rust_path: &str,
-) -> Result<ProjectedInterface, String> {
-    project_interface_inner(declaration, index, paths, rust_path)
-}
+#[path = "external_default.rs"]
+mod external_default;
+use external_default::{
+    DefaultMethodRebase, ReferenceProvenance, reference_provenance, trait_type_arguments,
+};
 
 #[expect(
     clippy::too_many_lines,
     reason = "interface admission keeps inherited and member-level evidence together"
 )]
-fn project_interface_inner(
+pub(super) fn project_interface_with_future_proofs(
     declaration: &rustdoc_types::Trait,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     rust_path: &str,
+    future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
 ) -> Result<ProjectedInterface, String> {
     if !declaration.generics.params.is_empty() {
         return Err("trait has generic or lifetime parameters".to_owned());
@@ -46,32 +53,21 @@ fn project_interface_inner(
     let mut declined_methods = Vec::new();
     let mut associated_type = None;
     let mut supertraits = Vec::new();
-    for bound in &declaration.bounds {
-        let GenericBound::TraitBound { trait_, .. } = bound else {
-            return Err("trait has a non-trait supertrait".to_owned());
-        };
-        let path = paths
-            .get(&trait_.id)
-            .map(|summary| summary.path.join("::"))
-            .ok_or_else(|| "trait has an unresolved supertrait".to_owned())?;
-        match path.as_str() {
-            "core::marker::Send" | "std::marker::Send" => send = true,
-            "core::marker::Sync" | "std::marker::Sync" => sync = true,
-            "core::ops::Drop" | "core::ops::drop::Drop" | "std::ops::Drop" => {
-                requires_drop = true;
-            }
-            _ => {
-                let Some(Item {
-                    inner: ItemEnum::Trait(supertrait),
-                    ..
-                }) = index.get(&trait_.id)
-                else {
-                    return Err(format!("supertrait `{path}` does not resolve to a trait"));
-                };
+    for supertrait in traits::supertraits(declaration, index, paths) {
+        match supertrait? {
+            Supertrait::Capability(Capability::Send, _) => send = true,
+            Supertrait::Capability(Capability::Sync, _) => sync = true,
+            Supertrait::Capability(Capability::Drop, _) => requires_drop = true,
+            Supertrait::Declaration(trait_, supertrait) => {
                 let supertrait_rust_path =
-                    render_resolved_path(trait_, index, paths, &BTreeMap::new())?;
-                let projected =
-                    project_interface_inner(supertrait, index, paths, &supertrait_rust_path)?;
+                    render_path_with_proofs(trait_, index, paths, &BTreeMap::new(), future_proofs)?;
+                let projected = project_interface_with_future_proofs(
+                    supertrait,
+                    index,
+                    paths,
+                    &supertrait_rust_path,
+                    future_proofs,
+                )?;
                 send |= projected.send;
                 sync |= projected.sync;
                 requires_drop |= projected.requires_drop;
@@ -117,68 +113,68 @@ fn project_interface_inner(
             }
         }
     }
-    for id in &declaration.items {
-        let Some(item) = index.get(id) else {
+    for item in traits::members(declaration, index) {
+        let Some(item) = item else {
             return Err("trait member is missing from rustdoc".to_owned());
         };
         let name = item
             .name
             .as_deref()
             .ok_or_else(|| "trait has an unnamed member".to_owned())?;
-        let function = match &item.inner {
-            ItemEnum::Function(function) => function,
-            ItemEnum::AssocType {
-                generics,
-                bounds,
-                type_,
-                ..
-            } => {
-                if associated_type.is_some() {
-                    return Err("trait closure contains more than one associated type".to_owned());
-                }
-                if !generics.params.is_empty() || !generics.where_predicates.is_empty() {
-                    return Err(format!("associated type `{name}` is generic"));
-                }
-                if type_.is_some() {
-                    return Err(format!("associated type `{name}` has a default"));
-                }
-                let bounds = bounds
-                    .iter()
-                    .map(|bound| render_generic_bound(bound, &[], index, paths, &BTreeMap::new()))
-                    .collect::<Result<Vec<_>, _>>()?;
-                associated_type = Some(ProjectedAssociatedType {
-                    name: name.to_owned(),
-                    rust_path: format!("{rust_path}::{name}"),
-                    bounds,
-                    docs: item.docs.clone(),
-                });
-                continue;
+        let member = Member::of(item);
+        if let Member::Associated(slot) = member {
+            if associated_type.is_some() {
+                return Err("trait closure contains more than one associated type".to_owned());
             }
-            _ => return Err(format!("trait member `{name}` is not a receiver method")),
-        };
-        let provided = function.has_body;
-        let member_path = format!("trait::{name}");
-        if provided && !function.generics.where_predicates.is_empty() {
-            declined_methods.push(DeclinedItem {
-                rust_path: member_path,
-                reason: "provided method has unsupported where predicates".to_owned(),
+            let bounds = slot
+                .map_err(|error| match error {
+                    SlotError::Generic => format!("associated type `{name}` is generic"),
+                    SlotError::Default => format!("associated type `{name}` has a default"),
+                })?
+                .iter()
+                .map(|bound| {
+                    render_generic_bound_with_proofs(
+                        bound,
+                        &[],
+                        index,
+                        paths,
+                        &BTreeMap::new(),
+                        future_proofs,
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            associated_type = Some(ProjectedAssociatedType {
+                name: name.to_owned(),
+                rust_path: format!("{rust_path}::{name}"),
+                bounds,
+                docs: item.docs.clone(),
             });
             continue;
         }
-        if function
-            .sig
-            .inputs
-            .first()
-            .is_none_or(|(name, _)| name != "self")
-        {
-            if provided {
-                declined_methods.push(DeclinedItem {
-                    rust_path: member_path,
-                    reason: "provided associated function is not a receiver method".to_owned(),
-                });
-                continue;
+        let Member::Method(function) = member else {
+            return Err(format!("trait member `{name}` is not a receiver method"));
+        };
+        let method = InterfaceMethod::of(function);
+        let provided = method.is_provided();
+        let member_path = format!("trait::{name}");
+        let decline = match method {
+            InterfaceMethod::ProvidedWithWherePredicates => {
+                Some("provided method has unsupported where predicates")
             }
-            return Err(format!("trait member `{name}` is an associated function"));
+            InterfaceMethod::ProvidedAssociatedFunction => {
+                Some("provided associated function is not a receiver method")
+            }
+            InterfaceMethod::RequiredAssociatedFunction => {
+                return Err(format!("trait member `{name}` is an associated function"));
+            }
+            InterfaceMethod::Required | InterfaceMethod::Provided => None,
+        };
+        if let Some(reason) = decline {
+            declined_methods.push(DeclinedItem {
+                rust_path: member_path,
+                reason: reason.to_owned(),
+            });
+            continue;
         }
         let supplied = associated_type.as_ref().map_or_default(|associated| {
             BTreeMap::from([(
@@ -205,8 +201,9 @@ fn project_interface_inner(
             paths,
             &BTreeMap::new(),
             Some(name),
-            &supplied,
+            (&supplied, Some(&declaration.generics)),
             false,
+            future_proofs,
         ) {
             Ok(projected) => projected,
             Err(reason) if provided => {
@@ -218,13 +215,7 @@ fn project_interface_inner(
             }
             Err(reason) => return Err(format!("trait member `{name}`: {reason}")),
         };
-        if !provided
-            && function
-                .sig
-                .output
-                .as_ref()
-                .is_some_and(type_contains_borrowed_ref)
-        {
+        if !provided && function.sig.output.as_ref().is_some_and(contains_reference) {
             return Err(format!(
                 "trait member `{name}`: required borrowed results cannot be implemented by an owned source result"
             ));
@@ -611,24 +602,26 @@ pub(super) fn merge_projected_trait_operations(
         }
     }
 }
-fn defining_traits(
+type TraitPaths = BTreeMap<String, Option<(usize, Id)>>;
+
+fn defining_traits<'metadata>(
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
-) -> BTreeMap<String, Option<(usize, Id)>> {
-    let mut traits = BTreeMap::new();
-    for (dependency_index, (_, document, public_paths)) in rustdocs.iter().enumerate() {
+    packages: &Packages<'metadata>,
+) -> BTreeMap<&'metadata str, TraitPaths> {
+    let mut declarations = BTreeMap::<_, TraitPaths>::new();
+    for (dependency_index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
+        let Some(package) = packages.direct(&dependency.name) else {
+            continue;
+        };
+        let paths = declarations.entry(package).or_default();
         for (id, summary) in &document.paths {
-            if summary.crate_id != 0
-                || !document
-                    .index
-                    .get(id)
-                    .is_some_and(|item| matches!(item.inner, ItemEnum::Trait(_)))
-            {
+            if summary.crate_id != 0 || traits::declaration(&document.index, *id).is_none() {
                 continue;
             }
             let source = summary.path.join("::");
             for alias in public_paths.get(id).cloned().into_iter().chain([source]) {
                 let identity = Some((dependency_index, *id));
-                traits
+                paths
                     .entry(alias)
                     .and_modify(|existing| {
                         if *existing != identity {
@@ -639,8 +632,25 @@ fn defining_traits(
             }
         }
     }
-    traits
+    declarations
 }
+
+fn qualify_external_owner(owner: &mut ProjectedType, constructor: &str, name: &str) {
+    if let ProjectedType::Foreign {
+        name: owner_name,
+        rust_path,
+        base_rust_path,
+        ..
+    } = owner
+    {
+        let arguments = rust_path.find('<').map_or("", |start| &rust_path[start..]);
+        *rust_path = format!("{constructor}{arguments}");
+        name.clone_into(owner_name);
+        constructor.clone_into(base_rust_path);
+    }
+}
+
+type DocumentRenderPaths<'a> = (&'a [BTreeMap<String, String>], &'a [BTreeMap<Id, String>]);
 
 #[expect(
     clippy::too_many_lines,
@@ -649,15 +659,20 @@ fn defining_traits(
 pub(super) fn project_external_provided_trait_methods(
     projected: &mut [ProjectedDependency],
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
-    canonical_public_paths: &[BTreeMap<String, String>],
+    (canonical_public_paths, exact_public_paths): DocumentRenderPaths<'_>,
     include_defaults: bool,
+    future_probes: Option<&super::future_probes::FutureProbes<'_>>,
+    packages: &Packages<'_>,
 ) {
-    let traits = defining_traits(rustdocs);
+    let traits = defining_traits(rustdocs, packages);
     let signature_maps = rustdocs
         .iter()
         .map(|_| std::cell::OnceCell::new())
         .collect::<Vec<_>>();
     for (dependency_index, (dependency, document, _)) in rustdocs.iter().enumerate() {
+        let Some(owner_package) = packages.direct(&dependency.name) else {
+            continue;
+        };
         let paths = std::cell::OnceCell::new();
         let mut recovered_declines = BTreeSet::new();
         let mut additions = Vec::new();
@@ -680,46 +695,57 @@ pub(super) fn project_external_provided_trait_methods(
             if trait_summary.crate_id == 0 || !include_defaults && implementation.items.is_empty() {
                 continue;
             }
-            let trait_path = trait_summary.path.join("::");
-            let Some(Some((trait_dependency_index, trait_id))) = traits.get(&trait_path).copied()
+            let Some(ReferenceProvenance::Package(trait_package)) =
+                reference_provenance(packages, document, owner_package, trait_summary.crate_id)
             else {
                 continue;
             };
-            let explicit_method_names = implementation
-                .items
-                .iter()
-                .filter_map(|id| document.index.get(id))
-                .filter_map(|item| {
-                    matches!(item.inner, ItemEnum::Function(_))
-                        .then(|| item.name.clone())
-                        .flatten()
-                })
-                .collect::<BTreeSet<_>>();
-            if explicit_method_names.is_empty()
-                && (!include_defaults || implementation.provided_trait_methods.is_empty())
-            {
+            let Some(trait_paths) = traits.get(trait_package) else {
+                continue;
+            };
+            let trait_path = trait_summary.path.join("::");
+            let Some(Some((trait_dependency_index, trait_id))) =
+                trait_paths.get(&trait_path).copied()
+            else {
+                continue;
+            };
+            let method_candidates =
+                traits::impl_method_sources(implementation, &document.index, include_defaults);
+            if method_candidates.is_empty() {
                 continue;
             }
-            let (_, trait_document, trait_public_paths) = &rustdocs[trait_dependency_index];
+            let (trait_dependency, trait_document, trait_public_paths) =
+                &rustdocs[trait_dependency_index];
+            let rebase = DefaultMethodRebase {
+                packages,
+                origin: (document, owner_package),
+                destination: (trait_document, trait_package),
+            };
             let ItemEnum::Trait(trait_declaration) = &trait_document.index[&trait_id].inner else {
                 unreachable!("trait index only contains defining traits");
             };
-            let mut implementation_generics = BTreeMap::new();
-            for parameter in &implementation.generics.params {
-                if matches!(parameter.kind, GenericParamDefKind::Type { .. }) {
-                    implementation_generics.insert(
-                        parameter.name.clone(),
-                        ProjectedType::Generic(parameter.name.clone()),
-                    );
+            let mut implementation_generics = type_parameters(&implementation.generics)
+                .map(|parameter| {
+                    let name = parameter.name.to_owned();
+                    (name.clone(), ProjectedType::Generic(name))
+                })
+                .collect::<BTreeMap<_, _>>();
+            if let Type::ResolvedPath(path) = &implementation.for_
+                && let Some(declaration) = super::nominal_generics(document.index.get(&path.id))
+            {
+                let owner_slots = type_parameters(declaration).map(|parameter| parameter.name);
+                for (binder, slot) in positional_binders(owner_slots, path_type_arguments(path)) {
+                    if let Some(binding) = implementation_generics.get_mut(binder) {
+                        *binding = ProjectedType::Generic(slot.to_owned());
+                    }
                 }
             }
             let paths = paths.get_or_init(|| {
                 let aliases = &canonical_public_paths[dependency_index];
-                let mut paths = document.paths.clone();
-                for summary in paths.values_mut() {
-                    if let Some(public_path) = aliases.get(&summary.path.join("::")) {
-                        summary.path = public_path.split("::").map(str::to_owned).collect();
-                    }
+                let mut paths =
+                    super::rustdoc_support::facade_projection_paths(&document.paths, aliases);
+                if let Some(exact) = exact_public_paths.get(dependency_index) {
+                    super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
                 }
                 paths
             });
@@ -751,104 +777,93 @@ pub(super) fn project_external_provided_trait_methods(
             let Some(owner_item) = owner_items.get(&owner_constructor) else {
                 continue;
             };
-            if let ProjectedType::Foreign {
-                name,
-                rust_path,
-                base_rust_path,
-                ..
-            } = &mut owner
-            {
-                name.clone_from(&owner_item.name);
-                let arguments = rust_path.find('<').map_or("", |start| &rust_path[start..]);
-                base_rust_path.clone_from(&owner_constructor);
-                *rust_path = format!("{owner_constructor}{arguments}");
-            }
-            let ProjectedType::Foreign { rust_path, .. } = &owner else {
-                unreachable!("native impl owner remains a foreign type");
-            };
-            let owner_rust_path = rust_path.clone();
-            let owner_namespace = owner_trait_namespace(&owner_item.namespace, &owner_item.name);
-            let mut supplied = implementation_generics.clone();
-            supplied.insert("Self".to_owned(), owner.clone());
-            for (parameter, argument) in trait_declaration
-                .generics
-                .params
-                .iter()
-                .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-                .zip(super::callable::resolved_path_type_arguments(
-                    trait_reference,
-                ))
-            {
-                if let Ok(projected_type) =
-                    project_type(argument, &document.index, paths, &supplied)
-                {
-                    supplied.insert(parameter.name.clone(), projected_type);
-                }
-            }
-            for associated_id in &implementation.items {
-                let Some(Item {
-                    name: Some(name),
-                    inner:
-                        ItemEnum::AssocType {
-                            type_: Some(type_), ..
-                        },
-                    ..
-                }) = document.index.get(associated_id)
-                else {
-                    continue;
-                };
-                if let Ok(projected_type) = project_type(type_, &document.index, paths, &supplied) {
-                    supplied.insert(format!("Self::{name}"), projected_type);
-                }
-            }
-            supplied.insert(
-                "__terrane_external_associated_bounds".to_owned(),
-                ProjectedType::None,
-            );
-            let namespace = owner_namespace;
-            let rendered_trait =
-                render_resolved_path(trait_reference, &document.index, paths, &supplied).ok();
-            let trait_arguments = rendered_trait
-                .as_deref()
-                .and_then(|path| path.find('<').map(|start| &path[start..]))
-                .unwrap_or_default();
-            let public_trait_path = format!(
-                "{}{trait_arguments}",
-                trait_public_paths
-                    .get(&trait_id)
-                    .unwrap_or(&trait_path)
-                    .replace('-', "_")
-            );
-            let (trait_paths, trait_signature_public_paths) =
+            let _candidate = future_probes
+                .map(|probes| probes.candidate(&owner_item.namespace, &owner_item.name, true));
+            qualify_external_owner(&mut owner, &owner_constructor, &owner_item.name);
+            implementation_generics.insert("Self".to_owned(), owner);
+            let namespace = owner_trait_namespace(&owner_item.namespace, &owner_item.name);
+            let (trait_paths, trait_signature_public_paths, future_proofs) =
                 signature_maps[trait_dependency_index].get_or_init(|| {
                     let aliases = &canonical_public_paths[trait_dependency_index];
-                    let mut paths = trait_document.paths.clone();
-                    for summary in paths.values_mut() {
-                        if let Some(public) = aliases.get(&summary.path.join("::")) {
-                            summary.path = public.split("::").map(str::to_owned).collect();
-                        }
+                    let mut paths = super::rustdoc_support::facade_projection_paths(
+                        &trait_document.paths,
+                        aliases,
+                    );
+                    let exact = exact_public_paths.get(trait_dependency_index);
+                    if let Some(exact) = exact {
+                        super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
                     }
                     let mut public_paths = trait_public_paths.clone();
                     for (id, public) in &mut public_paths {
-                        if let Some(summary) = trait_document.paths.get(id)
+                        if let Some(canonical) = exact.and_then(|exact| exact.get(id)) {
+                            public.clone_from(canonical);
+                        } else if let Some(summary) = trait_document.paths.get(id)
                             && let Some(canonical) = aliases.get(&summary.path.join("::"))
                         {
                             public.clone_from(canonical);
                         }
                     }
-                    (paths, public_paths)
+                    let future_proofs = future_probes
+                        .and_then(|proofs| proofs.document(trait_document, Some(trait_dependency)));
+                    (paths, public_paths, future_proofs)
                 });
-            let mut method_candidates = implementation
-                .provided_trait_methods
-                .iter()
-                .filter(|_| include_defaults)
-                .cloned()
-                .collect::<BTreeSet<_>>();
-            method_candidates.extend(explicit_method_names.iter().cloned());
-            for method_name in method_candidates {
-                let is_explicit = explicit_method_names.contains(&method_name);
-                let method_rust_path =
-                    format!("<{owner_rust_path} as {public_trait_path}>::{method_name}");
+            // Preserve the matched version's Cargo extern name before global path normalization.
+            let public_trait = super::extern_rust_path(
+                trait_dependency,
+                trait_public_paths.get(&trait_id).unwrap_or(&trait_path),
+            );
+            for (method_name, source) in method_candidates {
+                let Some(Item {
+                    inner: ItemEnum::Function(function),
+                    docs,
+                    ..
+                }) = traits::named_member(trait_declaration, &trait_document.index, method_name)
+                else {
+                    if source != MethodSource::Explicit {
+                        declined.push(DeclinedItem {
+                            rust_path: format!(
+                                "<{owner_constructor} as {public_trait}>::{method_name}"
+                            ),
+                            reason: "provided trait method declaration is unavailable".to_owned(),
+                        });
+                    }
+                    continue;
+                };
+                let has_owner_collision = function.generics.params.iter().any(|parameter| {
+                    implementation_generics.values().any(|value| {
+                        matches!(value, ProjectedType::Generic(name) if *name == parameter.name)
+                    })
+                });
+                let impl_scope = if has_owner_collision {
+                    let mut renamed = disambiguate_static_method_owner_generics(
+                        implementation,
+                        function,
+                        implementation_generics.clone(),
+                        &document.index,
+                        paths,
+                    );
+                    qualify_external_owner(
+                        renamed.get_mut("Self").expect("owner scope has Self"),
+                        &owner_constructor,
+                        &owner_item.name,
+                    );
+                    Cow::Owned(renamed)
+                } else {
+                    Cow::Borrowed(&implementation_generics)
+                };
+                let owner = &impl_scope["Self"];
+                let owner_rust_path = owner.rust_type();
+                let rendered_trait =
+                    render_resolved_path(trait_reference, &document.index, paths, &impl_scope);
+                let trait_arguments = rendered_trait
+                    .as_deref()
+                    .ok()
+                    .and_then(|path| path.find('<').map(|start| &path[start..]))
+                    .unwrap_or_default();
+                let is_explicit = source == MethodSource::Explicit;
+                let method_rust_path = format!(
+                    "<{owner_rust_path} as {public_trait}{trait_arguments}>::{method_name}"
+                );
                 if is_explicit
                     && item_paths
                         .get_or_init(|| {
@@ -869,48 +884,44 @@ pub(super) fn project_external_provided_trait_methods(
                     continue;
                 }
 
-                let Some(Item {
-                    inner: ItemEnum::Function(function),
-                    docs,
-                    ..
-                }) = trait_declaration.items.iter().find_map(|method_id| {
-                    trait_document
-                        .index
-                        .get(method_id)
-                        .filter(|method| method.name.as_deref() == Some(method_name.as_str()))
-                })
-                else {
-                    if !is_explicit {
-                        declined.push(DeclinedItem {
-                            rust_path: method_rust_path,
-                            reason: "provided trait method declaration is unavailable".to_owned(),
-                        });
-                    }
-                    continue;
-                };
-                let mut enriched_function = function.clone();
-                for parameter in &implementation.generics.params {
-                    if !enriched_function
-                        .generics
-                        .params
-                        .iter()
-                        .any(|candidate| candidate.name == parameter.name)
-                    {
-                        enriched_function.generics.params.push(parameter.clone());
+                // Render the supplied arguments in their original impl scope.
+                let mut supplied = BTreeMap::from([("Self".to_owned(), owner.clone())]);
+                for (name, argument) in
+                    trait_type_arguments(&trait_declaration.generics, trait_reference)
+                {
+                    if let Ok(ty) = project_type(argument, &document.index, paths, &impl_scope) {
+                        supplied.insert(name.to_owned(), ty);
                     }
                 }
-                enriched_function
-                    .generics
-                    .where_predicates
-                    .extend(implementation.generics.where_predicates.iter().cloned());
+                for (name, type_) in associated::bindings(&implementation.items, &document.index) {
+                    if let Ok(ty) = project_type(type_, &document.index, paths, &impl_scope) {
+                        supplied.insert(format!("Self::{name}"), ty);
+                    }
+                }
+                supplied.insert(
+                    "__terrane_external_associated_bounds".to_owned(),
+                    ProjectedType::None,
+                );
+                let (declaration, proof_scope) = rebase.instantiate(
+                    function,
+                    trait_reference,
+                    &trait_declaration.generics,
+                    &implementation.generics,
+                    &impl_scope,
+                    &mut supplied,
+                );
                 let mut method = match project_function_with_generics(
-                    &enriched_function,
+                    &declaration,
                     &trait_document.index,
                     trait_paths,
                     trait_signature_public_paths,
-                    Some(&method_name),
-                    &supplied,
+                    Some(method_name),
+                    (
+                        &supplied,
+                        Some(proof_scope.as_ref().unwrap_or(&trait_declaration.generics)),
+                    ),
                     false,
+                    future_proofs.as_ref(),
                 ) {
                     Ok(method) => method,
                     Err(reason) => {
@@ -923,31 +934,32 @@ pub(super) fn project_external_provided_trait_methods(
                         continue;
                     }
                 };
-                let native_generics = function
-                    .generics
-                    .params
-                    .iter()
-                    .filter(|parameter| {
-                        matches!(
-                            parameter.kind,
-                            GenericParamDefKind::Type {
-                                is_synthetic: false,
-                                ..
-                            }
-                        )
-                    })
-                    .map(|parameter| parameter.name.as_str())
-                    .collect::<BTreeSet<_>>();
-                method.rust_generic_arguments.retain(|argument| {
-                    !matches!(argument, ProjectedType::Generic(name) if !native_generics.contains(name.as_str()))
-                });
-                method.native_owner = Some(owner_rust_path.clone());
+                method.native_owner = Some(owner_rust_path);
+                match project_operation_owner_generics(
+                    implementation,
+                    &document.index,
+                    paths,
+                    &impl_scope,
+                    true,
+                ) {
+                    Ok(owner_generics) => method.operation_owner_generics = owner_generics,
+                    Err(reason) if has_owner_collision => {
+                        if !is_explicit {
+                            declined.push(DeclinedItem {
+                                rust_path: method_rust_path,
+                                reason,
+                            });
+                        }
+                        continue;
+                    }
+                    Err(_) => {}
+                }
                 recovered_declines.extend(failed_item_path);
                 additions.push(ProjectedTraitOperation {
                     fallback_namespace: trait_fallback_namespace(&namespace, &trait_path),
                     item: ProjectedItem {
                         namespace: namespace.clone(),
-                        name: method_name.clone(),
+                        name: method_name.to_owned(),
                         rust_path: method_rust_path.clone(),
                         docs: Some(trait_operation_docs(&method_rust_path, docs.as_deref())),
                         kind: ProjectedKind::Function(method),

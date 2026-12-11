@@ -1,3 +1,5 @@
+use terrane_ir_interop::public_bindings::ExpressionMacro;
+
 use super::prelude::*;
 use crate::rust_interop::projection::{ProjectedParameter, ProjectedType};
 
@@ -12,33 +14,27 @@ pub(crate) fn macro_argument(
     while value.kind == SyntaxKind::GroupExpression && value.children.len() == 1 {
         value = &value.children[0];
     }
-    if value.kind == SyntaxKind::CallExpression
-        && value
-            .children
-            .first()
-            .is_some_and(|callee| projected_macro_for_call(package, unit, callee).is_some())
-    {
-        return Ok(parameter(
-            index,
-            ProjectedType::Generic("__MacroTokens".to_owned()),
-            false,
-            false,
-        ));
-    }
-    if joint_native_graph
-        && value.kind == SyntaxKind::CallExpression
-        && let Some(callee) = value.children.first()
-        && let Some(function) =
+    let call = (value.kind == SyntaxKind::CallExpression)
+        .then_some(value.children.first())
+        .flatten();
+    let nested_macro =
+        call.is_some_and(|callee| projected_macro_for_call(package, unit, callee).is_some());
+    let native_producer = || {
+        call.and_then(|callee| {
             projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(value))
-        && (matches!(function.result, ProjectedType::InvocationScoped { .. })
-            || matches!(
-                function.chain_role,
-                Some(
-                    crate::rust_interop::projection::ChainRole::Root
-                        | crate::rust_interop::projection::ChainRole::Continue
+        })
+        .is_some_and(|function| {
+            matches!(function.result, ProjectedType::InvocationScoped { .. })
+                || matches!(
+                    function.chain_role,
+                    Some(
+                        crate::rust_interop::projection::ChainRole::Root
+                            | crate::rust_interop::projection::ChainRole::Continue
+                    )
                 )
-            ))
-    {
+        })
+    };
+    if ExpressionMacro.forwards_native_tokens(nested_macro, joint_native_graph, native_producer) {
         // The enclosing callback proves this complete producer/macro expression.
         // Do not demand a detached concrete type for an intermediate whose
         // lifetime and generics are selected jointly by that native graph.
@@ -189,7 +185,9 @@ pub(super) fn macro_probe(
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            return Ok(format!("{}!({})", item.rust_path, arguments.join(", ")));
+            return Ok(ExpressionMacro
+                .invoke(&item.rust_path, &arguments)
+                .to_string());
         }
         let parameter = macro_argument(package, unit, value, parameters.len(), false)?;
         if value.kind == SyntaxKind::Literal {
@@ -209,11 +207,7 @@ pub(super) fn macro_probe(
             parameter.ty.rust_type()
         ));
         Ok(if parameter.borrowed {
-            format!(
-                "&{}{}",
-                if parameter.mutable_borrow { "mut " } else { "" },
-                name
-            )
+            ExpressionMacro.borrowed_operand(&name, parameter.mutable_borrow)
         } else {
             name
         })
@@ -230,13 +224,7 @@ pub(super) fn macro_probe(
     );
     let label = format!("native macro at {}:{}", unit.source_path, node.span.start);
     Ok((
-        crate::rust_interop::CallQuestion {
-            label: format!("{label}: expansion"),
-            source: expansion_source,
-        },
-        crate::rust_interop::CallQuestion {
-            label: format!("{label}: result"),
-            source: result_source,
-        },
+        crate::rust_interop::CallQuestion::new(format!("{label}: expansion"), expansion_source),
+        crate::rust_interop::CallQuestion::new(format!("{label}: result"), result_source),
     ))
 }

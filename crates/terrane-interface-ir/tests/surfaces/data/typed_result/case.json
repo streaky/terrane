@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/rust-dependency-error-catch",
+    "run/projected-document-bytes"
+  ],
+  "contract": "Err(Error) in a direct core::result::Result is a catchable Error of the dependency; Ok carries the declared success value, never an exposed Ok variant.",
+  "model": "represented",
+  "other_impls": [
+    "Error: Debug",
+    "Error: Display",
+    "Error: Error"
+  ]
+}

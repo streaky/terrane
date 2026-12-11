@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-borrowed-interior-graphs"
+  ],
+  "contract": "Host::base_mut lends &mut Canvas from its sole &mut Host receiver; changes through the returned reference affect Host.",
+  "model": "represented"
+}

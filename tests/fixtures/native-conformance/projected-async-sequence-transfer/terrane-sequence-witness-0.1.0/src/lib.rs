@@ -181,3 +181,33 @@ pub async fn make_tcp_sequence() -> Result<TcpSequence, SequenceError> {
         remaining: 2,
     })
 }
+
+pub struct KeyedNext;
+
+impl KeyedNext {
+    pub async fn next(&mut self, key: i64) -> Result<Option<i64>, SequenceError> {
+        Ok((key > 0).then_some(key))
+    }
+
+    pub fn close(self) {}
+}
+
+pub fn keyed_next() -> KeyedNext {
+    KeyedNext
+}
+
+pub struct ConfiguredClose;
+
+impl ConfiguredClose {
+    pub async fn next(&mut self) -> Result<Option<i64>, SequenceError> {
+        Ok(Some(19))
+    }
+
+    pub fn close(self, mode: i64) -> i64 {
+        mode
+    }
+}
+
+pub fn configured_close() -> ConfiguredClose {
+    ConfiguredClose
+}

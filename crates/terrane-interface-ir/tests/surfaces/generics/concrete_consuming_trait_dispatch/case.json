@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-concrete-trait-operations"
+  ],
+  "contract": "Token::into_response consumes Token through its IntoResponse implementation, returning the nominal Response; it is not an inherent method.",
+  "model": "represented"
+}

@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-correlated-destination-results"
+  ],
+  "contract": "correlated_values selects Key, Index and Value from distinct positions in BTreeMap<Key, Vec<BTreeMap<Index, Value>>>; both native map keys require Ord + Default, and Value requires Default.",
+  "model": "unrepresented",
+  "gap": "The interface does not describe the native BTreeMap crossings or the conjunction of native predicates for each selected key.",
+  "omissions": {
+    "correlated_values": "Rust type `Ord` has no projected declaration"
+  }
+}

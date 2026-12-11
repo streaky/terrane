@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/projected-core-result-facade"
+  ],
+  "contract": "The native alias Result for Either is not core::result::Result. pick yields a nominal Either<i64, String> value which describe accepts for both cases; Right never becomes a thrown error.",
+  "model": "unrepresented",
+  "gap": "Identity-based Result detection must leave this nominal enum alone; the artifact cannot describe its payload cases and their applied owner.",
+  "omissions": {
+    "Either": "closed Rust enum with owner generics",
+    "pick": "Rust type `Either` has no projected declaration",
+    "describe": "Rust type `Either` has no projected declaration"
+  }
+}

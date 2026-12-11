@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-typed-metadata"
+  ],
+  "contract": "TypedRecord::find_aliased returns a generic alias applied to a receiver-lent &MetadataText; expanding Lookup<T> to Option<T> must preserve which of the two native borrows supplies Some.",
+  "model": "unrepresented",
+  "gap": "An optional reference cannot identify the receiver instead of the independent search key as lender; expanding the generic alias does not remove that distinction.",
+  "omissions": {
+    "TypedRecord::find_aliased": "Rust type `Lookup` has no projected declaration"
+  }
+}

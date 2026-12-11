@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/native-from-conversion"
+  ],
+  "contract": "FromText admits separate From impls for borrowed and owned FromInput. InherentFrom instead defines an inherent from(i64) with the same shape as the trait item; the inherent call and the qualified trait call have different results.",
+  "model": "unrepresented",
+  "gap": "The model cannot preserve both native ownership overloads plus the inherent-versus-trait dispatch distinction for same-name signatures.",
+  "omissions": {
+    "FromText::from": "borrowed `&FromInput`, owned `FromInput`",
+    "InherentFrom::from": "owned `i64`: inherent `from` does not represent the qualified trait call"
+  }
+}

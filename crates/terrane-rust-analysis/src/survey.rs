@@ -6,12 +6,12 @@ use std::process::Command;
 use crate::oracle::cargo_output;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use terrane_ir_interop::public_bindings::is_doc_hidden;
 
 use crate::{
     AnalysisError, BUILD_TOOLCHAIN, BoundQuestion, CallProbeEvidence, CallQuestion, Containment,
     ImplProbeEvidence, ImplQuestion, ProbeEvidence, ProjectionOracle, RUSTDOC_JSON_ARGS,
-    RUSTDOC_TOOLCHAIN, configure_projection_cargo_command, is_hidden_surface, parse_rustdoc,
-    public_paths,
+    RUSTDOC_TOOLCHAIN, configure_projection_cargo_command, parse_rustdoc, public_paths,
 };
 
 /// Exact native graph and public API evidence for one selected package.
@@ -632,7 +632,7 @@ fn declarations(
             document
                 .index
                 .get(id)
-                .filter(|item| is_hidden_surface(item))
+                .filter(|item| is_doc_hidden(item))
                 .map(|_| &summary.path)
         })
         .collect::<Vec<_>>();
@@ -671,7 +671,7 @@ fn declarations(
             public_path: public_path.clone(),
             canonical_path: canonical.map(|summary| summary.path.clone()),
             source,
-            definition_hidden: is_hidden_surface(item)
+            definition_hidden: is_doc_hidden(item)
                 || canonical.is_some_and(|summary| {
                     hidden_paths
                         .iter()

@@ -79,7 +79,7 @@ fn returns_recovered_tree_and_tokens_with_diagnostics() {
     assert_eq!(parsed.tree.root.children.len(), 2);
     assert_eq!(
         parsed.tree.lexed.tokens.last().unwrap().kind,
-        terrane_compiler::tokens::TokenKind::Eof
+        terrane_lexer::tokens::TokenKind::Eof
     );
 }
 
@@ -106,7 +106,7 @@ fn parses_lossless_declarations_and_legal_empty_blocks() {
     assert!(contains(&tree.root, SyntaxKind::DeclarationQualifier));
     assert_eq!(
         tree.lexed.tokens.last().unwrap().kind,
-        terrane_compiler::tokens::TokenKind::Eof
+        terrane_lexer::tokens::TokenKind::Eof
     );
     assert!(tree.normalized().starts_with("CompilationUnit 0.."));
 }

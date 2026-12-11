@@ -1,0 +1,6 @@
+namespace surface
+
+public interface Service of (T)
+    public consuming function serve int64;
+
+public function serve of (L implements (Service of T), T) int64; layer L

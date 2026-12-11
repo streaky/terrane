@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/native-borrowed-future"
+  ],
+  "contract": "Options::with_owned_label takes its native Options receiver and String argument by value and returns an owned String, without borrowing either input.",
+  "model": "represented"
+}

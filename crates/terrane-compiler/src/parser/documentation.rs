@@ -1,8 +1,8 @@
 use super::Parser;
-use crate::lexer::{DOCUMENTATION_OPENER, DocumentationIndent};
 use crate::syntax::{Documentation, SyntaxNode};
-use crate::tokens::TokenKind;
 use crate::{Diagnostic, Span};
+use terrane_lexer::tokens::TokenKind;
+use terrane_lexer::{DOCUMENTATION_OPENER, DocumentationIndent};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DeclarationPrefix {
@@ -150,8 +150,8 @@ mod tests {
     use crate::lexer::lex_recovering;
     use crate::parser::{ParseOutput, parse};
     use crate::syntax::{SyntaxKind, SyntaxNode};
-    use crate::tokens::TokenKind;
     use crate::{SourceFile, Span};
+    use terrane_lexer::tokens::TokenKind;
 
     fn parse_text(text: &str) -> ParseOutput {
         let source = SourceFile::new(1, "documentation.trn".into(), text.to_owned());

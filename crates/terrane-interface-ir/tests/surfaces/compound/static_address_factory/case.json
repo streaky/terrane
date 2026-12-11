@@ -1,0 +1,15 @@
+{
+  "evidence": [
+    "run/projected-tokio-static-bind"
+  ],
+  "contract": "TcpListener.bind and TcpStream.connect are statically selected, accept an owned A: ToSocketAddrs, and return different owned endpoints asynchronously, with a typed io::Error. The bound is sealed; Terrane must not synthesize implementations.",
+  "model": "unrepresented",
+  "gap": "The admitted native address set is defined by a sealed native predicate; an unconstrained parameter or publicly implementable trait would broaden the contract.",
+  "omissions": {
+    "TcpListener::bind": "Rust type `io::Result` has no projected declaration",
+    "TcpStream::connect": "Rust type `io::Result` has no projected declaration"
+  },
+  "partial_declarations": {
+    "ToSocketAddrs": ["native supertrait edge to `static_address_factory::sealed::Address` is not represented"]
+  }
+}

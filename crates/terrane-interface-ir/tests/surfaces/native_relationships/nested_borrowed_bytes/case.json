@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-borrowed-bytes"
+  ],
+  "contract": "Octets::select can return a slice lent from its receiver, a successful absence, or a distinct I/O failure; materializing bytes on success must not turn the error into absence.",
+  "model": "unrepresented",
+  "gap": "The IR cannot express the receiver-lent native slice inside optional success or its conversion to owned bytes at the caller boundary.",
+  "omissions": {
+    "Octets::select": "Rust type `std::io::Result` has no projected declaration"
+  }
+}

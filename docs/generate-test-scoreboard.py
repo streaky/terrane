@@ -16,6 +16,7 @@ except ImportError as error:
     raise SystemExit("PyYAML is required: install it with `python -m pip install pyyaml`") from error
 
 STATUSES = {"passed", "failed", "ignored"}
+MAX_TEST_NAME_LENGTH = 80
 
 
 def parse_args() -> argparse.Namespace:
@@ -48,7 +49,10 @@ def validate(data: Any) -> dict[str, Any]:
         seen.add(test["id"])
         require(isinstance(test.get("target"), str) and test["target"], f"{prefix}.target is required")
         require(isinstance(test.get("name"), str) and test["name"], f"{prefix}.name is required")
-        require(len(test["name"]) <= 80, f"{prefix}.name exceeds 80 characters: {test['name']}")
+        require(
+            len(test["name"]) <= MAX_TEST_NAME_LENGTH,
+            f"{prefix}.name exceeds {MAX_TEST_NAME_LENGTH} characters: {test['name']}",
+        )
         require(test.get("status") in STATUSES, f"{prefix}.status is invalid")
         require(isinstance(test.get("seconds"), (int, float)) and test["seconds"] >= 0, f"{prefix}.seconds is invalid")
         previous = test.get("previous_seconds")

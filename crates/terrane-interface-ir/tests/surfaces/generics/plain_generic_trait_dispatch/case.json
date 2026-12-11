@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-generic-non-immediate-bound"
+  ],
+  "contract": "render_many is admissible for Vec<Widget> because Widget implements the same Renderable trait used to constrain the vector element.",
+  "model": "represented"
+}

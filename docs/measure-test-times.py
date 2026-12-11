@@ -158,15 +158,26 @@ def inferred_parallel_timings(
     return measured
 
 
-def run_tests(cargo_args: list[str]) -> tuple[int, float, list[dict[str, Any]], list[str]]:
+def check_test_names(cargo_command: list[str], max_length: int) -> int:
+    oversized = []
+    with subprocess.Popen([*cargo_command, "--", "--list"], stdout=subprocess.PIPE, text=True) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            name, _, kind = line.rstrip("\n").rpartition(": ")
+            if kind in ("test", "benchmark") and len(name) > max_length:
+                oversized.append(name)
+        exit_code = process.wait()
+    if oversized:
+        raise ValueError(
+            f"test discovery found names exceeding {max_length} characters:\n"
+            + "\n".join(f"  {name} ({len(name)} characters)" for name in oversized)
+        )
+    return exit_code
+
+
+def run_tests(cargo_command: list[str]) -> tuple[int, float, list[dict[str, Any]], list[str]]:
     jobs = scorecard_jobs()
-    command = [
-        "cargo",
-        "test",
-        *(cargo_args or ["--workspace"]),
-        "--",
-        f"--test-threads={jobs}",
-    ]
+    command = [*cargo_command, "--", f"--test-threads={jobs}"]
     timing_file = tempfile.NamedTemporaryFile(prefix="terrane-test-timings-", delete=False)
     timing_path = Path(timing_file.name)
     timing_file.close()
@@ -260,6 +271,20 @@ def is_complete_workspace_run(
     )
 
 
+def publication_command(command: list[str]) -> list[str]:
+    root = Path(__file__).resolve().parent.parent
+    recorded = []
+    for argument in command:
+        key, sep, value = argument.partition("=") if argument.startswith("-") else ("", "", argument)
+        if not value.startswith("/"):
+            recorded.append(argument)
+            continue
+        path = Path(os.path.normpath(value))
+        spelling = str(path.relative_to(root)) if path.is_relative_to(root) else "<external-path>"
+        recorded.append(key + sep + spelling)
+    return recorded
+
+
 def update_scoreboard(
     data: dict[str, Any],
     measured: list[dict[str, Any]],
@@ -299,7 +324,7 @@ def update_scoreboard(
     tests = sorted(prior.values(), key=lambda test: test["id"])
     summary = {
         "measured_at": measured_at,
-        "command": command,
+        "command": publication_command(command),
         "environment": {
             "host": platform.node(),
             "platform": platform.platform(),
@@ -328,10 +353,15 @@ def main() -> int:
         raise SystemExit("pass Cargo options only; the collector supplies libtest's worker options")
     try:
         data = load_scoreboard(args.output)
-        exit_code, elapsed, measured, command = run_tests(cargo_args)
-        data = update_scoreboard(data, measured, command, elapsed, exit_code)
         generator = Path(__file__).with_name("generate-test-scoreboard.py")
-        runpy.run_path(str(generator))["validate"](data)
+        publication = runpy.run_path(str(generator))
+        cargo_command = ["cargo", "test", *(cargo_args or ["--workspace"])]
+        exit_code = check_test_names(cargo_command, publication["MAX_TEST_NAME_LENGTH"])
+        if exit_code != 0:
+            return exit_code
+        exit_code, elapsed, measured, command = run_tests(cargo_command)
+        data = update_scoreboard(data, measured, command, elapsed, exit_code)
+        publication["validate"](data)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
             yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100), encoding="utf-8"

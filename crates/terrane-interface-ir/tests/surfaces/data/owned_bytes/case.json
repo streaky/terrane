@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-websocket-protocol",
+    "run/projected-document-bytes"
+  ],
+  "contract": "The owned std::vec::Vec<u8> returned by Message::into_data crosses as bytes, with byte length and octet indexing; it is not a list of uint8.",
+  "model": "represented"
+}

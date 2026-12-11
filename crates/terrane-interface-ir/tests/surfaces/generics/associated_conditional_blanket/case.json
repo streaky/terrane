@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/associated-native-conditional-yes"
+  ],
+  "contract": "execute admits Allowed because it implements Enabled; that predicate activates the blanket implementation Request for T and fixes its Response to bool.",
+  "model": "unrepresented",
+  "partial_declarations": {
+    "Request::Response": ["T::Response = bool` (requires native selection)"]
+  },
+  "gap": "No rule quantifies over the blanket receiver, carries its Enabled predicate and binds the conditional Request::Response equation."
+}

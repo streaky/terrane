@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "render_impl accepts a shared borrow of a concrete implementation of Renderable through argument-position impl Trait; it neither erases the receiver nor takes ownership.",
+  "model": "unrepresented",
+  "gap": "There is no anonymous argument-bound role; a named generic or a borrowed erased interface would change how the native argument is selected.",
+  "omissions": {"render_impl": "default or synthetic Rust generic `impl Renderable`"}
+}

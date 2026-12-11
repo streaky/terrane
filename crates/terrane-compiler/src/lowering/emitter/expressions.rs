@@ -139,6 +139,7 @@ impl Emitter<'_> {
             if self
                 .projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
                 .is_some_and(|function| !function.is_async && !function.into_future)
+                && !self.interface_call_dispatch(callee)
             {
                 return true;
             }
@@ -443,7 +444,7 @@ impl Emitter<'_> {
         for part in &node.children {
             match part.kind {
                 SyntaxKind::StringText => {
-                    let text = crate::lexer::interpreted_text(self.text(part));
+                    let text = terrane_lexer::interpreted_text(self.text(part));
                     literal_capacity += text.len();
                     write!(body, "{output}.push_str({text:?});").unwrap();
                 }

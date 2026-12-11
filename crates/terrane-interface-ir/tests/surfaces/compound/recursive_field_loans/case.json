@@ -1,0 +1,14 @@
+{
+  "evidence": [
+    "run/projected-recursive-descriptor"
+  ],
+  "contract": "Constructing a MixedDescriptor distinguishes an owned String paired with a borrowed str inside each tuple, and a borrowed hash-map key paired with an owned Observed. The composite retains these loans.",
+  "model": "unrepresented",
+  "gap": "Fields, tuples and recursive lender relationships are not representable; flattening all elements to strings would erase ownership.",
+  "omissions": {
+    "MixedDescriptor": "unrepresentable lifetime parameter",
+    "MixedDescriptor::pair": "native `str` loan, native type `String`)",
+    "MixedDescriptor::rows": "native `str` loan, native type `String`)",
+    "MixedDescriptor::items": "native `str` loan to native type `Observed` without Clone or Copy backing"
+  }
+}

@@ -1068,7 +1068,7 @@ pub fn invoke_borrowed_once(
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
             match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((&*callback_argument_0,));
+                let callback_value = callback.call((callback_argument_0,));
                 Ok(callback_value)
             }() {
                 Ok(value) => value,
@@ -1102,7 +1102,7 @@ pub fn invoke_mut(
         let callback = callback;
         move |callback_argument_0: &mut terrane_retained_callback_api::MutableEvent| {
             match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((&mut *callback_argument_0,));
+                let callback_value = callback.call((callback_argument_0,));
                 Ok(callback_value)
             }() {
                 Ok(value) => value,
@@ -1135,7 +1135,7 @@ pub fn invoke_number(
         let callback = callback;
         move |callback_argument_0: &mut i64| {
             match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((&mut *callback_argument_0,));
+                let callback_value = callback.call((callback_argument_0,));
                 Ok(callback_value)
             }() {
                 Ok(value) => value,
@@ -1168,7 +1168,7 @@ pub fn invoke_object_alias(
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
             match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(&*callback_argument_0);
+                let callback_value = callback(callback_argument_0);
                 Ok(callback_value)
             }() {
                 Ok(value) => value,
@@ -1237,7 +1237,7 @@ pub fn invoke_send_mut(
         let callback = callback;
         move |callback_argument_0: &mut terrane_retained_callback_api::MutableEvent| {
             match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((&mut *callback_argument_0,));
+                let callback_value = callback.call((callback_argument_0,));
                 Ok(callback_value)
             }() {
                 Ok(value) => value,
@@ -1271,7 +1271,7 @@ pub fn invoke_shared(
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
             match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(&*callback_argument_0);
+                let callback_value = callback(callback_argument_0);
                 Ok(callback_value)
             }() {
                 Ok(value) => value,

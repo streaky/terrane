@@ -1,0 +1,20 @@
+namespace surface
+
+public interface Base
+    public function base int64;
+
+public interface Left
+    public function base int64;
+    public function left int64;
+
+public interface Right
+    public function base int64;
+    public function right int64;
+
+public interface Diamond
+    public function base int64;
+    public function diamond int64;
+    public function left int64;
+    public function right int64;
+
+public function diamond_total of (T implements Diamond) int64; value T

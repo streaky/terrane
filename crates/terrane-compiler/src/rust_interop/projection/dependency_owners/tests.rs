@@ -90,6 +90,7 @@ fn locked_transitive_owner() {
         &mut undeclared,
         &[dependency("reqwest")],
         &[],
+        &BTreeSet::new(),
         &directory,
         false,
     )
@@ -127,6 +128,7 @@ fn locked_transitive_owner() {
         &mut private,
         &[dependency("reqwest")],
         &private_dependencies,
+        &BTreeSet::new(),
         &directory,
         false,
     )
@@ -152,6 +154,7 @@ fn locked_transitive_owner() {
         &mut declared,
         &[dependency("reqwest"), dependency("http")],
         &[],
+        &BTreeSet::new(),
         &directory,
         false,
     )
@@ -167,6 +170,7 @@ fn locked_transitive_owner() {
         &mut conflicting,
         &[dependency("reqwest"), dependency("http")],
         &[],
+        &BTreeSet::new(),
         &directory,
         false,
     )

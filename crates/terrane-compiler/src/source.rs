@@ -1,21 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-#[derive(
-    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
-)]
-pub struct Span {
-    pub file: u32,
-    pub start: usize,
-    pub end: usize,
-}
-
-impl Span {
-    #[must_use]
-    pub const fn new(file: u32, start: usize, end: usize) -> Self {
-        Self { file, start, end }
-    }
-}
+pub use terrane_lexer::Span;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct SourceFile {

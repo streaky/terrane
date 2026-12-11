@@ -837,8 +837,9 @@ fn main() {
         30 /* terrane-site: src/main.trn:89:13-89:24 */))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(render(&request,
-        request_view), 31 /* terrane-site: src/main.trn:90:13-90:42 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
+        request_view; __terrane_raised(render(&request, __terrane_conversion_input_1),
+        31 /* terrane-site: src/main.trn:90:13-90:42 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(clone_count(),

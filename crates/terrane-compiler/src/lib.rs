@@ -29,7 +29,6 @@ pub mod semantics;
 pub mod source;
 pub mod syntax;
 pub mod testing;
-pub mod tokens;
 pub mod tooling;
 /// Publish the compiler-owned platform and signal crates into a generated support root.
 pub use platform_support::write_platform_support;

@@ -38,7 +38,7 @@ Run the timing collector from a clean, committed tree. Do not run competing Carg
 python docs/measure-test-times.py -- --workspace
 ```
 
-The collector returns Cargo's exit status. It uses bounded parallelism; reduce `TERRANE_SCORECARD_JOBS` or `TERRANE_CONFORMANCE_JOBS` on constrained hosts. Review and commit both the YAML and HTML scoreboard together. Full test names, including Rust module prefixes, must be at most 80 characters. Name validation happens after collection and before publishing either scoreboard file (even with `--no-html`), not during test discovery.
+The collector lists tests for the selected Cargo arguments before timing them and rejects fully qualified Rust test names longer than 80 characters, including module prefixes. Discovery may build the test targets; discovery time is not included in the measurements. The collector returns Cargo's exit status and still validates the collected rows before publishing, even with `--no-html`. It uses bounded parallelism; reduce `TERRANE_SCORECARD_JOBS` or `TERRANE_CONFORMANCE_JOBS` on constrained hosts. Review and commit both the YAML and HTML scoreboard together.
 
 To regenerate or verify only the HTML view:
 

@@ -1,0 +1,5 @@
+namespace surface
+
+public class NewFailure
+public function new_version int64 throws NewFailure; ok bool
+public function opaque_transitive int64 throws /core/errors/dependency-error; ok bool

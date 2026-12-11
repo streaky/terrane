@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "retain_local_adjustable moves a LocalAdjustable + static into LocalAdjustableOwner for later mutable dispatch without requiring Send or Sync on the retained value.",
+  "model": "unrepresented",
+  "gap": "The artifact cannot express a retained erased trait owner that carries only local capability and requires static captures.",
+  "omissions": {
+    "retain_local_adjustable": "nonplain Rust trait bound"
+  }
+}

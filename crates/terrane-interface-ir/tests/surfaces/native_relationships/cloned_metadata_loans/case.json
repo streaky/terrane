@@ -1,0 +1,15 @@
+{
+  "evidence": [
+    "run/native-typed-metadata"
+  ],
+  "contract": "Describe::raw_label on TypedRecord lends a nominal MetadataText subsequently cloned into an owned value; MetadataRequest::metadata instead lends MetadataTable applied at its MetadataText default, and cloning the table must select only that applied owner and its Clone witness.",
+  "model": "unrepresented",
+  "omissions": {
+    "MetadataRequest::metadata": "references type /surface/MetadataTable which could not be projected",
+    "MetadataTable": "default or synthetic Rust generic `T`"
+  },
+  "partial_declarations": {
+    "MetadataText": ["trait implementation Clone is not represented"]
+  },
+  "gap": "The model cannot state Clone dispatch on the borrowed nominal or default-applied generic owner without replacing the borrowed results with owned values."
+}

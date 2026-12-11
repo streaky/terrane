@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/rust-dependency-callbacks"
+  ],
+  "contract": "retain_boxed_adjustable accepts ownership of Box<dyn Adjustable + Send + Sync>, including an already erased implementation, and retains it for dynamic mutable dispatch through AdjustableOwner::adjust.",
+  "model": "unrepresented",
+  "gap": "No owned erased native input type carrying Box, dyn dispatch and the object bounds.",
+  "omissions": {
+    "retain_boxed_adjustable": "Box<dyn boxed_erased_trait_argument::Adjustable + Send + Sync>"
+  },
+  "partial_declarations": {"Adjustable": ["marker::Send", "marker::Sync"]}
+}

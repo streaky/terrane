@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-destination-results"
+  ],
+  "contract": "The Vec<i64> selected by the caller as list of int64 is an ordinary ordered sequence of signed 64-bit values; it is not the byte-buffer crossing.",
+  "model": "represented"
+}

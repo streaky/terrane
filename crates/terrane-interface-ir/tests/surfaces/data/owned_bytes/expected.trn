@@ -1,0 +1,4 @@
+namespace surface
+
+public class Message
+    public consuming function into_data bytes;

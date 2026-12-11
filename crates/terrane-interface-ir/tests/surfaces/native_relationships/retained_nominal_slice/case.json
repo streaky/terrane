@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/native-capture-controls",
+    "run/native-explicit-mutable-reborrow"
+  ],
+  "contract": "checksum borrows a slice of nominal OpaqueValue elements until the async computation completes; it does not take a Vec, consume the elements, or detach them from the borrowed storage.",
+  "model": "unrepresented",
+  "omissions": {
+    "checksum": "borrowed Rust slice view of `OpaqueValue`"
+  },
+  "gap": "A ref list cannot describe the native slice ABI and its retained loan of the original contiguous elements through suspension."
+}

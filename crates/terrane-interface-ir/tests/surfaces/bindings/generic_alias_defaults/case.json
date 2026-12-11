@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-native-alias-identity"
+  ],
+  "contract": "Alias defaults to Holder<u8>, StringAlias to Holder<String>, and an explicit Alias<String> must override the default without creating another owner.",
+  "model": "unrepresented",
+  "gap": "Public generic type aliases, substitution and argument defaults are absent from the model.",
+  "omissions": {
+    "Alias": "public Rust type alias default for `T`",
+    "StringAlias": "public Rust type alias default for `T`"
+  }
+}

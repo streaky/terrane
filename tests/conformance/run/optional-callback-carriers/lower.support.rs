@@ -608,7 +608,7 @@ pub fn invoke_optional_alias(
                     let callback = value;
                     move |callback_argument_0: &optional_callback_api::Event| {
                         match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback(&*callback_argument_0);
+                            let callback_value = callback(callback_argument_0);
                             Ok(callback_value)
                         }() {
                             Ok(value) => value,
@@ -655,8 +655,7 @@ pub fn invoke_optional_box(
                     let callback = value;
                     move |callback_argument_0: &mut optional_callback_api::MutableEvent| {
                         match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback
-                                .call((&mut *callback_argument_0,));
+                            let callback_value = callback.call((callback_argument_0,));
                             Ok(callback_value)
                         }() {
                             Ok(value) => value,
@@ -705,7 +704,7 @@ pub fn invoke_optional_direct(
                     let callback = value;
                     move |callback_argument_0: &optional_callback_api::Event| {
                         match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback(&*callback_argument_0);
+                            let callback_value = callback(callback_argument_0);
                             Ok(callback_value)
                         }() {
                             Ok(value) => value,

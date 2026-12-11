@@ -7,7 +7,10 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 
+use rustdoc_types::Id;
+
 use super::cargo_workspace::fetch_offline;
+use super::future_probes::FutureProbes;
 use super::resolution_batch::{PreparedProjection, can_share_generated};
 use super::{
     CargoExecution, CargoToolchain, DeclinedItem, ProjectedDependency, ProjectedKind, Projection,
@@ -114,6 +117,15 @@ fn exact_cache_resolution(identity: &str, installed: bool) -> ProjectionResoluti
     }
 }
 
+fn local_projection_identity(graph: &str, local_sources: &str) -> String {
+    let mut source_identity = Sha256::new();
+    for input in [graph, local_sources] {
+        source_identity.update((input.len() as u64).to_le_bytes());
+        source_identity.update(input.as_bytes());
+    }
+    format!("{:x}", source_identity.finalize())
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one transactional resolution path owns fetch, exact cache, artifact, and local fallback"
@@ -159,12 +171,7 @@ fn resolve_dependencies(
     let local_inputs = crate::cache_identity::local_rust_inputs(workspace)
         .map_err(|message| ProjectionError { message })?;
     let local_sources = &local_inputs.identity;
-    let mut source_identity = Sha256::new();
-    source_identity.update((identity.len() as u64).to_le_bytes());
-    source_identity.update(identity.as_bytes());
-    source_identity.update((local_sources.len() as u64).to_le_bytes());
-    source_identity.update(local_sources.as_bytes());
-    let identity = format!("{:x}", source_identity.finalize());
+    let identity = local_projection_identity(&identity, local_sources);
     let local_identity_path = workspace.join("local-source-identity");
     fs::write(&local_identity_path, local_sources.as_bytes()).map_err(|error| ProjectionError {
         message: format!(
@@ -355,22 +362,44 @@ fn resolve_dependencies(
         }
     }
     let mut canonical_public_paths = vec![declared_public_paths.clone(); dependencies.len()];
+    let packages = super::package_identities::Packages::new(
+        &metadata,
+        super::package_identities::read_artifacts(workspace)?,
+    );
+    let package_id = metadata["resolve"]["root"]
+        .as_str()
+        .ok_or_else(|| ProjectionError {
+            message: "Rust dependency workspace has no resolved root package".to_owned(),
+        })?;
+    let mut future_probes = FutureProbes::new(
+        &packages,
+        crate::rust_interop::ProjectionOracle::new(workspace, &identity, sandbox)
+            .with_package_id(package_id),
+        &rustdocs,
+        demands,
+        &overlays,
+    );
+    // Discover the Rust paths without running Cargo proofs. Retain independent
+    // projections while locating exports for candidates needing native evidence.
+    let mut rebuild = Vec::with_capacity(rustdocs.len());
+    let mut direct_questions = Vec::with_capacity(rustdocs.len());
     let mut projected = rustdocs
         .iter()
         .enumerate()
-        .map(|(dependency_index, (dependency, document, public_paths))| {
+        .map(|(dependency_index, document)| {
             let progress = crate::compilation_progress::start(
                 "projecting Rust dependency surface",
-                &dependency.name,
+                &document.0.name,
             );
-            let projected = project_rustdoc(
-                dependency,
+            let projected = project_direct_doc(
                 document,
-                public_paths,
                 &canonical_public_paths[dependency_index],
-                true,
+                &BTreeMap::new(),
+                &future_probes,
             );
             progress.finish();
+            rebuild.push(future_probes.take_missing_name());
+            direct_questions.push(future_probes.take_questions());
             projected
         })
         .collect::<Vec<_>>();
@@ -380,6 +409,7 @@ fn resolve_dependencies(
     let reexports =
         crate::compilation_progress::start("resolving external reexport owners", root.display());
     let mut alias_documents = BTreeMap::new();
+    let mut missing_exports = future_probes.take_missing_exports();
     let mut reexport_rustdocs = external_reexport_rustdocs(
         &rustdoc_inputs,
         &rustdocs,
@@ -387,39 +417,45 @@ fn resolve_dependencies(
         &target,
         sandbox,
         demands,
+        &missing_exports,
         &mut reexport_declines,
         &mut alias_documents,
     )?;
-    reexports.finish();
-    if super::output_aliases::hydrate(
+    let hydrated = super::output_aliases::hydrate(
         &mut rustdocs,
         &mut reexport_rustdocs,
         &mut alias_documents,
         &rustdoc_inputs,
         &target,
         sandbox,
-    )? {
-        for (index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
-            projected[index] = project_rustdoc(
-                dependency,
+    )?;
+    if hydrated {
+        for (index, document) in rustdocs.iter().enumerate() {
+            projected[index] = project_direct_doc(
                 document,
-                public_paths,
                 &canonical_public_paths[index],
-                true,
+                &BTreeMap::new(),
+                &future_probes,
             );
+            rebuild[index] = future_probes.take_missing_name();
+            direct_questions[index] = future_probes.take_questions();
         }
-        let packages = super::package_identities::Packages::new(
-            &metadata,
-            super::package_identities::read_artifacts(workspace)?,
-        );
+    }
+    let mut discover_again = hydrated;
+    while discover_again || !reexport_rustdocs.is_empty() {
+        future_probes.add_supplemental_exports(dependencies, &reexport_rustdocs);
+        for index in future_probes.extend_reachable(&rustdocs, &reexport_rustdocs) {
+            rebuild[index] = true;
+        }
+        discover_again |= missing_exports.extend(future_probes.take_missing_exports());
+        if !discover_again {
+            break;
+        }
         for owner in reexport_rustdocs {
-            if let Some(identity) = packages.document(&owner.document) {
-                alias_documents.insert(identity.to_owned(), owner.document);
-            }
+            alias_documents.insert(owner.package_id, owner.document);
         }
-        // Expanded payloads can expose additional owners. Reuse decoded documents
-        // and keep defining paths until discovery finishes: early public aliases
-        // would hide signature-only owners from their defining-document lookup.
+        // Follow newly exposed references before replacing defining paths
+        // with facade aliases. Reuse any already decoded owner documents.
         reexport_rustdocs = external_reexport_rustdocs(
             &rustdoc_inputs,
             &rustdocs,
@@ -427,91 +463,84 @@ fn resolve_dependencies(
             &target,
             sandbox,
             demands,
+            &missing_exports,
             &mut reexport_declines,
             &mut alias_documents,
         )?;
-        if super::output_aliases::extend_public_aliases(
+        discover_again = false;
+    }
+    reexports.finish();
+    if !reexport_rustdocs.is_empty() {
+        let before = canonical_public_paths.clone();
+        super::output_aliases::extend_public_aliases(
             &reexport_rustdocs,
             &mut canonical_public_paths,
-        ) {
-            for (index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
-                projected[index] = project_rustdoc(
-                    dependency,
-                    document,
-                    public_paths,
-                    &canonical_public_paths[index],
-                    true,
-                );
-            }
+        );
+        for ((rebuild, old), new) in rebuild.iter_mut().zip(before).zip(&canonical_public_paths) {
+            *rebuild |= old != *new;
         }
     }
+    let exact_public_paths =
+        super::reexports::versioned_render_aliases(&rustdocs, &reexport_rustdocs, &packages);
+    future_probes.collect();
+    for index in 0..rebuild.len() {
+        if std::mem::take(&mut rebuild[index]) || !exact_public_paths.direct[index].is_empty() {
+            projected[index] = project_direct_doc(
+                &rustdocs[index],
+                &canonical_public_paths[index],
+                &exact_public_paths.direct[index],
+                &future_probes,
+            );
+            direct_questions[index] = future_probes.take_questions();
+        }
+    }
+    // The extra member passes transform the combined inventory. Keep a direct
+    // seed for replay only when these documents can actually require a proof.
+    let direct = rustdocs
+        .iter()
+        .map(|(_, document, _)| document)
+        .chain(reexport_rustdocs.iter().map(|owner| &owner.document))
+        .any(super::future_probes::contains_future_impls)
+        .then(|| projected.clone());
     let owners = crate::compilation_progress::start(
         "reconciling projected owners and dependencies",
         root.display(),
     );
-    for (dependency, mut declines) in projected.iter_mut().zip(reexport_declines) {
-        dependency.declined.append(&mut declines);
-        normalize_projected_items(&mut dependency.items, &mut dependency.declined);
-    }
-    for reexport in &reexport_rustdocs {
-        for provider in &reexport.providers {
-            for (facade_path, canonical_path) in &provider.rust_path_aliases {
-                rewrite_projected_owner_root(
-                    std::slice::from_mut(
-                        projected
-                            .get_mut(provider.dependency_index)
-                            .expect("reexport provider index came from projected dependencies"),
-                    ),
-                    facade_path,
-                    canonical_path,
-                );
-            }
-            let fragment_public_paths = provider_fragment_public_paths(
-                &canonical_public_paths[provider.dependency_index],
-                provider,
-            );
-            let mut fragment = project_rustdoc(
-                dependencies
-                    .get(provider.dependency_index)
-                    .expect("reexport provider index came from declared dependencies"),
-                &reexport.document,
-                &provider.public_paths,
-                &fragment_public_paths,
-                false,
-            );
-            for (facade_path, canonical_path) in &provider.rust_path_aliases {
-                rewrite_projected_owner_root(
-                    std::slice::from_mut(&mut fragment),
-                    facade_path,
-                    canonical_path,
-                );
-            }
-            let dependency = projected
-                .get_mut(provider.dependency_index)
-                .expect("reexport provider index came from projected dependencies");
-            dependency.items.append(&mut fragment.items);
-            dependency.declined.append(&mut fragment.declined);
-            normalize_projected_items(&mut dependency.items, &mut dependency.declined);
-        }
-    }
-    let native_owner_aliases = foreign_impls::project_foreign_owner_impls(
+    let mut native_owner_aliases = project_native_members(
         &mut projected,
+        &reexport_declines,
         &rustdocs,
         &canonical_public_paths,
-        &reexport_rustdocs,
-    );
-    project_external_provided_trait_methods(
-        &mut projected,
-        &rustdocs,
-        &canonical_public_paths,
-        true,
-    );
-    aliases::project_closed_alias_members(
-        &mut projected,
-        &rustdocs,
-        &reexport_rustdocs,
         &declared_public_paths,
+        &reexport_rustdocs,
+        &exact_public_paths,
+        &future_probes,
+        &packages,
     );
+    if future_probes.execute(direct_questions, &mut rebuild)? {
+        projected = direct.expect("collected a concrete future from the projection documents");
+        for (index, rebuild) in rebuild.into_iter().enumerate() {
+            if rebuild {
+                projected[index] = project_direct_doc(
+                    &rustdocs[index],
+                    &canonical_public_paths[index],
+                    &exact_public_paths.direct[index],
+                    &future_probes,
+                );
+            }
+        }
+        native_owner_aliases = project_native_members(
+            &mut projected,
+            &reexport_declines,
+            &rustdocs,
+            &canonical_public_paths,
+            &declared_public_paths,
+            &reexport_rustdocs,
+            &exact_public_paths,
+            &future_probes,
+            &packages,
+        );
+    }
     for dependency in &mut projected {
         borrowed_graph::add_owners(&mut dependency.items);
     }
@@ -527,6 +556,7 @@ fn resolve_dependencies(
         &mut bound_dependencies,
         workspace,
         &metadata,
+        &exact_public_paths.roots,
         true,
     )?;
     // An impl signature can reference an external alias whose error shape was
@@ -535,8 +565,10 @@ fn resolve_dependencies(
     project_external_provided_trait_methods(
         &mut projected,
         &rustdocs,
-        &canonical_public_paths,
+        (&canonical_public_paths, &exact_public_paths.direct),
         false,
+        Some(&future_probes),
+        &packages,
     );
     super::deref::project_deref_receivers(
         &mut projected,
@@ -552,6 +584,7 @@ fn resolve_dependencies(
         &mut bound_dependencies,
         workspace,
         &metadata,
+        &exact_public_paths.roots,
         false,
     )?;
     owners.finish();
@@ -704,6 +737,117 @@ fn resolve_dependencies(
         .flatten();
     Ok((projection, local_inputs.identity, prepared))
 }
+type ProjectionDocument<'a> = (
+    &'a RustDependency,
+    super::RustdocCrate,
+    BTreeMap<Id, String>,
+);
+
+fn project_direct_doc(
+    (dependency, document, public_paths): &ProjectionDocument<'_>,
+    canonical_public_paths: &BTreeMap<String, String>,
+    exact_public_paths: &BTreeMap<Id, String>,
+    probes: &FutureProbes<'_>,
+) -> ProjectedDependency {
+    project_rustdoc(
+        dependency,
+        document,
+        public_paths,
+        canonical_public_paths,
+        exact_public_paths,
+        true,
+        Some(probes),
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "reconciles documents with their public bindings"
+)]
+fn project_native_members(
+    projected: &mut [ProjectedDependency],
+    reexport_declines: &[Vec<DeclinedItem>],
+    rustdocs: &[ProjectionDocument<'_>],
+    canonical_public_paths: &[BTreeMap<String, String>],
+    declared_public_paths: &BTreeMap<String, String>,
+    reexport_rustdocs: &[super::ReexportRustdoc],
+    exact_public_paths: &super::reexports::ExactRenderPaths,
+    future_probes: &FutureProbes<'_>,
+    packages: &super::package_identities::Packages<'_>,
+) -> BTreeMap<String, String> {
+    for (dependency, declines) in projected.iter_mut().zip(reexport_declines) {
+        dependency.declined.extend_from_slice(declines);
+        normalize_projected_items(&mut dependency.items, &mut dependency.declined);
+    }
+    for (reexport, exact_fragments) in reexport_rustdocs.iter().zip(&exact_public_paths.fragments) {
+        for (provider, exact_fragment) in reexport.providers.iter().zip(exact_fragments) {
+            let index = provider.dependency_index;
+            for (facade_path, canonical_path) in &provider.rust_path_aliases {
+                rewrite_projected_owner_root(
+                    std::slice::from_mut(&mut projected[index]),
+                    facade_path,
+                    canonical_path,
+                );
+            }
+            if provider.public_paths.is_empty() {
+                continue;
+            }
+            let fragment_public_paths =
+                provider_fragment_public_paths(&canonical_public_paths[index], provider);
+            let mut fragment = project_rustdoc(
+                rustdocs[index].0,
+                &reexport.document,
+                &provider.public_paths,
+                &fragment_public_paths,
+                exact_fragment,
+                false,
+                Some(future_probes),
+            );
+            for (facade_path, canonical_path) in &provider.rust_path_aliases {
+                rewrite_projected_owner_root(
+                    std::slice::from_mut(&mut fragment),
+                    facade_path,
+                    canonical_path,
+                );
+            }
+            let dependency = &mut projected[index];
+            dependency.items.append(&mut fragment.items);
+            dependency.declined.append(&mut fragment.declined);
+            normalize_projected_items(&mut dependency.items, &mut dependency.declined);
+        }
+    }
+    let native_owner_aliases = foreign_impls::project_foreign_owner_impls(
+        projected,
+        rustdocs,
+        canonical_public_paths,
+        &exact_public_paths.direct,
+        reexport_rustdocs,
+        future_probes,
+        packages,
+    );
+    project_external_provided_trait_methods(
+        projected,
+        rustdocs,
+        (canonical_public_paths, &exact_public_paths.direct),
+        true,
+        Some(future_probes),
+        packages,
+    );
+    aliases::project_closed_alias_members(
+        projected,
+        rustdocs,
+        reexport_rustdocs,
+        declared_public_paths,
+        exact_public_paths,
+        Some(future_probes),
+    );
+    native_owner_aliases
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "normalization combines projection and resolved Cargo graph context"
+)]
 fn normalize_projected_round(
     projected: &mut [ProjectedDependency],
     dependencies: &[RustDependency],
@@ -711,6 +855,7 @@ fn normalize_projected_round(
     bound_dependencies: &mut Vec<super::ProjectedBoundDependency>,
     workspace: &Path,
     metadata: &serde_json::Value,
+    exact_roots: &BTreeSet<String>,
     initial_round: bool,
 ) -> Result<(), ProjectionError> {
     let packages = super::package_identities::Packages::new(metadata, BTreeMap::new());
@@ -726,15 +871,19 @@ fn normalize_projected_round(
                 ),
             })?;
         let alias = dependency.name.replace('-', "_");
-        rewrite_projected_owner_root(projected, root, &alias);
-        owner_roots.insert(alias, root.to_owned());
+        if !exact_roots.contains(root) {
+            rewrite_projected_owner_root(projected, root, &alias);
+            owner_roots.insert(alias, root.to_owned());
+        }
     }
     // Preserve already-known private root identity before reconciling methods
     // attached in later rounds. A private name is not itself export evidence.
     for dependency in bound_dependencies.iter() {
         let root = super::dependency_owners::bound_library_root(metadata, dependency)?;
-        rewrite_projected_owner_root(projected, root, &dependency.name);
-        owner_roots.insert(dependency.name.clone(), root.to_owned());
+        if !exact_roots.contains(root) {
+            rewrite_projected_owner_root(projected, root, &dependency.name);
+            owner_roots.insert(dependency.name.clone(), root.to_owned());
+        }
     }
     // Reconcile complete public error identities before reachability can reject
     // an opaque error owner or bind it as an unnecessary private dependency.
@@ -745,12 +894,15 @@ fn normalize_projected_round(
     }
     for dependency in bound_dependencies.iter() {
         let root = super::dependency_owners::bound_library_root(metadata, dependency)?;
-        rewrite_projected_owner_root(projected, root, &dependency.name);
+        if !exact_roots.contains(root) {
+            rewrite_projected_owner_root(projected, root, &dependency.name);
+        }
     }
     enforce_transitive_reachability(
         projected,
         dependencies,
         bound_dependencies,
+        exact_roots,
         workspace,
         false,
     )?;
@@ -760,6 +912,7 @@ fn normalize_projected_round(
             projected,
             dependencies,
             bound_dependencies,
+            exact_roots,
             workspace,
             true,
         )?;

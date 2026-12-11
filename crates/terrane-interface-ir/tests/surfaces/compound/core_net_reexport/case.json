@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "check/projected-core-reexport"
+  ],
+  "contract": "IpAddr::V4 takes the same Ipv4Addr as the advertised standard-library owner. The facade must neither duplicate Ipv4Addr nor expose an unrelated same-named payload.",
+  "model": "unrepresented",
+  "gap": "No public alias identity and no enum declaration to connect the payload with the canonical owner.",
+  "omissions": {
+    "Ipv4Addr": "binding for `std::net::Ipv4Addr`",
+    "IpAddr": "binding for `std::net::IpAddr`",
+    "is_loopback": "defining owner `std::net::IpAddr`"
+  }
+}

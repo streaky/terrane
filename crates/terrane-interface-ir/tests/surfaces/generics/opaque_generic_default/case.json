@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-opaque-native-generics"
+  ],
+  "contract": "With Opaque<T = String>, omitting T in a written owner selects String; explicitly applying Opaque<bool> remains a different instantiation of the same Rust owner.",
+  "model": "unrepresented",
+  "gap": "An owner parameter stores its name and bounds but not the String substitution for omitted arguments.",
+  "omissions": {
+    "Opaque": "default or synthetic Rust generic `T`"
+  }
+}

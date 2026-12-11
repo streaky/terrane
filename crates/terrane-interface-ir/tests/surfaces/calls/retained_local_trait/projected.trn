@@ -1,0 +1,7 @@
+namespace surface
+
+public interface LocalAdjustable
+    public mutable function adjust int64; delta int64
+
+public class LocalAdjustableOwner
+    public mutable function adjust int64; delta int64

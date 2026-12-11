@@ -1,0 +1,15 @@
+{
+  "evidence": [
+    "run/retained-callback-carriers"
+  ],
+  "contract": "Registry::register retains the Arc<dyn EventListener<Event> + Send + Sync> after the call and returns a Weak token. emit borrows Event for each callback; remove drops the registry’s owning reference without making the token own the callback.",
+  "model": "unrepresented",
+  "gap": "The model has no relationship among native trait dispatch, the retained strong callable carrier, the returned weak identity, and scoped argument lending.",
+  "omissions": {
+    "Registry::register": "Arc<dyn retained_listener::EventListener<Event> + Send + Sync>",
+    "Registry::remove": "native cloneable Send + Sync Weak allocation identity"
+  },
+  "partial_declarations": {
+    "EventListener": ["native callable blanket for `EventListener<E>` is not represented: Fn(&E) -> () + Send + Sync"]
+  }
+}

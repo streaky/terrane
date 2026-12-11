@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-borrowed-interior-graphs"
+  ],
+  "contract": "Request::extensions returns a shared &Extensions tied to its sole lender, &Request; the result observes the interior object, not an owned snapshot.",
+  "model": "represented"
+}

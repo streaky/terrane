@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/projected-into-future-output"
+  ],
+  "contract": "ready_value<T> is synchronous and returns ReadyValue<T>; awaiting consumes that native value through std::future::IntoFuture and yields its exact Output = T, not a ReadyValue<T> or a second call. Specialized and conditional controls apply IntoFuture only to the matching return applications.",
+  "model": "unrepresented",
+  "omissions": {
+    "ready_value": "Rust IntoFuture return has no interface representation for its Output relationship",
+    "conditional_match": "Rust IntoFuture return has no interface representation for its Output relationship",
+    "specialized_match": "Rust IntoFuture return has no interface representation for its Output relationship"
+  },
+  "gap": "The generic factory signature alone would omit the native IntoFuture implementation and its concrete Output equation."
+}

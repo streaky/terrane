@@ -1,0 +1,14 @@
+package = "projected-native-future-obligations"
+executor = "threaded"
+
+[profile]
+name = "native-future-proof-witness"
+capabilities = ["build", "threads"]
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.renamed-witness]
+package = "terrane-native-future-proof-witness"
+version = "=0.1.0"
+effects = ["build", "threads"]

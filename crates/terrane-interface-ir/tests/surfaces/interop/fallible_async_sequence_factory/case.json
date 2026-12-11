@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/rust-dependency-async-sequences"
+  ],
+  "contract": "An async fallible factory yields an owned text sequence. A separate async close consumes the sequence. As in the accepted rust-dependency-async-sequences witness, exclusive async next returns a step with value/end members, not a raw optional item, and can fail with a typed error. The declarations do not describe native resource or cancellation behavior.",
+  "model": "represented",
+  "other_impls": ["SequenceError: Debug", "SequenceError: Display", "SequenceError: Error"]
+}

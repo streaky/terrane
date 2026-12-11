@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "S2029"
+contains = "cannot prove Rust future implementation applies to return type `terrane_native_future_proof_witness::SharedGate`"
+line = "6"

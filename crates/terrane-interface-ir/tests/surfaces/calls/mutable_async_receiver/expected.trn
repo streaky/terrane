@@ -1,0 +1,4 @@
+namespace surface
+
+public class Builder
+    public mutable async function advance uint8;

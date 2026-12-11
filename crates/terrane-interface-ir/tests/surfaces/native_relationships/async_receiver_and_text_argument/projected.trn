@@ -1,0 +1,4 @@
+namespace surface
+
+public class Record
+    public async function echo_after_yield string; text ref string

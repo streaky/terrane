@@ -1,0 +1,10 @@
+namespace surface
+
+public function same_string bool; left ref string, right ref string
+public async function same_after_yield bool; left ref string, right ref string
+
+public class Record
+    public function same bool; text ref string
+    public mutable function update;
+    public static function inspect bool; text ref string, other ref string
+    public async function echo_after_yield string; text ref string

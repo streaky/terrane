@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/rust-dependency-async-sinks"
+  ],
+  "contract": "Outgoing::send moves String into the native sink operation and maps the native Result<bool, SinkError> success to accepted versus peer closed; flush exclusively borrows and close asynchronously consumes the outgoing owner.",
+  "model": "unrepresented",
+  "gap": "Independent async bool signatures lose the peer-close outcome, exclusive resource roles, and terminal transition. The std channel is just specimen backing; the attested witness uses a Tokio channel.",
+  "partial_declarations": {
+    "Outgoing::send": ["native async sink outcome facade is not preserved"]
+  }
+}

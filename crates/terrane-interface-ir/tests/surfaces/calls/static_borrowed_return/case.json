@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/native-optional-text"
+  ],
+  "contract": "ResponseCode::canonical_reason returns Option<&'static str>; the reason does not borrow ResponseCode, and an unknown code returns None.",
+  "model": "unrepresented",
+  "omissions": {
+    "ResponseCode::canonical_reason": "static borrowed Rust results cannot be represented"
+  },
+  "gap": "A ref result cannot distinguish a static native text view from a loan of the receiver."
+}

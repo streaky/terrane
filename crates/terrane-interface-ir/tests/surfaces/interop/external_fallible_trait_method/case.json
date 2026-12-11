@@ -1,0 +1,12 @@
+{
+  "evidence": ["run/cross-crate-native-default-methods"],
+  "contract": "Mutator::update is supplied by an implementation of the reexported provider trait, not an inherent method. A repeated call reborrows the same Mutator mutably; failures carry the provider's boxed Error + Send + Sync alias rather than mutating the owner.",
+  "model": "unrepresented",
+  "gap": "The interface can express mutable calls and typed failures separately but cannot preserve a native boxed erased Error carrier with its auto traits or the external trait operation that uses that carrier.",
+  "omissions": {
+    "MutableValue::update": "Rust type `NativeFailure` has no projected declaration"
+  },
+  "partial_declarations": {
+    "Mutator": ["trait implementation MutableValue is not represented"]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "evidence": [
+    "run/projected-callable-blanket-recipe"
+  ],
+  "contract": "compose selects State and Message across two independent initializers and one consuming reducer that must take (State, Message) and return the same State.",
+  "model": "unrepresented",
+  "gap": "The three callable recipes cannot carry these shared binder and consumption constraints.",
+  "omissions": {
+    "compose": "default or synthetic Rust generic `impl Initializer<State>`"
+  },
+  "partial_declarations": {
+    "Initializer": ["native callable blanket for `Initializer<State>` is not represented: FnOnce() -> State"],
+    "Reducer": ["native callable blanket for `Reducer<State, Message>` is not represented: FnOnce(State, Message) -> State"]
+  }
+}

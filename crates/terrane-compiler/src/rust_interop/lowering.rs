@@ -905,10 +905,119 @@ pub(super) fn projected_callback_output_expression(
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "callback ABI conversion and invocation-mode lowering form one emission path"
-)]
+pub(super) fn projected_callback_argument_input(
+    value: &str,
+    ty: &crate::rust_interop::projection::ProjectedType,
+    rust_type: &str,
+    borrowed: bool,
+    package: &SemanticPackage,
+) -> (String, bool) {
+    if let crate::rust_interop::projection::ProjectedType::OwnedInterface { .. } = ty {
+        return (projected_owned_callback_input(value, ty, package), false);
+    }
+    let reference = if borrowed {
+        match syn::parse_str::<syn::Type>(rust_type) {
+            Ok(syn::Type::Reference(reference)) => Some(reference),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if reference
+        .as_ref()
+        .is_some_and(|reference| ty.has_identity_callback_borrow(reference))
+    {
+        return (value.to_owned(), false);
+    }
+    let converted = projected_callback_input_expression(value, ty, rust_type);
+    if borrowed {
+        let mutable = reference.is_some_and(|reference| reference.mutability.is_some());
+        (
+            format!("&{}{converted}", if mutable { "mut " } else { "" }),
+            true,
+        )
+    } else {
+        (converted, false)
+    }
+}
+
+fn projected_owned_callback_input(
+    value: &str,
+    ty: &crate::rust_interop::projection::ProjectedType,
+    package: &SemanticPackage,
+) -> String {
+    use crate::rust_interop::projection::{ProjectedKind, ProjectedType};
+
+    let ProjectedType::OwnedInterface { rust_path, .. } = ty else {
+        unreachable!("owned callback interface conversion requires an owned object");
+    };
+    let (namespace, name) = package
+        .projection
+        .owner_for_projected_type(ty)
+        .expect("admitted callback interface has a source owner");
+    let item = package
+        .projection
+        .item(&namespace, &name)
+        .expect("source interface");
+    let ProjectedKind::Interface(interface) = &item.kind else {
+        unreachable!("callback payload owner is an interface");
+    };
+    let identity = ObjectIdentity::new(&namespace, &name);
+    let source = crate::lowering::helpers::rust_object_type_name(package, &identity);
+    let protocol = format!("{source}Protocol");
+    let mut bridge = format!(
+        "{{ struct Adapter(std::sync::Arc<std::sync::Mutex<{rust_path}>>); \
+         impl {protocol} for Adapter {{ \
+         fn clone_box(&self) -> Box<dyn {protocol}> {{ Box::new(Self(self.0.clone())) }} \
+         fn separate_box(&self) -> Box<dyn {protocol}> {{ self.clone_box() }}"
+    );
+    for method in &interface.methods {
+        let function = &method.function;
+        let contract = package
+            .units
+            .iter()
+            .filter(|unit| unit.namespace == namespace)
+            .flat_map(|unit| &unit.functions)
+            .find(|contract| {
+                contract.owner_identity.as_ref() == Some(&identity)
+                    && contract.name == function.name
+            })
+            .expect("projected callback interface method has a source contract");
+        let result = contract
+            .return_type
+            .clone()
+            .map_or_else(|| "()".to_owned(), |ty| rust_value_type(package, ty));
+        let name = crate::lowering::helpers::function_name(package, contract);
+        let trait_path = method.owner_rust_path.as_deref().unwrap_or(&item.rust_path);
+        let native_method = rust_name(&function.name);
+        let receiver =
+            "let receiver = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);";
+        let call = format!("{trait_path}::{native_method}(&**receiver)");
+        let converted = projected_result_expression("value", &function.result);
+        if function.is_async {
+            writeln!(
+                bridge,
+                "fn {name}(&self) -> std::pin::Pin<Box<dyn Future<Output = {result}> + Send + '_>> {{ \
+                 let future = {{ {receiver} std::future::IntoFuture::into_future({call}) }}; \
+                 Box::pin(async move {{ let value = future.await; {converted} }}) }}"
+            )
+            .expect("writing cannot fail");
+        } else {
+            writeln!(
+                bridge,
+                "fn {name}(&self) -> {result} {{ {receiver} let value = {call}; {converted} }}"
+            )
+            .expect("writing cannot fail");
+        }
+    }
+    write!(
+        bridge,
+        "}} {source}(Box::new(Adapter(std::sync::Arc::new(std::sync::Mutex::new({value}))))) }}"
+    )
+    .expect("writing cannot fail");
+    bridge
+}
+
 fn projected_callback_argument(
     name: &str,
     callback: &crate::rust_interop::projection::ProjectedType,
@@ -933,12 +1042,18 @@ fn projected_callback_argument(
         .iter()
         .enumerate()
         .map(|(index, parameter)| {
-            let rust_type = callback_parameter_rust_type(
-                parameter_rust_types
-                    .get(index)
-                    .map_or_else(|| parameter.rust_type(), Clone::clone)
-                    .as_str(),
-            );
+            let rust_type = match parameter {
+                // The structured interface carries the consumer's Cargo extern.
+                crate::rust_interop::projection::ProjectedType::OwnedInterface {
+                    rust_path,
+                    ..
+                } => rust_path.clone(),
+                _ => callback_parameter_rust_type(
+                    &parameter_rust_types
+                        .get(index)
+                        .map_or_else(|| parameter.rust_type(), Clone::clone),
+                ),
+            };
             format!("callback_argument_{index}: {rust_type}")
         })
         .collect::<Vec<_>>()
@@ -947,36 +1062,19 @@ fn projected_callback_argument(
         .iter()
         .enumerate()
         .map(|(index, parameter)| {
-            let rust_type = parameter_rust_types
-                .get(index)
-                .map_or_else(|| parameter.rust_type(), Clone::clone);
-            let borrowed = parameter_borrows.get(index) == Some(&true);
-            let reference = if borrowed {
-                match syn::parse_str::<syn::Type>(&rust_type) {
-                    Ok(syn::Type::Reference(reference)) => Some(reference),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            let value = if reference
-                .as_ref()
-                .is_some_and(|reference| parameter.has_identity_callback_borrow(reference))
-            {
-                format!("*callback_argument_{index}")
-            } else {
-                projected_callback_input_expression(
-                    &format!("callback_argument_{index}"),
-                    parameter,
-                    &rust_type,
-                )
-            };
-            if borrowed {
-                let mutable = reference.is_some_and(|reference| reference.mutability.is_some());
-                format!("&{}{value}", if mutable { "mut " } else { "" })
-            } else {
-                value
-            }
+            let native = parameter_rust_types.get(index);
+            let rust_type = native.map_or_else(
+                || std::borrow::Cow::Owned(parameter.rust_type()),
+                |native| std::borrow::Cow::Borrowed(native.as_str()),
+            );
+            projected_callback_argument_input(
+                &format!("callback_argument_{index}"),
+                parameter,
+                &rust_type,
+                parameter_borrows.get(index) == Some(&true),
+                package,
+            )
+            .0
         })
         .collect::<Vec<_>>();
     let direct_arguments = call_arguments.join(", ");

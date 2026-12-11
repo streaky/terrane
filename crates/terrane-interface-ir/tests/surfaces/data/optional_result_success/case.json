@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/projected-nested-outcomes"
+  ],
+  "contract": "A native Option<Result<String, Fault>> projects its None to absence, Some(Ok(text)) to present text, and Some(Err(Fault)) to the same typed catch as a top-level Result.",
+  "model": "represented",
+  "other_impls": [
+    "Fault: Debug",
+    "Fault: Display",
+    "Fault: Error"
+  ]
+}

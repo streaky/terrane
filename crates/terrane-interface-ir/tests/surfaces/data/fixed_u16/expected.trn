@@ -1,0 +1,4 @@
+namespace surface
+
+public class StatusCode
+    public function as_u16 uint16;

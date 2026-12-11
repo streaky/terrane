@@ -1,6 +1,6 @@
 use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxTree, is_reserved_declaration_name};
-use crate::tokens::{Attachment, LexedSource, Token, TokenKind};
 use crate::{Diagnostic, SourceFile, Span};
+use terrane_lexer::tokens::{Attachment, LexedSource, Token, TokenKind};
 
 #[path = "parser/documentation.rs"]
 mod documentation;

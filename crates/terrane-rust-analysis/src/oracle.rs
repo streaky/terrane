@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::Path;
@@ -25,7 +26,11 @@ pub struct BoundQuestion {
 pub enum ProbeAnswer {
     Yes,
     No,
-    Unknown { reason: String },
+    /// Rustc could not name the rendered future type, not a refuted bound.
+    Unnameable,
+    Unknown {
+        reason: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -45,12 +50,236 @@ pub struct ProbeReport {
 pub struct CallQuestion {
     pub label: String,
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    future: Option<FutureAssertion>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct FutureAssertion {
+    obligation: FutureObligation,
+    control_source: String,
+    argument: (u64, u64),
+}
+
+const FUTURE_OWNER_PREFIX: &str = "#![deny(elided_lifetimes_in_paths)]\ntype Value = ";
+const FUTURE_OUTPUT_PREFIX: &str = ";\ntype Expected = ";
+
+#[derive(Clone, Copy)]
+struct AliasSpans {
+    owner: (u64, u64),
+    output: Option<(u64, u64)>,
+}
+
+impl AliasSpans {
+    fn new(obligation: &FutureObligation) -> Self {
+        let start = FUTURE_OWNER_PREFIX.len() as u64;
+        let end = start + obligation.owner.len() as u64;
+        Self {
+            owner: (start, end),
+            output: obligation.output.as_ref().map(|output| {
+                let start = end + FUTURE_OUTPUT_PREFIX.len() as u64;
+                (start, start + output.len() as u64)
+            }),
+        }
+    }
+
+    fn contains(self, (start, end): (u64, u64)) -> bool {
+        start < end
+            && [Some(self.owner), self.output]
+                .into_iter()
+                .flatten()
+                .any(|(left, right)| left <= start && end <= right)
+    }
+}
+
+impl CallQuestion {
+    #[must_use]
+    pub fn new(label: String, source: String) -> Self {
+        Self {
+            label,
+            source,
+            future: None,
+        }
+    }
+
+    /// Asks whether a closed, rendered Rust type satisfies the future obligation.
+    ///
+    /// A failed assertion is inconclusive unless a separate target also proves
+    /// that the same rendered types are well-formed.
+    #[must_use]
+    pub fn future(owner: &str, output: Option<&str>) -> Self {
+        Self::future_assertion(owner, output, false)
+    }
+
+    /// Also requires the actual converted future to outlive its caller and be
+    /// transferable to a `Send` async block.
+    #[must_use]
+    pub fn owned_send_future(owner: &str, output: &str) -> Self {
+        Self::future_assertion(owner, Some(output), true)
+    }
+
+    fn future_assertion(owner: &str, output: Option<&str>, owned_send: bool) -> Self {
+        // Reject elided lifetimes rather than letting Rust infer an existential
+        // (for example, 'static) in the proof.
+        let mut aliases = format!("{FUTURE_OWNER_PREFIX}{owner}");
+        if let Some(output) = output {
+            write!(aliases, "{FUTURE_OUTPUT_PREFIX}{output}").unwrap();
+        }
+        aliases.push_str(";\n");
+        if owner.contains("::alloc::") || output.is_some_and(|output| output.contains("::alloc::"))
+        {
+            aliases.push_str("extern crate alloc;\n");
+        }
+        let mut source = aliases.clone();
+        let bound = if output.is_some() {
+            "::core::future::IntoFuture<Output = Expected>"
+        } else {
+            "::core::future::IntoFuture"
+        };
+        let converted_bound = if owned_send {
+            " where T::IntoFuture: ::core::marker::Send + 'static"
+        } else {
+            ""
+        };
+        write!(
+            source,
+            "fn assert_future<T: ?Sized + {bound}>(){converted_bound} {{}}\nfn main() {{ assert_future::<"
+        )
+        .unwrap();
+        let argument_start = source.len() as u64;
+        source.push_str("Value");
+        let argument_end = source.len() as u64;
+        source.push_str(">(); }\n");
+        // An unused type alias alone need not enforce the aliased type's bounds.
+        aliases.push_str("fn main() { let _: ::core::marker::PhantomData<Value>;");
+        if output.is_some() {
+            aliases.push_str(" let _: ::core::marker::PhantomData<Expected>;");
+        }
+        aliases.push_str(" }\n");
+        Self {
+            label: "concrete-future".to_owned(),
+            source,
+            future: Some(FutureAssertion {
+                obligation: FutureObligation {
+                    owner: owner.to_owned(),
+                    output: output.map(str::to_owned),
+                    owned_send,
+                },
+                control_source: aliases,
+                argument: (argument_start, argument_end),
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CallProbeEvidence {
     pub question: CallQuestion,
     pub answer: ProbeAnswer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub future: Option<FutureProbeEvidence>,
+}
+
+/// `owner: IntoFuture`, optionally with an exact `Output` equality and
+/// `IntoFuture::IntoFuture: Send + 'static`.
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct FutureObligation {
+    pub owner: String,
+    pub output: Option<String>,
+    #[serde(default)]
+    pub owned_send: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct FutureProbeTarget {
+    pub package_id: String,
+    pub name: String,
+    /// Slash-separated path relative to the package manifest.
+    pub file: String,
+}
+
+impl FutureProbeTarget {
+    fn matches(&self, package_id: &str, prefix: &str) -> bool {
+        self.package_id == package_id
+            && self.name.strip_prefix(prefix).is_some_and(|index| {
+                !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
+            })
+            && self
+                .file
+                .strip_prefix("src/bin/")
+                .and_then(|file| file.strip_suffix(".rs"))
+                == Some(self.name.as_str())
+    }
+}
+
+const CALL_PROBE_PREFIX: &str = "terrane_call_probe_";
+const TYPE_PROBE_PREFIX: &str = "terrane_type_probe_";
+
+fn generated_probe_file(relative: &Path, target: &str) -> bool {
+    relative.parent() == Some(Path::new("src/bin"))
+        && relative.file_stem().is_some_and(|stem| stem == target)
+        && relative
+            .extension()
+            .is_some_and(|extension| extension == "rs")
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum FutureProof {
+    Compiled,
+    Rejected {
+        /// Half-open byte range of the primary diagnostic span.
+        primary_argument: (u64, u64),
+        well_formed: FutureProbeTarget,
+    },
+    Unnameable {
+        /// Half-open byte range rejected in both generated type spellings.
+        primary_name: (u64, u64),
+        control: FutureProbeTarget,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct FutureProbeEvidence {
+    pub obligation: FutureObligation,
+    pub assertion: FutureProbeTarget,
+    pub proof: FutureProof,
+}
+
+impl CallProbeEvidence {
+    /// Checks a decisive future receipt against its question and the expected
+    /// Cargo package. Rejections also need a separate type-only witness.
+    #[must_use]
+    pub fn matches_future(&self, package_id: &str) -> bool {
+        let (Some(question), Some(evidence)) = (&self.question.future, &self.future) else {
+            return false;
+        };
+        evidence.obligation == question.obligation
+            && evidence.assertion.matches(package_id, CALL_PROBE_PREFIX)
+            && match (&self.answer, &evidence.proof) {
+                (ProbeAnswer::Yes, FutureProof::Compiled) => true,
+                (
+                    ProbeAnswer::No,
+                    FutureProof::Rejected {
+                        primary_argument,
+                        well_formed,
+                    },
+                ) => {
+                    *primary_argument == question.argument
+                        && well_formed.matches(package_id, TYPE_PROBE_PREFIX)
+                }
+                (
+                    ProbeAnswer::Unnameable,
+                    FutureProof::Unnameable {
+                        primary_name,
+                        control,
+                    },
+                ) => {
+                    AliasSpans::new(&question.obligation).contains(*primary_name)
+                        && control.matches(package_id, TYPE_PROBE_PREFIX)
+                }
+                _ => false,
+            }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -101,6 +330,7 @@ pub struct ProjectionOracle<'a> {
     workspace: &'a Path,
     cache_identity: &'a str,
     containment: Containment,
+    package_id: Option<&'a str>,
 }
 
 impl<'a> ProjectionOracle<'a> {
@@ -110,7 +340,15 @@ impl<'a> ProjectionOracle<'a> {
             workspace,
             cache_identity,
             containment,
+            package_id: None,
         }
+    }
+
+    /// Sets the Cargo package ID of the workspace package hosting the probes.
+    #[must_use]
+    pub fn with_package_id(mut self, package_id: &'a str) -> Self {
+        self.package_id = Some(package_id);
+        self
     }
 
     // Cargo's build lock does not protect generated inputs: another process can
@@ -163,7 +401,7 @@ impl<'a> ProjectionOracle<'a> {
         let mut names = BTreeMap::new();
         for (index, question) in questions.iter().enumerate() {
             let name = format!("terrane_probe_{index}");
-            names.insert(name.clone(), index);
+            names.insert(name.clone(), Target::call(index));
             let source = bound_probe_source(question);
             write_if_changed(&bin_directory.join(format!("{name}.rs")), source.as_bytes())?;
         }
@@ -180,18 +418,23 @@ impl<'a> ProjectionOracle<'a> {
             ],
             self.containment,
         )?;
-        let answers = classify_probe_answers(&output, &names, questions.len());
+        let answers = classify_probe_answers(&output, self.workspace, self.package_id, &names)?;
         let report = ProbeReport {
             evidence: questions
                 .into_iter()
                 .zip(answers)
-                .map(|(question, answer)| ProbeEvidence { question, answer })
+                .map(|(question, observed)| ProbeEvidence {
+                    question,
+                    answer: observed.answer(),
+                })
                 .collect(),
             compiled_probe_count: names.len(),
             wall_time_ms: started.elapsed().as_millis(),
         };
-        cache.bound_reports.insert(batch_identity, report.clone());
-        save_cache(&cache_path, &cache)?;
+        if report.evidence.iter().all(|item| item.answer.is_known()) {
+            cache.bound_reports.insert(batch_identity, report.clone());
+            save_cache(&cache_path, &cache)?;
+        }
         remove_legacy_caches(self.workspace)?;
         Ok(report)
     }
@@ -199,12 +442,13 @@ impl<'a> ProjectionOracle<'a> {
     /// Compiles exact Rust call shapes against the resolved dependency workspace.
     ///
     /// A successful answer requires Cargo to emit a compiler artifact for that probe target.
-    /// Probe-local compiler failures are `No` only for trait-bound failures; every other failure
-    /// remains `Unknown`.
+    /// Conclusions require diagnostics or artifacts for the matching generated target.
+    /// Type spelling rejections require a matching diagnostic in both targets.
+    /// Future failures additionally require the assertion span and a well-formed type witness.
     ///
     /// # Errors
     ///
-    /// Returns an error when the deterministic probe workspace or its cache cannot be prepared.
+    /// Returns an error when the probe cannot be prepared, run, or cached.
     pub fn prove_calls(
         &self,
         questions: &[CallQuestion],
@@ -216,7 +460,7 @@ impl<'a> ProjectionOracle<'a> {
             return Ok(CallProbeReport::default());
         }
         let _workspace_lock = self.lock_workspace()?;
-        let batch_identity = call_batch_identity(self.cache_identity, &questions)?;
+        let batch_identity = call_batch_identity(self.cache_identity, self.package_id, &questions)?;
         let cache_path = self.workspace.join("oracle.json");
         let mut cache = load_cache(&cache_path, self.cache_identity)?;
         if let Some(report) = cache.call_reports.get(&batch_identity) {
@@ -233,14 +477,48 @@ impl<'a> ProjectionOracle<'a> {
         fs::create_dir_all(&bin_directory)
             .map_err(io_error("create projection probe directory"))?;
         let mut names = BTreeMap::new();
+        let mut controls = BTreeMap::new();
         for (index, question) in questions.iter().enumerate() {
-            let name = format!("terrane_call_probe_{index}");
-            names.insert(name.clone(), index);
+            let name = format!("{CALL_PROBE_PREFIX}{index}");
+            let mut target = Target::call(index);
+            if let Some(future) = &question.future {
+                let next_control = questions.len() + controls.len();
+                let spans = AliasSpans::new(&future.obligation);
+                let (control, _) = *controls
+                    .entry(&future.control_source)
+                    .or_insert((next_control, spans));
+                target.alias_spans = Some(spans);
+                target.future = Some(FutureTarget {
+                    argument: future.argument,
+                    control,
+                });
+            }
+            names.insert(name.clone(), target);
             write_if_changed(
                 &bin_directory.join(format!("{name}.rs")),
                 question.source.as_bytes(),
             )?;
         }
+        for (source, (index, spans)) in &controls {
+            let name = format!("{TYPE_PROBE_PREFIX}{index}");
+            write_if_changed(&bin_directory.join(format!("{name}.rs")), source.as_bytes())?;
+            let mut target = Target::type_check(*index);
+            target.alias_spans = Some(*spans);
+            names.insert(name, target);
+        }
+        let package_id = if self.package_id.is_none() && !controls.is_empty() {
+            let output = cargo_output(
+                self.workspace,
+                &["pkgid", "--offline", "--frozen"],
+                self.containment,
+            )?;
+            if !output.status.success() {
+                return Err(probe_execution_error(&output));
+            }
+            Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        } else {
+            None
+        };
         let output = cargo_output(
             self.workspace,
             &[
@@ -253,20 +531,31 @@ impl<'a> ProjectionOracle<'a> {
             ],
             self.containment,
         )?;
+        let package_id = self.package_id.or(package_id.as_deref());
+        let answers = classify_probe_answers(&output, self.workspace, package_id, &names)?;
 
         let report = CallProbeReport {
             evidence: questions
                 .into_iter()
-                .zip(classify_probe_answers(&output, &names, names.len()))
-                .map(|(question, answer)| CallProbeEvidence { question, answer })
+                .zip(answers)
+                .map(|(question, observed)| observed.call_evidence(question))
                 .collect(),
             compiled_probe_count: names.len(),
             wall_time_ms: started.elapsed().as_millis(),
         };
-        cache.call_reports.insert(batch_identity, report.clone());
-        save_cache(&cache_path, &cache)?;
+        if report.evidence.iter().all(|item| item.answer.is_known()) {
+            cache.call_reports.insert(batch_identity, report.clone());
+            save_cache(&cache_path, &cache)?;
+        }
         remove_legacy_caches(self.workspace)?;
         Ok(report)
+    }
+
+    /// Validates future evidence against the configured resolved Cargo package.
+    #[must_use]
+    pub fn verify_future_evidence(&self, evidence: &CallProbeEvidence) -> bool {
+        self.package_id
+            .is_some_and(|package_id| evidence.matches_future(package_id))
     }
 
     /// Proves complete impl-shaped witnesses against the resolved dependency graph.
@@ -279,9 +568,8 @@ impl<'a> ProjectionOracle<'a> {
     ) -> Result<ImplProbeReport, ProjectionError> {
         let calls = questions
             .iter()
-            .map(|question| CallQuestion {
-                label: format!("impl:{}", question.label),
-                source: question.source.clone(),
+            .map(|question| {
+                CallQuestion::new(format!("impl:{}", question.label), question.source.clone())
             })
             .collect::<Vec<_>>();
         let report = self.prove_calls(&calls)?;
@@ -436,78 +724,366 @@ fn bound_probe_source(question: &BoundQuestion) -> String {
     }
 }
 
+struct Target {
+    index: usize,
+    future: Option<FutureTarget>,
+    type_check: bool,
+    alias_spans: Option<AliasSpans>,
+}
+
+struct FutureTarget {
+    argument: (u64, u64),
+    control: usize,
+}
+
+impl Target {
+    fn call(index: usize) -> Self {
+        Self {
+            index,
+            future: None,
+            type_check: false,
+            alias_spans: None,
+        }
+    }
+
+    fn type_check(index: usize) -> Self {
+        Self {
+            type_check: true,
+            ..Self::call(index)
+        }
+    }
+}
+
+impl ProbeAnswer {
+    fn is_known(&self) -> bool {
+        !matches!(self, Self::Unknown { .. })
+    }
+}
+
+enum Observation {
+    Ordinary(ProbeAnswer),
+    Compiled(FutureProbeTarget),
+    FailedFuture {
+        assertion: FutureProbeTarget,
+        primary_argument: (u64, u64),
+    },
+    RejectedName {
+        target: FutureProbeTarget,
+        span: (u64, u64),
+        code: &'static str,
+    },
+    Refuted {
+        assertion: FutureProbeTarget,
+        primary_argument: (u64, u64),
+        well_formed: FutureProbeTarget,
+    },
+    Unnameable {
+        assertion: FutureProbeTarget,
+        control: FutureProbeTarget,
+        primary_name: (u64, u64),
+    },
+}
+
+impl Observation {
+    fn answer(self) -> ProbeAnswer {
+        match self {
+            Self::Ordinary(answer) => answer,
+            Self::Compiled(_) => ProbeAnswer::Yes,
+            Self::Refuted { .. } => ProbeAnswer::No,
+            Self::Unnameable { .. } => ProbeAnswer::Unnameable,
+            Self::FailedFuture { .. } => ProbeAnswer::Unknown {
+                reason: "rendered future type did not pass the independent type check".to_owned(),
+            },
+            Self::RejectedName { .. } => ProbeAnswer::Unknown {
+                reason: "rendered future rejection was not corroborated by the type check"
+                    .to_owned(),
+            },
+        }
+    }
+
+    fn call_evidence(self, question: CallQuestion) -> CallProbeEvidence {
+        let (answer, proof) = match self {
+            Self::Compiled(assertion) => {
+                (ProbeAnswer::Yes, Some((assertion, FutureProof::Compiled)))
+            }
+            Self::Refuted {
+                assertion,
+                primary_argument,
+                well_formed,
+            } => (
+                ProbeAnswer::No,
+                Some((
+                    assertion,
+                    FutureProof::Rejected {
+                        primary_argument,
+                        well_formed,
+                    },
+                )),
+            ),
+            Self::Unnameable {
+                assertion,
+                control,
+                primary_name,
+            } => (
+                ProbeAnswer::Unnameable,
+                Some((
+                    assertion,
+                    FutureProof::Unnameable {
+                        primary_name,
+                        control,
+                    },
+                )),
+            ),
+            other => (other.answer(), None),
+        };
+        let future = question
+            .future
+            .as_ref()
+            .zip(proof)
+            .map(|(question, (assertion, proof))| FutureProbeEvidence {
+                obligation: question.obligation.clone(),
+                assertion,
+                proof,
+            });
+        CallProbeEvidence {
+            question,
+            answer,
+            future,
+        }
+    }
+
+    fn with_control(self, control: &Self) -> Self {
+        match (self, control) {
+            (
+                Self::FailedFuture {
+                    assertion,
+                    primary_argument,
+                },
+                Self::Compiled(well_formed),
+            ) => Self::Refuted {
+                assertion,
+                primary_argument,
+                well_formed: well_formed.clone(),
+            },
+            (
+                Self::RejectedName {
+                    target: assertion,
+                    span,
+                    code,
+                },
+                Self::RejectedName {
+                    target: control,
+                    span: control_span,
+                    code: control_code,
+                },
+            ) if span == *control_span && code == *control_code => Self::Unnameable {
+                assertion,
+                control: control.clone(),
+                primary_name: span,
+            },
+            (other, _) => other,
+        }
+    }
+}
+
 fn classify_probe_answers(
     output: &std::process::Output,
-    names: &BTreeMap<String, usize>,
-    count: usize,
-) -> Vec<ProbeAnswer> {
-    let unclassified =
-        "compiler emitted neither a successful artifact nor a probe-local diagnostic";
-    let mut answers = vec![
-        ProbeAnswer::Unknown {
-            reason: unclassified.to_owned(),
-        };
-        count
-    ];
+    workspace: &Path,
+    package_id: Option<&str>,
+    targets: &BTreeMap<String, Target>,
+) -> Result<Vec<Observation>, ProjectionError> {
+    let workspace = workspace
+        .canonicalize()
+        .map_err(io_error("canonicalize projection probe workspace"))?;
+    let manifest = workspace.join("Cargo.toml");
+    let mut finished = None;
+    let mut answers = Vec::new();
+    answers.resize_with(targets.len(), || None);
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
-        if message["reason"] == "compiler-artifact" {
-            if let Some(index) = message["target"]["name"]
-                .as_str()
-                .and_then(|name| names.get(name))
-                .copied()
-            {
-                answers[index] = ProbeAnswer::Yes;
-            }
+        if message["reason"] == "build-finished" {
+            finished = message["success"].as_bool();
             continue;
         }
-        if message["reason"] != "compiler-message" || message["message"]["level"] != "error" {
-            continue;
-        }
-        let code = message["message"]["code"]["code"].as_str();
-        let rendered = message["message"]["rendered"]
+        let Some(observed_package_id) = message["package_id"]
             .as_str()
-            .unwrap_or("probe compilation failed")
-            .trim()
-            .to_owned();
-        for span in message["message"]["spans"].as_array().into_iter().flatten() {
-            let Some(file_name) = span["file_name"].as_str() else {
-                continue;
-            };
-            let Some(stem) = Path::new(file_name)
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-            else {
-                continue;
-            };
-            let Some(index) = names.get(stem).copied() else {
-                continue;
-            };
-            answers[index] = if matches!(code, Some("E0277" | "E0271")) {
-                ProbeAnswer::No
+            .filter(|id| package_id.is_none_or(|expected| *id == expected))
+        else {
+            continue;
+        };
+        if message["manifest_path"]
+            .as_str()
+            .is_none_or(|path| Path::new(path) != manifest)
+        {
+            continue;
+        }
+        let target = &message["target"];
+        let Some(name) = target["name"].as_str() else {
+            continue;
+        };
+        let Some(probe) = targets.get(name) else {
+            continue;
+        };
+        let Some((source, relative)) = target["src_path"]
+            .as_str()
+            .map(Path::new)
+            .and_then(|source| Some((source, source.strip_prefix(&workspace).ok()?)))
+            .filter(|(_, relative)| generated_probe_file(relative, name))
+        else {
+            continue;
+        };
+        if !target["kind"]
+            .as_array()
+            .is_some_and(|kinds| kinds.len() == 1 && kinds[0] == "bin")
+        {
+            continue;
+        }
+        let provenance = || FutureProbeTarget {
+            package_id: observed_package_id.to_owned(),
+            name: name.to_owned(),
+            // The observed native path was checked above; serialize it with
+            // stable separators so receipts do not depend on the host OS.
+            file: format!("src/bin/{name}.rs"),
+        };
+        let answer = &mut answers[probe.index];
+        if message["reason"] == "compiler-artifact" {
+            *answer = Some(if probe.type_check || probe.future.is_some() {
+                Observation::Compiled(provenance())
             } else {
-                // Inference ambiguity (notably E0283) is not a negative proof.
-                ProbeAnswer::Unknown {
-                    reason: rendered.clone(),
-                }
-            };
+                Observation::Ordinary(ProbeAnswer::Yes)
+            });
+        } else if message["reason"] == "compiler-message" && message["message"]["level"] == "error"
+        {
+            record_probe_error(
+                answer,
+                &message["message"],
+                probe,
+                source,
+                relative,
+                provenance,
+            );
         }
     }
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        if !stderr.is_empty() {
-            for answer in &mut answers {
-                if matches!(answer, ProbeAnswer::Unknown { reason } if reason == unclassified) {
-                    *answer = ProbeAnswer::Unknown {
-                        reason: stderr.clone(),
-                    };
-                }
-            }
+    if finished != Some(output.status.success()) || answers.iter().any(Option::is_none) {
+        return Err(probe_execution_error(output));
+    }
+    for probe in targets.values() {
+        if let Some(future) = &probe.future {
+            let assertion = answers[probe.index].take().unwrap();
+            answers[probe.index] =
+                Some(assertion.with_control(answers[future.control].as_ref().unwrap()));
         }
     }
-    answers
+    Ok(answers.into_iter().flatten().collect())
+}
+
+fn record_probe_error(
+    answer: &mut Option<Observation>,
+    diagnostic: &serde_json::Value,
+    probe: &Target,
+    source: &Path,
+    relative: &Path,
+    provenance: impl FnOnce() -> FutureProbeTarget,
+) {
+    let code = diagnostic["code"]["code"].as_str();
+    let spans = diagnostic["spans"].as_array().into_iter().flatten();
+    let mut local_spans = spans.filter(|span| {
+        span["file_name"].as_str().is_some_and(|path| {
+            let path = Path::new(path);
+            path == relative || path == source
+        })
+    });
+    let primary_ranges = |span: &serde_json::Value| {
+        let range = (span["byte_start"].as_u64()?, span["byte_end"].as_u64()?);
+        (span["is_primary"] == true).then_some(range)
+    };
+    // Do not treat missing crates, arbitrary failures in an alias, or errors
+    // on the generated assertion itself as evidence of an unnameable type.
+    let name_error = match code {
+        Some("E0603") => Some("E0603"), // private item
+        Some("E0412") => Some("E0412"), // missing type
+        // The pinned rustc uses a quoted scope only after resolving the
+        // path prefix. A missing extern has no such scope (even if the
+        // unresolved root appears inside a nested generic argument).
+        Some("E0433")
+            if diagnostic["message"].as_str().is_some_and(|message| {
+                message.starts_with("cannot find `")
+                    && message.contains("` in `")
+                    && message.ends_with('`')
+            }) =>
+        {
+            Some("E0433")
+        }
+        // E0658 also covers language features; this prefix is pinned rustc wording.
+        // On toolchain updates, unstable_future_name_requires_alias_and_control checks both forms.
+        Some("E0658")
+            if diagnostic["message"].as_str().is_some_and(|message| {
+                message.starts_with("use of unstable library feature `")
+            }) =>
+        {
+            Some("E0658")
+        }
+        _ => None,
+    };
+    if let Some(code) = name_error
+        && let Some(spans) = probe.alias_spans
+        && let Some(span) = local_spans
+            .by_ref()
+            .filter_map(primary_ranges)
+            .find(|span| spans.contains(*span))
+    {
+        if !matches!(
+            answer,
+            Some(Observation::Ordinary(ProbeAnswer::Unknown { .. }))
+        ) {
+            *answer = Some(Observation::RejectedName {
+                target: provenance(),
+                span,
+                code,
+            });
+        }
+        return;
+    }
+    let rejection = if !matches!(code, Some("E0277" | "E0271")) {
+        None
+    } else if let Some(future) = &probe.future {
+        local_spans
+            .filter_map(primary_ranges)
+            .find(|range| *range == future.argument)
+            .map(|range| Observation::FailedFuture {
+                assertion: provenance(),
+                primary_argument: range,
+            })
+    } else {
+        local_spans
+            .next()
+            .map(|_| Observation::Ordinary(ProbeAnswer::No))
+    };
+    if let Some(rejection) = rejection {
+        answer.get_or_insert(rejection);
+    } else {
+        // One unrelated error makes a failing target inconclusive.
+        *answer = Some(Observation::Ordinary(ProbeAnswer::Unknown {
+            reason: diagnostic["rendered"]
+                .as_str()
+                .unwrap_or("probe compilation failed")
+                .trim()
+                .to_owned(),
+        }));
+    }
+}
+
+fn probe_execution_error(output: &std::process::Output) -> ProjectionError {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    ProjectionError {
+        message: format!(
+            "Cargo did not complete all projection probe targets ({}): {}",
+            output.status,
+            stderr.trim()
+        ),
+    }
 }
 
 fn batch_identity(identity: &str, questions: &[BoundQuestion]) -> Result<String, ProjectionError> {
@@ -517,13 +1093,14 @@ fn batch_identity(identity: &str, questions: &[BoundQuestion]) -> Result<String,
     let mut hash = Sha256::new();
     hash.update(identity.as_bytes());
     hash.update([0]);
-    hash.update(b"bound-workspace-lock-v4");
+    hash.update(b"bound-exact-target-v5");
     hash.update(encoded);
     Ok(format!("{:x}", hash.finalize()))
 }
 
 fn call_batch_identity(
     identity: &str,
+    package_id: Option<&str>,
     questions: &[CallQuestion],
 ) -> Result<String, ProjectionError> {
     let encoded = serde_json::to_vec(questions).map_err(|error| ProjectionError {
@@ -531,7 +1108,9 @@ fn call_batch_identity(
     })?;
     let mut hash = Sha256::new();
     hash.update(identity.as_bytes());
-    hash.update(b"calls-workspace-lock-v2");
+    hash.update(b"calls-observed-future-evidence-v9");
+    hash.update(package_id.unwrap_or_default().as_bytes());
+    hash.update([0]);
     hash.update(encoded);
     Ok(format!("{:x}", hash.finalize()))
 }
@@ -727,7 +1306,7 @@ mod tests {
     }
 
     #[test]
-    fn bound_probe_distinguishes_yes_no_and_unknown_and_caches() {
+    fn bound_probe_does_not_cache_unknown() {
         let workspace = workspace("bounds");
         let oracle = ProjectionOracle::new(&workspace, "identity", Containment::Unavailable);
         let questions = vec![
@@ -742,7 +1321,7 @@ mod tests {
                 inferred_parameters: Vec::new(),
             },
             BoundQuestion {
-                rust_type: "missing::Type".to_owned(),
+                rust_type: "terrane_dependency_projection::Missing".to_owned(),
                 rust_bound: "Send".to_owned(),
                 inferred_parameters: Vec::new(),
             },
@@ -769,8 +1348,424 @@ mod tests {
                 .any(|item| matches!(item.answer, ProbeAnswer::Unknown { .. }))
         );
 
+        fs::write(workspace.join("src/lib.rs"), "pub struct Missing;\n").unwrap();
         let second = oracle.prove_bounds(&questions).unwrap();
-        assert_eq!(second, first);
+        assert_eq!(
+            second
+                .evidence
+                .iter()
+                .find(|item| item.question.rust_type.ends_with("::Missing"))
+                .unwrap()
+                .answer,
+            ProbeAnswer::Yes
+        );
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn future_probe_requires_type_check_and_exact_assertion() {
+        let workspace = workspace("exact-future");
+        let metadata = super::cargo_output(
+            &workspace,
+            &["metadata", "--offline", "--frozen", "--format-version=1"],
+            Containment::Unavailable,
+        )
+        .unwrap();
+        assert!(metadata.status.success());
+        let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
+        let package_id = metadata["resolve"]["root"].as_str().unwrap();
+        let oracle = ProjectionOracle::new(&workspace, "stable", Containment::Unavailable)
+            .with_package_id(package_id);
+        let witness = workspace.join("src/lib.rs");
+        fs::write(&witness, "pub struct Gate<T: Copy>(T);\n").unwrap();
+        let ill_formed = CallQuestion::future("terrane_dependency_projection::Gate<String>", None);
+        let not_future = CallQuestion::future("String", None);
+        let wrong_output = CallQuestion::future("::core::future::Ready<u8>", Some("bool"));
+        let matching = CallQuestion::future("::core::future::Ready<u8>", Some("u8"));
+        let mut unrelated = CallQuestion::future("::core::future::Ready<u8>", None);
+        unrelated
+            .source
+            .push_str("fn other<T: Copy>() {} fn unrelated() { other::<String>(); }\n");
+        let questions = [
+            ill_formed.clone(),
+            not_future.clone(),
+            wrong_output.clone(),
+            matching.clone(),
+            unrelated.clone(),
+        ];
+        let report = oracle.prove_calls(&questions).unwrap();
+        let answers = report
+            .evidence
+            .iter()
+            .map(|evidence| (&evidence.question, &evidence.answer))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(*answers[&not_future], ProbeAnswer::No);
+        assert_eq!(*answers[&wrong_output], ProbeAnswer::No);
+        assert_eq!(*answers[&matching], ProbeAnswer::Yes);
+        assert!(matches!(answers[&ill_formed], ProbeAnswer::Unknown { .. }));
+        assert!(matches!(answers[&unrelated], ProbeAnswer::Unknown { .. }));
+        for evidence in &report.evidence {
+            assert_eq!(
+                oracle.verify_future_evidence(evidence),
+                evidence.answer.is_known()
+            );
+        }
+        let evidence = report
+            .evidence
+            .iter()
+            .find(|evidence| evidence.question == wrong_output)
+            .unwrap();
+        let proof = evidence.future.as_ref().unwrap();
+        assert_eq!(proof.obligation.owner, "::core::future::Ready<u8>");
+        assert_eq!(proof.obligation.output.as_deref(), Some("bool"));
+        assert_eq!(proof.assertion.package_id, package_id);
+        let super::FutureProof::Rejected {
+            primary_argument: (start, end),
+            well_formed,
+        } = &proof.proof
+        else {
+            panic!("expected an assertion rejection");
+        };
+        assert_eq!(
+            &evidence.question.source
+                [usize::try_from(*start).unwrap()..usize::try_from(*end).unwrap()],
+            "Value"
+        );
+        assert_eq!(well_formed.package_id, package_id);
+        assert_ne!(well_formed.file, proof.assertion.file);
+        let mut wrong_obligation = evidence.clone();
+        wrong_obligation.future.as_mut().unwrap().obligation.output = Some("u8".to_owned());
+        assert!(!oracle.verify_future_evidence(&wrong_obligation));
+        assert!(!evidence.matches_future("unrelated-package-id"));
+        let encoded = serde_json::to_vec(evidence).unwrap();
+        let decoded = serde_json::from_slice(&encoded).unwrap();
+        assert!(oracle.verify_future_evidence(&decoded));
+        assert_eq!(
+            proof.assertion.file,
+            format!("src/bin/{}.rs", proof.assertion.name)
+        );
+        assert_eq!(well_formed.file, format!("src/bin/{}.rs", well_formed.name));
+
+        fs::write(&witness, "pub type Gate<T> = ::core::future::Ready<T>;\n").unwrap();
+        assert_eq!(
+            oracle
+                .prove_calls(&questions)
+                .unwrap()
+                .evidence
+                .into_iter()
+                .find(|evidence| evidence.question == ill_formed)
+                .unwrap()
+                .answer,
+            ProbeAnswer::Yes
+        );
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn private_future_spelling_keeps_sibling_and_survives_retry() {
+        let workspace = std::mem::DropGuard::new(workspace("private-future"), |path| {
+            fs::remove_dir_all(path).unwrap();
+        });
+        fs::write(
+            workspace.join("src/lib.rs"),
+            "mod private { pub type Hidden = ::core::future::Ready<i64>; }\n",
+        )
+        .unwrap();
+        let oracle = ProjectionOracle::new(&workspace, "stable", Containment::Unavailable);
+        let hidden = CallQuestion::future("::terrane_dependency_projection::private::Hidden", None);
+        let public = CallQuestion::future("::core::future::Ready<i64>", Some("i64"));
+        let questions = [hidden.clone(), public.clone()];
+
+        // Cargo itself cannot run the targets while its output directory is
+        // blocked. Fix only that directory, not the graph or the questions.
+        let target = workspace.join("target");
+        fs::write(&target, "").unwrap();
+        let failure = oracle.prove_calls(&questions).unwrap_err();
+        assert!(
+            failure
+                .message
+                .contains("Cargo did not complete all projection probe targets"),
+            "{failure:?}"
+        );
+        assert!(!workspace.join("oracle.json").exists());
+        fs::remove_file(target).unwrap();
+
+        let report = oracle.prove_calls(&questions).unwrap();
+        for (question, answer) in [
+            (hidden, ProbeAnswer::Unnameable),
+            (public, ProbeAnswer::Yes),
+        ] {
+            let evidence = report
+                .evidence
+                .iter()
+                .find(|item| item.question == question)
+                .unwrap();
+            assert_eq!(evidence.answer, answer);
+            let package_id = &evidence.future.as_ref().unwrap().assertion.package_id;
+            assert!(evidence.matches_future(package_id));
+        }
+        let cached = oracle.prove_calls(&questions).unwrap();
+        assert_eq!(cached, report);
+    }
+
+    #[test]
+    fn unresolved_future_scope_distinguishes_missing_extern() {
+        let workspace = std::mem::DropGuard::new(workspace("future-scope"), |path| {
+            fs::remove_dir_all(path).unwrap();
+        });
+        fs::write(
+            workspace.join("src/lib.rs"),
+            "#[cfg(doc)] pub mod doc_only { pub struct Marker; }\n",
+        )
+        .unwrap();
+        let oracle = ProjectionOracle::new(&workspace, "stable", Containment::Unavailable);
+        let scoped = CallQuestion::future(
+            "::core::future::Ready<::terrane_dependency_projection::doc_only::Marker>",
+            None,
+        );
+        let missing = CallQuestion::future(
+            "::core::future::Ready<::missing_dependency::doc_only::Marker>",
+            None,
+        );
+        let sibling = CallQuestion::future("::core::future::Ready<::core::time::Duration>", None);
+        let report = oracle
+            .prove_calls(&[scoped.clone(), missing.clone(), sibling.clone()])
+            .unwrap();
+        let evidence = |question| {
+            report
+                .evidence
+                .iter()
+                .find(|item| item.question == question)
+                .unwrap()
+        };
+        let scoped = evidence(scoped);
+        assert_eq!(scoped.answer, ProbeAnswer::Unnameable);
+        let receipt = scoped.future.as_ref().unwrap();
+        assert!(scoped.matches_future(&receipt.assertion.package_id));
+        let super::FutureProof::Unnameable { primary_name, .. } = receipt.proof else {
+            panic!("expected a corroborated naming failure");
+        };
+        let (start, end) = primary_name;
+        let span = usize::try_from(start).unwrap()..usize::try_from(end).unwrap();
+        assert_eq!(&scoped.question.source[span], "doc_only");
+        let missing = evidence(missing);
+        assert!(matches!(
+            &missing.answer,
+            ProbeAnswer::Unknown { reason } if reason.contains("list of imported crates")
+        ));
+        assert!(missing.future.is_none());
+        assert_eq!(evidence(sibling).answer, ProbeAnswer::Yes);
+        assert!(!workspace.join("oracle.json").exists());
+    }
+
+    #[test]
+    fn unstable_future_name_requires_alias_and_control() {
+        let workspace = std::mem::DropGuard::new(workspace("unstable-future"), |path| {
+            fs::remove_dir_all(path).unwrap();
+        });
+        let oracle = ProjectionOracle::new(&workspace, "unstable-future", Containment::Unavailable);
+        let gated = CallQuestion::future(
+            "::core::future::Ready<::std::collections::VecDeque<i64, ::std::alloc::Global>>",
+            None,
+        );
+        let sibling = CallQuestion::future(
+            "::core::future::Ready<::std::collections::VecDeque<i64>>",
+            None,
+        );
+        let experimental_type = CallQuestion::future("::core::future::Ready<f16>", None);
+        let mut outside_alias = sibling.clone();
+        outside_alias.source.push_str(
+            "fn unrelated(_: ::std::collections::VecDeque<i64, ::std::alloc::Global>) {}\n",
+        );
+        let mut unmatched = gated.clone();
+        let control = &mut unmatched.future.as_mut().unwrap().control_source;
+        *control = control.replace(", ::std::alloc::Global", "");
+        let report = oracle
+            .prove_calls(&[
+                gated.clone(),
+                sibling.clone(),
+                experimental_type.clone(),
+                outside_alias.clone(),
+                unmatched.clone(),
+            ])
+            .unwrap();
+        let evidence = |question| {
+            report
+                .evidence
+                .iter()
+                .find(|item| item.question == question)
+                .unwrap()
+        };
+        let gated = evidence(gated);
+        assert_eq!(gated.answer, ProbeAnswer::Unnameable);
+        let receipt = gated.future.as_ref().unwrap();
+        assert!(gated.matches_future(&receipt.assertion.package_id));
+        let super::FutureProof::Unnameable { primary_name, .. } = receipt.proof else {
+            panic!("expected a corroborated feature gate");
+        };
+        let (start, end) = primary_name;
+        let span = usize::try_from(start).unwrap()..usize::try_from(end).unwrap();
+        assert_eq!(&gated.question.source[span], "::std::alloc::Global");
+        for (question, reason) in [
+            (experimental_type, "the type `f16` is unstable"),
+            (outside_alias, "unstable library feature `allocator_ext`"),
+            (unmatched, "not corroborated"),
+        ] {
+            let evidence = evidence(question);
+            assert!(
+                matches!(
+                    &evidence.answer,
+                    ProbeAnswer::Unknown { reason: observed } if observed.contains(reason)
+                ),
+                "{evidence:?}"
+            );
+            assert!(evidence.future.is_none());
+        }
+        assert_eq!(evidence(sibling).answer, ProbeAnswer::Yes);
+    }
+
+    #[test]
+    fn future_probe_recovers_after_colliding_dependency_failure() {
+        let workspace = workspace("colliding-dependency");
+        let dependency = workspace.join("dep");
+        let source = dependency.join("src/bin/terrane_call_probe_0.rs");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(
+            dependency.join("Cargo.toml"),
+            "[package]\nname = 'colliding'\nversion = '0.0.0'\nedition = '2024'\n\
+             [lib]\nname = 'terrane_call_probe_0'\npath = 'src/bin/terrane_call_probe_0.rs'\n",
+        )
+        .unwrap();
+        let manifest = workspace.join("Cargo.toml");
+        let contents = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            manifest,
+            contents.replace(
+                "[dependencies]",
+                "[dependencies]\ncolliding = { path = 'dep' }",
+            ),
+        )
+        .unwrap();
+        fs::write(&source, CallQuestion::future("u8", None).source).unwrap();
+        assert!(
+            Command::new("cargo")
+                .arg(format!("+{RUSTDOC_TOOLCHAIN}"))
+                .args(["generate-lockfile", "--offline"])
+                .current_dir(&workspace)
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        let oracle = ProjectionOracle::new(&workspace, "unchanged", Containment::Unavailable);
+        let questions = [CallQuestion::future("::core::future::Ready<u8>", None)];
+        assert!(oracle.prove_calls(&questions).is_err());
+        fs::write(source, "pub struct Recovered;\n").unwrap();
+        assert_eq!(
+            oracle.prove_calls(&questions).unwrap().evidence[0].answer,
+            ProbeAnswer::Yes
+        );
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn negative_probe_requires_matching_provenance() {
+        use std::os::unix::process::ExitStatusExt;
+
+        use serde_json::json;
+
+        let workspace = workspace("probe-provenance").canonicalize().unwrap();
+        let message = |reason, name| {
+            json!({
+                "reason": reason, "package_id": "probe-package-id",
+                "manifest_path": workspace.join("Cargo.toml"),
+                "target": {
+                    "name": name, "kind": ["bin"],
+                    "src_path": workspace.join(format!("src/bin/{name}.rs"))
+                }
+            })
+        };
+        let mut diagnostic = message("compiler-message", "assertion");
+        diagnostic["message"] = json!({
+            "level": "error", "code": { "code": "E0277" },
+            "spans": [{
+                "file_name": "src/bin/assertion.rs", "is_primary": true,
+                "byte_start": 10, "byte_end": 15
+            }]
+        });
+        let mut control = message("compiler-artifact", "control");
+        let mut assertion = super::Target::call(0);
+        assertion.future = Some(super::FutureTarget {
+            argument: (10, 15),
+            control: 1,
+        });
+        let targets = std::collections::BTreeMap::from([
+            ("assertion".to_owned(), assertion),
+            ("control".to_owned(), super::Target::type_check(1)),
+        ]);
+        let classify = |diagnostic: &serde_json::Value, control: &serde_json::Value| {
+            super::classify_probe_answers(
+                &std::process::Output {
+                    status: std::process::ExitStatus::from_raw(101 << 8),
+                    stdout: format!(
+                        "{diagnostic}\n{control}\n{}",
+                        json!({"reason": "build-finished", "success": false})
+                    )
+                    .into_bytes(),
+                    stderr: Vec::new(),
+                },
+                &workspace,
+                Some("probe-package-id"),
+                &targets,
+            )
+            .ok()
+            .and_then(|answers| answers.into_iter().next())
+            .map(|observed| observed.call_evidence(CallQuestion::future("String", None)))
+        };
+        let evidence = classify(&diagnostic, &control).unwrap();
+        assert_eq!(evidence.answer, ProbeAnswer::No);
+        let receipt = evidence.future.unwrap();
+        assert_eq!(receipt.assertion.name, "assertion");
+        assert_eq!(receipt.assertion.file, "src/bin/assertion.rs");
+        assert!(matches!(
+            receipt.proof,
+            super::FutureProof::Rejected {
+                primary_argument: (10, 15),
+                well_formed,
+            } if well_formed.name == "control"
+        ));
+        for (pointer, wrong) in [
+            ("/package_id", json!("dependency-package-id")),
+            ("/manifest_path", json!("/dependency/Cargo.toml")),
+            ("/target/name", json!("other")),
+            ("/target/kind", json!(["lib"])),
+            ("/target/src_path", json!("/dependency/assertion.rs")),
+            ("/message/spans/0/file_name", json!("src/assertion.rs")),
+            ("/message/spans/0/is_primary", json!(false)),
+            ("/message/spans/0/byte_start", json!(9)),
+            ("/message/spans/0/byte_end", json!(16)),
+        ] {
+            let field = diagnostic.pointer_mut(pointer).unwrap();
+            let original = std::mem::replace(field, wrong);
+            assert!(
+                classify(&diagnostic, &control).is_none_or(|evidence| {
+                    evidence.answer != ProbeAnswer::No && evidence.future.is_none()
+                }),
+                "{pointer}"
+            );
+            *diagnostic.pointer_mut(pointer).unwrap() = original;
+        }
+        control["reason"] = json!("compiler-message");
+        control["message"] = json!({"level": "error"});
+        assert!(matches!(
+            classify(&diagnostic, &control),
+            Some(super::CallProbeEvidence {
+                answer: ProbeAnswer::Unknown { .. },
+                future: None,
+                ..
+            })
+        ));
         fs::remove_dir_all(workspace).unwrap();
     }
 
@@ -789,10 +1784,10 @@ mod tests {
             .prove_bounds(std::slice::from_ref(&question))
             .unwrap();
         assert_eq!(first.evidence[0].answer, ProbeAnswer::No);
-        let call = CallQuestion {
-            label: "Local implements Marker".to_owned(),
-            source: "fn require<T: terrane_dependency_projection::Marker>() {}\nfn main() { require::<terrane_dependency_projection::Local>(); }\n".to_owned(),
-        };
+        let call = CallQuestion::new(
+            "Local implements Marker".to_owned(),
+            "fn require<T: terrane_dependency_projection::Marker>() {}\nfn main() { require::<terrane_dependency_projection::Local>(); }\n".to_owned(),
+        );
         let first_call = oracle.prove_calls(std::slice::from_ref(&call)).unwrap();
         assert_eq!(first_call.evidence[0].answer, ProbeAnswer::No);
         let batch_two = BoundQuestion {
@@ -909,10 +1904,10 @@ mod tests {
             rust_bound: "Copy".into(),
             inferred_parameters: Vec::new(),
         };
-        let call = CallQuestion {
-            label: "copyable-byte".into(),
-            source: "fn copyable<T: Copy>() {} fn main() { copyable::<u8>(); }".into(),
-        };
+        let call = CallQuestion::new(
+            "copyable-byte".into(),
+            "fn copyable<T: Copy>() {} fn main() { copyable::<u8>(); }".into(),
+        );
         std::thread::scope(|scope| {
             let bounds = scope.spawn(|| {
                 barrier.wait();
@@ -1133,18 +2128,16 @@ impl Associated<Sqlite> for i64 { type Value = i64; }
         let prelude = "trait AccessTarget {}\nstruct Shared;\nstruct Mutable;\nimpl AccessTarget for &Shared {}\nimpl AccessTarget for &mut Mutable {}\nfn invoke<T: AccessTarget>(_: T) {}\n";
         let report = oracle
             .prove_calls(&[
-                CallQuestion {
-                    label: "shared candidate".to_owned(),
-                    source: format!(
-                        "{prelude}fn main() {{ let value = Shared; invoke(&value); }}\n"
-                    ),
-                },
-                CallQuestion {
-                    label: "mutable candidate".to_owned(),
-                    source: format!(
+                CallQuestion::new(
+                    "shared candidate".to_owned(),
+                    format!("{prelude}fn main() {{ let value = Shared; invoke(&value); }}\n"),
+                ),
+                CallQuestion::new(
+                    "mutable candidate".to_owned(),
+                    format!(
                         "{prelude}fn main() {{ let mut value = Mutable; invoke(&mut value); }}\n"
                     ),
-                },
+                ),
             ])
             .unwrap();
 
@@ -1166,10 +2159,10 @@ impl Associated<Sqlite> for i64 { type Value = i64; }
         );
         let oracle = ProjectionOracle::new(&workspace, "sqlx-0.8.6", Containment::Unavailable);
         let report = oracle
-            .prove_calls(&[CallQuestion {
-                label: "sqlx::Row::try_get::<String, _>".to_owned(),
-                source: "use sqlx::Row as _;\nfn read_name(row: &sqlx::postgres::PgRow) -> Result<String, sqlx::Error> {\n    row.try_get::<String, _>(\"name\")\n}\nfn main() { let _ = read_name; }\n".to_owned(),
-            }])
+            .prove_calls(&[CallQuestion::new(
+                "sqlx::Row::try_get::<String, _>".to_owned(),
+                "use sqlx::Row as _;\nfn read_name(row: &sqlx::postgres::PgRow) -> Result<String, sqlx::Error> {\n    row.try_get::<String, _>(\"name\")\n}\nfn main() { let _ = read_name; }\n".to_owned(),
+            )])
             .unwrap();
 
         assert_eq!(report.compiled_probe_count, 1);

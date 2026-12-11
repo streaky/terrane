@@ -1,0 +1,5 @@
+[patch.crates-io]
+provider-v1 = { package = "terrane-versioned-trait", path = "fixture-registry/provider-v1" }
+provider-v2 = { package = "terrane-versioned-trait", path = "fixture-registry/provider-v2" }
+terrane-versioned-trait-witness = { path = "fixture-registry/witness" }
+terrane-versioned-factories = { path = "fixture-registry/factories" }

@@ -1,0 +1,9 @@
+{
+  "evidence": [
+    "run/projected-serde-json-result"
+  ],
+  "contract": "A written i64 destination for serde_json::from_str selects T = i64 while the native Deserialize lifetime is tied to the borrowed input, not chosen as an unrelated destination type.",
+  "model": "unrepresented",
+  "gap": "No way to bind an exact native Deserialize lifetime to the input borrow and use it as part of a destination-selected result proof.",
+  "omissions": {"from_str": "lifetime, const, or inferred arguments of `Deserialize` cannot be represented"}
+}

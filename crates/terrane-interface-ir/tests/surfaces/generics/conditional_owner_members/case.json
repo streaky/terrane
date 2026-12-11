@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-native-generic-clone"
+  ],
+  "contract": "CloneBox<T>::reject::<U> is callable for a Copy owner T (u8 in the caller) with an independently chosen U (bool), not for an arbitrary CloneBox<T>.",
+  "model": "unrepresented",
+  "gap": "Member-level availability cannot express an inherent impl that requires T: Copy while the owner CloneBox<T> itself does not.",
+  "omissions": {
+    "CloneBox::reject": "unsupported inherent impl constraints: Rust type `Copy` has no projected declaration"
+  }
+}

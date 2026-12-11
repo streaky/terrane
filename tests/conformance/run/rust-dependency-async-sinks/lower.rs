@@ -96,6 +96,10 @@ fn main() {
         let queued: terrane_collection_support::AsyncSinkOutcome;
         let queue_flushed: terrane_int_support::Int;
         let queue_closed: String;
+        let mut configured: ConfiguredSink;
+        let accepted: bool;
+        let refused: bool;
+        let mode: terrane_int_support::Int;
         whole = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(1_i128);
             __terrane_raised(
@@ -666,5 +670,138 @@ fn main() {
             18 /* terrane-site: src/main.trn:43:25-43:37 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&queue_closed));
+        configured = __terrane_raised(
+            configured_sink(),
+            19 /* terrane-site: src/main.trn:45:16-45:32 */,
+        );
+        accepted = __terrane_traced(
+            __terrane_await({
+                    let __terrane_future = {
+                        let __terrane_call = (&mut configured)
+                            .send(String::from("value"));
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-sink-witness",
+                                    "terrane_sink_witness::ConfiguredSink::send",
+                                ))?
+                            {
+                                Ok(value) => Ok(value),
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::DescriptorId(2),
+                                                error.to_string(),
+                                                crate::TERRANE_NO_SITE,
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            20 /* terrane-site: src/main.trn:46:25-46:49 */,
+                        )
+                    }
+                })
+                .await,
+            20 /* terrane-site: src/main.trn:46:25-46:49 */,
+        );
+        refused = __terrane_traced(
+            __terrane_await({
+                    let __terrane_future = {
+                        let __terrane_call = (&mut configured).send(String::from(""));
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-sink-witness",
+                                    "terrane_sink_witness::ConfiguredSink::send",
+                                ))?
+                            {
+                                Ok(value) => Ok(value),
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::DescriptorId(2),
+                                                error.to_string(),
+                                                crate::TERRANE_NO_SITE,
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            21 /* terrane-site: src/main.trn:47:24-47:43 */,
+                        )
+                    }
+                })
+                .await,
+            21 /* terrane-site: src/main.trn:47:24-47:43 */,
+        );
+        mode = {
+            let __terrane_conversion_input_0 = terrane_int_support::Int::from(42_i128);
+            __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    {
+                        let value = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > {
+                                Ok(
+                                    configured
+                                        .close(
+                                            terrane_int_support::coerce::<
+                                                i64,
+                                            >(&__terrane_conversion_input_0)
+                                                .map_err(|error| crate::TerraneForeignError(
+                                                    crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                                ))?,
+                                        ),
+                                )
+                            }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-sink-witness",
+                                        "terrane_sink_witness::ConfiguredSink::close",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<
+                            _,
+                            crate::TerraneForeignError,
+                        >(terrane_int_support::Int::from(i128::from(value)))
+                    }
+                }(),
+                22 /* terrane-site: src/main.trn:48:14-48:34 */,
+            )
+        };
+        println!(
+            "{}{}{}", terrane_scalar_support::scalar_text(&accepted),
+            terrane_scalar_support::scalar_text(&refused),
+            terrane_scalar_support::scalar_text(&mode)
+        );
     });
 }

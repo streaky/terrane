@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/c-variadic-fixed-arity-sibling"
+  ],
+  "contract": "The fixed-arity fixed_value sibling has an ordinary int32 \u2192 int32 caller signature. This does not make a variadic declaration callable.",
+  "model": "represented"
+}

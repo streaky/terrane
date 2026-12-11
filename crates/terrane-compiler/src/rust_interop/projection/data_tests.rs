@@ -168,3 +168,81 @@ fn extractor_traits_keep_qualified_results() {
         assert_eq!(function.result, expected);
     }
 }
+
+#[test]
+fn checked_field_backings() {
+    use rustdoc_types::{GenericArg, GenericArgs, Path, StructKind, Visibility};
+
+    let option = |name: &str| {
+        Type::ResolvedPath(Path {
+            path: "core::option::Option".to_owned(),
+            id: Id(10),
+            args: Some(Box::new(GenericArgs::AngleBracketed {
+                args: vec![GenericArg::Type(Type::Primitive(name.to_owned()))],
+                constraints: Vec::new(),
+            })),
+        })
+    };
+    let names = ["quality", "ratio", "delta", "mark"];
+    let fields = [
+        option("u32"),
+        option("f64"),
+        option("isize"),
+        Type::Primitive("char".into()),
+    ];
+    let index = names
+        .into_iter()
+        .zip(fields)
+        .zip(1..)
+        .map(|((name, ty), ordinal)| {
+            let id = Id(ordinal);
+            let item = Item {
+                id,
+                crate_id: 0,
+                name: Some(name.to_owned()),
+                span: None,
+                visibility: Visibility::Public,
+                docs: None,
+                links: HashMap::new(),
+                attrs: Vec::new(),
+                deprecation: None,
+                const_stability: None,
+                stability: None,
+                inner: ItemEnum::StructField(ty),
+            };
+            (id, item)
+        })
+        .collect::<HashMap<_, _>>();
+    let structure = Struct {
+        kind: StructKind::Plain {
+            fields: (1..=4).map(Id).collect(),
+            has_stripped_fields: false,
+        },
+        generics: rustdoc_types::Generics {
+            params: Vec::new(),
+            where_predicates: Vec::new(),
+        },
+        impls: Vec::new(),
+    };
+    let (projected, _) =
+        project_struct_fields(&structure, &index, &HashMap::new(), &BTreeMap::new()).unwrap();
+    let optional = |ty| ProjectedType::Optional(Box::new(ty));
+    assert_eq!(
+        projected
+            .into_iter()
+            .map(|field| (field.name, field.ty))
+            .collect::<Vec<_>>(),
+        [
+            ("mark".to_owned(), ProjectedType::Char),
+            (
+                "quality".to_owned(),
+                optional(ProjectedType::FixedInt("u32".to_owned()))
+            ),
+            ("ratio".to_owned(), optional(ProjectedType::Float)),
+            (
+                "delta".to_owned(),
+                optional(ProjectedType::RustInt("isize".to_owned()))
+            ),
+        ]
+    );
+}

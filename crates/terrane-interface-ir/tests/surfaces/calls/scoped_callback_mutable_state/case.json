@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-invocation-scoped-callback"
+  ],
+  "contract": "run_application builds State by value, passes &mut State to Update, then lends the same State for a View returning BorrowedLabel at the invocation lifetime and for a Title returning owned String.",
+  "model": "unrepresented",
+  "gap": "The higher-ranked loan in one callback must correlate with the same State instantiated and exclusively borrowed by the other callbacks; these are not independent opaque parameters."
+}

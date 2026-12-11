@@ -1,0 +1,372 @@
+[
+  {
+    "cases": ["check/projected-async-sequence-transfer"],
+    "surface": ["calls/async_sequence_async_close"],
+    "scope": "Creates a pending TokioSequence and awaits its mutable next returning Result<Option<i64>, SequenceError>. This case does not call close; moving the owner into a spawned Terrane task and joining it are compile-only transfer checks."
+  },
+  {
+    "cases": ["check/projected-callback-transferable-capture"],
+    "surface": ["calls/concurrent_async_callbacks", "calls/shared_receiver"],
+    "scope": "The native contract clones a Clone + Send + Sync + 'static callback and invokes it concurrently, with each invocation returning its own Send + 'static future. Reading the captured native Marker uses a shared receiver; verifying capture transferability without running the application is caller compilation."
+  },
+  {
+    "cases": ["check/projected-core-reexport"],
+    "surface": ["compound/core_net_reexport"],
+    "scope": "Builds reexported Ipv4Addr from four octets, constructs IpAddr::V4 with it and passes the canonical native enum to is_loopback. The function rename is caller syntax; this check-only case does not assert the predicate's runtime value."
+  },
+  {
+    "cases": ["run/projected-applied-alias", "run/projected-applied-factory-bound", "run/projected-applied-factory-inline", "run/projected-applied-field", "run/projected-demand-aliased-field", "run/projected-demand-generic-factory", "run/projected-demand-generic-factory-alias", "run/projected-demand-inferred-field", "run/projected-demand-source-generic-unannotated", "run/projected-source-demand-class-generic-annotated", "run/projected-source-result-box-applied", "run/projected-source-result-box-applied-inline", "run/projected-source-result-box-import-alias"],
+    "surface": ["calls/static_constructor", "data/native_usize_return"],
+    "scope": "All construct native Holder with new() -> Self and call label_len(&self) -> usize. The constructor specimen covers the owned Self shape and the usize specimen covers the result width. Box, Factory, wrap, unbox, moving out of source fields/aliases, cross-module imports and explicit versus inferred result types are Terrane generic flow, not native generic applications."
+  },
+  {
+    "cases": ["run/projected-source-demand-bound-receiver-annotated", "run/projected-source-demand-callback-annotated", "run/projected-source-demand-callback-zero-annotated", "run/projected-source-result-async", "run/projected-source-result-identity", "run/projected-source-result-import", "run/projected-source-result-inline", "run/projected-source-result-method", "run/projected-source-result-no-args", "run/projected-source-result-optional", "run/projected-source-result-owner", "run/projected-source-result-ref-generic", "run/projected-source-result-ref-method", "run/projected-source-result-static", "run/projected-source-result-text-arg", "run/projected-source-result-this-method"],
+    "surface": ["calls/static_constructor", "data/native_usize_return"],
+    "scope": "Holder::new() -> Self and Holder::label_len(&self) -> usize are the same native operations. The Maker bound, callback signatures and arity, function/method/static/this dispatch, helper imports, identity, borrowed or optional result, text argument and await all belong to authored Terrane carriers, not to the Rust signature."
+  },
+  {
+    "cases": ["run/projected-source-result-list-shared-value", "run/projected-source-result-map-shared-value"],
+    "surface": ["calls/static_constructor", "data/native_usize_return"],
+    "scope": "After Holder::new(), a Terrane list or ordered map of shared ref Holder is indexed through an authored generic that returns shared ref T; only the final shared label_len returning native usize crosses back into Rust. Neither container nor shared reference handle comes from a Rust result."
+  },
+  {
+    "cases": ["run/projected-source-result-mixed-generic", "run/projected-source-result-selected"],
+    "surface": ["calls/static_constructor", "data/native_usize_return"],
+    "scope": "Native Holder and Other both have owned Self constructors and distinct shared usize readers. Mixed-generic returns Other and invokes other_len; selected returns Holder and invokes label_len. Generic binder correlation, unrelated inputs and named-argument reordering are authored Terrane calls."
+  },
+  {
+    "cases": ["run/projected-constructor-index-list-declared", "run/projected-constructor-index-list-inferred", "run/projected-constructor-index-nested", "run/projected-constructor-index-tuple-declared", "run/projected-constructor-index-tuple-inferred", "run/projected-index-demand-get", "run/projected-index-demand-inferred-local", "run/projected-index-demand-map", "run/projected-index-demand-nested", "run/projected-index-demand-parameter", "run/projected-index-demand-typed-local", "run/projected-index-demand-unordered-map", "run/projected-source-demand-loop-adapter", "run/projected-source-demand-loop-unannotated", "run/projected-source-result-map-value"],
+    "surface": ["data/fixed_u64_result"],
+    "scope": "Token::new() -> Self followed by Copy Token::value(self) -> u64. Typed/inferred lists and tuples, nested indexing, ordered/unordered map indexing, typed/inferred item locals, list parameter, list loop with or without authored adapter, and map element returned from an authored helper are Terrane demand paths. Even index-demand-get uses bracket indexing, not a Rust get."
+  },
+  {
+    "cases": ["run/projected-associated-self-constructor"],
+    "surface": ["calls/static_constructor", "generics/impl_at_owner_default", "generics/specialized_owner_receiver", "data/specialized_associated_constant", "calls/borrowed_parameter", "data/typed_result"],
+    "scope": "PlainOwner::standard returns Self and label is a shared reader; DefaultOwner::standard/label are inherent on the omitted String specialization, which also provides CODE. Static constructor, owner default, specialization, and constant are specimen slices. Options::gfm supplies an owned Self for markdown rendering; the call borrows options and returns Result<String, Message>."
+  },
+  {
+    "cases": ["run/projected-borrowed-interior-graphs"],
+    "surface": ["calls/static_constructor", "calls/shared_receiver", "calls/shared_return", "calls/borrowed_parameter", "calls/mutable_return", "compound/interior_lookup", "calls/mutable_optional_loan", "calls/scoped_callback_view", "bindings/generic_alias_defaults", "data/fixed_u16", "data/public_ordinal_read"],
+    "scope": "Exercises chained interior shared loans, including Extensions::get<T: Any + Send + Sync>(&self) -> Option<&T>, which selects the loan at the method rather than the owner. Also calls Host::base_mut, renders a view tied to Request, and uses HeaderMap get/get_mut, cloned and and_then. Function aliases, callable lists and the clone-count observations are caller controls. Inline Rust and the default axum aliases test discovery and identity across paths."
+  },
+  {
+    "cases": ["run/projected-borrowed-option-mutable-mutation"],
+    "surface": ["calls/mutable_optional_loan", "calls/optional_borrowed_return", "calls/mutable_receiver", "calls/shared_receiver"],
+    "scope": "HeaderMap lookup lends Option<&mut HeaderValue> for map/and_then mutation and Option<&HeaderValue> for a later read of the same entry. Terrane function aliasing and mutually recursive helpers forward the direct mutable loan; the option combinators are caller behavior."
+  },
+  {
+    "cases": ["run/projected-boxed-trait-receivers"],
+    "surface": ["generics/boxed_trait_receiver", "generics/boxed_trait_mutable_receiver"],
+    "scope": "Terrane implements BoxedCounter::read/increment, and inline Rust boxes each Terrane counter as a trait object and dispatches the corresponding self: Box<Self> method. Writing mutable on increment tests adapting that owned Rust receiver to a state-mutating Terrane body."
+  },
+  {
+    "cases": ["run/projected-callable-blanket-recipe"],
+    "surface": ["generics/applied_named_trait_bound", "generics/conditional_applied_trait_impl", "interop/concrete_callable_blanket", "calls/scoped_callback_converted_result", "generics/unit_generic_default", "compound/correlated_callable_state", "compound/async_blanket_arity", "compound/handler_router_state"],
+    "scope": "Factory/Transformer/Mutator adapt FnOnce/FnMut; correlated initializer/reducer calls reuse State and Message, and Handler admits zero or one argument by distinct blanket impls. AsyncHandler tuple heads and future equations are selected through install, consuming dispatch and registered; its State correlates with the router receiver or destination. Render uses a higher-ranked converting view. Argument and destination annotations and dispatch sequencing are caller use."
+  },
+  {
+    "cases": ["run/projected-callback-mutable-state"],
+    "surface": ["calls/callback_fn_mut"],
+    "scope": "Passes a Terrane closure with mutable captured total to apply_mutable<F: FnMut(i64) -> i64 + Send + 'static>; updating the capture and satisfying the bound are caller lowering."
+  },
+  {
+    "cases": ["run/projected-callback-open-bound"],
+    "surface": ["calls/open_callback_bound", "calls/open_async_callback", "generics/collection_element_trait_bound"],
+    "scope": "Exercises open Fn(T) -> T and open FnOnce(T) -> Fut with Future<Output = T>, plus a separate render_many over Vec<T> with a Display bound on the element, selected here for integers."
+  },
+  {
+    "cases": ["run/projected-concrete-trait-operations"],
+    "surface": ["generics/trait_predicate_on_receiver", "generics/concrete_std_parse_dispatch", "generics/concrete_static_trait_dispatch", "generics/concrete_consuming_trait_dispatch", "generics/concrete_blanket_conversion_dispatch", "generics/native_default_destination_bound", "calls/shared_receiver", "calls/static_constructor"],
+    "scope": "Token parses through FromStr, calls inherent contains with both &Token and OwnedToken subject to Self: Contains<T>, creates via static trait associated output, and consumes via explicit IntoResponse or blanket Into from From. Basket construction/len, result value readers and destination<T: Default> selecting a nominal result are separate ordinary slices."
+  },
+  {
+    "cases": ["run/projected-connection-lifecycle"],
+    "surface": ["calls/static_constructor", "calls/consuming_receiver", "calls/consuming_async_receiver", "native_relationships/borrowed_receiver_async_error"],
+    "scope": "ConnectionOptions::new and consuming filename/create_if_missing setters precede fallible connect on a shared receiver; close consumes the resulting Connection across await. The missing-file versus create-and-close branch and the chaining of these isolated native shapes are caller sequencing."
+  },
+  {
+    "cases": ["run/projected-constructor-selected-collection-parameters"],
+    "surface": ["data/generic_applied_collection_field"],
+    "scope": "Batch<T> public Vec<T> and bool fields: infer Batch<i64> from the list, construct with labels, read a snapshot of values, and transfer the owner into total. Local list creation and length observation are caller code."
+  },
+  {
+    "cases": ["run/projected-constructor-selected-native"],
+    "surface": ["compound/selected_generic_fields", "data/generic_applied_field", "data/named_field_read", "generics/applied_owner_argument", "generics/consuming_owner_type_parameter", "generics/plain_bound_on_generic_owner"],
+    "scope": "Public-field Envelope construction selects Address, String, i64 or bool; the caller reads/writes payload, traverses to Address.port, borrows specialized owners and extracts or consumes them. Frame is positional, Pair has two field binders, Maybe has Option<T>, and Printable requires Display. Named-argument ordering and checked conversion after substitution are caller lowering."
+  },
+  {
+    "cases": ["run/projected-core-result-facade"],
+    "surface": ["data/nominal_result_lookalike", "data/optional_value", "data/unicode_scalar_result", "data/optional_result_success", "data/typed_result", "data/opaque_dependency_error", "bindings/transparent_alias_result", "bindings/generic_alias_defaults", "compound/dependent_error_identity", "compound/opaque_error_value"],
+    "scope": "Distinguishes actual core Result/Option aliases from nominal Either named Result, typed and opaque throws from an opaque error passed as an ordinary value, and Option<Result> from simple Option. Calls also observe std Unicode/UTF-8 conversion, defaulted Response with public fields, and Duration. Version selection, private alias graph and signature-derived standard-library reachability are compiler discovery; catches and destination selection are caller use."
+  },
+  {
+    "cases": ["run/projected-correlated-destination-results"],
+    "surface": ["generics/correlated_destination_result"],
+    "scope": "Correlates destination Key, Index, and Value in BTreeMap<Key, Vec<BTreeMap<Index, Value>>> with independent Ord/Default bounds. The destination annotation and length read supply and observe the concrete Terrane type."
+  },
+  {
+    "cases": ["run/projected-deep-rustdoc"],
+    "surface": ["calls/borrowed_parameter"],
+    "scope": "Creates native Deep, then calls read_deep(&Deep) directly and through an authored shared-reference helper. The underlying alias has 32 layers; exercising rustdoc's decoding depth and resolving that deep identity are tooling stress, not a distinct call shape."
+  },
+  {
+    "cases": ["run/projected-deferred-callback-template"],
+    "surface": ["calls/deferred_callback_result", "compound/independent_callback_binders"],
+    "scope": "produce infers T from a zero-argument callback result; transform correlates generic input T and distinct output U from a one-argument callback and returns U. The destination annotations are caller use."
+  },
+  {
+    "cases": ["run/projected-demand-limited-member-graph"],
+    "surface": ["calls/static_constructor", "calls/shared_receiver"],
+    "scope": "Calls free poison, Left::new and Left::value while a Terrane-local poison method shares the name of an unused native Left::poison. The exercised native constructor/reader do not follow the unused member's edge; excluding it from closure is compiler demand behavior."
+  },
+  {
+    "cases": ["run/projected-demanded-member-cycle"],
+    "surface": ["compound/mutual_owner_results", "calls/static_constructor", "calls/shared_receiver"],
+    "scope": "Unlike the limited-demand control, invokes Left::poison(&self) -> Right and Right::poison(&self) -> Left and then reads Left::value. The cycle specimen requires both method edges and owners to survive; only the requested member path drives compiler expansion."
+  },
+  {
+    "cases": ["run/projected-descriptor-constructor-effects"],
+    "surface": ["compound/recursive_field_loans", "data/unicode_scalar_field", "data/optional_tuple_public_field", "data/list_tuple_public_field", "calls/borrowed_parameter"],
+    "scope": "Builds borrowed-str records alongside Option<(u32,u32)>, char, or Vec<(u32,u32)> and passes them by shared reference to inspectors. Standalone field and loan contracts are separate; none/valid literals succeed and bad scalar length and short native tuples are caught at Terrane construction, not thrown by Rust."
+  },
+  {
+    "cases": ["run/projected-destination-results"],
+    "surface": ["generics/native_default_destination_bound", "generics/local_named_destination_bound", "generics/higher_ranked_destination_bound", "generics/receiver_destination_bound", "compound/generic_map_destination", "data/optional_value", "data/owned_bytes", "data/owned_list", "data/ordered_map", "data/ordered_numeric_map", "data/ordered_set"],
+    "scope": "Default and Sample factories use destination-selected results, including optional native integer, bytes, owned list and ordered map/set; some return signatures put the selected T inside a BTreeMap. Renamed bound uses for<'value> Decode<'value>. Row::decoded<T> has a higher-ranked From<&str> bound, selected by argument, return or field-write context in Terrane."
+  },
+  {
+    "cases": ["run/projected-document-bytes"],
+    "surface": ["data/typed_result", "data/owned_bytes", "calls/mutable_receiver"],
+    "scope": "A namespaced Document static constructor takes owned text and returns typed Error on failure; save_to_bytes borrows &mut self and returns owned Vec<u8> or the same Error. The standalone fixtures separate the mutable receiver, byte result and typed failure slices; indexing and catch are caller use."
+  },
+  {
+    "cases": ["run/projected-expression-macros"],
+    "surface": ["bindings/expression_macro", "bindings/lazy_macro_operand", "bindings/macro_mutable_place", "bindings/macro_repeated_operand"],
+    "scope": "Calls variadic sum (including zero/nested calls), ordinary sum of the same name, qualified combine, lazy selected and repeated twice operands, Packet-producing packet, mutating disable, formatting message and vector values including an empty contextual result. Mutable-place and repeated-token behavior have their own specimens; macro-produced nominal/text/vector results and contextual typing exercise expansion and caller lowering."
+  },
+  {
+    "cases": ["run/projected-foreign-owner-trait-operation"],
+    "surface": ["generics/foreign_owner_trait_dispatch", "data/associated_owner_constant"],
+    "scope": "Invokes Doubled on a provider-owned Value built using new and on the associated BASE value; the implementing trait is discovered outside the owner's crate."
+  },
+  {
+    "cases": ["run/projected-foreign-trait-method-collision"],
+    "surface": ["generics/external_trait_on_distinct_owners"],
+    "scope": "The two concrete results select different Transform implementations of the same externally defined method name. Local variables shadow the two factory names but do not determine native trait identity."
+  },
+  {
+    "cases": ["run/projected-generated-api-reexport"],
+    "surface": ["bindings/external_glob", "data/fixed_f32"],
+    "scope": "Uses Node2D::new and get_position through the classes facade and Vector2::new/length through builtin. Specimens isolate the external class glob and f32 vector methods; generation provenance and discovery through separate facade paths are graph integration, and storing length as Terrane float is caller conversion."
+  },
+  {
+    "cases": ["run/projected-generic-enum-match"],
+    "surface": ["data/generic_payload_enum"],
+    "scope": "Constructs Choice<i64> positional and named payloads, passes to shared score and matches a borrowed value over unit/positional/named variants. Field reordering and match branch arithmetic are caller use."
+  },
+  {
+    "cases": ["run/projected-generic-non-immediate-bound"],
+    "surface": ["generics/collection_element_trait_bound", "generics/foreign_named_bound", "generics/plain_generic_trait_dispatch"],
+    "scope": "A Terrane list of native Widget supplies T to render_many(Vec<T>) where T implements Renderable. The constraint is on the collection element, not the list; named trait identity and the concrete native impl are separate specimen slices."
+  },
+  {
+    "cases": ["run/projected-generic-root-closure"],
+    "surface": ["generics/borrowed_applied_owner_result", "generics/optional_borrowed_owner_parameter", "data/public_ordinal_read"],
+    "scope": "make_holder returns Holder; values lends Map<Payload> and get lends Option<&Payload>; the local map callback reads a public tuple ordinal. The individual loan steps and field have specimens. Reaching the intermediate map without explicitly importing it is compiler member-root closure."
+  },
+  {
+    "cases": ["run/projected-into-future-output"],
+    "surface": ["calls/into_future_generic", "calls/into_future_result"],
+    "scope": "Await applies IntoFuture to an owned generic output wrapper and a separate fallible u32 wrapper. The construction/conversion counters test exactly-once compiler evaluation and the catch handles the selected future output's opaque error."
+  },
+  {
+    "cases": ["run/projected-invocation-scoped-callback"],
+    "surface": ["calls/scoped_callback_converted_result", "calls/scoped_callback_view", "calls/scoped_callback_owned_result", "calls/scoped_callback_mutable_state", "generics/boxed_erased_trait_argument", "compound/scoped_transferable_callback"],
+    "scope": "render_exact accepts lifetime-bound output converted via Into, while render_scoped/default use owned widget values convertible to the invocation view. launch combines a boxed Application with a transferable higher-ranked callback lending from its title; run_application correlates boot, mutable update, scoped view and title. Helpers, branches, aggregates, alias/reassignment and recursion exercise caller flow."
+  },
+  {
+    "cases": ["run/projected-local-cleanup"],
+    "surface": ["bindings/transparent_alias_result", "calls/retained_text_read", "calls/read_bytes_storage", "data/single_text_variant", "data/fixed_u64_result", "data/owned_payload_extraction"],
+    "scope": "Native::inspect shares receiver, str and Vec<u8> through await and returns a transparent typed Result. The standalone slices separate alias and native storage reads. Borrowed then moved Value enum matching inspects signed, unsigned and text payloads; width and payload-transfer specimens are separate. Terrane finally across await and calling from a shared class are caller cleanup behavior."
+  },
+  {
+    "cases": ["run/projected-macro-reexport"],
+    "surface": ["bindings/hidden_owner_reexport"],
+    "scope": "The facade exposes GeneratedValue::standard and its shared value reader despite its macro-generated private-module owner. Importing the direct owner appears in an unused parameter annotation; direct_macro::answer is called in authored Rust. The separate facade/package path and generated provenance are discovery integration rather than different caller operations."
+  },
+  {
+    "cases": ["run/projected-markdown-typed-rendering"],
+    "surface": ["calls/static_constructor", "calls/borrowed_parameter", "data/typed_result"],
+    "scope": "Options::gfm and the fixture's mdx_options provide owned Options; rendering borrows text and Options and either returns String or Message. The caller observes the typed failure through Terrane's catch/message syntax."
+  },
+  {
+    "cases": ["run/projected-namespace-overlay"],
+    "surface": [],
+    "scope": "Both free functions return i64; one is a target-crate root, the other is an item of a different provider crate advertised into the target Terrane namespace. The merge is dependency projection configuration, not a Rust reexport or Rust call-shape difference."
+  },
+  {
+    "cases": ["run/projected-namespace-value-collision"],
+    "surface": ["bindings/module_value"],
+    "scope": "Uses launch as a root function and launch as module qualifier to import and invoke nested; both namespace roles survive projection."
+  },
+  {
+    "cases": ["run/projected-native-alias-identity"],
+    "surface": ["bindings/generic_alias_defaults", "bindings/same_nominal_reexports", "generics/consuming_owner_type_parameter", "calls/mutable_receiver", "interop/selected_clone_capability"],
+    "scope": "Exchanges omitted u8 default, explicit String, StringAlias and defining Holder<T> values through facade aliases and functions; public nominal reexports retain inherent operations. Consuming access from shared ref/field relies on selected Copy/Clone capability. Authored MutableAlias name collision and inline Rust dispatch are caller controls."
+  },
+  {
+    "cases": ["run/projected-native-argument-reconciliation"],
+    "surface": ["data/fixed_i128_application", "generics/applied_owner_argument", "generics/consuming_owner_type_parameter", "generics/owner_parameter_rename"],
+    "scope": "Matches Boxed<i128> returned by the native factory with explicit Terrane Boxed<int128>, calling both native consume_native<T>(Boxed<T>)->T and a source generic that invokes native into_value(self)->T."
+  },
+  {
+    "cases": ["run/projected-native-cached-result-template"],
+    "surface": ["compound/context_selected_lane", "generics/unit_generic_default", "generics/impl_at_owner_default"],
+    "scope": "Uses default Builder<()> and explicit Builder<bool>, feeding each a make_lane callback result into consuming attach; the compiler selects matching Lane<S, Infallible> from the receiving Builder<S>. DefaultOnly independently supplies new/value only at the Infallible default. Reusing a cached template is compiler behavior."
+  },
+  {
+    "cases": ["run/projected-native-callable-specialization"],
+    "surface": ["generics/conjunctive_native_bounds", "generics/explicit_generic_parameter_order", "generics/inferred_and_destination_type_parameters", "generics/applied_method_bound", "generics/method_generic_owner_name_collision", "generics/method_async_generic", "generics/optional_borrowed_owner_parameter", "data/fixed_u8_result", "bindings/unsafe_call", "compound/mutual_owner_results", "compound/selected_borrowed_cell"],
+    "scope": "Selects free/member Cell factories with Default+Copy, mixed/ordered binders, shared applied Cell consumption and get loan, native byte as inline or stored argument, owner/module-dependent static generic calls, unsafe variants, and async free/member factories. Terrane int-to-i64 selection and authored async identity are caller controls. The mutually returning Left/Right methods exercise the same owner-cycle contract as the separate demanded-member case."
+  },
+  {
+    "cases": ["run/projected-native-direct-specialization-only"],
+    "surface": ["compound/selected_cell"],
+    "scope": "Native make<T: Default>() -> Cell<T> creates the selected application, and consume<T: Display>(Cell<T>) -> String takes it by value. Explicit Terrane int to native i64 and the Cell<int64> annotation are caller specialization controls; this fixture does not require Copy or a shared native argument."
+  },
+  {
+    "cases": ["run/projected-native-generic-clone"],
+    "surface": ["data/generic_applied_field", "generics/applied_owner_result", "generics/conditional_owner_members", "compound/conditional_generic_read", "interop/selected_clone_capability"],
+    "scope": "Builds CloneBox<u8> via generic make, invokes Clone on a shared receiver and reads the copied field. Under T: Copy, read<bool> returns a Read<'_, T> future borrowing the box with fallible T output and reject<bool> returns a typed failure; bool does not select the owner binder. Error operation naming is observed by the caller."
+  },
+  {
+    "cases": ["run/projected-native-input-bound"],
+    "surface": ["generics/anonymous_consuming_into_parameter", "data/fixed_f32"],
+    "scope": "Border::rounded consumes Border, accepts both a native Radius and float32 via impl Into<Radius>, and returns Self for chaining. The separate read returns f32."
+  },
+  {
+    "cases": ["run/projected-native-nested-bound"],
+    "surface": ["generics/nested_owner_native_bound"],
+    "scope": "Receives Outer<CopyOnly<bool>>, annotates it with the identical nested application, and passes a shared reference into read. Copy constrains the inner owner; no consuming or generic caller-side operation is needed."
+  },
+  {
+    "cases": ["run/projected-native-nonclone-field-disjoint-rebind", "run/projected-native-nonclone-field-move"],
+    "surface": ["data/public_ordinal_move"],
+    "scope": "Moves Vec<NonClone> from a public ordinal field; the disjoint control independently moves n1 and then n0 again after replacing the entire owner. Length observation, independent place bookkeeping and restoration on rebind are caller semantics."
+  },
+  {
+    "cases": ["run/projected-nested-outcomes"],
+    "surface": ["data/optional_result_success", "data/result_optional_success"],
+    "scope": "Channel::next on &mut self yields Option<Result<String, Fault>> and Channel::outer on &self yields Result<Option<String>, Fault>. Exercises absent, present and typed-error states independently for both orderings."
+  },
+  {
+    "cases": ["run/projected-nominal-specializations"],
+    "surface": ["generics/specialized_owner_receiver"],
+    "scope": "Constructs Point<f32>, consumes it through snap into Point<u32>, and invokes total only on the resulting specialization. The caller does not annotate either applied result."
+  },
+  {
+    "cases": ["run/projected-opaque-error-owner"],
+    "surface": ["data/opaque_dependency_error"],
+    "scope": "Calls fail returning Result<(), ExternalError> where the defining error owner is not exposed in the Terrane dependency surface; catches dependency-error and reads its message."
+  },
+  {
+    "cases": ["run/projected-opaque-native-generics"],
+    "surface": ["generics/opaque_generic_default", "generics/dependent_generic_default", "generics/consuming_owner_type_parameter", "compound/nested_opaque_result", "data/plain_tuple_round_trip", "data/ordered_map", "data/ordered_set", "data/fixed_u8_result"],
+    "scope": "Uses default and explicit opaque owner applications, dependent Pair<T,U=T> defaults, into_value twice on nested Opaque<Opaque<bool>>, and independent tuple, BTreeSet and BTreeMap round trips. These named generic owners are not impl Trait."
+  },
+  {
+    "cases": ["run/projected-owned-borrowed-struct"],
+    "surface": ["compound/borrowed_descriptor", "data/named_field_read", "data/native_usize_field", "data/native_isize_field", "data/optional_usize_field", "data/list_isize_field", "data/native_optional_field_write", "calls/borrowed_parameter"],
+    "scope": "Constructs owned and lifetime-bearing records with ordinary/optional text and slice loans, passes them to shared/consuming functions, and reads and mutates signed/unsigned pointer-sized fields, optionals and vectors. Field-label escape, optional narrowing and checked overflow are caller or adapter behavior."
+  },
+  {
+    "cases": ["run/projected-owned-opaque-result"],
+    "surface": ["generics/opaque_result_application", "generics/plain_bound_on_generic_owner", "generics/applied_named_trait_bound", "generics/conditional_applied_trait_impl", "generics/equality_conditioned_owner_member"],
+    "scope": "make returns an owned Wrapper<impl Value<Output=u32>> usable through a bounded member and a generic consuming call. Separately choose(identity) returns SelectedLayer<F,T> whose conditional Service<T> impl enables serve; caller demand chooses the applied trait argument."
+  },
+  {
+    "cases": ["run/projected-payload-enum"],
+    "surface": ["data/single_text_variant", "data/single_bytes_variant", "data/unit_enum_variant", "data/positional_payload_variant", "data/named_payload_variant", "data/optional_named_payload_variant", "data/private_tuple_owner", "data/owned_payload_extraction", "data/open_enum_match"],
+    "scope": "Constructs and extracts unit, string, byte, positional-multi, named and optional named variants; moves a non-Clone private tuple payload into consume_payload, and matches a non-exhaustive enum with fallback. Generated variant-name, into-Variant helpers and branch narrowing are caller interface behavior."
+  },
+  {
+    "cases": ["run/projected-plain-record-constructor-effects"],
+    "surface": ["compound/optional_scalar_record", "data/unicode_scalar_field", "data/native_optional_field_write", "data/native_usize_return", "bindings/expression_macro"],
+    "scope": "Constructs plain char/i64/optional char/Vec<Option<char>> fields, with a contextual record literal setting optional enum mode and char. Native char and i64 enter free, method, async and macro call sites. Checked conversion and propagation of a thrown source argument are Terrane/adapter effects, not Rust Results."
+  },
+  {
+    "cases": ["run/projected-plain-tuple-fields"],
+    "surface": ["data/tuple_public_named_field", "data/optional_tuple_public_field", "data/list_tuple_public_field", "data/plain_tuple_argument"],
+    "scope": "Constructs plain tuple fields and nested optional tuple/list-of-tuple fields with reusable Terrane tuples; omits the optional field in one call and supplies a tuple to the shared add method. Tuple storage reuse and contextual literal typing are caller behavior."
+  },
+  {
+    "cases": ["run/projected-query-chain", "run/projected-result-owner-inference"],
+    "surface": ["native_relationships/async_executor_result", "calls/consuming_async_receiver", "data/fixed_u64_result", "data/owned_bytes", "compound/row_decode_destination"],
+    "scope": "A borrowed SQL string feeds a lifetime-applied Query; bind and persistent consume and return it, then execute or fetch await a consuming receiver with a borrowed connection selected by Executor::Database equality. Execute success is DB::QueryResult; fetch_all yields a list of Row, fetch_one a Row. The full chain checks rows, flags, static and instance row access, typed QueryError and close; the inferred variant omits StoreResult/Row annotations. Uncalled panic wrappers are compile-only and stored versus inline chains do not change the Rust contracts."
+  },
+  {
+    "cases": ["run/projected-row-destination"],
+    "surface": ["native_relationships/async_executor_result", "calls/consuming_async_receiver", "data/owned_bytes", "data/typed_result", "compound/row_decode_destination"],
+    "scope": "Fetches a single row through the borrowed-query/executor flow, then uses Row::try_get with explicit receiver and column text to produce Vec<u8>. The row-decode specimen isolates the destination Decode and NativeType predicates, ColumnIndex input and shared row borrow. Caller catches typed errors for a missing column and incompatible decode."
+  },
+  {
+    "cases": ["run/projected-reachable-standard-network-types"],
+    "surface": ["compound/network_root_identity", "generics/concrete_std_parse_dispatch", "data/fixed_u16", "calls/shared_receiver", "calls/borrowed_parameter", "data/opaque_dependency_error", "compound/dependent_error_identity"],
+    "scope": "Parses reexported IpAddr and IpNet, creates SocketAddr with u16 port, reads ip/port and checks containment by shared address. Address parse error is opaque here while IpNet error is typed despite its similar leaf name. Canonical owner agreement is a surface contract; reaching std roots from ipnet, Tokio and the core-native alias is compiler discovery, and a local similarly named class is a caller control."
+  },
+  {
+    "cases": ["run/projected-recursive-descriptor"],
+    "surface": ["compound/recursive_field_loans", "compound/recursive_descriptor_inputs", "data/plain_tuple_argument", "data/optional_tuple_public_field", "data/unordered_map_field", "calls/borrowed_parameter", "calls/consuming_receiver", "data/native_usize_return"],
+    "scope": "Constructs lifetime-bearing Descriptor with optional/nested tuples, map, path, duration and text/slice loans, including Vec<&OsStr> and Vec<&str>. Mixed records keep borrowed and owned members distinct; Unique and tuple calls transfer non-Clone Tickets. Free/static/instance calls borrow or consume the records. Snapshotting borrow_name before transfer, checked lengths, drop counts, early failure handling and clearing an authored optional field are execution or lowering observations."
+  },
+  {
+    "cases": ["run/projected-response-owner"],
+    "surface": ["compound/same_named_external_owner"],
+    "scope": "Transport yields wire::Response<i64>, whose alias is public from a client submodule; client::receive consumes it and returns its own nongeneric Response and status reader. Caller result inference cannot pick a type by short name."
+  },
+  {
+    "cases": ["run/projected-scoped-expression-macros"],
+    "surface": ["bindings/scoped_macro_conversion", "calls/scoped_callback_view", "calls/scoped_callback_converted_result"],
+    "scope": "The higher-ranked inspect callback returns Element<'a,()> by composing borrowed text and row/container constructor results with native expression macros. The scoped macro specimen tracks the lender and message binder through native conversion; authored recursion and temporary children lists are caller controls."
+  },
+  {
+    "cases": ["run/projected-serde-json-result"],
+    "surface": ["generics/native_deserialization_destination"],
+    "scope": "Destination int64 selects a T for serde_json::from_str<'a,T: Deserialize<'a>>(&'a str) -> Result<T, Error>. The caller uses the successful value; it does not catch a parse error."
+  },
+  {
+    "cases": ["run/projected-static-associated-owner"],
+    "surface": [],
+    "scope": "Imports the specialized BytesMut FromIterator<u8>::from_iter associated operation under its trait-qualified namespace but never calls it; the printed string is authored. The lookup-only assertion is compiler discovery, not a new call contract."
+  },
+  {
+    "cases": ["run/projected-static-local-class"],
+    "surface": [],
+    "scope": "Defines and calls a Terrane-only BytesMut::from_iter; there is no native import or operation. This is the local static lookup control."
+  },
+  {
+    "cases": ["run/projected-static-text-literal"],
+    "surface": ["bindings/static_text", "native_relationships/fallible_receiver_borrowed_text"],
+    "scope": "HeaderValue::from_static takes a literal as &'static str; to_str lends text tied to the shared header and may fail. Parentheses around the literal are a caller syntax control."
+  },
+  {
+    "cases": ["run/projected-string-reuse-and-optional-ref"],
+    "surface": ["calls/read_str_storage", "data/typed_result", "calls/shared_receiver", "calls/mutable_receiver"],
+    "scope": "HeaderValue::from_str borrows input and returns typed InvalidHeaderValue; the caller reuses the same text across nested catches and narrows a Terrane optional to pass shared and mutable references to HeaderValue helpers. The optional is not a Rust optional loan."
+  },
+  {
+    "cases": ["run/projected-tokio-static-bind"],
+    "surface": ["compound/static_address_factory", "data/explicit_io_error", "data/typed_result"],
+    "scope": "Native GenericFactory::open<A: AsRef<str>> selects owned text, then async static bind/connect select ToSocketAddrs and return owned TcpListener/TcpStream or explicit io::Error. The occupied bind, nodelay and ttl are application-level observations; consume_factory is only imported."
+  },
+  {
+    "cases": ["run/projected-unsafe-rust-contracts"],
+    "surface": ["bindings/unsafe_call", "compound/unsafe_scoped_trait"],
+    "scope": "Calls unchecked_add with explicit unsafe syntax. Separately, safe render_unsafe takes an invocation-lifetime callback via a native unsafe trait and an unsafe blanket impl; it is not an unsafe function call."
+  },
+  {
+    "cases": ["run/projected-websocket-protocol"],
+    "surface": ["compound/owned_socket_callback", "data/owned_bytes", "data/single_text_variant", "data/single_bytes_variant", "data/result_optional_success", "data/typed_result", "calls/mutable_async_receiver"],
+    "scope": "exercise transfers a non-Clone native WebSocket to an authored async session with a Send future. recv/send await mutable receiver calls with optional or unit success and typed Error; Message constructors/readers exercise text and byte ownership and an optional Close payload. Protocol traffic, dispatch and shutdown are execution, not surface obligations."
+  }
+]

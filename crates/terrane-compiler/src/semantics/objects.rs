@@ -300,7 +300,7 @@ fn field_metadata(
                         entry.span,
                     ));
                 }
-                external_name = crate::lexer::string_literal_value(value);
+                external_name = terrane_lexer::string_literal_value(value);
             }
             "secret" => match value {
                 "true" => secret = true,
@@ -5420,7 +5420,7 @@ fn specialize_projected_result_batch(
                 Some(
                     crate::rust_interop::ProbeAnswer::No | crate::rust_interop::ProbeAnswer::Yes,
                 ) => format!("{subject} does not satisfy `{displayed_bound}`"),
-                None => format!(
+                Some(crate::rust_interop::ProbeAnswer::Unnameable) | None => format!(
                     "projection oracle returned no answer for {subject} against `{displayed_bound}`"
                 ),
             };

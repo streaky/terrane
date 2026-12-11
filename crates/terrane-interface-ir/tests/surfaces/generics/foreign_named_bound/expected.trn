@@ -1,0 +1,5 @@
+namespace surface
+
+from /deps/terrane-render-witness import Renderable
+
+public function render_many of (T implements Renderable) uint64; values list of T

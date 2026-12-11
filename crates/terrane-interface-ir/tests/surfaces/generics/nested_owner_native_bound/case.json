@@ -1,0 +1,13 @@
+{
+  "evidence": [
+    "run/projected-native-nested-bound"
+  ],
+  "contract": "nested returns Outer<CopyOnly<bool>> and read borrows that exact application; the bool selection satisfies native Copy on the inner owner, not a requirement on Outer<T>.",
+  "model": "unrepresented",
+  "gap": "Nested owner applications fit, but the inner Rust owner must retain its native Copy constraint rather than making CopyOnly<T> unrestricted.",
+  "omissions": {
+    "CopyOnly": "Rust type `Copy` has no projected declaration",
+    "nested": "references type /surface/CopyOnly which could not be projected",
+    "read": "references type /surface/CopyOnly which could not be projected"
+  }
+}

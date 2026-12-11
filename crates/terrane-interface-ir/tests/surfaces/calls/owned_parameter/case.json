@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/native-read-storage"
+  ],
+  "contract": "owned_text accepts and returns an owned String; the native call edits its owned argument and does not mutate the caller’s reusable Terrane string.",
+  "model": "represented"
+}

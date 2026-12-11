@@ -11,3 +11,4 @@ function main;
         crate::direct_macro::answer()
     print; (facade-value.value;)
     print; direct-value
+    accepts-direct-owner; facade-value

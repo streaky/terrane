@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/native-deref-receivers"
+  ],
+  "contract": "A RecordHandle has a shared value method and a mutable set method reached through its Record target. Expose neither a consuming dereference nor a conversion into an owned Record.",
+  "model": "represented",
+  "other_impls": ["RecordHandle: Deref", "RecordHandle: DerefMut"]
+}

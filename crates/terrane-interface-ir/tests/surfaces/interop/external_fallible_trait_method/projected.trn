@@ -1,0 +1,7 @@
+namespace surface
+
+public interface MutableValue
+
+public class Mutator
+    public static function new Self; value uint8
+    public function value uint8;

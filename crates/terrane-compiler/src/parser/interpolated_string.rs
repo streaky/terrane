@@ -1,6 +1,6 @@
 use super::Parser;
 use crate::syntax::{SyntaxKind, SyntaxNode};
-use crate::tokens::TokenKind;
+use terrane_lexer::tokens::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_interpolated_string(&mut self) -> SyntaxNode {
@@ -90,6 +90,7 @@ impl Parser<'_> {
 mod tests {
     use crate::syntax::{SyntaxKind, SyntaxNode};
     use crate::{SourceFile, lexer};
+    use terrane_lexer::string_literal_value;
 
     fn parse_text(text: &str) -> (SyntaxNode, Vec<crate::Diagnostic>) {
         let source = SourceFile::new(1, "interpolation.trn".into(), text.to_owned());
@@ -151,10 +152,7 @@ mod tests {
     }
     #[test]
     fn decodes_braces_and_unicode_escapes() {
-        assert_eq!(
-            lexer::string_literal_value("\"{{name}} \\u{41}\""),
-            "{name} A"
-        );
+        assert_eq!(string_literal_value("\"{{name}} \\u{41}\""), "{name} A");
         let (root, diagnostics) = parse_text("function main;\n    return \"{{name}}\"\n");
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert!(find_kind(&root, SyntaxKind::InterpolatedString).is_none());
@@ -192,7 +190,7 @@ mod tests {
     fn nested_single_quote_keeps_unknown_escape() {
         let (root, diagnostics) = parse_text("function main;\n    return \"{'\\q'}\"\n");
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        assert_eq!(lexer::string_literal_value("'\\q'"), "\\q");
+        assert_eq!(string_literal_value("'\\q'"), "\\q");
         assert!(find_kind(&root, SyntaxKind::InterpolatedString).is_some());
     }
 }

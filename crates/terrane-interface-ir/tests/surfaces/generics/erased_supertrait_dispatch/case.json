@@ -1,0 +1,10 @@
+{
+  "evidence": [
+    "run/rust-dependency-supertrait-interface"
+  ],
+  "contract": "erased_child_total owns Box<dyn Child + Send + Sync> while dynamically calling inherited Middle::middle as well as Child::child through that same object.",
+  "model": "unrepresented",
+  "gap": "No erased native supertrait object contract preserving dispatch to operations inherited from a different trait.",
+  "omissions": {"erased_child_total": "Box<dyn erased_supertrait_dispatch::Child + Send + Sync>"},
+  "partial_declarations": {"Child": ["native supertrait edge to `erased_supertrait_dispatch::Middle`"]}
+}

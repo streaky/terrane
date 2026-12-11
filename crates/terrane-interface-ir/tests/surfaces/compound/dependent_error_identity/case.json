@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "run/projected-core-result-facade"
+  ],
+  "contract": "The facade\u2019s exported NewFailure is the error type for new_version; an identically named failure hidden in another dependency is not catchable as this public failure.",
+  "model": "represented",
+  "other_impls": ["NewFailure: Debug", "NewFailure: Display", "NewFailure: Error"]
+}

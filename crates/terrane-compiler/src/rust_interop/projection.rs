@@ -38,9 +38,9 @@ use std::process::Command;
 
 use quote::ToTokens as _;
 use rustdoc_types::{
-    AssocItemConstraintKind, Crate as RustdocCrate, Function, GenericArg, GenericArgs,
-    GenericBound, GenericParamDef, GenericParamDefKind, Generics, Id, Impl, Item, ItemEnum,
-    ItemSummary, Path as RustdocPath, Struct, Term, Type, Visibility, WherePredicate,
+    Crate as RustdocCrate, Function, GenericArg, GenericArgs, GenericBound, GenericParamDef,
+    GenericParamDefKind, Generics, Id, Item, ItemEnum, ItemSummary, Path as RustdocPath, Struct,
+    Type, Visibility,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -62,6 +62,7 @@ mod dependency_owners;
 mod enum_payload;
 mod foreign_impls;
 mod functions;
+mod future_probes;
 mod history;
 mod interfaces;
 #[cfg(test)]
@@ -97,10 +98,9 @@ use artifacts::{
 };
 use cache_identity::cache_identity;
 use callable::{
-    GenericMonomorphisations, concrete_into_future_output, generic_bounds,
-    generic_monomorphisations, project_callable_adapter_bounds, render_generic_bound,
-    render_generic_bounds, resolved_path_type_arguments, rust_bound_roots, rust_lifetimes,
-    trait_bound_name, type_contains_lifetime_argument, type_mentions_generic,
+    GenericMonomorphisations, generic_bounds, generic_monomorphisations,
+    project_callable_adapter_bounds, render_generic_bound, render_generic_bounds,
+    resolved_path_type_arguments, rust_bound_roots, rust_lifetimes,
 };
 #[path = "projection/deref.rs"]
 mod deref;
@@ -115,7 +115,7 @@ use cargo_workspace::{
 use data::{
     SourceConstantCache, default_generic_instantiation, extern_rust_path,
     normalize_projected_items, project_rust_constant_expression, project_struct_fields,
-    projected_constant_name, source_constant_expression,
+    source_constant_expression,
 };
 use dependency_owners::{
     canonicalize_projected_type_names, decline_unnameable_bound_owners,
@@ -123,13 +123,14 @@ use dependency_owners::{
     projected_bound_dependencies, recursive_owner_dependencies,
     resolve_cross_dependency_boundary_conversions, rewrite_projected_function_root,
     rewrite_projected_owner_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
-    rust_path_owner,
 };
 use enum_payload::{project_enum_payload, project_multi_enum_payload};
-use functions::{project_function, project_function_with_generics, promote_async_endpoint_methods};
+#[cfg(test)]
+use functions::project_function;
+use functions::{project_function_with_generics, promote_async_endpoint_methods};
 use interfaces::{
     ProjectedTraitOperation, merge_projected_trait_operations, owner_trait_namespace,
-    project_external_provided_trait_methods, project_interface, projected_interface_impl_question,
+    project_external_provided_trait_methods, projected_interface_impl_question,
     trait_fallback_namespace, trait_operation_docs,
 };
 use items::{project_rustdoc, projected_nominal_generic_parameters};
@@ -148,10 +149,8 @@ use reexports::{
     ReexportRustdoc, external_reexport_rustdocs, prefer_alias, provider_fragment_public_paths,
 };
 use rustdoc_support::{
-    descriptive_rust_identity, impl_trait_bounds, implementation_trait_path, implements_trait,
-    implements_unconditionally_copy, is_rust_byte_vector_type, is_rust_string_type,
-    project_boundary_capabilities, receiver_kind, resolved_name, resolved_path_name,
-    type_implements_deref_target, type_implements_generic_trait,
+    descriptive_rust_identity, implementation_trait_path, implements_trait,
+    project_boundary_capabilities, receiver_kind, resolved_path_name,
 };
 use source_rendering::{
     append_required_nominal_units, collect_foreign_function, collect_source_foreign,
@@ -170,10 +169,10 @@ use type_rendering::{
 use types::{
     immediate_generic_input, project_associated_binding, project_borrowed_graph_type,
     project_dyn_interface, project_invocation_scoped_type, project_type,
-    projectable_interface_bound, projected_error_name, type_arguments, type_contains_borrowed_ref,
+    projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "396";
+const PROJECTION_SCHEMA: &str = "403";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -1226,20 +1225,10 @@ impl ProjectedType {
             Self::None => "none".to_owned(),
             Self::Bool => "bool".to_owned(),
             Self::Int | Self::RustInt(_) => "int".to_owned(),
-            Self::FixedInt(name) => match name.as_str() {
-                "i8" => "int8",
-                "i16" => "int16",
-                "i32" => "int32",
-                "i64" => "int64",
-                "i128" => "int128",
-                "u8" => "uint8",
-                "u16" => "uint16",
-                "u32" => "uint32",
-                "u64" => "uint64",
-                "u128" => "uint128",
-                _ => name,
-            }
-            .to_owned(),
+            Self::FixedInt(name) => terrane_ir_interop::scalar::Primitive::classify(name)
+                .and_then(terrane_ir_interop::scalar::Primitive::fixed_integer_spelling)
+                .unwrap_or(name)
+                .to_owned(),
             Self::Float => "float64".to_owned(),
             Self::Float32 => "float32".to_owned(),
             Self::Char | Self::String | Self::BorrowedString => "string".to_owned(),

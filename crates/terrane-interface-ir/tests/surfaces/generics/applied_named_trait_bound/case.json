@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/projected-owned-opaque-result"
+  ],
+  "contract": "The Service<T> portion of serve ties the caller-selected layer L to the same T across both generic declarations; it is not an unapplied L: Service bound.",
+  "model": "represented"
+}

@@ -6,6 +6,8 @@ use rustdoc_types::{
     GenericParamDefKind, Generics, Id, Item, ItemEnum, ItemKind, ItemSummary, Path as RustdocPath,
     Term, Type, WherePredicate,
 };
+use terrane_ir_interop::errors::is_return_container_alias;
+use terrane_ir_interop::standard::StandardOwner;
 
 use super::{Containment, ProjectionError, ReexportRustdoc, RustDependency, RustdocCrate};
 
@@ -70,8 +72,8 @@ fn borrowed_sum_reference(document: &RustdocCrate, output: &Type) -> Option<Id> 
         return None;
     };
     let summary = document.paths.get(&option.id)?;
-    if !matches!(summary.path.as_slice(), [root, module, name]
-        if (root == "core" || root == "std") && module == "option" && name == "Option")
+    if StandardOwner::from_path(summary.path.iter().map(String::as_str))
+        != Some(StandardOwner::Option)
     {
         return None;
     }
@@ -97,7 +99,7 @@ pub(super) fn extend_public_aliases(
         for (native, public) in &provider.canonical_public_paths {
             // Signature-only source names are not actual Rust facade exports.
             let public = provider.rust_path_aliases.get(public).unwrap_or(public);
-            if super::functions::native_output_container(native.split("::")).is_none()
+            if !is_return_container_alias(native)
                 && let std::collections::btree_map::Entry::Vacant(entry) =
                     canonical[provider.dependency_index].entry(native.clone())
             {
@@ -429,7 +431,7 @@ impl<'metadata> Import<'_, 'metadata> {
     }
 }
 
-fn visit_type(ty: &Type, visit: &mut impl FnMut(&RustdocPath)) {
+pub(super) fn visit_type(ty: &Type, visit: &mut impl FnMut(&RustdocPath)) {
     match ty {
         Type::ResolvedPath(path) => visit_path(path, visit),
         Type::DynTrait(value) => {
@@ -511,7 +513,7 @@ fn visit_args(args: &GenericArgs, visit: &mut impl FnMut(&RustdocPath)) {
         GenericArgs::ReturnTypeNotation => {}
     }
 }
-fn visit_bounds(bounds: &[GenericBound], visit: &mut impl FnMut(&RustdocPath)) {
+pub(super) fn visit_bounds(bounds: &[GenericBound], visit: &mut impl FnMut(&RustdocPath)) {
     for bound in bounds {
         if let GenericBound::TraitBound {
             trait_,
@@ -540,7 +542,7 @@ fn visit_parameters(params: &[GenericParamDef], visit: &mut impl FnMut(&RustdocP
         }
     }
 }
-fn visit_generics(generics: &Generics, visit: &mut impl FnMut(&RustdocPath)) {
+pub(super) fn visit_generics(generics: &Generics, visit: &mut impl FnMut(&RustdocPath)) {
     visit_parameters(&generics.params, visit);
     for predicate in &generics.where_predicates {
         match predicate {

@@ -1,9 +1,10 @@
 //! Compose proven callable recipes with native owning trait-object carriers.
 //! The carrier owns the adapter, never the invocation's borrowed event input.
-use super::{
-    BTreeMap, GenericBound, HashMap, Id, InvocationMode, Item, ItemSummary, OwningCarrier,
-    ProjectedType,
-};
+use terrane_ir_interop::callback::{self, OwningCarrier as NativeCarrier};
+
+use super::callable::render_generic_bound_with_proofs;
+use super::future_probes::DocumentProofs;
+use super::{BTreeMap, GenericBound, HashMap, Id, Item, ItemSummary, OwningCarrier, ProjectedType};
 
 pub(super) fn project_owned_callback(
     dynamic: &rustdoc_types::DynTrait,
@@ -11,14 +12,9 @@ pub(super) fn project_owned_callback(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
-    if dynamic
-        .lifetime
-        .as_deref()
-        .is_some_and(|name| name != "'static" && name != "static")
-    {
-        return Err("borrowed trait objects cannot cross an owning projected boundary".to_owned());
-    }
+    terrane_ir_interop::traits::require_owned_object_lifetime(dynamic)?;
     let bounds = dynamic
         .traits
         .iter()
@@ -36,6 +32,7 @@ pub(super) fn project_owned_callback(
         paths,
         known,
         true,
+        future_proofs,
     )?;
     let selected = match direct {
         Some(callback) => Some(callback),
@@ -46,6 +43,7 @@ pub(super) fn project_owned_callback(
             paths,
             known,
             true,
+            future_proofs,
         )?
         .map(|(callback, _, _)| callback),
     };
@@ -67,42 +65,31 @@ pub(super) fn project_owned_callback(
     else {
         unreachable!("callable recipes select callback metadata")
     };
-    if carrier == OwningCarrier::Arc && *invocation_mode != InvocationMode::Shared {
+    let native_carrier = match carrier {
+        OwningCarrier::Box => NativeCarrier::Box,
+        OwningCarrier::Arc => NativeCarrier::Arc,
+    };
+    if !native_carrier.permits((*invocation_mode).into()) {
         return Err("Arc callbacks require shared invocation; mutable or consuming invocation needs an exclusive owning carrier".to_owned());
     }
     *selected_carrier = Some(carrier);
     *retained = true;
     // A marker on the object or on the principal trait remains an independent
     // capture requirement. Blanket implementation requirements are already kept.
-    for poly in &dynamic.traits {
-        let principal = &poly.trait_;
-        let inherited = index
-            .get(&principal.id)
-            .and_then(|item| match &item.inner {
-                rustdoc_types::ItemEnum::Trait(declaration) => Some(declaration.bounds.as_slice()),
-                _ => None,
-            })
-            .unwrap_or_default();
-        for bound in std::iter::once(GenericBound::TraitBound {
-            trait_: principal.clone(),
-            generic_params: Vec::new(),
-            modifier: rustdoc_types::TraitBoundModifier::None,
-        })
-        .chain(inherited.iter().cloned())
-        {
-            if let Some((trait_, _)) = super::trait_bound_name(&bound) {
-                *send |= super::callable::is_builtin_marker_trait(trait_, paths, "Send");
-                *sync |= super::callable::is_builtin_marker_trait(trait_, paths, "Sync");
-            }
-        }
-    }
+    let capture = callback::object_capture(dynamic, index, |path| {
+        super::callable::capture_marker(path, paths)
+    });
+    *send |= capture.send;
+    *sync |= capture.sync;
     *parameter_borrows = parameter_rust_types
         .iter()
         .map(|ty| ty.trim_start().starts_with('&'))
         .collect();
     let native_bounds = bounds
         .iter()
-        .map(|bound| super::render_generic_bound(bound, &[], index, paths, known))
+        .map(|bound| {
+            render_generic_bound_with_proofs(bound, &[], index, paths, known, future_proofs)
+        })
         .collect::<Result<Vec<_>, _>>()?
         .join(" + ");
     *rust_name = format!("{}<dyn {native_bounds}>", carrier.rust_constructor());

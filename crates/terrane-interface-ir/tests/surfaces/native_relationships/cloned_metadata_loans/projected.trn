@@ -1,0 +1,10 @@
+namespace surface
+
+public interface Describe
+    public function raw_label ref MetadataText;
+
+public class MetadataRequest
+
+public class MetadataText
+
+public class TypedRecord implements Describe

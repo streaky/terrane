@@ -1,0 +1,7 @@
+{
+  "evidence": [
+    "run/associated-native-contracts"
+  ],
+  "contract": "Executor::call<C: Request> borrows its Executor receiver while consuming C; a successful result is C::Response from Request, not an associated type of Executor.",
+  "model": "represented"
+}

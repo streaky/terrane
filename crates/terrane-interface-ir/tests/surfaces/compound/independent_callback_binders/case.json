@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-deferred-callback-template"
+  ],
+  "contract": "transform takes T but returns the independent U produced by F: Fn(T) -> U; tying the output to T would reject a string-to-integer callback.",
+  "model": "unrepresented",
+  "gap": "A plain type parameter cannot express a callable relation with independent input/output binders.",
+  "omissions": {
+    "transform": "Fn(T) -> U"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "evidence": [
+    "run/projected-plain-tuple-fields"
+  ],
+  "contract": "A caller can construct Plain by giving its public size field a pair of uint32 values, and pass Plain to plain_sum with the native (u32, u32) payload intact.",
+  "model": "unrepresented",
+  "omissions": {
+    "Plain::size": "Rust tuple of arity 2"
+  },
+  "gap": "The interface cannot describe the public construction field or the native fixed-arity tuple type it receives."
+}

@@ -1,0 +1,12 @@
+package = "projected-default-future-version"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.provider]
+package = "terrane-default-version-provider"
+version = "=0.1.0"
+
+[rust-dependencies.witness]
+package = "terrane-default-version-witness"
+version = "=0.1.0"

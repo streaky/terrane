@@ -1,3 +1,6 @@
+use terrane_ir_interop::binders;
+use terrane_ir_interop::public_bindings::{AliasBinders, bind_alias_declaration};
+
 use super::{
     BTreeMap, DeclinedItem, GenericParamDefKind, HashMap, Id, Item, ItemEnum, ProjectedDependency,
     ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedTraitOperation, ProjectedType,
@@ -115,22 +118,28 @@ impl super::Projection {
                     {
                         return None;
                     }
-                    let mut substitutions = BTreeMap::new();
-                    let mut supplied = std::mem::take(arguments).into_iter();
-                    for (position, parameter) in alias.generic_parameters.iter().enumerate() {
-                        let argument = if let Some(argument) = supplied.next() {
-                            argument
-                        } else {
-                            let default = alias.generic_defaults.get(position)?.as_ref()?;
+                    let slots =
+                        alias
+                            .generic_parameters
+                            .iter()
+                            .enumerate()
+                            .map(|(position, name)| {
+                                Ok((name.as_str(), alias.generic_defaults.get(position)))
+                            });
+                    let substitutions = binders::bind_application(
+                        slots,
+                        std::mem::take(arguments),
+                        |_, default, previous| {
                             self.resolve_native_alias(
-                                default.clone(),
-                                &substitutions,
+                                default.and_then(Option::as_ref).ok_or(())?.clone(),
+                                previous,
                                 active,
                                 expanded,
-                            )?
-                        };
-                        substitutions.insert(parameter.clone(), argument);
-                    }
+                            )
+                            .ok_or(())
+                        },
+                    )
+                    .ok()?;
                     if let Some(key) = default_key {
                         active.remove(&key);
                     }
@@ -347,17 +356,29 @@ pub(super) fn project_closed_alias_members(
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
     reexports: &[ReexportRustdoc],
     public_types: &BTreeMap<String, String>,
+    exact_paths: &super::reexports::ExactRenderPaths,
+    future_probes: Option<&super::future_probes::FutureProbes<'_>>,
 ) {
-    let documents = rustdocs
+    let direct_documents = rustdocs
         .iter()
-        .map(|(_, document, _)| document)
-        .chain(reexports.iter().map(|owner| &owner.document))
-        .map(|document| {
-            let mut paths = document.paths.clone();
-            for summary in paths.values_mut() {
-                if let Some(public) = public_types.get(&summary.path.join("::")) {
-                    summary.path = public.split("::").map(str::to_owned).collect();
-                }
+        .enumerate()
+        .map(|(index, (_, document, _))| (document, exact_paths.direct.get(index)));
+    let supplemental_documents = reexports.iter().enumerate().map(|(index, owner)| {
+        // Alias targets are global native identities: any proven binding of the
+        // exact package is usable. Share one member document across providers.
+        let exact = exact_paths
+            .fragments
+            .get(index)
+            .and_then(|paths| paths.first());
+        (&owner.document, exact)
+    });
+    let documents = direct_documents
+        .chain(supplemental_documents)
+        .map(|(document, exact)| {
+            let mut paths =
+                super::rustdoc_support::facade_projection_paths(&document.paths, public_types);
+            if let Some(exact) = exact {
+                super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
             }
             (document, paths, rustdoc_public_paths(document))
         })
@@ -551,6 +572,10 @@ pub(super) fn project_closed_alias_members(
                         .is_ok_and(|owner| owner == rust_path)
                 })
                 .collect::<Vec<_>>();
+            let _candidate =
+                future_probes.map(|probes| probes.candidate(&alias_namespace, alias_name, true));
+            let future_proofs =
+                future_probes.and_then(|proofs| proofs.document(owner_document, None));
             let (mut inherent, traits, projected_constants, declines) = project_methods(
                 dependency,
                 &impls,
@@ -563,6 +588,7 @@ pub(super) fn project_closed_alias_members(
                 &mut constants,
                 &mut scoped_owner_keys,
                 &mut scoped_owner_items,
+                future_proofs.as_ref(),
             );
             let ProjectedKind::ForeignType {
                 methods,
@@ -632,6 +658,9 @@ pub(super) fn project_closed_alias_members(
             continue;
         }
         let package_root = dependency.package.replace('-', "_");
+        if exact_paths.roots.contains(&package_root) {
+            continue;
+        }
         let dependency_root = dependency.name.replace('-', "_");
         for projected_dependency in projected.iter_mut() {
             for alias in projected_dependency.native_alias_identities.values_mut() {
@@ -718,57 +747,28 @@ pub(super) fn implementation_owner_generics(
     if let Type::ResolvedPath(path) = &implementation.for_
         && let Some(declaration) = super::nominal_generics(index.get(&path.id))
     {
-        for (parameter, argument) in declaration
-            .params
-            .iter()
-            .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-            .zip(super::type_arguments(&implementation.for_))
+        let owner_slots = binders::type_parameters(declaration).map(|parameter| parameter.name);
+        for (binder, owner) in
+            binders::positional_binders(owner_slots, binders::path_type_arguments(path))
         {
-            if let Type::Generic(binder) = argument
-                && let Some(selected) = owner_generics.get(&parameter.name)
-            {
-                generics.insert(binder.clone(), selected.clone());
+            if let Some(selected) = owner_generics.get(owner) {
+                generics.insert(binder.to_owned(), selected.clone());
             }
         }
     }
     generics
 }
 
-struct AliasGenerics {
-    bindings: BTreeMap<String, ProjectedType>,
-    parameters: Vec<String>,
-    defaults: Vec<Option<ProjectedType>>,
-}
-
 fn alias_generics(
     alias: &rustdoc_types::TypeAlias,
     index: &super::HashMap<super::Id, super::Item>,
     paths: &super::HashMap<super::Id, super::ItemSummary>,
-) -> Option<AliasGenerics> {
-    let mut bindings = BTreeMap::new();
-    let mut parameters = Vec::new();
-    let mut defaults = Vec::new();
-    for parameter in &alias.generics.params {
-        let GenericParamDefKind::Type { default, .. } = &parameter.kind else {
-            return None;
-        };
-        let projected_default = default
-            .as_ref()
-            .map(|default| project_type(default, index, paths, &bindings))
-            .transpose()
-            .ok()?;
-        bindings.insert(
-            parameter.name.clone(),
-            ProjectedType::Generic(parameter.name.clone()),
-        );
-        parameters.push(parameter.name.clone());
-        defaults.push(projected_default);
-    }
-    Some(AliasGenerics {
-        bindings,
-        parameters,
-        defaults,
-    })
+) -> Option<AliasBinders<ProjectedType>> {
+    bind_alias_declaration(
+        alias,
+        |name| ProjectedType::Generic(name.to_owned()),
+        |default, bindings| project_type(default, index, paths, bindings).ok(),
+    )
 }
 
 #[cfg(test)]
@@ -1165,6 +1165,8 @@ mod tests {
             &[(&dependency, document, public_paths)],
             &[],
             &BTreeMap::new(),
+            &super::super::reexports::ExactRenderPaths::default(),
+            None,
         );
         assert_eq!(projection.dependencies[0].items, Vec::new());
         assert_eq!(
@@ -1289,6 +1291,8 @@ mod tests {
             &[(&dependency, document, public_paths)],
             &[],
             &BTreeMap::new(),
+            &super::super::reexports::ExactRenderPaths::default(),
+            None,
         );
         let ProjectedKind::ForeignType {
             methods,
@@ -1325,10 +1329,12 @@ mod tests {
         let mut facade = document.clone();
         facade.index.remove(&Id(1));
         let reexport = ReexportRustdoc {
+            package_id: "owner".to_owned(),
             document,
             providers: vec![ReexportProvider {
                 dependency_index: 0,
                 public_paths: BTreeMap::from([(Id(1), "facade::extract::Alias".to_owned())]),
+                probe_exports: BTreeMap::new(),
                 canonical_public_paths: BTreeMap::new(),
                 rust_path_aliases: BTreeMap::new(),
             }],
@@ -1339,6 +1345,8 @@ mod tests {
             &[(&dependency, facade, BTreeMap::new())],
             &[reexport],
             &BTreeMap::new(),
+            &super::super::reexports::ExactRenderPaths::default(),
+            None,
         );
         let metadata =
             &projection.dependencies[0].native_alias_identities["facade::extract::Alias"];
@@ -1379,7 +1387,9 @@ mod tests {
             &document,
             &public_paths,
             &BTreeMap::new(),
+            &BTreeMap::new(),
             false,
+            None,
         );
         let item = projected
             .items

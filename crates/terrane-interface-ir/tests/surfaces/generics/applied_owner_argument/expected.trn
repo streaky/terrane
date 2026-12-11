@@ -1,0 +1,5 @@
+namespace surface
+
+public class Boxed of (T)
+
+public function consume_native of (T) T; value Boxed of T

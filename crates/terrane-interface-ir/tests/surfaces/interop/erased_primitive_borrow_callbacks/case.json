@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    "run/retained-callback-carriers"
+  ],
+  "contract": "An owned FnMut object receives an invocation-scoped native str slice twice in invoke_text, or a mutable borrow of the exact i64 slot in invoke_number. The latter returns that slot after the callback has updated it.",
+  "model": "unrepresented",
+  "gap": "The model cannot encode the owned erased callable’s invocation mode or native primitive lending, including mutable writeback to the native instead of a detached converted copy.",
+  "omissions": {
+    "invoke_text": "Rust `Box<dyn FnMut>` callback carrier with borrowed invocation inputs has no lossless interface representation: FnMut(&str) -> ()",
+    "invoke_number": "Rust `Box<dyn FnMut>` callback carrier with borrowed invocation inputs has no lossless interface representation: FnMut(&mut i64) -> ()"
+  }
+}
