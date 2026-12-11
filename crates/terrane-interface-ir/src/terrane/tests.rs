@@ -439,6 +439,91 @@ fn multiline_shift_does_not_publish_declarations_from_comments() {
 }
 
 #[test]
+fn anon_body_block_string_roundtrips() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "public function banner string;\n",
+        "    operation = (function string;\n",
+        "        return >>\n",
+        "            /* literal\n",
+        "    )\n",
+        "    return operation;\n",
+    ))
+    .unwrap();
+    let declarations = &ir.namespaces["ns"].declarations;
+    assert_eq!(declarations.keys().collect::<Vec<_>>(), ["banner"]);
+    let Kind::Function(banner) = &declarations["banner"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        banner.body.as_deref(),
+        Some(
+            "operation = (function string;\n    return >>\n        /* literal\n)\nreturn operation;"
+        )
+    );
+    assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+}
+
+#[test]
+fn rust_body_then_block_string_roundtrips() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "public function banner string;\n",
+        "    ignored string = rust\n",
+        "        String::from(std::any::type_name::<&'static str>())\n",
+        "    return >>\n",
+        "        /* literal\n",
+    ))
+    .unwrap();
+    let declarations = &ir.namespaces["ns"].declarations;
+    assert_eq!(declarations.keys().collect::<Vec<_>>(), ["banner"]);
+    let Kind::Function(banner) = &declarations["banner"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        banner.body.as_deref(),
+        Some(concat!(
+            "ignored string = rust\n",
+            "    String::from(std::any::type_name::<&'static str>())\n",
+            "return >>\n",
+            "    /* literal"
+        ))
+    );
+    assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+}
+
+#[test]
+fn argument_shift_does_not_publish_comment() {
+    let ir = read_terrane(concat!(
+        "namespace ns\n",
+        "function identity int; value int\n",
+        "    return value\n",
+        "\n",
+        "public function shifted int;\n",
+        "    return identity;\n",
+        "        8\n",
+        "        >>\n",
+        "            /* comment\n",
+        "function hidden;\n",
+        "        */ 1\n",
+    ))
+    .unwrap();
+    let declarations = &ir.namespaces["ns"].declarations;
+    assert_eq!(
+        declarations.keys().collect::<Vec<_>>(),
+        ["identity", "shifted"]
+    );
+    let Kind::Function(shifted) = &declarations["shifted"].kind else {
+        panic!("expected a function")
+    };
+    assert_eq!(
+        shifted.body.as_deref(),
+        Some("return identity;\n    8\n    >>\n        /* comment\nfunction hidden;\n    */ 1")
+    );
+    assert_eq!(read_terrane(&render_terrane(&ir).unwrap()).unwrap(), ir);
+}
+
+#[test]
 fn non_string_suffixes_do_not_hide_block_comments() {
     for line in [
         "value >>",

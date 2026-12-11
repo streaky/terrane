@@ -18,6 +18,12 @@ impl<T> native_default_provider::Maker<bool> for Wrapped<T> {}
 
 impl<T> native_default_provider::ConcreteMaker<native_default_provider::ReadyKey> for Wrapped<T> {}
 
+impl<T> native_default_provider::SizedMaker<T> for Wrapped<T> {}
+
+pub struct Scoped<Stored>(pub Stored);
+
+impl<T> native_default_provider::BoundedMaker<T> for Scoped<T> where T: Copy {}
+
 pub struct Overridden;
 
 impl Overridden {

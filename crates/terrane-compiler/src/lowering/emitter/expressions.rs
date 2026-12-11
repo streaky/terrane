@@ -139,6 +139,7 @@ impl Emitter<'_> {
             if self
                 .projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
                 .is_some_and(|function| !function.is_async && !function.into_future)
+                && !self.interface_call_dispatch(callee)
             {
                 return true;
             }

@@ -49,6 +49,7 @@ fn main() {
                 name,
                 "terrane-compiler"
                     | "terrane-ir-interop"
+                    | "terrane-lexer"
                     | "terrane-rust-analysis"
                     | "terrane-stream-abi"
             )

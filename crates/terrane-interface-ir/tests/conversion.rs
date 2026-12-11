@@ -140,11 +140,29 @@ fn yaml_depth_overflow_is_a_cli_gap_at_the_declaration_boundary() {
                 "trait implementation on owner `depth::TooDeep` is not represented",
             ),
             ("/depth/TooDeep", DEPTH_ERROR),
+            ("/depth/TooDeep", "trait implementation Same is not represented"),
+            ("/depth/TooDeep", "trait implementation Same is not represented"),
+            (
+                "/depth/TooDeep",
+                "trait implementation depth::Dependent<bool> is not represented",
+            ),
+            (
+                "/depth/TooDeep",
+                "trait implementation depth::Dependent<i64> is not represented",
+            ),
             (
                 "/depth/Unavailable",
                 "default or synthetic Rust generic `T`",
             ),
             ("/depth/beyond_limit", DEPTH_ERROR),
+            (
+                "/depth/first/Same",
+                "auto and unsafe traits have no interface representation",
+            ),
+            (
+                "/depth/second/Same",
+                "auto and unsafe traits have no interface representation",
+            ),
             (
                 "/depth/uses_too_deep",
                 "references type /depth/TooDeep which could not be projected",

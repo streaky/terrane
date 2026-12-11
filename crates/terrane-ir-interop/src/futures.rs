@@ -48,6 +48,8 @@ pub struct ConcreteFuture<'a> {
 #[derive(Clone, Copy)]
 pub enum NativeApplication {
     Proven,
+    /// A collection pass can explore this Output without claiming native evidence.
+    Tentative,
     Inapplicable,
     Unknown,
 }
@@ -224,6 +226,7 @@ fn concrete_future<'a>(
         _ => return None,
     };
     let mut unproven = false;
+    let mut tentative = None;
     for id in impls {
         let Some(ItemEnum::Impl(implementation)) = index.get(id).map(|item| &item.inner) else {
             continue;
@@ -289,13 +292,20 @@ fn concrete_future<'a>(
                         return Some(Awaitable::Concrete(candidate));
                     }
                 }
+                NativeApplication::Tentative => {
+                    if tentative.is_none() {
+                        tentative = candidate;
+                    }
+                }
                 NativeApplication::Unknown => {}
             }
         }
         // Awaitability with no documented Output is also not projectable.
         unproven = true;
     }
-    unproven.then_some(Awaitable::Unproven(path))
+    tentative
+        .map(Awaitable::Concrete)
+        .or_else(|| unproven.then_some(Awaitable::Unproven(path)))
 }
 
 fn is_box_future(path: &Path, paths: &Paths) -> bool {

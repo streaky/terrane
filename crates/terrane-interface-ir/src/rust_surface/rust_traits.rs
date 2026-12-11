@@ -1,3 +1,5 @@
+use std::collections::btree_map::Entry;
+
 use rustdoc_types::{GenericArgs, GenericBound, Impl, Path, Trait};
 use terrane_ir_interop::{
     associated::{SlotError, TraitEquations},
@@ -150,18 +152,23 @@ fn unapplied(path: &Path) -> bool {
 pub(super) fn project_class_impl(
     doc: &Crate,
     converter: &Converter<'_>,
-    owner_id: Id,
-    owner: &mut Owner,
+    (owner_id, owner): (Id, &mut Owner),
     implementation: &Impl,
     path: &str,
     gaps: &mut Vec<Gap>,
+    impl_gap: Entry<'_, ItemKey, Gap>,
 ) {
     if owner.generics.is_empty()
         && let Some(name) = ordinary_impl_name(doc, converter, owner_id, implementation)
     {
         owner.implements.push(Type::Named(name));
-    } else {
-        report_concrete_trait_impl(doc, owner_id, implementation, path, gaps);
+    } else if let Entry::Vacant(entry) = impl_gap
+        && let Some(reason) = report_concrete_trait_impl(doc, owner_id, implementation, path, gaps)
+    {
+        entry.insert(Gap {
+            path: path.to_owned(),
+            reason,
+        });
     }
 }
 
@@ -240,6 +247,7 @@ pub(super) fn finish_impl_edges(
     documents: &Documents<'_>,
     canonical: &BTreeMap<ItemKey, String>,
     projected_interfaces: &BTreeSet<ItemKey>,
+    impl_gaps: &mut BTreeMap<ItemKey, Gap>,
     projection: &mut Projection,
 ) {
     // A local declaration can survive with some members omitted. That is
@@ -255,10 +263,10 @@ pub(super) fn finish_impl_edges(
         .filter_map(|(&(slot, id), path)| {
             let doc = documents.document(slot);
             let declaration = traits::declaration(&doc.index, id)?;
-            // Preserve impl gaps for interfaces converted before pruning, but
-            // use final class availability to avoid duplicate owner reports.
+            // A pruned class can still have reported an impl before pruning.
+            // Conversely, a previously named edge on that class needs a gap.
             if projected_interfaces.contains(&(slot, id)) {
-                report_trait_impl_gaps(doc, declaration, path, &mut projection.gaps, |id| {
+                report_trait_impl_gaps(slot, doc, declaration, path, impl_gaps, |id| {
                     canonical
                         .get(&(slot, id))
                         .is_some_and(|path| matches!(projected_kind(path), Some(Kind::Class(_))))
@@ -307,26 +315,29 @@ fn report_concrete_trait_impl(
     implementation: &Impl,
     path: &str,
     gaps: &mut Vec<Gap>,
-) {
+) -> Option<String> {
     if !traits::is_explicit_impl(implementation)
         || !traits::has_nominal_self(implementation, &doc.index)
     {
-        return;
+        return None;
     }
-    let Some(trait_) = &implementation.trait_ else {
-        return;
-    };
-    let Some(identity) = traits::implementation_trait(trait_, &doc.paths) else {
-        return;
-    };
+    let trait_ = implementation.trait_.as_ref()?;
+    let identity = traits::implementation_trait(trait_, &doc.paths)?;
     if doc
         .index
         .get(&trait_.id)
         .is_some_and(|item| !is_documented_public(item))
     {
-        return;
+        return None;
     }
-    let mut reason = format!("trait implementation {} is not represented", trait_.path);
+    let mut reason = if unapplied(trait_) {
+        format!("trait implementation {} is not represented", trait_.path)
+    } else {
+        format!(
+            "trait implementation {} is not represented",
+            impl_path_label(doc, trait_)
+        )
+    };
     if !matches!(&implementation.for_, RustType::ResolvedPath(owner) if owner.id == owner_id && unapplied(owner))
     {
         use std::fmt::Write as _;
@@ -337,7 +348,6 @@ fn report_concrete_trait_impl(
         )
         .expect("writing cannot fail");
     }
-    gap(gaps, path, reason);
     if let Some(equations) =
         TraitEquations::of(implementation).filter(TraitEquations::requires_native_selection)
     {
@@ -352,7 +362,7 @@ fn report_concrete_trait_impl(
         );
     }
     let Some(declaration) = traits::declaration(&doc.index, trait_.id) else {
-        return;
+        return Some(reason);
     };
     for (name, source) in traits::impl_method_sources(implementation, &doc.index, true) {
         if !traits::named_member(declaration, &doc.index, name).is_some_and(|item| {
@@ -373,13 +383,15 @@ fn report_concrete_trait_impl(
             ),
         );
     }
+    Some(reason)
 }
 
 fn report_trait_impl_gaps(
+    slot: usize,
     doc: &Crate,
     trait_: &Trait,
     path: &str,
-    gaps: &mut Vec<Gap>,
+    impl_gaps: &mut BTreeMap<ItemKey, Gap>,
     class_published: impl Fn(Id) -> bool,
 ) {
     let local_crate = doc.index[&doc.root].crate_id;
@@ -417,6 +429,9 @@ fn report_trait_impl_gaps(
         } else {
             "owner"
         };
+        let Entry::Vacant(entry) = impl_gaps.entry((slot, *id)) else {
+            continue;
+        };
         let owner = impl_owner_label(doc, &implementation.for_);
         let reason = match implementation
             .trait_
@@ -429,12 +444,15 @@ fn report_trait_impl_gaps(
             ),
             None => format!("trait implementation on {owner_kind} `{owner}` is not represented"),
         };
-        gap(gaps, path, reason);
+        entry.insert(Gap {
+            path: path.to_owned(),
+            reason,
+        });
     }
 }
 
 // Use the defining path and all applied arguments so distinct native impls
-// cannot collapse into one diagnostic at the trait path.
+// cannot collapse into one diagnostic.
 fn impl_path_label(doc: &Crate, path: &Path) -> String {
     use rustdoc_types::GenericArg;
     use std::fmt::Write as _;

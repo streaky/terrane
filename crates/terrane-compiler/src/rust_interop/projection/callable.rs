@@ -3,6 +3,8 @@ use terrane_ir_interop::bounds::{self, trait_bound};
 use terrane_ir_interop::callback::{self, CaptureMarker, DirectResult, Invocation};
 use terrane_ir_interop::futures::future_bound;
 
+use super::future_probes::DocumentProofs;
+use super::type_rendering::render_path_with_proofs;
 use super::{
     BTreeMap, BTreeSet, Function, GenericBound, GenericParamDef, GenericParamDefKind, Generics,
     HashMap, Id, InvocationMode, Item, ItemEnum, ItemSummary, ProjectedDestinationParameter,
@@ -455,6 +457,7 @@ pub(super) fn render_generic_bounds(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Vec<String>, String> {
     render_generic_bounds_from_generics(
         parameter,
@@ -463,6 +466,7 @@ pub(super) fn render_generic_bounds(
         index,
         paths,
         generics,
+        future_proofs,
     )
 }
 pub(super) fn render_generic_bounds_from_generics(
@@ -472,9 +476,10 @@ pub(super) fn render_generic_bounds_from_generics(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Vec<String>, String> {
     bounds::render_parameter_bounds(parameter, declaration, outer_generic_params, |trait_| {
-        render_resolved_path(trait_, index, paths, generics)
+        render_path_with_proofs(trait_, index, paths, generics, future_proofs)
     })
 }
 pub(super) fn render_generic_bound(
@@ -484,8 +489,19 @@ pub(super) fn render_generic_bound(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<String, String> {
+    render_generic_bound_with_proofs(bound, outer_generic_params, index, paths, generics, None)
+}
+
+pub(super) fn render_generic_bound_with_proofs(
+    bound: &GenericBound,
+    outer_generic_params: &[GenericParamDef],
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<String, String> {
     bounds::render_native_bound(bound, outer_generic_params, &[], |trait_| {
-        render_resolved_path(trait_, index, paths, generics)
+        render_path_with_proofs(trait_, index, paths, generics, future_proofs)
     })
 }
 #[expect(
@@ -848,6 +864,7 @@ pub(super) fn generic_monomorphisations(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     supplied: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<GenericMonomorphisations, String> {
     let mut result = supplied.clone();
     let mut destination_parameters = Vec::new();
@@ -869,7 +886,8 @@ pub(super) fn generic_monomorphisations(
             ProjectedType::Generic(parameter.name.clone()),
         );
         if is_destination {
-            let rust_bounds = render_generic_bounds(parameter, function, index, paths, &result)?;
+            let rust_bounds =
+                render_generic_bounds(parameter, function, index, paths, &result, future_proofs)?;
             destination_bound_roots
                 .extend(rust_bounds.iter().flat_map(|bound| rust_bound_roots(bound)));
             destination_parameters.push(ProjectedDestinationParameter {
@@ -949,7 +967,16 @@ pub(super) fn generic_monomorphisations(
                     anonymous_chain: false,
                     bounds: generic_bounds(parameter, function)
                         .iter()
-                        .map(|bound| render_generic_bound(bound, &[], index, paths, &result))
+                        .map(|bound| {
+                            render_generic_bound_with_proofs(
+                                bound,
+                                &[],
+                                index,
+                                paths,
+                                &result,
+                                future_proofs,
+                            )
+                        })
                         .collect::<Result<Vec<_>, _>>()?,
                 },
             );
@@ -980,8 +1007,11 @@ pub(super) fn generic_monomorphisations(
         }
         if caller_chosen_input {
             let all_bounds = generic_bounds(parameter, function);
-            if let Ok(trait_) = projectable_interface_bound(&all_bounds, index, paths) {
-                let rust_path = render_resolved_path(trait_, index, paths, &result)?;
+            if let Ok(trait_) =
+                projectable_interface_bound(&all_bounds, index, paths, future_proofs)
+            {
+                let rust_path =
+                    render_path_with_proofs(trait_, index, paths, &result, future_proofs)?;
                 result.insert(
                     parameter.name.clone(),
                     ProjectedType::Foreign {

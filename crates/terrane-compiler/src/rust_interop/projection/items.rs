@@ -429,6 +429,13 @@ pub(super) fn project_rustdoc(
         if matches!(item.inner, ItemEnum::Module(_) | ItemEnum::Use(_)) {
             continue;
         }
+        let _candidate = future_probes.map(|probes| {
+            probes.candidate(
+                &namespace,
+                &name,
+                !matches!(item.inner, ItemEnum::Function(_)),
+            )
+        });
         let projected = match &item.inner {
             ItemEnum::Function(function) => project_function_with_generics(
                 function,

@@ -4,6 +4,7 @@ from /deps/terrane-into-future-witness import construction_count, conversion_cou
 from /deps/terrane-into-future-witness import specialized_byte, specialized_flag, read_specialized, copy_gate_number, copy_gate_text, read_copy_gate
 from /deps/terrane-into-future-witness import scoped_value, sized_gate_byte, sized_gate_key, sized_gate_text, read_sized_gate, relaxed_gate_str
 from /deps/terrane-into-future-witness import ReadyFlag, ReadyValue, ready_flag, take_flag_once, read_flag, take_value_once, read_ready_value
+from /deps/terrane-into-future-witness import array_gate, array_gate_three
 from /core/errors import dependency-error
 
 async function main;
@@ -34,6 +35,10 @@ async function main;
   print; (read_sized_gate; (sized_gate_text;))
   relaxed-result uint32 = await relaxed_gate_str;
   print; relaxed-result
+  array-result uint32 = await array_gate;
+  print; array-result
+  array-comparison bool = await array_gate_three;
+  print; array-comparison
 
   # A synchronous enum factory converts its owner; a declared async call does not.
   flag-result bool = await ready_flag;

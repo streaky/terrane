@@ -12,11 +12,13 @@ use terrane_ir_interop::standard::ReturnContainer;
 use terrane_ir_interop::views::{LifetimeInput, LifetimeOutput, type_contains_lifetime_argument};
 
 use super::borrowed_graph::{input_loan, shared_text_reference};
+use super::callable::render_generic_bound_with_proofs;
 use super::expand_output_alias;
 use super::future_probes::DocumentProofs;
+use super::type_rendering::render_path_with_proofs;
 use super::types::{
-    invocation_scoped_sequence_impl_trait_input, structural_impl_trait_input,
-    type_contains_borrowed_ref_after_aliases,
+    invocation_scoped_sequence_impl_trait_input, project_type_with_proofs,
+    structural_impl_trait_input, type_contains_borrowed_ref_after_aliases,
 };
 use super::{
     BTreeMap, BTreeSet, ChainRole, Function, GenericBound, GenericMonomorphisations,
@@ -24,10 +26,9 @@ use super::{
     ProjectedFunction, ProjectedGenericParameter, ProjectedParameter, ProjectedType,
     RequirementKnowledge, Type, default_generic_instantiation, generic_bounds,
     generic_monomorphisations, instantiated_nominal_name, project_associated_binding,
-    project_borrowed_graph_type, project_callable_adapter_bounds, project_interface,
-    project_invocation_scoped_type, project_struct_fields, project_type,
-    projectable_interface_bound, receiver_kind, render_generic_bound, render_generic_bounds,
-    resolved_path_name,
+    project_borrowed_graph_type, project_callable_adapter_bounds, project_invocation_scoped_type,
+    project_struct_fields, project_type, projectable_interface_bound, receiver_kind,
+    render_generic_bounds, resolved_path_name,
 };
 
 fn concrete_future_generics(
@@ -321,7 +322,7 @@ pub(super) fn project_function_with_generics(
             adapter_result_bounds: BTreeMap::new(),
         }
     } else {
-        generic_monomorphisations(function, index, paths, supplied_generics)
+        generic_monomorphisations(function, index, paths, supplied_generics, future_proofs)
             .map_err(|reason| format!("generic selection: {reason}"))?
     };
     require_projected_result_lender(&function.sig)?;
@@ -380,26 +381,13 @@ pub(super) fn project_function_with_generics(
                     (projected, None, None)
                 } else if let Some(projected) = structural_impl_trait_input(bounds, paths) {
                     (projected, Some(generic), None)
-                } else if let Ok(projectable) = projectable_interface_bound(bounds, index, paths) {
-                    let Some(Item {
-                        inner: ItemEnum::Trait(declaration),
-                        ..
-                    }) = index.get(&projectable.id)
-                    else {
-                        return Err("`impl Trait` input has an unresolved trait bound".to_owned());
-                    };
-                    if project_interface(declaration, index, paths, &projectable.path).is_err() {
-                        return Err(
-                            "`impl Trait` input bound is not a projectable interface".to_owned()
-                        );
-                    }
-                    (ProjectedType::Generic(generic.clone()), Some(generic), None)
                 } else {
                     (ProjectedType::Generic(generic.clone()), Some(generic), None)
                 }
             } else if let Some(element) = reference.and_then(Reference::shared_slice) {
-                let item = project_type(element, index, paths, &generic_types)
-                    .map_err(|reason| format!("parameter `{name}` slice element: {reason}"))?;
+                let item =
+                    project_type_with_proofs(element, index, paths, &generic_types, future_proofs)
+                        .map_err(|reason| format!("parameter `{name}` slice element: {reason}"))?;
                 (
                     ProjectedType::Sequence {
                         rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
@@ -416,7 +404,7 @@ pub(super) fn project_function_with_generics(
                 )
             } else {
                 (
-                    project_type(ty, index, paths, &generic_types)
+                    project_type_with_proofs(ty, index, paths, &generic_types, future_proofs)
                         .map_err(|reason| format!("parameter `{name}`: {reason}"))?,
                     None,
                     None,
@@ -433,6 +421,7 @@ pub(super) fn project_function_with_generics(
                             &generic_bounds(parameter, function),
                             index,
                             paths,
+                            future_proofs,
                         )
                         .is_ok()
                 }))
@@ -524,12 +513,13 @@ pub(super) fn project_function_with_generics(
                         bounds
                             .iter()
                             .map(|bound| {
-                                render_generic_bound(
+                                render_generic_bound_with_proofs(
                                     bound,
                                     &function.generics.params,
                                     index,
                                     paths,
                                     &generic_types,
+                                    future_proofs,
                                 )
                             })
                             .collect()
@@ -543,66 +533,49 @@ pub(super) fn project_function_with_generics(
                     .iter()
                     .find(|parameter| parameter.name == *name)
                     .expect("selected generic parameter must be declared");
-                render_generic_bounds(parameter, function, index, paths, &generic_types)?
+                render_generic_bounds(
+                    parameter,
+                    function,
+                    index,
+                    paths,
+                    &generic_types,
+                    future_proofs,
+                )?
             }
         } else {
             Vec::new()
         };
+        let generic_interface_bounds = generic_parameter.as_ref().and_then(|name| {
+            if name.starts_with("TerraneImpl") {
+                anonymous_argument(ty).map(<[_]>::to_vec)
+            } else {
+                function
+                    .generics
+                    .params
+                    .iter()
+                    .find(|parameter| parameter.name == *name)
+                    .map(|parameter| generic_bounds(parameter, function))
+            }
+        });
+        let generic_principal = generic_interface_bounds.as_deref().and_then(|bounds| {
+            projectable_interface_bound(bounds, index, paths, future_proofs).ok()
+        });
         let associated_type = if let ProjectedType::OwnedInterface {
             associated_type, ..
         } = &projected_type
         {
             associated_type.clone()
-        } else if let Some(name) = &generic_parameter {
-            let bounds = if name.starts_with("TerraneImpl") {
-                anonymous_argument(ty).map(<[_]>::to_vec)
-            } else {
-                function
-                    .generics
-                    .params
-                    .iter()
-                    .find(|parameter| parameter.name == *name)
-                    .map(|parameter| generic_bounds(parameter, function))
-            };
-            bounds
-                .as_deref()
-                .and_then(|bounds| projectable_interface_bound(bounds, index, paths).ok())
-                .map(|trait_| project_associated_binding(trait_, index, paths, &generic_types))
+        } else {
+            generic_principal
+                .map(|trait_| {
+                    project_associated_binding(trait_, index, paths, &generic_types, future_proofs)
+                })
                 .transpose()?
                 .flatten()
-        } else {
-            None
         };
-        let generic_interface = if let Some(name) = &generic_parameter {
-            let bounds = if name.starts_with("TerraneImpl") {
-                anonymous_argument(ty).map(<[_]>::to_vec)
-            } else {
-                function
-                    .generics
-                    .params
-                    .iter()
-                    .find(|parameter| parameter.name == *name)
-                    .map(|parameter| generic_bounds(parameter, function))
-            };
-            bounds
-                .as_deref()
-                .and_then(|bounds| projectable_interface_bound(bounds, index, paths).ok())
-                .and_then(|trait_| {
-                    let Item {
-                        inner: ItemEnum::Trait(declaration),
-                        ..
-                    } = index.get(&trait_.id)?
-                    else {
-                        return None;
-                    };
-                    project_interface(declaration, index, paths, &trait_.path)
-                        .is_ok()
-                        .then(|| paths.get(&trait_.id).map(|summary| summary.path.join("::")))
-                        .flatten()
-                })
-        } else {
-            None
-        };
+        let generic_interface = generic_principal
+            .and_then(|trait_| paths.get(&trait_.id))
+            .map(|summary| summary.path.join("::"));
         let borrowed = borrowed
             || (generic_parameter
                 .as_ref()
@@ -720,7 +693,7 @@ pub(super) fn project_function_with_generics(
         if allow_lifetime_output && lifetime.needs_scope() {
             project_invocation_scoped_type(ty, index, paths, generics)
         } else {
-            let projected = project_type(ty, index, paths, generics)?;
+            let projected = project_type_with_proofs(ty, index, paths, generics, future_proofs)?;
             if lifetime.needs_scope() {
                 return Err(
                     "lifetime-bearing native output requires a scoped owner/lender representation"
@@ -889,6 +862,7 @@ pub(super) fn project_function_with_generics(
                     index,
                     paths,
                     &generic_types,
+                    future_proofs,
                 )?,
                 default: None,
             })
@@ -949,7 +923,7 @@ pub(super) fn project_function_with_generics(
     if receiver.is_some() {
         for (local, bound) in receiver_predicates(&function.generics) {
             let bound = render_native_bound(bound, &function.generics.params, local, |trait_| {
-                super::render_resolved_path(trait_, index, paths, &generic_types)
+                render_path_with_proofs(trait_, index, paths, &generic_types, future_proofs)
             })?;
             if generic_parameters.iter().any(|parameter| {
                 parameter.input_selected

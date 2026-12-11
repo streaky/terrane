@@ -310,10 +310,10 @@ fn prove_receiver_access(
                 "value",
             ),
         ] {
-            calls.push(crate::rust_interop::CallQuestion {
-                label: format!("receiver-{mode}:{owner_key}:{target_key}"),
-                source: format!("fn __terrane_receiver(value: {}) -> {result} {{ {expression} }}\nfn main() {{}}\n", owner.rust_type()),
-            });
+            calls.push(crate::rust_interop::CallQuestion::new(
+                format!("receiver-{mode}:{owner_key}:{target_key}"),
+                format!("fn __terrane_receiver(value: {}) -> {result} {{ {expression} }}\nfn main() {{}}\n", owner.rust_type()),
+            ));
         }
     }
     let oracle = crate::rust_interop::ProjectionOracle::new(workspace, identity, sandbox);

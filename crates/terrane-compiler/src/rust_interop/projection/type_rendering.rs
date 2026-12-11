@@ -1,10 +1,13 @@
 use super::{
     BTreeMap, Digest, GenericArg, GenericArgs, Generics, HashMap, Id, Item, ItemEnum, ItemSummary,
     ProjectedType, RustdocPath, Sha256, Type, descriptive_rust_identity, project_dyn_interface,
-    render_generic_bound, resolved_path_name,
+    resolved_path_name,
 };
 use terrane_ir_interop::associated::{self, Reference};
 use terrane_ir_interop::protocols::normalize_shared_owner_path;
+
+use super::callable::render_generic_bound_with_proofs;
+use super::future_probes::DocumentProofs;
 
 pub(super) fn nominal_generics(item: Option<&Item>) -> Option<&Generics> {
     match &item?.inner {
@@ -20,6 +23,7 @@ fn render_generic_arguments(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<String, String> {
     match arguments {
         GenericArgs::AngleBracketed { args, constraints } => {
@@ -32,7 +36,9 @@ fn render_generic_arguments(
                 .iter()
                 .map(|argument| match argument {
                     GenericArg::Lifetime(lifetime) => Ok(lifetime.clone()),
-                    GenericArg::Type(ty) => render_rust_type(ty, index, paths, generics),
+                    GenericArg::Type(ty) => {
+                        render_type_with_proofs(ty, index, paths, generics, future_proofs)
+                    }
                     GenericArg::Const(constant) => Ok(constant.expr.clone()),
                     GenericArg::Infer => {
                         Err("inferred generic argument has no stable projection".to_owned())
@@ -44,11 +50,11 @@ fn render_generic_arguments(
         GenericArgs::Parenthesized { inputs, output } => {
             let inputs = inputs
                 .iter()
-                .map(|ty| render_rust_type(ty, index, paths, generics))
+                .map(|ty| render_type_with_proofs(ty, index, paths, generics, future_proofs))
                 .collect::<Result<Vec<_>, _>>()?;
             let output = output
                 .as_ref()
-                .map(|ty| render_rust_type(ty, index, paths, generics))
+                .map(|ty| render_type_with_proofs(ty, index, paths, generics, future_proofs))
                 .transpose()?
                 .map_or_else(String::new, |ty| format!(" -> {ty}"));
             Ok(format!("({}){output}", inputs.join(", ")))
@@ -101,6 +107,16 @@ pub(super) fn render_resolved_path(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<String, String> {
+    render_path_with_proofs(path, index, paths, generics, None)
+}
+
+pub(super) fn render_path_with_proofs(
+    path: &RustdocPath,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<String, String> {
     let base = canonicalize_rust_path(&resolved_path_name(path, paths));
     let Some(arguments) = path.args.as_deref() else {
         return Ok(base);
@@ -111,7 +127,9 @@ pub(super) fn render_resolved_path(
                 .iter()
                 .map(|argument| match argument {
                     GenericArg::Lifetime(lifetime) => Ok(lifetime.clone()),
-                    GenericArg::Type(ty) => render_rust_type(ty, index, paths, generics),
+                    GenericArg::Type(ty) => {
+                        render_type_with_proofs(ty, index, paths, generics, future_proofs)
+                    }
                     GenericArg::Const(constant) => Ok(constant.expr.clone()),
                     GenericArg::Infer => {
                         Err("inferred generic argument has no stable projection".to_owned())
@@ -122,14 +140,25 @@ pub(super) fn render_resolved_path(
                 let arguments = constraint
                     .args
                     .as_deref()
-                    .map(|arguments| render_generic_arguments(arguments, index, paths, generics))
+                    .map(|arguments| {
+                        render_generic_arguments(arguments, index, paths, generics, future_proofs)
+                    })
                     .transpose()?
                     .unwrap_or_default();
                 rendered.push(associated::render_constraint(
                     constraint,
                     &arguments,
-                    |ty| render_rust_type(ty, index, paths, generics),
-                    |bound| render_generic_bound(bound, &[], index, paths, generics),
+                    |ty| render_type_with_proofs(ty, index, paths, generics, future_proofs),
+                    |bound| {
+                        render_generic_bound_with_proofs(
+                            bound,
+                            &[],
+                            index,
+                            paths,
+                            generics,
+                            future_proofs,
+                        )
+                    },
                 )?);
             }
             Ok(format!("{base}<{}>", rendered.join(", ")))
@@ -137,11 +166,11 @@ pub(super) fn render_resolved_path(
         GenericArgs::Parenthesized { inputs, output } => {
             let inputs = inputs
                 .iter()
-                .map(|ty| render_rust_type(ty, index, paths, generics))
+                .map(|ty| render_type_with_proofs(ty, index, paths, generics, future_proofs))
                 .collect::<Result<Vec<_>, _>>()?;
             let output = output
                 .as_ref()
-                .map(|ty| render_rust_type(ty, index, paths, generics))
+                .map(|ty| render_type_with_proofs(ty, index, paths, generics, future_proofs))
                 .transpose()?
                 .map_or_else(String::new, |ty| format!(" -> {ty}"));
             Ok(format!("{base}({}){output}", inputs.join(", ")))
@@ -165,8 +194,20 @@ pub(super) fn render_rust_type(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<String, String> {
+    render_type_with_proofs(ty, index, paths, generics, None)
+}
+
+fn render_type_with_proofs(
+    ty: &Type,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<String, String> {
     match ty {
-        Type::ResolvedPath(path) => render_resolved_path(path, index, paths, generics),
+        Type::ResolvedPath(path) => {
+            render_path_with_proofs(path, index, paths, generics, future_proofs)
+        }
         Type::Generic(name) => generics
             .get(name)
             .map(ProjectedType::rust_type)
@@ -186,26 +227,26 @@ pub(super) fn render_rust_type(
                 .as_deref()
                 .map_or_default(|lifetime| format!("{lifetime} ")),
             if *is_mutable { "mut " } else { "" },
-            render_rust_type(type_, index, paths, generics)?
+            render_type_with_proofs(type_, index, paths, generics, future_proofs)?
         )),
         Type::Tuple(types) => Ok(format!(
             "({})",
             types
                 .iter()
-                .map(|ty| render_rust_type(ty, index, paths, generics))
+                .map(|ty| render_type_with_proofs(ty, index, paths, generics, future_proofs))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", ")
         )),
         Type::Slice(type_) => Ok(format!(
             "[{}]",
-            render_rust_type(type_, index, paths, generics)?
+            render_type_with_proofs(type_, index, paths, generics, future_proofs)?
         )),
         Type::Array { type_, len } => Ok(format!(
             "[{}; {len}]",
-            render_rust_type(type_, index, paths, generics)?
+            render_type_with_proofs(type_, index, paths, generics, future_proofs)?
         )),
         Type::DynTrait(dynamic) => {
-            let projected = project_dyn_interface(dynamic, index, paths, generics)?;
+            let projected = project_dyn_interface(dynamic, index, paths, generics, future_proofs)?;
             Ok(projected.rust_type())
         }
         Type::ImplTrait(_) => Ok("_".to_owned()),
@@ -230,10 +271,11 @@ pub(super) fn render_rust_type(
             if let Some(associated) = generics.get(&format!("{owner}::{name}")) {
                 return Ok(associated.rust_type());
             }
-            let concrete = render_rust_type(reference.base, index, paths, generics)?;
+            let concrete =
+                render_type_with_proofs(reference.base, index, paths, generics, future_proofs)?;
             let trait_path = reference
                 .trait_
-                .map(|path| render_resolved_path(path, index, paths, generics))
+                .map(|path| render_path_with_proofs(path, index, paths, generics, future_proofs))
                 .transpose()?;
             Ok(reference.render(&concrete, trait_path.as_deref()))
         }

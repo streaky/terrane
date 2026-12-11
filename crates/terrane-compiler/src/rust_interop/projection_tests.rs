@@ -1200,7 +1200,8 @@ fn dynamic_traits_reject_multiple_non_auto() {
         modifier: TraitBoundModifier::None,
     };
     let bounds = [bound(1, "witness::One"), bound(2, "witness::Two")];
-    let error = projectable_interface_bound(&bounds, &HashMap::new(), &HashMap::new()).unwrap_err();
+    let error =
+        projectable_interface_bound(&bounds, &HashMap::new(), &HashMap::new(), None).unwrap_err();
     assert_eq!(
         error,
         "generic input requires one projectable interface bound"

@@ -110,6 +110,11 @@ impl<'a> Packages<'a> {
         package["id"].as_str()
     }
 
+    pub(super) fn artifact(&self, external: &ExternalCrate) -> Option<&'a str> {
+        let identity = self.artifacts.get(&external.path)?;
+        self.package(identity)?["id"].as_str()
+    }
+
     pub(super) fn external(&self, referring: &str, external: &ExternalCrate) -> Option<&'a str> {
         match external.name.as_str() {
             "std" => return Some("std"),

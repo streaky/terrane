@@ -1,0 +1,9 @@
+[package]
+name = "terrane-default-version-witness"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+provider = { package = "terrane-default-version-provider", version = "=0.1.0" }
+keys = { package = "terrane-default-version-keys", path = "../keys-v2" }

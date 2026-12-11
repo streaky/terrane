@@ -5,5 +5,5 @@
   "contract": "Consuming Token::into selected by destination Element requires the standard Into<Element> blanket implementation justified by Element: From<Token>.",
   "model": "unrepresented",
   "gap": "The implementation and standard conditional Into conversion cannot be carried as a destination-selected native trait dispatch recipe.",
-  "partial_declarations": {"Element": ["trait implementation From is not represented"]}
+  "partial_declarations": {"Element": ["trait implementation core::convert::From<concrete_blanket_conversion_dispatch::Token> is not represented"]}
 }

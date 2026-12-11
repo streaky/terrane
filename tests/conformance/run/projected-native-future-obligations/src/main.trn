@@ -1,6 +1,9 @@
 namespace app
 
 from /deps/terrane-native-future-proof-witness import debug_number, shared_values, no_debug, read_no_debug
+from /deps/terrane-native-future-proof-witness import Service, read_boxed_service, read_generic_service
+
+class app-service implements Service
 
 async function main;
     debug-result int64 = await debug_number;
@@ -8,3 +11,8 @@ async function main;
     shared-result uint32 = await shared_values;
     print; shared-result
     print; (read_no_debug; (no_debug;))
+    print; (read_boxed_service; (instance app-service;))
+    print; (read_generic_service; (instance app-service;))
+    service Service = instance app-service;
+    service-default int = await service.service_number;
+    print; service-default

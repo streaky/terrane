@@ -557,6 +557,8 @@ pub(super) fn project_closed_alias_members(
                         .is_ok_and(|owner| owner == rust_path)
                 })
                 .collect::<Vec<_>>();
+            let _candidate =
+                future_probes.map(|probes| probes.candidate(&alias_namespace, alias_name, true));
             let future_proofs =
                 future_probes.and_then(|proofs| proofs.document(owner_document, None));
             let (mut inherent, traits, projected_constants, declines) = project_methods(
@@ -1307,10 +1309,12 @@ mod tests {
         let mut facade = document.clone();
         facade.index.remove(&Id(1));
         let reexport = ReexportRustdoc {
+            package_id: "owner".to_owned(),
             document,
             providers: vec![ReexportProvider {
                 dependency_index: 0,
                 public_paths: BTreeMap::from([(Id(1), "facade::extract::Alias".to_owned())]),
+                probe_exports: BTreeMap::new(),
                 canonical_public_paths: BTreeMap::new(),
                 rust_path_aliases: BTreeMap::new(),
             }],

@@ -2235,6 +2235,7 @@ dependencies = [
  "terrane-collection-support",
  "terrane-int-support",
  "terrane-ir-interop",
+ "terrane-lexer",
  "terrane-rust-analysis",
  "terrane-string-support",
  "tokio",
@@ -2271,6 +2272,7 @@ dependencies = [
  "serde",
  "serde_json",
  "terrane-ir-interop",
+ "terrane-lexer",
  "terrane-rust-analysis",
  "yaml-rust2",
 ]
@@ -2291,6 +2293,13 @@ dependencies = [
  "terrane-compiler",
  "tokio",
  "tower-lsp-server",
+]
+
+[[package]]
+name = "terrane-lexer"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

@@ -18,6 +18,7 @@ use super::{
 };
 use crate::cache_io::HashWriter;
 pub(super) struct ReexportRustdoc {
+    pub(super) package_id: String,
     pub(super) document: RustdocCrate,
     pub(super) providers: Vec<ReexportProvider>,
 }
@@ -25,6 +26,7 @@ pub(super) struct ReexportRustdoc {
 pub(super) struct ReexportProvider {
     pub(super) dependency_index: usize,
     pub(super) public_paths: BTreeMap<Id, String>,
+    pub(super) probe_exports: BTreeMap<Id, String>,
     pub(super) canonical_public_paths: BTreeMap<String, String>,
     pub(super) rust_path_aliases: BTreeMap<String, String>,
 }
@@ -674,6 +676,7 @@ pub(super) fn external_reexport_rustdocs(
     target: &str,
     containment: Containment,
     demands: Option<&BTreeSet<(String, String)>>,
+    probe_exports: &super::future_probes::MissingExports,
     declines: &mut [Vec<DeclinedItem>],
     documents: &mut BTreeMap<String, RustdocCrate>,
 ) -> Result<Vec<ReexportRustdoc>, ProjectionError> {
@@ -793,15 +796,20 @@ pub(super) fn external_reexport_rustdocs(
         for reexport in terrane_rust_analysis::external_reexports(document) {
             let canonical_path = canonicalize_rust_path(&reexport.canonical_path);
             let io_error = is_std_io_error_path(&canonical_path);
+            let needed_for_probe = packages
+                .direct(&dependency.name)
+                .and_then(|package| packages.reference(document, package, reexport.crate_id))
+                .is_some_and(|package| probe_exports.under(package, &reexport.canonical_path));
             if reexport.crate_name == "alloc"
                 || reexport.crate_name == "std" && !io_error
                 || reexport.crate_name == "core" && reexport.expands_descendants
-                || !reexport_is_demanded(
-                    dependency,
-                    &reexport.public_path,
-                    reexport.expands_descendants,
-                    demands,
-                )
+                || !needed_for_probe
+                    && !reexport_is_demanded(
+                        dependency,
+                        &reexport.public_path,
+                        reexport.expands_descendants,
+                        demands,
+                    )
             {
                 continue;
             }
@@ -973,6 +981,7 @@ pub(super) fn external_reexport_rustdocs(
                     let aliases = request.aliases.get(&dependency_index);
                     let prefixes = request.prefixes.get(&dependency_index);
                     let mut public_paths = BTreeMap::new();
+                    let mut probe_exports = BTreeMap::new();
                     let mut canonical_public_paths = BTreeMap::new();
                     let mut rust_path_aliases = BTreeMap::new();
                     for (id, summary) in document
@@ -981,6 +990,7 @@ pub(super) fn external_reexport_rustdocs(
                         .filter(|(_, summary)| summary.crate_id == 0)
                     {
                         let canonical_path = summary.path.join("::");
+                        let is_probe_type = super::future_probes::is_nominal(summary.kind);
                         let owner_path = owner_public_paths.get(id).unwrap_or(&canonical_path);
                         if direct_owner && let Some(public_path) = owner_public_paths.get(id) {
                             record_canonical_alias(
@@ -989,6 +999,9 @@ pub(super) fn external_reexport_rustdocs(
                                 owner_path,
                                 public_path,
                             );
+                            if is_probe_type {
+                                probe_exports.insert(*id, public_path.clone());
+                            }
                             if reexport_is_demanded(dependency, public_path, false, demands) {
                                 terrane_rust_analysis::prefer_public_path(
                                     &mut public_paths,
@@ -1009,12 +1022,18 @@ pub(super) fn external_reexport_rustdocs(
                                 owner_path,
                                 public_path,
                             );
-                            if crate_name == "core"
-                                || request
-                                    .signature_paths
-                                    .get(&dependency_index)
-                                    .is_some_and(|paths| paths.contains(public_path))
-                            {
+                            let signature_only = request
+                                .signature_paths
+                                .get(&dependency_index)
+                                .is_some_and(|paths| paths.contains(public_path));
+                            if is_probe_type && crate_name != "core" && !signature_only {
+                                terrane_rust_analysis::prefer_public_path(
+                                    &mut probe_exports,
+                                    *id,
+                                    public_path.clone(),
+                                );
+                            }
+                            if crate_name == "core" || signature_only {
                                 let native_path = canonicalize_rust_path(owner_path);
                                 rust_path_aliases.insert(public_path.clone(), native_path.clone());
                                 // Projection already relocates item paths to the declared
@@ -1048,6 +1067,13 @@ pub(super) fn external_reexport_rustdocs(
                                     owner_path,
                                     &public_path,
                                 );
+                                if is_probe_type && owner_public_paths.contains_key(id) {
+                                    terrane_rust_analysis::prefer_public_path(
+                                        &mut probe_exports,
+                                        *id,
+                                        public_path.clone(),
+                                    );
+                                }
                                 if reexport_is_demanded(dependency, &public_path, false, demands) {
                                     terrane_rust_analysis::prefer_public_path(
                                         &mut public_paths,
@@ -1058,12 +1084,13 @@ pub(super) fn external_reexport_rustdocs(
                             }
                         }
                     }
-                    if public_paths.is_empty() {
+                    if public_paths.is_empty() && probe_exports.is_empty() {
                         return None;
                     }
                     Some(ReexportProvider {
                         dependency_index,
                         public_paths,
+                        probe_exports,
                         canonical_public_paths,
                         rust_path_aliases,
                     })
@@ -1085,6 +1112,14 @@ pub(super) fn external_reexport_rustdocs(
                 .collect::<BTreeMap<_, _>>();
             for (dependency_index, bindings) in &request.named_aliases {
                 for (canonical_path, public_path) in bindings {
+                    if !reexport_is_demanded(
+                        rustdocs[*dependency_index].0,
+                        public_path,
+                        false,
+                        demands,
+                    ) {
+                        continue;
+                    }
                     let Some(id) = owner_ids.get(canonical_path) else {
                         continue;
                     };
@@ -1110,12 +1145,14 @@ pub(super) fn external_reexport_rustdocs(
                     providers.push(ReexportProvider {
                         dependency_index: *dependency_index,
                         public_paths: BTreeMap::from([(*id, public_path.clone())]),
+                        probe_exports: BTreeMap::new(),
                         canonical_public_paths,
                         rust_path_aliases,
                     });
                 }
             }
             Ok(ReexportRustdoc {
+                package_id: cache_key.clone(),
                 document,
                 providers,
             })

@@ -49,30 +49,7 @@ impl Emitter<'_> {
                 }),
             )
         });
-        let projected_interface_dispatch = callee
-            .children
-            .first()
-            .and_then(|receiver| self.value_type(receiver))
-            .and_then(|value_type| match value_type {
-                ValueType::Object(identity) => Some(identity),
-                ValueType::Reference(item)
-                | ValueType::MutableReference(item)
-                | ValueType::SharedReference(item) => match item.value_type() {
-                    ValueType::Object(identity) => Some(identity),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .is_some_and(|identity| {
-                self.package
-                    .units
-                    .iter()
-                    .flat_map(|unit| &unit.descriptors)
-                    .any(|descriptor| {
-                        descriptor.identity == identity
-                            && descriptor.kind == crate::semantics::ObjectKind::Interface
-                    })
-            });
+        let projected_interface_dispatch = self.interface_call_dispatch(callee);
         let callable_field = if self.callable_static_field(callee) {
             Some(CallableField::Static)
         } else if callee.kind == SyntaxKind::MemberExpression

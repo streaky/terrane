@@ -49,3 +49,17 @@ mod hidden {
 pub fn hidden_key() -> SharedGate<hidden::Key> {
     SharedGate(53, hidden::Key)
 }
+
+pub trait Service: Send {
+    fn service_number(&self) -> DebugGate<i64> {
+        DebugGate(61)
+    }
+}
+
+pub fn read_boxed_service(service: Box<dyn Service>) -> i64 {
+    service.service_number().0
+}
+
+pub fn read_generic_service(service: impl Service) -> i64 {
+    service.service_number().0
+}

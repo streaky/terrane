@@ -1887,9 +1887,15 @@ impl<'a> Emitter<'a> {
                                 || "()".to_owned(),
                                 |value_type| rust_value_type(self.package, value_type),
                             );
-                            let boundary = format!(
-                                "(|| -> Result<{result_type}, crate::TerraneForeignError> {{ let __terrane_default = {call}; Ok({converted}) }})()"
-                            );
+                            let boundary = if method.is_async {
+                                format!(
+                                    "(async move {{ let __terrane_default = {call}; Ok::<{result_type}, crate::TerraneForeignError>({converted}) }}).await"
+                                )
+                            } else {
+                                format!(
+                                    "(|| -> Result<{result_type}, crate::TerraneForeignError> {{ let __terrane_default = {call}; Ok({converted}) }})()"
+                                )
+                            };
                             if method.throws {
                                 write!(
                                     self.output,

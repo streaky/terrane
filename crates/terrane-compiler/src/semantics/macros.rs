@@ -224,13 +224,7 @@ pub(super) fn macro_probe(
     );
     let label = format!("native macro at {}:{}", unit.source_path, node.span.start);
     Ok((
-        crate::rust_interop::CallQuestion {
-            label: format!("{label}: expansion"),
-            source: expansion_source,
-        },
-        crate::rust_interop::CallQuestion {
-            label: format!("{label}: result"),
-            source: result_source,
-        },
+        crate::rust_interop::CallQuestion::new(format!("{label}: expansion"), expansion_source),
+        crate::rust_interop::CallQuestion::new(format!("{label}: result"), result_source),
     ))
 }

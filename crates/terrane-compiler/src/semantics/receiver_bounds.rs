@@ -108,11 +108,11 @@ pub(super) fn native_receiver_call(
         write!(source, "{borrow}argument_{index}").unwrap();
     }
     source.push_str("); }\nfn main() {}\n");
-    CallQuestion {
-        label: format!(
+    CallQuestion::new(
+        format!(
             "native receiver: {}",
             native_path.as_deref().unwrap_or(&function.name)
         ),
         source,
-    }
+    )
 }

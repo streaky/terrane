@@ -61,9 +61,22 @@ impl Marker for Retained {
 
 pub unsafe trait Rejected {}
 unsafe impl Rejected for bool {}
+unsafe impl Rejected for i64 {}
 
 pub trait Dependent<T: Rejected> {}
 impl Dependent<bool> for bool {}
+impl Dependent<bool> for TooDeep {}
+impl Dependent<i64> for TooDeep {}
+
+pub mod first {
+    pub unsafe trait Same {}
+    unsafe impl Same for super::TooDeep {}
+}
+
+pub mod second {
+    pub unsafe trait Same {}
+    unsafe impl Same for super::TooDeep {}
+}
 
 impl Retained {
     pub fn shallow(&self) -> bool { self.0 }

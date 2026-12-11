@@ -409,6 +409,68 @@ fn comments_and_shift_operators_do_not_open_block_strings() {
 }
 
 #[test]
+fn lexes_reported_body_layouts() {
+    let cases = [
+        concat!(
+            "public function banner string;\n",
+            "    operation = (function string;\n",
+            "        return >>\n",
+            "            /* literal\n",
+            "    )\n",
+            "    return operation;\n",
+        ),
+        concat!(
+            "public function banner string;\n",
+            "    ignored string = rust\n",
+            "        String::from(std::any::type_name::<&'static str>())\n",
+            "    return >>\n",
+            "        /* literal\n",
+        ),
+        concat!(
+            "function identity int; value int\n",
+            "    return value\n",
+            "\n",
+            "public function shifted int;\n",
+            "    return identity;\n",
+            "        8\n",
+            "        >>\n",
+            "            /* comment\n",
+            "function hidden;\n",
+            "        */ 1\n",
+        ),
+    ];
+    for (index, text) in cases.into_iter().enumerate() {
+        let source = SourceFile::new(0, "case.trn".into(), text.into());
+        let lexed = lex(&source).unwrap();
+        let markers: Vec<_> = lexed
+            .tokens
+            .iter()
+            .filter(|token| token.text.starts_with(">>"))
+            .map(|token| token.kind)
+            .collect();
+        assert_eq!(
+            markers,
+            [if index == 2 {
+                TokenKind::Operator
+            } else {
+                TokenKind::BlockString
+            }],
+            "{text}"
+        );
+        if index == 1 {
+            assert!(lexed.tokens.iter().any(|token| {
+                token.kind == TokenKind::RawRust && token.text.contains("&'static str")
+            }));
+        }
+        if index == 2 {
+            assert!(lexed.tokens.iter().all(|token| token.text != "hidden"));
+        }
+        let parsed = terrane_compiler::parser::parse(&source, lexed);
+        assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    }
+}
+
+#[test]
 fn comments_after_rust_markers_do_not_hide_raw_blocks() {
     for source in [
         "value = rust # maintained helper\n  crate::helper()\n",

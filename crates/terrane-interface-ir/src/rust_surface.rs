@@ -73,12 +73,14 @@ pub fn project_rustdoc_with_dependencies(
 
     let names = names_in_document(&documents, 0, &canonical);
     let imports = ExternalImports::default();
+    let mut impl_gaps = BTreeMap::new();
     let projected_interfaces = project_exports(
         &documents,
         &items,
         &canonical,
         &names,
         &imports,
+        &mut impl_gaps,
         &mut projection,
     );
     protocols::project_deref_receivers(doc, &names, &mut projection.interface);
@@ -93,13 +95,18 @@ pub fn project_rustdoc_with_dependencies(
         &documents,
         &canonical,
         &projected_interfaces,
+        &mut impl_gaps,
         &mut projection,
     );
     localize_type_paths(&mut projection, &imports);
-    projection
-        .gaps
-        .sort_unstable_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
+    let compare_gaps = |a: &Gap, b: &Gap| (&a.path, &a.reason).cmp(&(&b.path, &b.reason));
+    projection.gaps.sort_unstable_by(compare_gaps);
     projection.gaps.dedup();
+    if !impl_gaps.is_empty() {
+        // These gaps are already unique by Rustdoc identity, not by wording.
+        projection.gaps.extend(impl_gaps.into_values());
+        projection.gaps.sort_unstable_by(compare_gaps);
+    }
     Ok(projection)
 }
 
@@ -167,6 +174,7 @@ fn project_exports(
     canonical: &BTreeMap<ItemKey, String>,
     names: &BTreeMap<Id, String>,
     imports: &ExternalImports,
+    impl_gaps: &mut BTreeMap<ItemKey, Gap>,
     projection: &mut Projection,
 ) -> BTreeSet<ItemKey> {
     let mut foreign_names = BTreeMap::new();
@@ -187,6 +195,7 @@ fn project_exports(
             export,
             path,
             canonical,
+            impl_gaps,
             &mut projection.gaps,
         ) {
             if matches!(kind, Kind::Interface(_)) {
@@ -215,6 +224,7 @@ fn project_export(
     export: &Export<'_>,
     path: &str,
     canonical: &BTreeMap<ItemKey, String>,
+    impl_gaps: &mut BTreeMap<ItemKey, Gap>,
     gaps: &mut Vec<Gap>,
 ) -> Option<Kind> {
     let kind = match &export.item.inner {
@@ -227,9 +237,16 @@ fn project_export(
                 canonical[&export.key()]
             ))
         }
-        ItemEnum::Struct(structure) => {
-            project_struct(doc, converter, export.item.id, structure, path, gaps).map(Kind::Class)
-        }
+        ItemEnum::Struct(structure) => project_struct(
+            doc,
+            converter,
+            export.key(),
+            structure,
+            path,
+            impl_gaps,
+            gaps,
+        )
+        .map(Kind::Class),
         ItemEnum::Trait(trait_) => {
             project_trait(doc, converter, export.item.id, trait_, path, gaps).map(Kind::Interface)
         }
@@ -895,9 +912,10 @@ fn unrepresentable_native_view(doc: &Crate, id: Id, structure: &Struct) -> Optio
 fn project_struct<'a>(
     doc: &'a Crate,
     converter: &Converter<'a>,
-    id: Id,
+    (slot, id): ItemKey,
     structure: &Struct,
     path: &str,
+    impl_gaps: &mut BTreeMap<ItemKey, Gap>,
     gaps: &mut Vec<Gap>,
 ) -> Result<Owner, String> {
     let converter = converter.with_owner(id);
@@ -941,11 +959,11 @@ fn project_struct<'a>(
             rust_traits::project_class_impl(
                 doc,
                 &converter,
-                id,
-                &mut owner,
+                (id, &mut owner),
                 implementation,
                 path,
                 gaps,
+                impl_gaps.entry((slot, *impl_id)),
             );
             continue;
         }

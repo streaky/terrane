@@ -1,0 +1,8 @@
+[package]
+name = "terrane-default-version-provider"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keys = { package = "terrane-default-version-keys", path = "../keys-v1" }

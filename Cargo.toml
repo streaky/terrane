@@ -4,6 +4,7 @@ members = [
     "crates/terrane-compiler",
     "crates/terrane-interface-ir",
     "crates/terrane-ir-interop",
+    "crates/terrane-lexer",
     "crates/terrane-rust-analysis",
     "crates/terrane-int-support",
     "crates/terrane-collection-support",

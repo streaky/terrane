@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use rustdoc_types::{Crate as RustdocCrate, ExternalCrate, Id, ItemKind, ItemSummary, Target};
 use serde_json::json;
 
+use super::super::future_probes::MissingExports;
 use super::super::test_support::dependency;
 use super::*;
 
@@ -187,6 +188,7 @@ fn facade_keeps_unrelated_fragments() {
     let facade = ReexportProvider {
         dependency_index: 0,
         public_paths: BTreeMap::new(),
+        probe_exports: BTreeMap::new(),
         canonical_public_paths: BTreeMap::from([(
             "std::io::error::Error".to_owned(),
             "facade::Error".to_owned(),
@@ -196,6 +198,7 @@ fn facade_keeps_unrelated_fragments() {
     let unrelated = ReexportProvider {
         dependency_index: 1,
         public_paths: BTreeMap::new(),
+        probe_exports: BTreeMap::new(),
         canonical_public_paths: BTreeMap::new(),
         rust_path_aliases: BTreeMap::new(),
     };
@@ -309,6 +312,7 @@ fn io_error_reexport_ignores_owner() {
             "x86_64-unknown-linux-gnu",
             Containment::Unavailable,
             None,
+            &MissingExports::default(),
             &mut declines,
             &mut BTreeMap::new(),
         )

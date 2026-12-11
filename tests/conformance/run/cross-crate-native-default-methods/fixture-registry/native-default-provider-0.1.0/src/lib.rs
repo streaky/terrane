@@ -56,3 +56,37 @@ pub trait ConcreteMaker<T> {
         SpecialReady(std::marker::PhantomData)
     }
 }
+
+pub struct SizedReady<T: ?Sized>(std::marker::PhantomData<T>);
+
+impl<T> std::future::IntoFuture for SizedReady<T> {
+    type Output = u8;
+    type IntoFuture = std::future::Ready<u8>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        std::future::ready(23)
+    }
+}
+
+pub trait SizedMaker<T: ?Sized> {
+    fn sized_ready(&self) -> SizedReady<T> {
+        SizedReady(std::marker::PhantomData)
+    }
+}
+
+pub struct BoundedReady<T: ?Sized, U>(std::marker::PhantomData<T>, U);
+
+impl<T: Copy, U: Copy> std::future::IntoFuture for BoundedReady<T, U> {
+    type Output = U;
+    type IntoFuture = std::future::Ready<U>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        std::future::ready(self.1)
+    }
+}
+
+pub trait BoundedMaker<Owner: ?Sized> {
+    fn bounded_ready<T: Copy>(&self, input: T) -> BoundedReady<Owner, T> {
+        BoundedReady(std::marker::PhantomData, input)
+    }
+}

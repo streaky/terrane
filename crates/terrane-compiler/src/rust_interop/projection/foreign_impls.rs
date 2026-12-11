@@ -148,6 +148,8 @@ pub(super) fn project_foreign_owner_impls(
             };
             for &(owner_index, item_index) in matches {
                 let owner_item = &projected[owner_index].items[item_index];
+                let _candidate =
+                    future_probes.candidate(&owner_item.namespace, &owner_item.name, true);
                 let mut owner = owner.clone();
                 if let ProjectedType::Foreign {
                     name,

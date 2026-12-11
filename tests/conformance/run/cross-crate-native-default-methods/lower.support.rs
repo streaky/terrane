@@ -518,7 +518,7 @@ mod __terrane_trace {
         "/app::custom-async-panic-attributed",
         "/app::main",
     ];
-    pub static SITES: [Site; 28] = [
+    pub static SITES: [Site; 32] = [
         /* terrane-site-row: site 0: /app::update-twice (src/main.trn:8:29-8:30) */
         { Site { function: 0, file: 0, line: 8, column: 29, end_line: 8, end_column: 30 } },
         /* terrane-site-row: site 1: /app::update-twice (src/main.trn:8:13-8:30) */
@@ -567,14 +567,22 @@ mod __terrane_trace {
         { Site { function: 7, file: 0, line: 69, column: 35, end_line: 69, end_column: 59 } },
         /* terrane-site-row: site 23: /app::main (src/main.trn:70:39-70:63) */
         { Site { function: 7, file: 0, line: 70, column: 39, end_line: 70, end_column: 63 } },
-        /* terrane-site-row: site 24: /app::main (src/main.trn:75:15-75:31) */
-        { Site { function: 7, file: 0, line: 75, column: 15, end_line: 75, end_column: 31 } },
-        /* terrane-site-row: site 25: /app::main (src/main.trn:76:13-76:34) */
-        { Site { function: 7, file: 0, line: 76, column: 13, end_line: 76, end_column: 34 } },
-        /* terrane-site-row: site 26: /app::main (src/main.trn:78:25-78:26) */
-        { Site { function: 7, file: 0, line: 78, column: 25, end_line: 78, end_column: 26 } },
-        /* terrane-site-row: site 27: /app::main (src/main.trn:78:9-78:26) */
-        { Site { function: 7, file: 0, line: 78, column: 9, end_line: 78, end_column: 26 } },
+        /* terrane-site-row: site 24: /app::main (src/main.trn:71:34-71:52) */
+        { Site { function: 7, file: 0, line: 71, column: 34, end_line: 71, end_column: 52 } },
+        /* terrane-site-row: site 25: /app::main (src/main.trn:71:28-71:52) */
+        { Site { function: 7, file: 0, line: 71, column: 28, end_line: 71, end_column: 52 } },
+        /* terrane-site-row: site 26: /app::main (src/main.trn:72:30-72:51) */
+        { Site { function: 7, file: 0, line: 72, column: 30, end_line: 72, end_column: 51 } },
+        /* terrane-site-row: site 27: /app::main (src/main.trn:73:35-73:61) */
+        { Site { function: 7, file: 0, line: 73, column: 35, end_line: 73, end_column: 61 } },
+        /* terrane-site-row: site 28: /app::main (src/main.trn:80:15-80:31) */
+        { Site { function: 7, file: 0, line: 80, column: 15, end_line: 80, end_column: 31 } },
+        /* terrane-site-row: site 29: /app::main (src/main.trn:81:13-81:34) */
+        { Site { function: 7, file: 0, line: 81, column: 13, end_line: 81, end_column: 34 } },
+        /* terrane-site-row: site 30: /app::main (src/main.trn:83:25-83:26) */
+        { Site { function: 7, file: 0, line: 83, column: 25, end_line: 83, end_column: 26 } },
+        /* terrane-site-row: site 31: /app::main (src/main.trn:83:9-83:26) */
+        { Site { function: 7, file: 0, line: 83, column: 9, end_line: 83, end_column: 26 } },
     ];
     #[cold]
     #[inline(never)]
@@ -976,6 +984,7 @@ fn __terrane_uninitialized_binding(
 pub use witness::Mutator;
 pub use witness::Overridden;
 pub use custom_lib_panic_witness::Panicker;
+pub use witness::Scoped;
 pub use witness::Wrapped;
 pub fn terrane_static_trn_50616e69636b6572_new() -> Result<
     Panicker,

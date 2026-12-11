@@ -12,18 +12,22 @@ use terrane_ir_interop::variants::{
 };
 use terrane_ir_interop::views::type_contains_lifetime_argument;
 
+use super::future_probes::DocumentProofs;
+use super::interfaces::project_interface_with_future_proofs;
+use super::type_rendering::{canonicalize_rust_path, render_path_with_proofs};
+
 use super::{
     BTreeMap, BTreeSet, GenericBound, GenericParamDefKind, HashMap, Id, Item, ItemEnum,
     ItemSummary, OwningCarrier, ProjectedAssociatedBinding, ProjectedType, RustdocPath, Type,
-    alias_type_substitutions, instantiated_nominal_name, nominal_generics, project_interface,
-    render_generic_bound, render_resolved_path, render_rust_type, resolved_path_name,
-    rust_lifetimes,
+    alias_type_substitutions, instantiated_nominal_name, nominal_generics, render_generic_bound,
+    render_resolved_path, render_rust_type, resolved_path_name, rust_lifetimes,
 };
 
 pub(super) fn projectable_interface_bound<'a>(
     bounds: &'a [GenericBound],
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<&'a RustdocPath, String> {
     let trait_ = bounds::interface_principal(bounds, paths)?;
     let Some(Item {
@@ -33,7 +37,8 @@ pub(super) fn projectable_interface_bound<'a>(
     else {
         return Err("generic input has an unresolved interface bound".to_owned());
     };
-    project_interface(declaration, index, paths, &trait_.path)
+    let rust_path = canonicalize_rust_path(&resolved_path_name(trait_, paths));
+    project_interface_with_future_proofs(declaration, index, paths, &rust_path, future_proofs)
         .map_err(|_| "generic input bound is not a projectable interface".to_owned())?;
 
     Ok(trait_)
@@ -321,9 +326,10 @@ pub(super) fn project_invocation_scoped_type(
 }
 
 #[derive(Clone, Copy, Default)]
-struct AssociatedTypeContext<'a> {
+struct AssociatedTypeContext<'a, 'doc> {
     active: Option<&'a AssociatedTypeResolution<'a>>,
     retain_template: bool,
+    future_proofs: Option<&'a DocumentProofs<'doc>>,
 }
 
 /// Borrowed query ancestry keeps recursive Rustdoc equations bounded without
@@ -384,6 +390,7 @@ fn concrete_associated_type(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedType>, String> {
     let AssociatedTypeResolution {
         owner,
@@ -443,6 +450,7 @@ fn concrete_associated_type(
                 AssociatedTypeContext {
                     active: Some(query),
                     retain_template: false,
+                    future_proofs,
                 },
             )
             .ok()
@@ -463,6 +471,7 @@ fn concrete_associated_type(
                 AssociatedTypeContext {
                     active: Some(query),
                     retain_template: false,
+                    future_proofs,
                 },
             )?;
             if result.as_ref().is_some_and(|previous| previous != &value) {
@@ -481,7 +490,7 @@ fn project_associated_template(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
-    context: AssociatedTypeContext<'_>,
+    context: AssociatedTypeContext<'_, '_>,
 ) -> Result<ProjectedType, String> {
     let (owner, owner_arguments) = if matches!(self_type, Type::Generic(owner) if owner == "Self") {
         ("Self".to_owned(), Vec::new())
@@ -531,7 +540,7 @@ fn project_associated_owner(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
-    active: AssociatedTypeContext<'_>,
+    active: AssociatedTypeContext<'_, '_>,
 ) -> Result<ProjectedType, String> {
     if active.retain_template {
         return project_associated_template(
@@ -555,6 +564,7 @@ fn project_associated_owner(
             index,
             paths,
             generics,
+            active.future_proofs,
         )? {
             return Ok(associated);
         }
@@ -598,6 +608,7 @@ fn project_associated_owner(
         index,
         paths,
         generics,
+        active.future_proofs,
     )?
     .ok_or_else(|| format!("concrete associated type `{name}` could not be resolved"))
 }
@@ -608,7 +619,26 @@ pub(super) fn project_type(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
 ) -> Result<ProjectedType, String> {
-    project_type_with_context(ty, index, paths, generics, AssociatedTypeContext::default())
+    project_type_with_proofs(ty, index, paths, generics, None)
+}
+
+pub(super) fn project_type_with_proofs(
+    ty: &Type,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<ProjectedType, String> {
+    project_type_with_context(
+        ty,
+        index,
+        paths,
+        generics,
+        AssociatedTypeContext {
+            future_proofs,
+            ..AssociatedTypeContext::default()
+        },
+    )
 }
 
 /// Retain equations during recipe collection; resolving them while discovering
@@ -636,7 +666,7 @@ fn project_type_with_context(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
-    active: AssociatedTypeContext<'_>,
+    active: AssociatedTypeContext<'_, '_>,
 ) -> Result<ProjectedType, String> {
     match ty {
         Type::BorrowedRef { type_, .. } => {
@@ -716,11 +746,14 @@ pub(super) fn project_associated_binding(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<Option<ProjectedAssociatedBinding>, String> {
     associated::single_type_equality(trait_, |name, ty| {
-        project_type(ty, index, paths, generics).map(|ty| ProjectedAssociatedBinding {
-            name: name.to_owned(),
-            ty: Box::new(ty),
+        project_type_with_proofs(ty, index, paths, generics, future_proofs).map(|ty| {
+            ProjectedAssociatedBinding {
+                name: name.to_owned(),
+                ty: Box::new(ty),
+            }
         })
     })
 }
@@ -730,19 +763,24 @@ pub(super) fn project_dyn_interface(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<ProjectedType, String> {
     let object = terrane_ir_interop::traits::object(dynamic, index, paths)?;
     let trait_ = object.principal;
-    // The principal must itself be projectable before validating the particular
-    // associated binding and canonical path on this object type.
-    project_interface(object.declaration, index, paths, &trait_.path)
-        .map_err(|_| "generic input bound is not a projectable interface".to_owned())?;
-    let mut base_trait = trait_.clone();
-    let principal_rust_path = render_resolved_path(trait_, index, paths, generics)?;
-    base_trait.args = None;
-    let trait_path = render_resolved_path(&base_trait, index, paths, generics)?;
-    let associated_type = project_associated_binding(trait_, index, paths, generics)?;
-    let projected_interface = project_interface(object.declaration, index, paths, &trait_path)?;
+    // Admit the principal with the same native evidence as its inventory item.
+    let trait_path = canonicalize_rust_path(&resolved_path_name(trait_, paths));
+    let projected_interface = project_interface_with_future_proofs(
+        object.declaration,
+        index,
+        paths,
+        &trait_path,
+        future_proofs,
+    )
+    .map_err(|_| "generic input bound is not a projectable interface".to_owned())?;
+    let principal_rust_path =
+        render_path_with_proofs(trait_, index, paths, generics, future_proofs)?;
+    let associated_type =
+        project_associated_binding(trait_, index, paths, generics, future_proofs)?;
     match (
         projected_interface.associated_type.as_ref(),
         associated_type.as_ref(),
@@ -794,6 +832,7 @@ fn project_owned_trait_object(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<ProjectedType, String> {
     if let Some(callback) =
         super::owning_callbacks::project_owned_callback(dynamic, carrier, index, paths, generics)?
@@ -807,7 +846,7 @@ fn project_owned_trait_object(
         auto_traits,
         associated_type,
         ..
-    } = project_dyn_interface(dynamic, index, paths, generics)?
+    } = project_dyn_interface(dynamic, index, paths, generics, future_proofs)?
     else {
         unreachable!("dynamic interface projection returns its owned-interface shape");
     };
@@ -827,8 +866,9 @@ fn render_collection_path(
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
     items: &[&ProjectedType],
+    future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<String, String> {
-    render_resolved_path(path, index, paths, generics).map_err(|reason| {
+    render_path_with_proofs(path, index, paths, generics, future_proofs).map_err(|reason| {
         // A dyn Fn nested in a carrier is not an unresolved generic interface.
         // Classify the failed collection reconstruction without changing which
         // successfully reconstructed collection shapes are admitted.
@@ -1006,7 +1046,7 @@ fn project_resolved_type(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
-    active: AssociatedTypeContext<'_>,
+    active: AssociatedTypeContext<'_, '_>,
 ) -> Result<ProjectedType, String> {
     if let Some(Item {
         inner: ItemEnum::TypeAlias(alias),
@@ -1016,7 +1056,8 @@ fn project_resolved_type(
         // A nameable alias of the uninhabited native type can remain a closed
         // opaque identity, including in generic defaults. It is not source none.
         if matches!(&alias.type_, Type::Primitive(name) if name == "never") {
-            let rust_path = render_resolved_path(path, index, paths, generics)?;
+            let rust_path =
+                render_path_with_proofs(path, index, paths, generics, active.future_proofs)?;
             let arguments = type_arguments(ty)
                 .into_iter()
                 .map(|argument| project_type_with_context(argument, index, paths, generics, active))
@@ -1065,7 +1106,14 @@ fn project_resolved_type(
     if let Some(carrier) = carrier {
         let pointee = arguments[0];
         if let Type::DynTrait(dynamic) = pointee {
-            return project_owned_trait_object(dynamic, carrier, index, paths, generics);
+            return project_owned_trait_object(
+                dynamic,
+                carrier,
+                index,
+                paths,
+                generics,
+                active.future_proofs,
+            );
         }
         if let Type::ResolvedPath(path) = pointee
             && matches!(
@@ -1076,7 +1124,14 @@ fn project_resolved_type(
             let (expanded, substitutions) =
                 super::expand_output_alias(pointee.clone(), index, paths, generics.clone())?;
             if let Type::DynTrait(dynamic) = expanded {
-                return project_owned_trait_object(&dynamic, carrier, index, paths, &substitutions);
+                return project_owned_trait_object(
+                    &dynamic,
+                    carrier,
+                    index,
+                    paths,
+                    &substitutions,
+                    active.future_proofs,
+                );
             }
         }
     }
@@ -1093,7 +1148,14 @@ fn project_resolved_type(
                 {
                     return Ok(ProjectedType::Bytes);
                 }
-                let rust_path = render_collection_path(path, index, paths, generics, &[&item])?;
+                let rust_path = render_collection_path(
+                    path,
+                    index,
+                    paths,
+                    generics,
+                    &[&item],
+                    active.future_proofs,
+                )?;
                 Ok(ProjectedType::Sequence {
                     rust_path,
                     item: Box::new(item),
@@ -1102,8 +1164,14 @@ fn project_resolved_type(
             Payload::Map(key, value, order) => {
                 let key = project_type_with_context(key, index, paths, generics, active)?;
                 let value = project_type_with_context(value, index, paths, generics, active)?;
-                let rust_path =
-                    render_collection_path(path, index, paths, generics, &[&key, &value])?;
+                let rust_path = render_collection_path(
+                    path,
+                    index,
+                    paths,
+                    generics,
+                    &[&key, &value],
+                    active.future_proofs,
+                )?;
                 collection.require_scalar_key_or_item(key.is_terrane_scalar())?;
                 Ok(ProjectedType::Mapping {
                     rust_path,
@@ -1114,7 +1182,14 @@ fn project_resolved_type(
             }
             Payload::Set(item, order) => {
                 let item = project_type_with_context(item, index, paths, generics, active)?;
-                let rust_path = render_collection_path(path, index, paths, generics, &[&item])?;
+                let rust_path = render_collection_path(
+                    path,
+                    index,
+                    paths,
+                    generics,
+                    &[&item],
+                    active.future_proofs,
+                )?;
                 collection.require_scalar_key_or_item(item.is_terrane_scalar())?;
                 Ok(ProjectedType::Set {
                     rust_path,
@@ -1124,7 +1199,7 @@ fn project_resolved_type(
             }
         };
     }
-    let rust_path = render_resolved_path(path, index, paths, generics)?;
+    let rust_path = render_path_with_proofs(path, index, paths, generics, active.future_proofs)?;
     let projected_arguments = arguments
         .into_iter()
         .map(|argument| project_type_with_context(argument, index, paths, generics, active))
@@ -1147,7 +1222,7 @@ fn finish_nominal_type(
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     generics: &BTreeMap<String, ProjectedType>,
-    active: AssociatedTypeContext<'_>,
+    active: AssociatedTypeContext<'_, '_>,
 ) -> Result<ProjectedType, String> {
     let base_rust_path = rust_path
         .split_once('<')

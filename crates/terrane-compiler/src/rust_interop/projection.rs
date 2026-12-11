@@ -130,7 +130,7 @@ use functions::project_function;
 use functions::{project_function_with_generics, promote_async_endpoint_methods};
 use interfaces::{
     ProjectedTraitOperation, merge_projected_trait_operations, owner_trait_namespace,
-    project_external_provided_trait_methods, project_interface, projected_interface_impl_question,
+    project_external_provided_trait_methods, projected_interface_impl_question,
     trait_fallback_namespace, trait_operation_docs,
 };
 use items::{project_rustdoc, projected_nominal_generic_parameters};
@@ -172,7 +172,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "398";
+const PROJECTION_SCHEMA: &str = "399";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;

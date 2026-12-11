@@ -1,4 +1,4 @@
-use std::fmt::Display;
+use std::fmt::{Debug, Display};
 use std::future::{ready, IntoFuture, Ready};
 use std::io;
 use std::marker::PhantomData;
@@ -163,6 +163,36 @@ impl<T: ?Sized> IntoFuture for RelaxedGate<T> {
 
 pub fn relaxed_gate_str() -> RelaxedGate<str> {
     RelaxedGate(31, PhantomData)
+}
+
+pub struct ArrayGate<T>(T);
+
+impl IntoFuture for ArrayGate<[u32; 3]> {
+    type Output = bool;
+    type IntoFuture = Ready<bool>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let [first, _, last] = self.0;
+        ready(first == last)
+    }
+}
+
+impl<T: Debug> IntoFuture for ArrayGate<[T; 2]> {
+    type Output = T;
+    type IntoFuture = Ready<T>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let [first, _] = self.0;
+        ready(first)
+    }
+}
+
+pub fn array_gate() -> ArrayGate<[u32; 2]> {
+    ArrayGate([37, 0])
+}
+
+pub fn array_gate_three() -> ArrayGate<[u32; 3]> {
+    ArrayGate([37, 0, 38])
 }
 
 pub enum ReadyFlag {

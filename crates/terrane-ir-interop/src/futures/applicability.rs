@@ -90,6 +90,9 @@ impl<'a> Match<'a, '_> {
                 all(pattern.iter().zip(actual), |(p, a)| self.ty(p, a))
             }
             (Type::Slice(pattern), Type::Slice(actual)) => self.ty(pattern, actual),
+            (Type::Array { type_: p, len: pl }, Type::Array { type_: a, len: al }) => {
+                array_length_equality(pl, al).and(|| self.ty(p, a))
+            }
             (
                 Type::BorrowedRef {
                     lifetime: pl,
@@ -132,6 +135,7 @@ impl<'a> Match<'a, '_> {
             Type::ResolvedPath(path) => self.is_alias(path),
             Type::Tuple(_)
             | Type::Slice(_)
+            | Type::Array { .. }
             | Type::BorrowedRef { .. }
             | Type::RawPointer { .. }
             | Type::Primitive(_) => false,
@@ -199,6 +203,23 @@ impl<'a> Match<'a, '_> {
         } else {
             lifetime_equality(pattern, actual)
         }
+    }
+}
+
+fn array_length_equality(left: &str, right: &str) -> Evidence {
+    // Rustdoc prints evaluated lengths as canonical decimal values. Unevaluated
+    // terms can look identical even when they refer to different const binders.
+    fn is_value(len: &str) -> bool {
+        len == "0"
+            || (matches!(len.as_bytes().first(), Some(b'1'..=b'9'))
+                && len.bytes().all(|byte| byte.is_ascii_digit()))
+    }
+    if !is_value(left) || !is_value(right) {
+        Unknown
+    } else if left == right {
+        Yes
+    } else {
+        No
     }
 }
 
@@ -831,6 +852,49 @@ mod tests {
     }
 
     #[test]
+    fn array_head_retains_bindings_for_probe() {
+        let array = |element, len: &str| {
+            GenericArg::Type(Type::Array {
+                type_: Box::new(element),
+                len: len.into(),
+            })
+        };
+        let implementation = candidate(
+            type_param(vec![trait_bound("Debug", TraitBoundModifier::None)]),
+            array(Type::Generic("T".into()), "2"),
+        );
+        let actual = |len| owner_arg(array(Type::Primitive("u32".into()), len));
+        let index = Index::new();
+        let paths = trait_paths(&["core", "fmt", "Debug"]);
+        assert!(matches!(
+            applicable(&implementation, &actual("2"), [None; 2], &index, &paths),
+            Applicability::Unknown(Some(bindings))
+                if matches!(&bindings.types[..], [("T", Type::Primitive(name))] if name == "u32")
+        ));
+        assert!(matches!(
+            applicable(&implementation, &actual("3"), [None; 2], &index, &paths),
+            Applicability::Inapplicable
+        ));
+        for len in ["N", "02", "0x2", "2_0"] {
+            assert!(matches!(
+                applicable(&implementation, &actual(len), [None; 2], &index, &paths),
+                Applicability::Unknown(None)
+            ));
+        }
+
+        for (pattern, value) in [("N", "N"), ("N + 1", "N + 1"), ("N", "N + 1")] {
+            let implementation = candidate(
+                type_param(vec![]),
+                array(Type::Generic("T".into()), pattern),
+            );
+            assert!(matches!(
+                applicable(&implementation, &actual(value), [None; 2], &index, &paths),
+                Applicability::Unknown(None)
+            ));
+        }
+    }
+
+    #[test]
     fn static_outlives_needs_evidence() {
         let mut implementation = candidate(
             GenericParamDef {
@@ -952,7 +1016,7 @@ mod tests {
     }
 
     #[test]
-    fn sized_uses_nominal_tail_substitutions_without_capturing_caller_binders() {
+    fn sized_tail_respects_binder_scope() {
         let generic = || Type::Generic("T".into());
         let key = |ty| nominal("Key", 3, vec![GenericArg::Type(ty)]);
         let wrapper = |args| nominal("Wrapper", 5, args);
@@ -1033,7 +1097,7 @@ mod tests {
     }
 
     #[test]
-    fn sized_nominal_tails_keep_the_structural_depth_limit() {
+    fn sized_tail_depth_limit() {
         let index = Index::from(nominal_tail(
             "Tail",
             3,

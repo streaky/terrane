@@ -710,3 +710,177 @@ fn batch_isolates_build_scripts() {
         assert_eq!(rebuilt.resolution.outcome, ResolutionOutcome::LocalRustdoc);
     });
 }
+
+fn future_batch_fixture(root: &Path) {
+    fs::create_dir_all(root.join(".cargo")).unwrap();
+    fs::write(
+        root.join(".cargo/config.toml"),
+        "[source.crates-io]\nreplace-with = 'fixture'\n[source.fixture]\ndirectory = 'vendor'\n",
+    )
+    .unwrap();
+    for (name, dependencies, source) in [
+        (
+            "batch-third",
+            "",
+            "pub mod marker { #[derive(Debug)] pub struct Third; }\n",
+        ),
+        (
+            "batch-keys",
+            "batch-third = '=1.0.0'\n",
+            "pub mod keys {\n\
+                 #[derive(Debug)] pub struct First;\n\
+                 #[derive(Debug)] pub struct Second;\n\
+                 #[derive(Debug)] pub struct Unused;\n\
+                 pub struct PeerGate<T>(T);\n\
+                 impl<T: std::fmt::Debug> std::future::IntoFuture for PeerGate<T> {\n\
+                     type Output = i64;\n\
+                     type IntoFuture = std::future::Ready<i64>;\n\
+                     fn into_future(self) -> Self::IntoFuture { std::future::ready(9) }\n\
+                 }\n\
+                 pub fn supplied() -> PeerGate<batch_third::marker::Third> {\n\
+                     PeerGate(batch_third::marker::Third)\n\
+                 }\n\
+             }\n",
+        ),
+        (
+            "batch-facade",
+            "batch-keys = '=1.0.0'\nbatch-third = '=1.0.0'\n",
+            "use std::future::{IntoFuture, Ready, ready};\n\
+             #[doc(no_inline)] pub use batch_keys::keys;\n\
+             #[doc(no_inline)] pub use batch_keys::keys::supplied;\n\
+             #[doc(no_inline)] pub use batch_third::marker;\n\
+             pub struct Gate<T>(T);\n\
+             impl<T: std::fmt::Debug> IntoFuture for Gate<T> {\n\
+                 type Output = i64;\n\
+                 type IntoFuture = Ready<i64>;\n\
+                 fn into_future(self) -> Self::IntoFuture { ready(7) }\n\
+             }\n\
+             pub fn first() -> Gate<keys::First> { Gate(keys::First) }\n\
+             pub fn same() -> Gate<keys::First> { Gate(keys::First) }\n\
+             pub fn second() -> Gate<keys::Second> { Gate(keys::Second) }\n\
+             pub fn unused() -> Gate<keys::Unused> { Gate(keys::Unused) }\n\
+             pub struct NoDebug;\n\
+             pub fn sync() -> Gate<NoDebug> { Gate(NoDebug) }\n\
+             pub struct Methods;\n\
+             impl Methods {\n\
+                 pub fn step(&self) -> Gate<keys::Second> { Gate(keys::Second) }\n\
+             }\n\
+             pub fn methods() -> Methods { Methods }\n\
+             #[derive(Debug)] struct Private;\n\
+             pub fn hidden() -> Gate<Private> { Gate(Private) }\n",
+        ),
+    ] {
+        let package = root.join("vendor").join(format!("{name}-1.0.0"));
+        fs::create_dir_all(package.join("src")).unwrap();
+        fs::write(
+            package.join("Cargo.toml"),
+            format!(
+                "[package]\nname = '{name}'\nversion = '1.0.0'\nedition = '2024'\n\
+                 [dependencies]\n{dependencies}"
+            ),
+        )
+        .unwrap();
+        fs::write(package.join("src/lib.rs"), source).unwrap();
+        fs::write(
+            package.join(".cargo-checksum.json"),
+            r#"{"files":{},"package":null}"#,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn future_batch_recovers() {
+    let root = std::mem::DropGuard::new(batch_fixture_root("future"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    future_batch_fixture(&root);
+    let workspace = root.join(".trn/dependencies");
+    let oracle = workspace.join("oracle.json");
+    fs::create_dir_all(&oracle).unwrap();
+    let namespace = "/deps/batch-facade";
+    let demands = [
+        "first", "same", "second", "sync", "hidden", "methods", "supplied",
+    ]
+    .map(|name| (namespace.to_owned(), name.to_owned()))
+    .into_iter()
+    .collect();
+    let dependencies = [dependency("batch-facade", "batch-facade", &[])];
+    let failure = resolve(&root, &dependencies, Some(&demands)).unwrap_err();
+    assert!(
+        failure.message.contains("read projection oracle cache"),
+        "{failure:?}"
+    );
+    assert!(!workspace.join("projection.json").exists());
+    let lock = fs::read(workspace.join("Cargo.lock")).unwrap();
+    let sources = fs::read_to_string(workspace.join("local-source-identity")).unwrap();
+    let (graph, _) = cache_identity(
+        &root,
+        &workspace,
+        &dependencies,
+        Some(&demands),
+        containment(),
+    )
+    .unwrap();
+    let failed_identity = local_projection_identity(&graph, &sources);
+
+    fs::remove_dir(&oracle).unwrap();
+    let projection = resolve(&root, &dependencies, Some(&demands)).unwrap();
+    assert_eq!(
+        projection.resolution.outcome,
+        ResolutionOutcome::LocalRustdoc
+    );
+    assert_eq!(projection.cache_identity, failed_identity);
+    assert_eq!(fs::read(workspace.join("Cargo.lock")).unwrap(), lock);
+    assert_eq!(
+        fs::read_to_string(workspace.join("local-source-identity")).unwrap(),
+        sources
+    );
+    for name in ["first", "same", "second", "supplied", "sync"] {
+        let item = projection
+            .item(namespace, name)
+            .unwrap_or_else(|| panic!("missing {name}: {:?}", projection.dependencies[0].declined));
+        let ProjectedKind::Function(function) = &item.kind else {
+            panic!("projected {name} is not a function");
+        };
+        assert_eq!(function.is_async, name != "sync", "{name}");
+    }
+    let methods = projection.item(namespace, "Methods").unwrap();
+    let ProjectedKind::ForeignType { methods, .. } = &methods.kind else {
+        panic!("projected Methods is not a foreign type");
+    };
+    assert!(
+        methods
+            .iter()
+            .any(|method| method.name == "step" && method.is_async)
+    );
+    assert!(projection.item(namespace, "unused").is_none());
+    assert!(projection.item(namespace, "hidden").is_none());
+    assert!(projection.dependencies[0].declined.iter().any(|decline| {
+        decline.rust_path.ends_with("::hidden") && decline.reason.contains("cannot prove")
+    }));
+    // Each cold call report comes from one Cargo check. The two factories
+    // returning Gate<First> share the same applicability and Output questions.
+    let cache: serde_json::Value = serde_json::from_slice(&fs::read(oracle).unwrap()).unwrap();
+    let calls = cache["call_reports"].as_object().unwrap();
+    assert_eq!(calls.len(), 1);
+    let evidence = calls.values().next().unwrap()["evidence"]
+        .as_array()
+        .unwrap();
+    assert_eq!(evidence.len(), 8);
+    assert!(evidence.iter().any(|entry| {
+        entry["question"]["source"]
+            .as_str()
+            .unwrap()
+            .contains("::batch_facade::keys::First")
+    }));
+    assert!(evidence.iter().any(|entry| {
+        entry["question"]["source"]
+            .as_str()
+            .unwrap()
+            .contains("::batch_facade::keys::PeerGate<::batch_facade::marker::Third>")
+    }));
+    let cached = resolve(&root, &dependencies, Some(&demands)).unwrap();
+    assert_eq!(cached.cache_identity, projection.cache_identity);
+    assert_eq!(cached.resolution.outcome, ResolutionOutcome::ExactCache);
+}

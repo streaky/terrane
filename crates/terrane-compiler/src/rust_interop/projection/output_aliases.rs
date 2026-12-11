@@ -431,7 +431,7 @@ impl<'metadata> Import<'_, 'metadata> {
     }
 }
 
-fn visit_type(ty: &Type, visit: &mut impl FnMut(&RustdocPath)) {
+pub(super) fn visit_type(ty: &Type, visit: &mut impl FnMut(&RustdocPath)) {
     match ty {
         Type::ResolvedPath(path) => visit_path(path, visit),
         Type::DynTrait(value) => {
@@ -513,7 +513,7 @@ fn visit_args(args: &GenericArgs, visit: &mut impl FnMut(&RustdocPath)) {
         GenericArgs::ReturnTypeNotation => {}
     }
 }
-fn visit_bounds(bounds: &[GenericBound], visit: &mut impl FnMut(&RustdocPath)) {
+pub(super) fn visit_bounds(bounds: &[GenericBound], visit: &mut impl FnMut(&RustdocPath)) {
     for bound in bounds {
         if let GenericBound::TraitBound {
             trait_,
@@ -542,7 +542,7 @@ fn visit_parameters(params: &[GenericParamDef], visit: &mut impl FnMut(&RustdocP
         }
     }
 }
-fn visit_generics(generics: &Generics, visit: &mut impl FnMut(&RustdocPath)) {
+pub(super) fn visit_generics(generics: &Generics, visit: &mut impl FnMut(&RustdocPath)) {
     visit_parameters(&generics.params, visit);
     for predicate in &generics.where_predicates {
         match predicate {

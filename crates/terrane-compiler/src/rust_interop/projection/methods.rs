@@ -87,6 +87,7 @@ pub(super) fn project_operation_owner_generics(
             index,
             paths,
             generics,
+            None,
         )?;
         if !allow_lifetime_bounds
             && rust_bounds.iter().any(|bound| {

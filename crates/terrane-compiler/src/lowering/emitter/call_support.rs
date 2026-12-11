@@ -749,6 +749,30 @@ impl<'a> Emitter<'a> {
         crate::syntax::call_is_unsafe(callee)
     }
 
+    /// Interface receivers dispatch through the Terrane protocol ABI, even
+    /// when their method also has Rust projection metadata.
+    pub(super) fn interface_call_dispatch(&self, callee: &SyntaxNode) -> bool {
+        let Some(callee) = callee.type_designator_head() else {
+            return false;
+        };
+        let [receiver, _] = callee.children.as_slice() else {
+            return false;
+        };
+        if callee.kind != SyntaxKind::MemberExpression {
+            return false;
+        }
+        let Some(ValueType::Object(identity)) = self.receiver_value_type(receiver) else {
+            return false;
+        };
+        self.package
+            .units
+            .iter()
+            .flat_map(|unit| &unit.descriptors)
+            .any(|descriptor| {
+                descriptor.identity == identity && descriptor.kind == ObjectKind::Interface
+            })
+    }
+
     pub(super) fn projected_function_for_call(
         &self,
         mut callee: &SyntaxNode,

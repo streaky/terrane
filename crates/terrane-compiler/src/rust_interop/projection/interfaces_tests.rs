@@ -2,9 +2,9 @@ use super::interfaces::project_external_provided_trait_methods;
 use super::test_support::{dependency, projected_foreign_type_item};
 use super::{DeclinedItem, ProjectedDependency, ProjectedKind, RustDependency};
 use rustdoc_types::{
-    Abi, Crate as RustdocCrate, Function, FunctionHeader, FunctionSignature, Generics, Id, Impl,
-    Item, ItemEnum, ItemKind, ItemSummary, Path, Struct, StructKind, Target, Trait, Type,
-    Visibility,
+    Abi, Crate as RustdocCrate, ExternalCrate, Function, FunctionHeader, FunctionSignature,
+    Generics, Id, Impl, Item, ItemEnum, ItemKind, ItemSummary, Path, Struct, StructKind, Target,
+    Trait, Type, Visibility,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -134,7 +134,16 @@ fn owner_document(traits: &[&str], explicit: bool) -> RustdocCrate {
             impls,
         }),
     ));
-    document(entries, paths)
+    let mut document = document(entries, paths);
+    document.external_crates.insert(
+        1,
+        ExternalCrate {
+            name: "traits".to_owned(),
+            html_root_url: None,
+            path: "/traits.rmeta".into(),
+        },
+    );
+    document
 }
 
 fn defining_document(traits: &[&str]) -> RustdocCrate {
@@ -206,12 +215,27 @@ fn recover(
         reason: "not initially projectable".to_owned(),
     });
     let aliases = vec![BTreeMap::new(); rustdocs.len()];
+    let package_names = dependencies
+        .iter()
+        .map(|dependency| &dependency.name)
+        .collect::<Vec<_>>();
+    let metadata = serde_json::json!({
+        "packages": package_names.iter().map(|name| serde_json::json!({"id": name})).collect::<Vec<_>>(),
+        "resolve": {"root": "root", "nodes": [{"id": "root", "deps": package_names.iter().map(
+            |name| serde_json::json!({"name": name, "pkg": name})
+        ).collect::<Vec<_>>()}]}
+    });
+    let packages = super::package_identities::Packages::new(
+        &metadata,
+        BTreeMap::from([("/traits.rmeta".into(), defining[0].0.to_owned())]),
+    );
     project_external_provided_trait_methods(
         &mut projected,
         &rustdocs,
         &aliases,
         include_defaults,
         None,
+        &packages,
     );
     projected.remove(0)
 }

@@ -1,7 +1,4 @@
-use std::{
-    iter::{Enumerate, Peekable},
-    str::Lines,
-};
+use terrane_lexer::scan_body;
 
 use super::{DOC, identifier_end};
 
@@ -83,205 +80,6 @@ pub(super) fn first_code<'a>(
     })
 }
 
-// Track the last significant token across physical lines. The compiler
-// emits a newline outside parentheses (including inside a field-operation
-// brace), but within a group the previous line can supply a shift's lhs.
-#[derive(Default)]
-enum Preceding {
-    #[default]
-    Layout,
-    ExpressionStart,
-    Token,
-}
-
-// An explicitly grouped `with` initializer can introduce a parenthesized
-// statement region, which does not suppress newlines.
-#[derive(Default)]
-enum WithLayout {
-    #[default]
-    None,
-    Modifiers,
-    Initializer,
-    Grouped(usize),
-    Complete,
-}
-
-#[derive(Default)]
-struct BodyLex {
-    preceding: Preceding,
-    parentheses: usize,
-    with_layout: WithLayout,
-    braces: Vec<(usize, WithLayout)>,
-}
-
-impl BodyLex {
-    fn scan_line(
-        &mut self,
-        index: usize,
-        line: &str,
-        mut offset: usize,
-        comment: &mut Option<Location>,
-    ) -> bool {
-        let mut marker = false;
-        let first = offset;
-        while offset < line.len() {
-            let rest = &line[offset..];
-            let bytes = rest.as_bytes();
-            let word = identifier_end(bytes);
-            let (len, preceding) = if word != 0 {
-                let preceding = match &rest[..word] {
-                    "with" if offset == first && self.parentheses == 0 => {
-                        self.with_layout = WithLayout::Modifiers;
-                        Preceding::Token
-                    }
-                    "return" if matches!(self.preceding, Preceding::Layout) => {
-                        Preceding::ExpressionStart
-                    }
-                    _ => Preceding::Token,
-                };
-                (word, preceding)
-            } else {
-                match bytes {
-                    [b'>', ..] if !matches!(self.preceding, Preceding::Token) => {
-                        // Both forms consume the rest of the line. A block marker
-                        // requires exactly two bytes, with no trailing whitespace.
-                        marker = bytes == b">>";
-                        self.preceding = Preceding::Token;
-                        break;
-                    }
-                    [quote @ (b'\'' | b'"'), ..] => {
-                        let Some(tail) = after_quote(bytes, *quote, 0) else {
-                            break;
-                        };
-                        (bytes.len() - tail.len(), Preceding::Token)
-                    }
-                    [b'+', b'+', ..] | [b'-', b'-', ..] => (2, Preceding::Token),
-                    [b';' | b',' | b'[' | b'(' | b'{', ..] => (1, Preceding::ExpressionStart),
-                    [
-                        op @ (b'=' | b'!' | b'/' | b'<' | b'>' | b'%' | b'&' | b'^' | b'~' | b'@'
-                        | b'+' | b'-' | b'*'),
-                        tail @ ..,
-                    ] => {
-                        let paired = tail.first().is_some_and(|next| {
-                            *next == b'=' || op == next && matches!(op, b'<' | b'>')
-                        });
-                        (1 + usize::from(paired), Preceding::ExpressionStart)
-                    }
-                    _ => (rest.chars().next().unwrap().len_utf8(), Preceding::Token),
-                }
-            };
-            self.group_token(&rest[..len]);
-            self.preceding = preceding;
-            offset = code_offset(index, line, offset + len, comment);
-        }
-        if self.parentheses == 0 {
-            self.preceding = Preceding::Layout;
-            self.with_layout = WithLayout::None;
-        }
-        marker
-    }
-
-    fn group_token(&mut self, text: &str) {
-        match text {
-            "(" => {
-                if self.parentheses == 0 && matches!(self.with_layout, WithLayout::Complete) {
-                    self.with_layout = WithLayout::None;
-                } else {
-                    self.parentheses += 1;
-                    if matches!(self.with_layout, WithLayout::Initializer) {
-                        self.with_layout = WithLayout::Grouped(self.parentheses);
-                    }
-                }
-            }
-            ")" => {
-                if matches!(self.with_layout, WithLayout::Grouped(depth) if depth == self.parentheses)
-                {
-                    self.with_layout = WithLayout::Complete;
-                }
-                self.parentheses = self.parentheses.saturating_sub(1);
-            }
-            "{" => self.braces.push((
-                std::mem::take(&mut self.parentheses),
-                std::mem::take(&mut self.with_layout),
-            )),
-            "}" => {
-                if let Some((parentheses, layout)) = self.braces.pop() {
-                    self.parentheses = parentheses;
-                    self.with_layout = layout;
-                }
-            }
-            "=" if self.parentheses == 0 => {
-                if matches!(self.with_layout, WithLayout::Modifiers) {
-                    self.with_layout = WithLayout::Initializer;
-                }
-            }
-            _ if matches!(
-                self.with_layout,
-                WithLayout::Initializer | WithLayout::Complete
-            ) =>
-            {
-                self.with_layout = WithLayout::None;
-            }
-            _ => {}
-        }
-    }
-}
-
-fn after_quote(mut bytes: &[u8], quote: u8, depth: u8) -> Option<&[u8]> {
-    bytes = &bytes[1..];
-    loop {
-        bytes = match bytes {
-            [end, tail @ ..] if *end == quote => return Some(tail),
-            [b'\\', b'u', b'{', tail @ ..] if quote == b'"' => {
-                &tail[tail.iter().position(|&byte| byte == b'}')? + 1..]
-            }
-            [b'{', b'{', tail @ ..] if quote == b'"' => tail,
-            [b'{', tail @ ..] if quote == b'"' && depth < 2 => {
-                after_interpolation(tail, depth + 1)?
-            }
-            [b'{', ..] if quote == b'"' => return None,
-            [b'\\', _, tail @ ..] | [_, tail @ ..] => tail,
-            [] => return None,
-        };
-    }
-}
-
-fn after_interpolation(mut bytes: &[u8], depth: u8) -> Option<&[u8]> {
-    let mut braces = 0;
-    loop {
-        bytes = match bytes {
-            [quote @ (b'\'' | b'"'), ..] => after_quote(bytes, *quote, depth)?,
-            [b'/', b'*', tail @ ..] => {
-                let mut tail = tail;
-                let mut comments = 1;
-                while comments != 0 {
-                    let boundary = tail
-                        .windows(2)
-                        .position(|pair| matches!(pair, b"/*" | b"*/"))?;
-                    if tail[boundary] == b'/' {
-                        comments += 1;
-                    } else {
-                        comments -= 1;
-                    }
-                    tail = &tail[boundary + 2..];
-                }
-                tail
-            }
-            [b'{', tail @ ..] => {
-                braces += 1;
-                tail
-            }
-            [b'}', tail @ ..] if braces == 0 => return Some(tail),
-            [b'}', tail @ ..] => {
-                braces -= 1;
-                tail
-            }
-            [] | [b'#', ..] | [b'/', b'/', ..] => return None,
-            [_, tail @ ..] => tail,
-        };
-    }
-}
-
 fn documentation<'a>(
     suffix: &'a str,
     prefix: &str,
@@ -340,13 +138,33 @@ fn documentation<'a>(
     Err(at.error("multiline documentation is missing its closing `]`"))
 }
 
-enum BlockString<'a> {
-    Marker(usize),
-    Content(&'a str),
+#[derive(Clone)]
+struct Lines<'a> {
+    remaining: &'a str,
+    index: usize,
+}
+
+impl<'a> Iterator for Lines<'a> {
+    type Item = (usize, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining.is_empty() {
+            return None;
+        }
+        let line = if let Some((line, tail)) = self.remaining.split_once('\n') {
+            self.remaining = tail;
+            line.strip_suffix('\r').unwrap_or(line)
+        } else {
+            std::mem::take(&mut self.remaining)
+        };
+        let index = self.index;
+        self.index += 1;
+        Some((index, line))
+    }
 }
 
 pub(super) struct Lexer<'a> {
-    lines: Peekable<Enumerate<Lines<'a>>>,
+    lines: Lines<'a>,
     last_line: usize,
     comment: Option<Location>,
 }
@@ -354,7 +172,10 @@ pub(super) struct Lexer<'a> {
 impl<'a> Lexer<'a> {
     pub fn new(input: &'a str) -> Self {
         Self {
-            lines: input.lines().enumerate().peekable(),
+            lines: Lines {
+                remaining: input,
+                index: 0,
+            },
             last_line: 0,
             comment: None,
         }
@@ -378,33 +199,21 @@ impl<'a> Lexer<'a> {
         let mut content_end = 0;
         let mut started = false;
         let mut outside_block = self.comment.is_some();
-        let mut block_string = None;
-        let mut body_lex = BodyLex::default();
-        while let Some(&(index, line)) = self.lines.peek() {
+        let mut bad_dedent = None;
+        scan_body(self.lines.remaining, self.comment.is_some(), |layout| {
+            let mut next = self.lines.clone();
+            let Some((index, line)) = next.next() else {
+                return false;
+            };
             let prefix = indent(line);
             let blank = blank(line);
             let keep_continuation =
                 self.comment.is_some() && !outside_block && text.len() == content_end;
-            let mut comment = self.comment;
-            // The first nonblank payload line fixes the exact indentation
-            // prefix. A shorter prefix ends the literal even when the line
-            // is still deeper than the marker.
-            let in_block_string = match block_string {
-                Some(_) if blank => true,
-                Some(BlockString::Marker(marker)) if prefix.len() > marker => {
-                    block_string = Some(BlockString::Content(prefix));
-                    true
-                }
-                Some(BlockString::Content(content)) if prefix.starts_with(content) => true,
-                _ => {
-                    block_string = None;
-                    false
-                }
-            };
-            let offset = if in_block_string {
+            let offset = if layout.verbatim {
                 prefix.len()
             } else {
-                code_offset(index, line, prefix.len(), &mut comment)
+                let mut leading_comment = self.comment;
+                code_offset(index, line, prefix.len(), &mut leading_comment)
             };
             let code = offset < line.len() && !blank;
             let stripped = line.strip_prefix(base);
@@ -415,13 +224,19 @@ impl<'a> Lexer<'a> {
                         text.push_str(&line[..close + 2]);
                         content_end = text.len();
                     }
-                    break;
+                } else {
+                    bad_dedent = Some(location(index, prefix.len()));
                 }
-                return Err(location(index, prefix.len()).error("invalid function body dedent"));
+                return false;
             }
-            if !in_block_string && body_lex.scan_line(index, line, offset, &mut comment) {
-                block_string = Some(BlockString::Marker(prefix.len()));
-            }
+            let comment = if layout.in_comment {
+                layout
+                    .comment_start
+                    .map(|column| location(index, column))
+                    .or(self.comment)
+            } else {
+                None
+            };
             let relative = if outside_block {
                 // Text that continues a comment outside the body isn't body
                 // text. Code after the closing delimiter can still start it.
@@ -451,8 +266,12 @@ impl<'a> Lexer<'a> {
                     content_end = text.len();
                 }
             }
-            self.lines.next();
+            self.lines = next;
             self.last_line = index + 1;
+            true
+        });
+        if let Some(at) = bad_dedent {
+            return Err(at.error("invalid function body dedent"));
         }
         text.truncate(content_end);
         crate::validate_body(&text).map_err(|error| at.error(error))?;
