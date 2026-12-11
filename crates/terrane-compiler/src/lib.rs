@@ -29,10 +29,11 @@ pub mod semantics;
 pub mod source;
 pub mod syntax;
 pub mod testing;
-pub mod tokens;
 pub mod tooling;
 /// Publish the compiler-owned platform and signal crates into a generated support root.
 pub use platform_support::write_platform_support;
+/// Tokens and trivia returned by the compiler's lexer and parser.
+pub use terrane_lexer::tokens;
 pub mod types;
 
 pub use check_batch::with_check_batch;

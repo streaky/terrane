@@ -1,6 +1,7 @@
 use super::{ParsedDocument, ProtocolError, Snapshot, ToolingEngine};
 use crate::syntax::{SyntaxKind, SyntaxNode};
 use crate::{Span, semantics::FunctionContract};
+use terrane_lexer::tokens::{LexedSource, Token, TokenKind};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CallArgumentContext {
@@ -22,7 +23,7 @@ pub struct ParameterInlayHint {
 fn enclosing_call<'a>(
     node: &'a SyntaxNode,
     offset: usize,
-    lexed: &crate::tokens::LexedSource,
+    lexed: &LexedSource,
 ) -> Option<&'a SyntaxNode> {
     if node.kind == SyntaxKind::CallExpression
         && argument_list(node).is_some_and(|list| {
@@ -97,7 +98,7 @@ fn argument_name(document: &ParsedDocument, argument: &SyntaxNode) -> Option<Str
         .map(str::to_owned)
 }
 
-fn active_argument(list: &SyntaxNode, offset: usize, lexed: &crate::tokens::LexedSource) -> usize {
+fn active_argument(list: &SyntaxNode, offset: usize, lexed: &LexedSource) -> usize {
     let separators_before = list
         .argument_separators(lexed)
         .take_while(|separator| separator.end <= offset)
@@ -553,21 +554,13 @@ fn same_node(left: &SyntaxNode, right: &SyntaxNode, left_source: &str, right_sou
             right_source,
         )
 }
-fn non_layout(kind: crate::tokens::TokenKind) -> bool {
+fn non_layout(kind: TokenKind) -> bool {
     !matches!(
         kind,
-        crate::tokens::TokenKind::Newline
-            | crate::tokens::TokenKind::Indent
-            | crate::tokens::TokenKind::Dedent
-            | crate::tokens::TokenKind::Eof
+        TokenKind::Newline | TokenKind::Indent | TokenKind::Dedent | TokenKind::Eof
     )
 }
-fn same_tokens(
-    left: &[crate::tokens::Token],
-    right: &[crate::tokens::Token],
-    left_source: &str,
-    right_source: &str,
-) -> bool {
+fn same_tokens(left: &[Token], right: &[Token], left_source: &str, right_source: &str) -> bool {
     let mut left = left.iter().filter(|token| non_layout(token.kind));
     let mut right = right.iter().filter(|token| non_layout(token.kind));
     loop {

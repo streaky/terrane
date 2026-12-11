@@ -1,6 +1,6 @@
 use terrane_compiler::{
     SourceFile,
-    lexer::lex,
+    lexer::{interpreted_text, lex, string_literal_value},
     tokens::{Attachment, TokenKind, TriviaKind},
 };
 
@@ -220,6 +220,24 @@ fn strings_comments_and_trivia_retain_exact_source() {
             .count(),
         1
     );
+}
+
+#[test]
+fn compiler_lexer_decodes_quoted_tokens_for_consumers() {
+    let lexed = lex_source(r#"name = 'it\'s\\' ; "a{{b}}\u{21}" ; "{1}{{c}}\n""#);
+    let literals: Vec<_> = lexed
+        .tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::String)
+        .map(|token| string_literal_value(&token.text))
+        .collect();
+    assert_eq!(literals, ["it's\\", "a{b}!"]);
+    let fragment = lexed
+        .tokens
+        .iter()
+        .find(|token| token.kind == TokenKind::StringText)
+        .unwrap();
+    assert_eq!(interpreted_text(&fragment.text), "{c}\n");
 }
 
 #[test]

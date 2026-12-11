@@ -1141,7 +1141,7 @@ impl<'unit> Emitter<'unit> {
                     && default.kind == SyntaxKind::Literal
                     && (text.starts_with('\'') || text.starts_with('"'))
                 {
-                    let value = crate::lexer::string_literal_value(text);
+                    let value = terrane_lexer::string_literal_value(text);
                     values[index] = Some(format!("{value:?}"));
                     continue;
                 }

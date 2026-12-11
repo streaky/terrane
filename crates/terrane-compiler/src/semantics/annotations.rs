@@ -1,4 +1,5 @@
 use super::prelude::*;
+use terrane_lexer::{block_string, string_literal_value, unescape_bytes};
 
 const MARKER: &str = "/core/annotations::annotation";
 const TARGET: &str = "/core/annotations::annotation-target";
@@ -102,19 +103,19 @@ fn literal_value(
     if let Some(tail) = text.strip_prefix('>') {
         return Ok(CompileTimeValue::String(
             tail.strip_prefix('>')
-                .map_or_else(|| tail.to_owned(), lexer::block_string),
+                .map_or_else(|| tail.to_owned(), block_string),
         ));
     }
     if let Some(body) = text
         .strip_prefix("b'")
         .and_then(|body| body.strip_suffix('\''))
     {
-        return lexer::unescape_bytes(body)
+        return unescape_bytes(body)
             .map(CompileTimeValue::Bytes)
             .map_err(|_| error(unit, node.span, "invalid immutable byte literal"));
     }
     if text.starts_with(['\'', '"']) {
-        return Ok(CompileTimeValue::String(lexer::string_literal_value(text)));
+        return Ok(CompileTimeValue::String(string_literal_value(text)));
     }
     if let Some(integer) = parse_integer_source_text(&unit.source, node) {
         return Ok(CompileTimeValue::Integer(integer.to_string()));

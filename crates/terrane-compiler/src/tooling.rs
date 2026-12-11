@@ -11,8 +11,8 @@ use crate::package::{
     SourceUnit,
 };
 use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxTree};
-use crate::tokens::{TokenKind, TriviaKind};
 use crate::{Diagnostic, SourceFile, Span};
+use terrane_lexer::tokens::{Token, TokenKind, TriviaKind};
 
 mod call_arguments;
 mod consumer_preparation;
@@ -3469,11 +3469,7 @@ fn format_source(document: &ParsedDocument) -> String {
     }
 }
 
-fn collect_raw_rust_spans(
-    node: &SyntaxNode,
-    tokens: &[crate::tokens::Token],
-    protected: &mut Vec<Span>,
-) {
+fn collect_raw_rust_spans(node: &SyntaxNode, tokens: &[Token], protected: &mut Vec<Span>) {
     if matches!(
         node.kind,
         SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
@@ -3494,7 +3490,7 @@ fn collect_raw_rust_spans(
 
 fn collect_operator_spacing(
     node: &SyntaxNode,
-    tokens: &[crate::tokens::Token],
+    tokens: &[Token],
     source: &str,
     protected: &[Span],
     edits: &mut Vec<(usize, usize, &'static str)>,
@@ -3516,7 +3512,7 @@ fn collect_operator_spacing(
 
 fn add_token_spacing(
     index: usize,
-    tokens: &[crate::tokens::Token],
+    tokens: &[Token],
     source: &str,
     protected: &[Span],
     edits: &mut Vec<(usize, usize, &'static str)>,

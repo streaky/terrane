@@ -300,7 +300,7 @@ fn field_metadata(
                         entry.span,
                     ));
                 }
-                external_name = crate::lexer::string_literal_value(value);
+                external_name = terrane_lexer::string_literal_value(value);
             }
             "secret" => match value {
                 "true" => secret = true,

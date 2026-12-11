@@ -1,8 +1,8 @@
 use crate::lexer::lex_recovering;
 use crate::parser::parse;
 use crate::syntax::{SyntaxKind, SyntaxNode, is_keyword};
-use crate::tokens::{Token, TokenKind, TriviaKind};
 use crate::{Diagnostic, SourceFile, Span};
+use terrane_lexer::tokens::{Token, TokenKind, TriviaKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HighlightKind {

@@ -10,8 +10,8 @@ use super::super::{
 use crate::{
     ScalarType, SourceFile, Span,
     syntax::{SyntaxKind, SyntaxNode},
-    tokens::TokenKind,
 };
+use terrane_lexer::tokens::TokenKind;
 
 struct Registration {
     key: String,

@@ -250,7 +250,7 @@ pub(super) fn literal(text: &str) -> String {
         return trimmed.to_owned();
     }
     if trimmed.starts_with("b'") && trimmed.ends_with('\'') {
-        let value = crate::lexer::unescape_bytes(&trimmed[2..trimmed.len() - 1])
+        let value = terrane_lexer::unescape_bytes(&trimmed[2..trimmed.len() - 1])
             .expect("lexer rejects malformed byte escapes before lowering");
         return format!("Vec::<u8>::from({value:?})");
     }
@@ -263,7 +263,7 @@ pub(super) fn literal(text: &str) -> String {
     }
     let value = if let Some(value) = trimmed.strip_prefix('>') {
         if let Some(block) = value.strip_prefix('>') {
-            crate::lexer::block_string(block)
+            terrane_lexer::block_string(block)
         } else {
             value.to_owned()
         }
@@ -271,7 +271,7 @@ pub(super) fn literal(text: &str) -> String {
         && ((trimmed.starts_with('\'') && trimmed.ends_with('\''))
             || (trimmed.starts_with('"') && trimmed.ends_with('"')))
     {
-        crate::lexer::string_literal_value(trimmed)
+        terrane_lexer::string_literal_value(trimmed)
     } else {
         trimmed.to_owned()
     };

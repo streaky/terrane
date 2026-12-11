@@ -1,4 +1,5 @@
-use crate::{Span, tokens::LexedSource};
+use crate::Span;
+use terrane_lexer::tokens::{LexedSource, TokenKind};
 
 /// Complete compiler-owned inventory of Terrane language keywords.
 ///
@@ -362,9 +363,7 @@ impl SyntaxNode {
             .flatten()
             .enumerate()
             .filter_map(move |(offset, token)| {
-                if self.kind != SyntaxKind::ArgumentList
-                    || token.kind != crate::tokens::TokenKind::Comma
-                {
+                if self.kind != SyntaxKind::ArgumentList || token.kind != TokenKind::Comma {
                     return None;
                 }
                 let index = start + offset;

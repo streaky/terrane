@@ -444,7 +444,7 @@ impl Emitter<'_> {
         for part in &node.children {
             match part.kind {
                 SyntaxKind::StringText => {
-                    let text = crate::lexer::interpreted_text(self.text(part));
+                    let text = terrane_lexer::interpreted_text(self.text(part));
                     literal_capacity += text.len();
                     write!(body, "{output}.push_str({text:?});").unwrap();
                 }
