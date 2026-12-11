@@ -1,0 +1,11 @@
+package = "projected-unnameable-descriptor"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-versioned-trait]
+version = "=1.0.0"
+
+[rust-dependencies.witness]
+package = "terrane-versioned-trait-witness"
+version = "=0.1.0"

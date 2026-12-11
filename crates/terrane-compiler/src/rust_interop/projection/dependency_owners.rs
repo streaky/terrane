@@ -1082,7 +1082,7 @@ fn type_undeclared_owner<'a>(
     }
 }
 
-fn unresolved_type_owner(ty: &ProjectedType) -> bool {
+pub(super) fn unresolved_type_owner(ty: &ProjectedType) -> bool {
     match ty {
         ProjectedType::Foreign { rust_path, .. }
         | ProjectedType::InvocationScoped {
@@ -1132,7 +1132,7 @@ fn unresolved_type_owner(ty: &ProjectedType) -> bool {
     }
 }
 
-fn has_unresolved_owner(path: &str) -> bool {
+pub(super) fn has_unresolved_owner(path: &str) -> bool {
     path.match_indices(UNRESOLVED_OWNER).any(|(index, root)| {
         path[index + root.len()..].starts_with("::")
             && path[..index]

@@ -328,6 +328,10 @@ fn write_versioned_factory_fixture(root: &Path) {
              pub fn new() -> NewValue { NewValue }\n\
              pub trait Extra { fn extra(&self) -> i64 { 7 } }\n\
              impl Extra for first::Value {}\n\
+             pub struct NestedDescriptor<'a> { pub label: &'a str, pub extra: Option<Vec<second::Hidden>> }\n\
+             pub struct VisibleDescriptor<'a> { pub label: &'a str, pub extra: Option<Vec<first::Value>> }\n\
+             pub struct OwnedDescriptor { pub extra: Option<second::Hidden> }\n\
+             impl OwnedDescriptor { pub fn new() -> Self { Self { extra: None } } }\n\
              #[doc(no_inline)] pub use identity_factories::{hidden_alias_factory, hidden_factory, new_factory, old_factory, opaque_factory, NewAlias, OldAlias};\n",
         ),
     ] {
@@ -429,6 +433,42 @@ fn reexported_owner_is_version_exact() {
         projection
             .method(facade, "NewValue", "extra", false)
             .is_none()
+    );
+    assert_versioned_descriptor_views(&projection, facade);
+}
+
+fn assert_versioned_descriptor_views(projection: &Projection, facade: &str) {
+    assert!(projection.item(facade, "NestedDescriptor").is_none());
+    assert!(
+        projection.dependencies[0].declined.iter().any(|item| {
+            item.rust_path == "identity_facade::NestedDescriptor"
+                && item
+                    .reason
+                    .contains("field `extra` has no proven public package binding")
+        }),
+        "{:?}",
+        projection.dependencies[0].declined,
+    );
+
+    let visible = projection
+        .foreign_rust_path(facade, "VisibleDescriptor")
+        .unwrap();
+    let (_, fields) = projection.borrowed_struct_view(visible).unwrap();
+    assert!(
+        fields.iter().any(|field| {
+            field.name == "extra" && matches!(field.ty, ProjectedType::Optional(_))
+        })
+    );
+
+    let owned = projection.item(facade, "OwnedDescriptor").unwrap();
+    let ProjectedKind::ForeignType { fields, .. } = &owned.kind else {
+        panic!("expected an opaque native type");
+    };
+    assert_eq!(fields, &[]);
+    assert!(
+        projection
+            .method(facade, "OwnedDescriptor", "new", true)
+            .is_some()
     );
 }
 
@@ -892,7 +932,8 @@ fn future_batch_fixture(root: &Path) {
         (
             "batch-facade",
             "batch-keys = '=1.0.0'\nbatch-third = '=1.0.0'\n",
-            "use std::future::{IntoFuture, Ready, ready};\n\
+            "#![cfg_attr(doc, feature(allocator_ext))]\n\
+             use std::future::{IntoFuture, Ready, ready};\n\
              #[doc(no_inline)] pub use batch_keys::keys;\n\
              #[doc(no_inline)] pub use batch_keys::keys::supplied;\n\
              #[doc(no_inline)] pub use batch_third::marker;\n\
@@ -923,7 +964,11 @@ fn future_batch_fixture(root: &Path) {
              #[cfg(not(doc))] #[derive(Debug)] struct Documented;\n\
              pub fn documented_hidden() -> Gate<Documented> { Gate(Documented) }\n\
              #[cfg(doc)] pub mod doc_only { pub struct Marker; }\n\
-             #[cfg(doc)] pub fn documented_module() -> Gate<doc_only::Marker> { Gate(doc_only::Marker) }\n",
+             #[cfg(doc)] pub fn documented_module() -> Gate<doc_only::Marker> { Gate(doc_only::Marker) }\n\
+             // Global is stable by itself, but specifying it for VecDeque requires allocator_ext.\n\
+             #[cfg(doc)] pub fn documented_allocator() -> Gate<std::collections::VecDeque<i64, std::alloc::Global>> {\n\
+                 Gate(std::collections::VecDeque::new_in(std::alloc::Global))\n\
+             }\n",
         ),
     ] {
         let package = root.join("vendor").join(format!("{name}-1.0.0"));
@@ -955,21 +1000,25 @@ fn future_batch_recovers() {
     let oracle = workspace.join("oracle.json");
     fs::create_dir_all(&oracle).unwrap();
     let namespace = "/deps/batch-facade";
+    let declined = [
+        "hidden",
+        "documented_hidden",
+        "documented_module",
+        "documented_allocator",
+    ];
     let demands = [
         "first",
         "same",
         "second",
         "sync",
-        "hidden",
-        "documented_hidden",
-        "documented_module",
         "methods",
         "supplied",
         "deque",
         "utf8_error",
     ]
-    .map(|name| (namespace.to_owned(), name.to_owned()))
     .into_iter()
+    .chain(declined)
+    .map(|name| (namespace.to_owned(), name.to_owned()))
     .collect();
     let dependencies = [dependency("batch-facade", "batch-facade", &[])];
     let failure = resolve(&root, &dependencies, Some(&demands)).unwrap_err();
@@ -1029,7 +1078,7 @@ fn future_batch_recovers() {
             .any(|method| method.name == "step" && method.is_async)
     );
     assert!(projection.item(namespace, "unused").is_none());
-    for name in ["hidden", "documented_hidden", "documented_module"] {
+    for name in declined {
         assert!(
             projection.item(namespace, name).is_none(),
             "projected {name}"
@@ -1054,7 +1103,7 @@ fn assert_future_batch_receipts(oracle: &Path) {
     let evidence = calls.values().next().unwrap()["evidence"]
         .as_array()
         .unwrap();
-    assert_eq!(evidence.len(), 16);
+    assert_eq!(evidence.len(), 18);
     assert!(evidence.iter().any(|entry| {
         entry["question"]["source"]
             .as_str()
@@ -1088,12 +1137,19 @@ fn assert_future_batch_receipts(oracle: &Path) {
                 .unwrap()
                 .contains("::batch_facade::doc_only::Marker")
     }));
+    assert!(evidence.iter().any(|entry| {
+        entry["answer"] == "Unnameable"
+            && entry["question"]["source"]
+                .as_str()
+                .unwrap()
+                .contains("::std::collections::VecDeque<i64, ::alloc::alloc::Global>")
+    }));
     assert_eq!(
         evidence
             .iter()
             .filter(|entry| entry["answer"] == "Unnameable")
             .count(),
-        4
+        6
     );
 }
 

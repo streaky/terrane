@@ -1,3 +1,4 @@
+use super::dependency_owners::{has_unresolved_owner, unresolved_type_owner};
 use super::*;
 use terrane_ir_interop::binders::{self, TypeParameter};
 use terrane_ir_interop::constants::projected_name;
@@ -7,6 +8,7 @@ use terrane_ir_interop::fields::{
 };
 #[path = "descriptor_fields.rs"]
 mod descriptor_fields;
+
 pub(super) fn normalize_projected_inventory(items: &mut [ProjectedItem]) {
     items.sort_unstable_by(|left, right| {
         (&left.namespace, &left.name, &left.rust_path).cmp(&(
@@ -165,13 +167,21 @@ pub(super) fn project_struct_fields(
                 "field `{rust_name}` requires a non-identity owned conversion"
             ));
         }
+        let rust_type = render_rust_type(field_type, index, paths, generics)?;
+        // An omitted optional field still has a type in the backing struct and
+        // participates in the native ABI.
+        if has_unresolved_owner(&rust_type) || unresolved_type_owner(&ty) {
+            return Err(format!(
+                "field `{rust_name}` has no proven public package binding for its Rust type"
+            ));
+        }
         projected.push(ProjectedField {
             name: slot
                 .ordinal_name()
                 .unwrap_or_else(|| projected_field_name(&rust_name)),
             rust_name,
             ty,
-            rust_type: render_rust_type(field_type, index, paths, generics)?,
+            rust_type,
             conversion,
         });
     }

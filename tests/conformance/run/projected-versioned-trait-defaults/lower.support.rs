@@ -509,7 +509,7 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 8] = [
+    pub static SITES: [Site; 13] = [
         /* terrane-site-row: site 0: /app::main (src/main.trn:8:11-8:23) */
         { Site { function: 0, file: 0, line: 8, column: 11, end_line: 8, end_column: 23 } },
         /* terrane-site-row: site 1: /app::main (src/main.trn:9:14-9:27) */
@@ -526,6 +526,16 @@ mod __terrane_trace {
         { Site { function: 0, file: 0, line: 16, column: 24, end_line: 16, end_column: 43 } },
         /* terrane-site-row: site 7: /app::main (src/main.trn:17:27-17:48) */
         { Site { function: 0, file: 0, line: 17, column: 27, end_line: 17, end_column: 48 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:20:16-20:69) */
+        { Site { function: 0, file: 0, line: 20, column: 16, end_line: 20, end_column: 69 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:21:13-21:20) */
+        { Site { function: 0, file: 0, line: 21, column: 13, end_line: 21, end_column: 20 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:22:16-22:84) */
+        { Site { function: 0, file: 0, line: 22, column: 16, end_line: 22, end_column: 84 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:23:13-23:31) */
+        { Site { function: 0, file: 0, line: 23, column: 13, end_line: 23, end_column: 31 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:24:13-24:31) */
+        { Site { function: 0, file: 0, line: 24, column: 13, end_line: 24, end_column: 31 } },
     ];
     #[cold]
     #[inline(never)]
@@ -542,9 +552,25 @@ mod __terrane_trace {
 // Source: <terrane>/projected/deps/provider-v2.trn
 // Namespace: deps/provider-v2
 pub use witness::Current;
+pub use terrane_versioned_trait::Hidden;
 pub use witness::Legacy;
 pub use provider_v2::Snapshot as TerraneNsDepsProviderV2SnapshotIdentity2F646570732F70726F76696465722D763200536E617073686F74;
 pub use terrane_versioned_trait::Snapshot as TerraneNsDepsTerraneVersionedTraitSnapshotIdentity2F646570732F74657272616E652D76657273696F6E65642D747261697400536E617073686F74;
+pub struct VisibleDescriptor {
+    native_label: String,
+    extra: Option<terrane_versioned_trait::Hidden>,
+}
+impl VisibleDescriptor {
+    pub fn terrane_construct(
+        native_label: String,
+        extra: impl Into<Option<terrane_versioned_trait::Hidden>>,
+    ) -> Result<Self, crate::TerraneForeignError> {
+        Ok(Self {
+            native_label: native_label,
+            extra: extra.into(),
+        })
+    }
+}
 pub fn read_snapshot_terrane_deps_provider_v2(
     snapshot: TerraneNsDepsProviderV2SnapshotIdentity2F646570732F70726F76696465722D763200536E617073686F74,
 ) -> Result<bool, crate::TerraneForeignError> {
@@ -566,6 +592,22 @@ pub fn read_snapshot_terrane_deps_provider_v2(
 }
 // Source: <terrane>/projected/deps/terrane-versioned-trait.trn
 // Namespace: deps/terrane-versioned-trait
+pub fn hidden() -> Result<Hidden, crate::TerraneForeignError> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_versioned_trait::hidden()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-versioned-trait",
+                    "terrane_versioned_trait::hidden",
+                ),
+            )
+        }
+    }
+}
 pub fn read_snapshot_terrane_deps_terrane_versioned_trait(
     snapshot: TerraneNsDepsTerraneVersionedTraitSnapshotIdentity2F646570732F74657272616E652D76657273696F6E65642D747261697400536E617073686F74,
 ) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
@@ -639,6 +681,28 @@ pub fn current_snapshot() -> Result<
                     payload,
                     "terrane-versioned-trait-witness",
                     "witness::current_snapshot",
+                ),
+            )
+        }
+    }
+}
+pub fn describe(
+    descriptor: VisibleDescriptor,
+) -> Result<String, crate::TerraneForeignError> {
+    let __terrane_view_descriptor = witness::VisibleDescriptor {
+        label: descriptor.native_label.as_str(),
+        extra: descriptor.extra,
+    };
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| witness::describe(__terrane_view_descriptor)),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-versioned-trait-witness",
+                    "witness::describe",
                 ),
             )
         }

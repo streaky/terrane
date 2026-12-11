@@ -1016,6 +1016,15 @@ fn record_probe_error(
         {
             Some("E0433")
         }
+        // E0658 also covers language features; this prefix is pinned rustc wording.
+        // On toolchain updates, unstable_future_name_requires_alias_and_control checks both forms.
+        Some("E0658")
+            if diagnostic["message"].as_str().is_some_and(|message| {
+                message.starts_with("use of unstable library feature `")
+            }) =>
+        {
+            Some("E0658")
+        }
         _ => None,
     };
     if let Some(code) = name_error
@@ -1099,7 +1108,7 @@ fn call_batch_identity(
     })?;
     let mut hash = Sha256::new();
     hash.update(identity.as_bytes());
-    hash.update(b"calls-observed-future-evidence-v8");
+    hash.update(b"calls-observed-future-evidence-v9");
     hash.update(package_id.unwrap_or_default().as_bytes());
     hash.update([0]);
     hash.update(encoded);
@@ -1547,6 +1556,72 @@ mod tests {
         assert!(missing.future.is_none());
         assert_eq!(evidence(sibling).answer, ProbeAnswer::Yes);
         assert!(!workspace.join("oracle.json").exists());
+    }
+
+    #[test]
+    fn unstable_future_name_requires_alias_and_control() {
+        let workspace = std::mem::DropGuard::new(workspace("unstable-future"), |path| {
+            fs::remove_dir_all(path).unwrap();
+        });
+        let oracle = ProjectionOracle::new(&workspace, "unstable-future", Containment::Unavailable);
+        let gated = CallQuestion::future(
+            "::core::future::Ready<::std::collections::VecDeque<i64, ::std::alloc::Global>>",
+            None,
+        );
+        let sibling = CallQuestion::future(
+            "::core::future::Ready<::std::collections::VecDeque<i64>>",
+            None,
+        );
+        let experimental_type = CallQuestion::future("::core::future::Ready<f16>", None);
+        let mut outside_alias = sibling.clone();
+        outside_alias.source.push_str(
+            "fn unrelated(_: ::std::collections::VecDeque<i64, ::std::alloc::Global>) {}\n",
+        );
+        let mut unmatched = gated.clone();
+        let control = &mut unmatched.future.as_mut().unwrap().control_source;
+        *control = control.replace(", ::std::alloc::Global", "");
+        let report = oracle
+            .prove_calls(&[
+                gated.clone(),
+                sibling.clone(),
+                experimental_type.clone(),
+                outside_alias.clone(),
+                unmatched.clone(),
+            ])
+            .unwrap();
+        let evidence = |question| {
+            report
+                .evidence
+                .iter()
+                .find(|item| item.question == question)
+                .unwrap()
+        };
+        let gated = evidence(gated);
+        assert_eq!(gated.answer, ProbeAnswer::Unnameable);
+        let receipt = gated.future.as_ref().unwrap();
+        assert!(gated.matches_future(&receipt.assertion.package_id));
+        let super::FutureProof::Unnameable { primary_name, .. } = receipt.proof else {
+            panic!("expected a corroborated feature gate");
+        };
+        let (start, end) = primary_name;
+        let span = usize::try_from(start).unwrap()..usize::try_from(end).unwrap();
+        assert_eq!(&gated.question.source[span], "::std::alloc::Global");
+        for (question, reason) in [
+            (experimental_type, "the type `f16` is unstable"),
+            (outside_alias, "unstable library feature `allocator_ext`"),
+            (unmatched, "not corroborated"),
+        ] {
+            let evidence = evidence(question);
+            assert!(
+                matches!(
+                    &evidence.answer,
+                    ProbeAnswer::Unknown { reason: observed } if observed.contains(reason)
+                ),
+                "{evidence:?}"
+            );
+            assert!(evidence.future.is_none());
+        }
+        assert_eq!(evidence(sibling).answer, ProbeAnswer::Yes);
     }
 
     #[test]

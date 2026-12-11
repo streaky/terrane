@@ -1,0 +1,6 @@
+namespace app
+
+from /deps/witness import Descriptor
+
+function main;
+    descriptor = instance Descriptor; native-label = 'omits extra'
