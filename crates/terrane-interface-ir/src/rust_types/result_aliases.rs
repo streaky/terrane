@@ -1,4 +1,4 @@
-use super::{Borrows, Converter, Native, path_args};
+use super::{Converter, Native, path_args};
 use crate::Type;
 use rustdoc_types::{GenericArg, ItemEnum, Type as RustType};
 use std::collections::BTreeMap;
@@ -63,7 +63,7 @@ impl Converter<'_> {
                 // infer a lender from a reference spelled inside the alias.
                 Some(self.convert_result(&success, scope, None)?)
             };
-            let error = self.convert(&error, scope, &mut Borrows::Forbidden)?;
+            let error = self.convert_error(&error, scope)?;
             Ok((result, error))
         })())
     }

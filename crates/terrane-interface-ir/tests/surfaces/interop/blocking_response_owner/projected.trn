@@ -5,9 +5,13 @@ public class Error
 public interface IntoUrl
     public consuming function into_url string throws Error;
 
+public class StatusCode
+    public function is_success bool;
+
 namespace surface/blocking
 
 public class Response
+    public function status /surface/StatusCode;
     public consuming function text string throws /surface/Error;
 
 public function get of (T implements /surface/IntoUrl) Response throws /surface/Error; url T

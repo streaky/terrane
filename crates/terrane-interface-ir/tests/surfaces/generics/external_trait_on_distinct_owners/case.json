@@ -3,10 +3,5 @@
     "run/projected-foreign-trait-method-collision"
   ],
   "contract": "The shared Transform::transform operation resolves for First and Second through their distinct implementations of the same external terrane_trait_collision_contract::ops::Transform trait.",
-  "model": "represented",
-  "gap": "The producer does not resolve the external trait or emit either implementation edge.",
-  "partial_declarations": {
-    "First": ["trait implementation Transform is not represented"],
-    "Second": ["trait implementation Transform is not represented"]
-  }
+  "model": "represented"
 }

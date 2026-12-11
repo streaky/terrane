@@ -67,6 +67,101 @@ fn real_rustdoc_and_an_independent_terrane_surface_agree() {
 }
 
 #[test]
+fn external_glob_requires_its_defining_document() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/surfaces/bindings/external_glob");
+    let fixture = Fixture::with_dependencies(
+        "facade",
+        &path.join("lib.rs"),
+        &[path.join("deps/api_owner.rs")],
+    );
+    let root = fixture.0.join("facade.json");
+    let doc: rustdoc_types::Crate = serde_json::from_slice(&fs::read(&root).unwrap()).unwrap();
+    let id = doc
+        .external_crates
+        .iter()
+        .find(|(_, dep)| dep.name == "api_owner")
+        .unwrap()
+        .0;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_terrane-interface-ir"));
+    command.arg("from-rustdoc").arg(root).arg("surface");
+    let missing = command.output().unwrap();
+    assert!(!missing.status.success());
+    assert!(missing.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("api_owner::classes"));
+    command
+        .arg("--dependency")
+        .arg(id.to_string())
+        .arg(fixture.0.join("api_owner.json"))
+        .arg("-");
+    let complete = command.output().unwrap();
+    assert!(
+        complete.status.success(),
+        "{}",
+        String::from_utf8_lossy(&complete.stderr)
+    );
+    assert_eq!(
+        read_artifact(std::str::from_utf8(&complete.stdout).unwrap()).unwrap(),
+        read_terrane(&fs::read_to_string(path.join("expected.trn")).unwrap()).unwrap()
+    );
+    let duplicate = command
+        .arg("--dependency")
+        .arg(id.to_string())
+        .arg(fixture.0.join("api_owner.json"))
+        .arg("-")
+        .output()
+        .unwrap();
+    assert!(!duplicate.status.success());
+    assert!(duplicate.stdout.is_empty());
+}
+
+#[test]
+fn supplying_a_document_does_not_make_a_dependency_public() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/surfaces/generics/foreign_named_bound");
+    let fixture = Fixture::with_dependencies(
+        "facade",
+        &path.join("lib.rs"),
+        &[path.join("deps/terrane_render_witness.rs")],
+    );
+    let root = fixture.0.join("facade.json");
+    let doc: rustdoc_types::Crate = serde_json::from_slice(&fs::read(&root).unwrap()).unwrap();
+    let id = doc
+        .external_crates
+        .iter()
+        .find(|(_, dep)| dep.name == "terrane_render_witness")
+        .unwrap()
+        .0;
+    let project = |visibility: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_terrane-interface-ir"))
+            .arg("from-rustdoc")
+            .arg(&root)
+            .args(["surface", "--allow-gaps", "--dependency"])
+            .arg(id.to_string())
+            .arg(fixture.0.join("terrane_render_witness.json"))
+            .arg(visibility)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        read_artifact(std::str::from_utf8(&output.stdout).unwrap()).unwrap()
+    };
+    let hidden = project("-");
+    assert!(
+        !hidden.namespaces["surface"]
+            .declarations
+            .contains_key("render_many")
+    );
+    assert!(hidden.namespaces["surface"].imports.is_empty());
+    assert_eq!(
+        project("/deps/terrane-render-witness"),
+        read_terrane(&fs::read_to_string(path.join("expected.trn")).unwrap()).unwrap()
+    );
+}
+
+#[test]
 fn native_gaps_require_explicit_consent_for_partial_cli_output() {
     let fixture = Fixture::build("partial");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_terrane-interface-ir"));

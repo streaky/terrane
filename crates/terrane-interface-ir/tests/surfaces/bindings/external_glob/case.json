@@ -3,9 +3,5 @@
     "run/projected-generated-api-reexport"
   ],
   "contract": "A public glob in classes advertises Node2D and its constructor from the defining crate; its generated origin does not change its public declaration.",
-  "model": "represented",
-  "gap": "The producer receives the facade document but does not follow the external glob into the owner.",
-  "omissions": {
-    "classes/*": "descendants of `api_owner::classes` (defining document required)"
-  }
+  "model": "represented"
 }

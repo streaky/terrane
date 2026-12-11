@@ -1,9 +1,0 @@
-namespace surface
-
-public class Native
-    public static function new Self;
-    public async function inspect int64 throws /surface/errors/Error; text ref string, bytes ref bytes
-
-namespace surface/errors
-
-public class Error

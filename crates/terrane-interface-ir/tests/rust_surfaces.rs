@@ -7,8 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use terrane_interface_ir::{
-    Gap, Interface, Kind, Owner, Projection, project_rustdoc, read_artifact, read_terrane,
-    render_terrane, write_artifact, write_gap_report,
+    Gap, Interface, Kind, Owner, Projection, RustdocDependency, project_rustdoc_with_dependencies,
+    read_artifact, read_terrane, render_terrane, write_artifact, write_gap_report,
 };
 
 #[derive(Deserialize)]
@@ -217,7 +217,38 @@ fn exercise(category: &str, name: &str) {
         terrane_rust_analysis::RUSTDOC_TOOLCHAIN,
     )
     .unwrap();
-    let actual = project_rustdoc(&doc, "surface").unwrap();
+    let manifest = path.join("dependencies.json");
+    let mut visible: BTreeMap<String, String> = if manifest.exists() {
+        serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap()
+    } else {
+        BTreeMap::new()
+    };
+    let graph: Vec<_> = dependencies
+        .iter()
+        .map(|path| {
+            let dep = path.file_stem().unwrap().to_str().unwrap();
+            let (id, _) = doc
+                .external_crates
+                .iter()
+                .find(|(_, krate)| krate.name == dep)
+                .unwrap();
+            RustdocDependency {
+                crate_id: *id,
+                document: terrane_rust_analysis::parse_rustdoc(
+                    dep,
+                    &fs::read(native.0.join(format!("{dep}.json"))).unwrap(),
+                    terrane_rust_analysis::RUSTDOC_TOOLCHAIN,
+                )
+                .unwrap(),
+                namespace: visible.remove(dep),
+            }
+        })
+        .collect();
+    assert!(
+        visible.is_empty(),
+        "unknown visible dependencies: {visible:?}"
+    );
+    let actual = project_rustdoc_with_dependencies(&doc, "surface", &graph).unwrap();
     let (yaml, trn) = round_trip(&actual.interface);
     assert_eq!(
         trn.as_ref().err(),
@@ -287,7 +318,7 @@ fn exercise(category: &str, name: &str) {
     if let Some((_, wanted)) = expected {
         if spec.gap.is_none() || gate == "projection" {
             assert_eq!(actual.interface, wanted, "{context}");
-            let expected_gaps: Vec<_> = spec
+            let mut expected_gaps: Vec<_> = spec
                 .other_impls
                 .iter()
                 .map(|s| {
@@ -297,7 +328,13 @@ fn exercise(category: &str, name: &str) {
                         format!("trait implementation {implementation} is not represented"),
                     )
                 })
+                .chain(
+                    spec.omissions
+                        .iter()
+                        .map(|(name, reason)| (format!("/surface/{name}"), reason.clone())),
+                )
                 .collect();
+            expected_gaps.sort();
             let observed: Vec<_> = actual
                 .gaps
                 .into_iter()
@@ -357,6 +394,9 @@ fn frozen_evidence_accounting() {
             let status = match (&spec.model, &spec.gap) {
                 (Model::Unrepresented, _) => "model gap",
                 (Model::Represented, Some(_)) => "producer gap",
+                (Model::Represented, None) if !spec.omissions.is_empty() => {
+                    "contract tested; other native declarations omitted"
+                }
                 (Model::Represented, None) if !spec.other_impls.is_empty() => {
                     "contract tested; other impls omitted"
                 }

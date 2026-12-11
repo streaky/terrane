@@ -6,7 +6,6 @@
   "model": "unrepresented",
   "gap": "No exported same-identity alias declaration; two classes or two private imports are not equivalent.",
   "omissions": {
-    "OtherHolder": "binding for `owner::Holder`",
-    "PublicHolder": "binding for `owner::Holder`"
+    "PublicHolder": "public type re-export alias of /surface/OtherHolder"
   }
 }

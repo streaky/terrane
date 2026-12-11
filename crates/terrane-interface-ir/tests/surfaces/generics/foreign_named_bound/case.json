@@ -3,7 +3,5 @@
     "run/projected-generic-non-immediate-bound"
   ],
   "contract": "render_many requires the Renderable trait of terrane_render_witness (not a same-named local trait) on the element T of Vec<T>.",
-  "model": "represented",
-  "gap": "The Rustdoc path summary for the dependency trait does not currently resolve to an import binding.",
-  "omissions": {"render_many": "Rust type `Renderable` has no projected declaration"}
+  "model": "represented"
 }

@@ -3,9 +3,5 @@
     "run/associated-native-contracts"
   ],
   "contract": "execute selects the Response of the Request defined by the protocol crate and returns that dependency’s Failure on error; the local Rust binding Command must not change either native identity.",
-  "model": "represented",
-  "gap": "Resolving the defining foreign trait and its slot plus the external Failure type requires more than the current Rustdoc document and its path summaries.",
-  "omissions": {
-    "execute": "Rust type `Command` has no projected declaration"
-  }
+  "model": "represented"
 }

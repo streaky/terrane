@@ -6,6 +6,6 @@
   "model": "unrepresented",
   "gap": "The IR cannot express the receiver-lent native slice inside optional success or its conversion to owned bytes at the caller boundary.",
   "omissions": {
-    "Octets::select": "Rust primitive `usize` has no faithful Terrane type"
+    "Octets::select": "Rust type `std::io::Result` has no projected declaration"
   }
 }

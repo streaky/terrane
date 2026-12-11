@@ -4,8 +4,5 @@
   ],
   "contract": "QueueSequence::next exclusively borrows the resource until an owned String step, end, or SequenceError emerges; synchronous close consumes the owner and returns its native bool success.",
   "model": "unrepresented",
-  "gap": "A plain async Result<Option<String>> signature does not describe the step value/end adaptation, resource role, cancellation, or terminal ownership.",
-  "partial_declarations": {
-    "QueueSequence::next": ["native async iteration step facade is not preserved"]
-  }
+  "gap": "The step result and consuming sync close are projected, but the IR has no native sequence resource protocol linking the operations or describing cancellation."
 }

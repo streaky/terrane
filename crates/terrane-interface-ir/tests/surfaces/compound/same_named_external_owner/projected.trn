@@ -3,4 +3,8 @@ namespace surface
 public class Response
     public function status int64;
 
+public function receive Response; wire /surface/wire/Response of int64
+
 namespace surface/wire
+
+public class Response of (T)

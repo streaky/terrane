@@ -7,4 +7,4 @@ public class MetadataRequest
 
 public class MetadataText
 
-public class TypedRecord
+public class TypedRecord implements Describe

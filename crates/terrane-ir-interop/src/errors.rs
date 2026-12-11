@@ -111,7 +111,7 @@ pub fn interface_parts(arguments: &[GenericArg]) -> Result<(&Type, &Type), Strin
 }
 
 pub const INTERFACE_RESULT_VALUE_GAP: &str =
-    "Rust Result is only representable as a direct function return";
+    "Rust Result requires a function return boundary, directly or immediately inside Option";
 
 pub const OPAQUE_ERROR: &str = "Error";
 

@@ -1,12 +1,15 @@
-use rustdoc_types::{GenericArgs, Impl, Trait};
+use rustdoc_types::{GenericArgs, GenericBound, Impl, Path, Trait};
 use terrane_ir_interop::{
     associated::{SlotError, TraitEquations},
     traits::{self, InterfaceMethod, Member, MethodSource, Supertrait},
 };
 
 use super::{
-    BTreeMap, BTreeSet, Converter, Crate, Gap, Id, ItemEnum, MethodScope, Owner, Visibility, gap,
-    insert_method, is_hidden, item_kind, member_path, project_methods, public, valid_member_name,
+    BTreeMap, BTreeSet, Converter, Crate, Gap, Id, ItemEnum, Kind, MethodScope, Owner, Projection,
+    RustType, Type, Visibility,
+    documents::{Documents, ItemKey},
+    gap, insert_method, is_hidden, item_kind, member_path, project_methods, public, valid_ident,
+    valid_member_name,
 };
 use crate::rust_types::{native_path_label, native_type_label};
 
@@ -108,13 +111,7 @@ fn collect_supertraits<'a>(
             ),
             Supertrait::Declaration(parent, declaration) => {
                 let native = &doc.paths[&parent.id].path;
-                let applied = parent.args.as_deref().is_some_and(|args| {
-                    !matches!(
-                        args, GenericArgs::AngleBracketed { args, constraints }
-                            if args.is_empty() && constraints.is_empty()
-                    )
-                });
-                if applied
+                if !unapplied(parent)
                     || !declaration.generics.params.is_empty()
                     || !declaration.generics.where_predicates.is_empty()
                 {
@@ -141,12 +138,161 @@ fn collect_supertraits<'a>(
     Ok(())
 }
 
-pub(super) fn report_concrete_trait_impl(
+fn unapplied(path: &Path) -> bool {
+    path.args.as_deref().is_none_or(|args| {
+        matches!(
+            args, GenericArgs::AngleBracketed { args, constraints }
+                if args.is_empty() && constraints.is_empty()
+        )
+    })
+}
+
+pub(super) fn project_class_impl(
     doc: &Crate,
+    converter: &Converter<'_>,
+    owner_id: Id,
+    owner: &mut Owner,
     implementation: &Impl,
     path: &str,
     gaps: &mut Vec<Gap>,
 ) {
+    if owner.generics.is_empty()
+        && let Some(name) = ordinary_impl_name(doc, converter, owner_id, implementation)
+    {
+        owner.implements.push(Type::Named(name));
+    } else {
+        report_concrete_trait_impl(doc, implementation, path, gaps);
+    }
+}
+
+fn ordinary_impl_name(
+    doc: &Crate,
+    converter: &Converter<'_>,
+    owner: Id,
+    implementation: &Impl,
+) -> Option<String> {
+    // Only an unconditional impl of an unapplied interface on this concrete
+    // class is a named edge. A borrowed or specialized Self is not this class.
+    let RustType::ResolvedPath(target) = &implementation.for_ else {
+        return None;
+    };
+    let trait_path = implementation.trait_.as_ref()?;
+    if target.id != owner
+        || !unapplied(target)
+        || !unapplied(trait_path)
+        || !traits::is_explicit_impl(implementation)
+        || implementation.is_unsafe
+        || implementation.blanket_impl.is_some()
+        || !implementation.generics.params.is_empty()
+        || !implementation.generics.where_predicates.is_empty()
+    {
+        return None;
+    }
+    let (trait_doc, item) = converter.external_item(trait_path.id)?;
+    let ItemEnum::Trait(declaration) = &item.inner else {
+        return None;
+    };
+    let external = !std::ptr::eq(doc, trait_doc);
+    if !public(item)
+        || declaration.is_auto
+        || declaration.is_unsafe
+        || !declaration.generics.params.is_empty()
+        || !declaration.generics.where_predicates.is_empty()
+        || declaration.bounds.iter().any(|bound| {
+            // The concrete Rust impl has already discharged the outlives
+            // obligation. This does not project it as an interface supertrait.
+            !external || !matches!(bound, GenericBound::Outlives(lifetime) if lifetime == "'static")
+        })
+    {
+        return None;
+    }
+
+    let names = BTreeMap::new();
+    let foreign_converter = external.then(|| {
+        converter
+            .for_document(trait_doc, &names)
+            .with_owner(item.id)
+    });
+    for member in traits::members(declaration, &trait_doc.index) {
+        let member = member?;
+        let Member::Method(method) = Member::of(member) else {
+            return None;
+        };
+        if !matches!(member.visibility, Visibility::Default | Visibility::Public)
+            || is_hidden(member)
+            || !member.name.as_deref().is_some_and(valid_ident)
+            || InterfaceMethod::of(method) != InterfaceMethod::Required
+            || foreign_converter
+                .as_ref()
+                .is_some_and(|converter| converter.function(method, true).is_err())
+        {
+            return None;
+        }
+    }
+    if external {
+        converter.imported_trait_reference(trait_path).ok()
+    } else {
+        converter.trait_reference(trait_path.id).ok()
+    }
+}
+
+pub(super) fn finish_impl_edges(
+    documents: &Documents<'_>,
+    canonical: &BTreeMap<ItemKey, String>,
+    projection: &mut Projection,
+) {
+    // A local declaration can survive with some members omitted. That is
+    // useful as a partial signature, but it cannot anchor these class edges.
+    let unavailable: BTreeSet<_> = canonical
+        .iter()
+        .filter_map(|(&(slot, id), path)| {
+            let declaration = traits::declaration(&documents.document(slot).index, id)?;
+            let (namespace, name) = path[1..].rsplit_once('/')?;
+            let complete = projection
+                .interface
+                .namespaces
+                .get(namespace)
+                .and_then(|module| module.declarations.get(name))
+                .is_some_and(|item| {
+                    matches!(&item.kind, Kind::Interface(owner)
+                        if owner.methods.len() == declaration.items.len())
+                });
+            (!complete).then_some(path.as_str())
+        })
+        .collect();
+    for (namespace, module) in &mut projection.interface.namespaces {
+        for (name, declaration) in &mut module.declarations {
+            let Kind::Class(owner) = &mut declaration.kind else {
+                continue;
+            };
+            owner.implements.retain(|edge| {
+                let Type::Named(trait_name) = edge else {
+                    return true;
+                };
+                if !unavailable.contains(trait_name.as_str()) {
+                    return true;
+                }
+                gap(
+                    &mut projection.gaps,
+                    &format!("/{namespace}/{name}"),
+                    format!(
+                        "trait implementation {trait_name} is not represented: interface was not fully projected"
+                    ),
+                );
+                false
+            });
+            owner.implements.sort_unstable_by(|a, b| {
+                let (Type::Named(a), Type::Named(b)) = (a, b) else {
+                    unreachable!("only named implementations are projected")
+                };
+                a.cmp(b)
+            });
+            owner.implements.dedup();
+        }
+    }
+}
+
+fn report_concrete_trait_impl(doc: &Crate, implementation: &Impl, path: &str, gaps: &mut Vec<Gap>) {
     if !traits::is_explicit_impl(implementation)
         || !traits::has_nominal_self(implementation, &doc.index)
     {

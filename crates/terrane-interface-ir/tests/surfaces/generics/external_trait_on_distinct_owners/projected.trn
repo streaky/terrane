@@ -1,7 +1,0 @@
-namespace surface
-
-public class First
-public class Second
-
-public function first First; value int64
-public function second Second; value int64

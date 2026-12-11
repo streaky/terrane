@@ -4,10 +4,5 @@
   ],
   "contract": "The facade\u2019s exported NewFailure is the error type for new_version; an identically named failure hidden in another dependency is not catchable as this public failure.",
   "model": "represented",
-  "gap": "Importer visibility and native identity must be resolved independently per Result, even when the two native error declarations have the same leaf name.",
-  "omissions": {
-    "NewFailure": "external Rust re-export is not projected",
-    "new_version": "Rust type `public_owner::NewFailure` has no projected declaration",
-    "opaque_transitive": "Rust type `hidden_owner::NewFailure` has no projected declaration"
-  }
+  "other_impls": ["NewFailure: Debug", "NewFailure: Display", "NewFailure: Error"]
 }

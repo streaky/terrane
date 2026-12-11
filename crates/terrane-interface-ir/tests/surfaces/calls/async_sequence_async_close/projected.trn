@@ -4,4 +4,4 @@ public class SequenceError
 
 public class TokioSequence
     public consuming async function close bool throws SequenceError;
-    public mutable async function next int64|none throws SequenceError;
+    public mutable async function next async-iteration-step of int64 throws SequenceError;

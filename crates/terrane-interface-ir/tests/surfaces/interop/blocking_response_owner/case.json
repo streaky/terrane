@@ -4,10 +4,8 @@
   ],
   "contract": "A text argument qualifies for blocking get through its native sealed IntoUrl predicate. The returned blocking Response lends its original header storage mutably, reports the same external HTTP StatusCode that the caller can import, and is consumed by a fallible text operation.",
   "model": "unrepresented",
-  "gap": "The interface lacks the native sealed conversion predicate that admits a text input through an implementation, and cannot preserve the facade reexport and signature reference to the same external native StatusCode.",
+  "gap": "The interface lacks the native sealed conversion predicate that admits a text input through an implementation, the header storage alias, and a way to expose StatusCode as an alias of the dependency declaration.",
   "omissions": {
-    "StatusCode": "binding for `http_types::StatusCode`",
-    "blocking/Response::status": "defining owner `http_types::StatusCode`",
     "blocking/Response::headers_mut": "defining owner `http_types::HeaderMap`"
   },
   "partial_declarations": {

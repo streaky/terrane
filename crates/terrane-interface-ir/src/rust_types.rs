@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{
@@ -22,6 +24,7 @@ use terrane_ir_interop::scalar::Primitive;
 use terrane_ir_interop::standard::{StandardOwner, TypeArguments};
 use terrane_ir_interop::traits;
 
+use crate::rust_surface::documents::Documents;
 use crate::{Function, Generic, Param, Receiver, Type, valid_ident};
 
 mod callbacks;
@@ -34,9 +37,18 @@ enum Native {
     String,
 }
 
+pub(crate) const DEPENDENCY_ERROR: &str = "/core/errors/dependency-error";
+
+/// Import candidates remain separate from native type identity until local
+/// shadowing and surviving declarations are known.
+#[derive(Default)]
+pub(crate) struct ExternalImports(pub(crate) RefCell<BTreeMap<String, BTreeSet<String>>>);
+
 pub(crate) struct Converter<'a> {
     document: &'a rust::Crate,
     names: &'a BTreeMap<Id, String>,
+    documents: Option<&'a Documents<'a>>,
+    imports: Option<&'a ExternalImports>,
     owner: Option<Id>,
     impl_generics: Option<&'a Generics>,
     generic_renames: Option<&'a BTreeMap<String, String>>,
@@ -47,9 +59,98 @@ impl<'a> Converter<'a> {
         Self {
             document,
             names,
+            documents: None,
+            imports: None,
             owner: None,
             impl_generics: None,
             generic_renames: None,
+        }
+    }
+
+    pub(crate) fn with_documents(
+        &self,
+        documents: &'a Documents<'a>,
+        imports: &'a ExternalImports,
+    ) -> Self {
+        Self {
+            documents: Some(documents),
+            imports: Some(imports),
+            ..*self
+        }
+    }
+
+    /// Validate a dependency declaration without collecting imports for the facade.
+    pub(crate) fn for_document<'b>(
+        &'b self,
+        document: &'b rust::Crate,
+        names: &'b BTreeMap<Id, String>,
+    ) -> Converter<'b> {
+        Converter {
+            documents: self.documents,
+            ..Converter::new(document, names)
+        }
+    }
+
+    pub(crate) fn external_item(&self, id: Id) -> Option<(&'a rust::Crate, &'a rust::Item)> {
+        let (_, document, item) = self.documents?.resolve(self.document, id)?;
+        Some((document, item))
+    }
+
+    fn external_name(&self, id: Id) -> Option<String> {
+        let documents = self.documents?;
+        let (slot, _, item) = documents.resolve(self.document, id)?;
+        if !matches!(&item.inner, ItemEnum::Struct(_) | ItemEnum::Trait(_)) {
+            return None;
+        }
+        documents.reference_path(slot, item)
+    }
+
+    fn projected_name(&self, id: Id) -> Option<Cow<'_, str>> {
+        self.names
+            .get(&id)
+            .map(|name| Cow::Borrowed(name.as_str()))
+            .or_else(|| self.external_name(id).map(Cow::Owned))
+    }
+
+    pub(crate) fn trait_reference(&self, id: Id) -> Result<String, String> {
+        let is_trait = self
+            .document
+            .index
+            .get(&id)
+            .or_else(|| self.external_item(id).map(|(_, item)| item))
+            .is_some_and(|item| matches!(&item.inner, ItemEnum::Trait(_)));
+        if is_trait && let Some(name) = self.projected_name(id) {
+            return Ok(name.into_owned());
+        }
+        let native = self
+            .document
+            .paths
+            .get(&id)
+            .map_or_else(|| format!("{id:?}"), |summary| summary.path.join("::"));
+        Err(format!(
+            "Rust trait `{native}` has no projected declaration"
+        ))
+    }
+
+    pub(crate) fn imported_trait_reference(&self, path: &Path) -> Result<String, String> {
+        let name = self.trait_reference(path.id)?;
+        self.remember_import(path, &name);
+        Ok(name)
+    }
+
+    fn remember_import(&self, path: &Path, name: &str) {
+        let Some(imports) = self.imports else { return };
+        if !name.starts_with('/') || self.names.contains_key(&path.id) {
+            return;
+        }
+        let alias = path.path.rsplit("::").next().unwrap_or(&path.path);
+        if valid_ident(alias) {
+            imports
+                .0
+                .borrow_mut()
+                .entry(name.to_owned())
+                .or_default()
+                .insert(alias.to_owned());
         }
     }
 
@@ -169,7 +270,11 @@ impl<'a> Converter<'a> {
                 }
             }
             let direct = reference.is_some();
-            let ty = self.convert(ty, scope, &mut Borrows::Input(&mut loans, direct))?;
+            let ty = if pointer_integer(ty) {
+                named("int")
+            } else {
+                self.convert(ty, scope, &mut Borrows::Input(&mut loans, direct))?
+            };
             params.push(Param {
                 name: name.clone(),
                 ty,
@@ -177,29 +282,47 @@ impl<'a> Converter<'a> {
         }
 
         let output = function.sig.output.as_ref();
-        let (result, throws) =
-            if let Some(alias) = output.and_then(|ty| self.project_result_alias(ty, scope)) {
-                let (result, error) = alias?;
-                (result, Some(error))
+        let result_alias = output.and_then(|ty| self.project_result_alias(ty, scope));
+        let (result, throws) = if let Some(alias) = result_alias {
+            let (result, error) = alias?;
+            (result, Some(error))
+        } else if let Some(rust::Type::ResolvedPath(option)) = output
+            && self.native(option) == Some(Native::Option)
+            && let [GenericArg::Type(rust::Type::ResolvedPath(inner))] =
+                path_args(option.args.as_deref())?
+            && self.native(inner) == Some(Native::Result)
+        {
+            let (success, error) = interface_parts(path_args(inner.args.as_deref())?)?;
+            if contains_reference(success) || contains_reference(error) {
+                return Err("borrowed nested result cannot cross a projected boundary".into());
+            }
+            let value = self.convert_result(success, scope, None)?;
+            if matches!(value, Type::Optional(_)) {
+                return Err(
+                    "nested Option distinguishes two absence states that Terrane cannot express"
+                        .into(),
+                );
+            }
+            (
+                Some(Type::Optional(Box::new(value))),
+                Some(self.convert_error(error, scope)?),
+            )
+        } else {
+            let (output, throws) = if let Some(rust::Type::ResolvedPath(path)) = output
+                && self.native(path) == Some(Native::Result)
+            {
+                let (success, error) = interface_parts(path_args(path.args.as_deref())?)?;
+                (Some(success), Some(self.convert_error(error, scope)?))
             } else {
-                let (output, throws) = if let Some(rust::Type::ResolvedPath(path)) = output
-                    && self.native(path) == Some(Native::Result)
-                {
-                    let (success, error) = interface_parts(path_args(path.args.as_deref())?)?;
-                    (
-                        Some(success),
-                        Some(self.convert(error, scope, &mut Borrows::Forbidden)?),
-                    )
-                } else {
-                    (output, None)
-                };
-                let result = match output {
-                    None => None,
-                    Some(ty) if is_unit(ty) => None,
-                    Some(ty) => Some(self.convert_result(ty, scope, loans.lender())?),
-                };
-                (result, throws)
+                (output, None)
             };
+            let result = match output {
+                None => None,
+                Some(ty) if is_unit(ty) => None,
+                Some(ty) => Some(self.convert_result(ty, scope, loans.lender())?),
+            };
+            (result, throws)
+        };
         Ok(Function {
             receiver,
             generics,
@@ -211,12 +334,38 @@ impl<'a> Converter<'a> {
         })
     }
 
+    pub(crate) fn convert_error(
+        &self,
+        error: &rust::Type,
+        scope: Option<&Generics>,
+    ) -> Result<Type, String> {
+        let converted = self.convert(error, scope, &mut Borrows::Forbidden);
+        let rust::Type::ResolvedPath(path) = error else {
+            return converted;
+        };
+        if let Ok(Type::Named(name) | Type::Apply(name, _)) = &converted {
+            self.remember_import(path, name);
+        } else if converted.is_err()
+            && matches!(path_args(path.args.as_deref()), Ok([]))
+            && let Some((document, item)) = self.external_item(path.id)
+            && !std::ptr::eq(document, self.document)
+            && self.projected_name(path.id).is_none()
+            && has_display(document, item)
+        {
+            return Ok(named(DEPENDENCY_ERROR));
+        }
+        converted
+    }
+
     fn convert_result<'r>(
         &self,
         ty: &'r rust::Type,
         scope: Option<&Generics>,
         lender: Option<Loan<'r>>,
     ) -> Result<Type, String> {
+        if pointer_integer(ty) {
+            return Ok(named("int"));
+        }
         if let rust::Type::Primitive(name) = ty {
             return named_primitive(name, |primitive| {
                 primitive
@@ -285,6 +434,9 @@ impl<'a> Converter<'a> {
                 continue;
             }
             let bound = self.resolved(trait_, scope, &mut Borrows::Forbidden)?;
+            if let Type::Named(name) | Type::Apply(name, _) = &bound {
+                self.remember_import(trait_, name);
+            }
             if !projected.contains(&bound) {
                 projected.push(bound);
             }
@@ -632,7 +784,7 @@ impl<'a> Converter<'a> {
             _ => {}
         }
 
-        let name = self.names.get(&path.id).ok_or_else(|| {
+        let name = self.projected_name(path.id).ok_or_else(|| {
             let mut reason = format!("Rust type `{}` has no projected declaration", path.path);
             if let Some(owner) = self.native_summary(path) {
                 use std::fmt::Write as _;
@@ -644,7 +796,7 @@ impl<'a> Converter<'a> {
             reason
         })?;
         if args.is_empty() {
-            return Ok(named(name));
+            return Ok(Type::Named(name.into_owned()));
         }
         let mut arguments = Vec::with_capacity(args.len());
         for arg in binders::positional_types(args) {
@@ -656,7 +808,7 @@ impl<'a> Converter<'a> {
             };
             arguments.push(self.convert(ty, scope, borrows)?);
         }
-        Ok(Type::Apply(name.clone(), arguments))
+        Ok(Type::Apply(name.into_owned(), arguments))
     }
 
     fn convert_collection<'r>(
@@ -803,12 +955,20 @@ impl<'a> Converter<'a> {
     }
 
     fn trait_has_associated(&self, id: Id, name: &str) -> bool {
-        let Some(ItemEnum::Trait(trait_)) = self.document.index.get(&id).map(|item| &item.inner)
+        let Some((document, item)) = self
+            .document
+            .index
+            .get(&id)
+            .map(|item| (self.document, item))
+            .or_else(|| self.external_item(id))
         else {
             return false;
         };
+        let ItemEnum::Trait(trait_) = &item.inner else {
+            return false;
+        };
         trait_.items.iter().any(|id| {
-            self.document.index.get(id).is_some_and(|item| {
+            document.index.get(id).is_some_and(|item| {
                 item.name.as_deref() == Some(name)
                     && valid_ident(name)
                     && matches!(item.visibility, Visibility::Public | Visibility::Default)
@@ -819,6 +979,30 @@ impl<'a> Converter<'a> {
             })
         })
     }
+}
+
+fn has_display(document: &rust::Crate, item: &rust::Item) -> bool {
+    let ItemEnum::Struct(structure) = &item.inner else {
+        return false;
+    };
+    structure.generics.params.is_empty()
+        && structure.impls.iter().any(|id| {
+            let Some(ItemEnum::Impl(implementation)) = document.index.get(id).map(|i| &i.inner)
+            else {
+                return false;
+            };
+            traits::is_explicit_impl(implementation)
+                && implementation.blanket_impl.is_none()
+                && implementation
+                    .trait_
+                    .as_ref()
+                    .and_then(|trait_| document.paths.get(&trait_.id))
+                    .is_some_and(|summary| {
+                        matches!(summary.path.as_slice(), [root, module, name]
+                            if matches!(root.as_str(), "core" | "std")
+                                && module == "fmt" && name == "Display")
+                    })
+        })
 }
 
 fn native_constraint_label(
@@ -895,6 +1079,11 @@ fn named(name: &str) -> Type {
 fn is_unit(ty: &rust::Type) -> bool {
     matches!(ty, rust::Type::Tuple(items) if items.is_empty())
         || matches!(ty, rust::Type::Primitive(name) if name == "unit" || name == "()")
+}
+
+// Adaptive only at the by-value call boundary, never an exact type argument or loan.
+fn pointer_integer(ty: &rust::Type) -> bool {
+    matches!(ty, rust::Type::Primitive(name) if Primitive::classify(name) == Some(Primitive::PointerInteger))
 }
 
 fn named_primitive(
@@ -1164,14 +1353,65 @@ mod tests {
         );
         assert_eq!(projected.throws, Some(named("uint32")));
 
-        for nested in [optional(result(text.clone())), result(result(text))] {
+        let nested = callable(Vec::new(), optional(result(text.clone())));
+        let nested = converter.function(&nested, false).unwrap();
+        assert_eq!(nested.result, projected.result);
+        assert_eq!(nested.throws, projected.throws);
+
+        let borrowed = optional(result(borrow("'a", false, text.clone())));
+        let two_absences = optional(result(optional(text.clone())));
+        for (output, reason) in [
+            (borrowed, "borrowed nested result"),
+            (two_absences, "two absence states"),
+        ] {
+            let function = callable(Vec::new(), output);
+            assert!(
+                converter
+                    .function(&function, false)
+                    .unwrap_err()
+                    .contains(reason)
+            );
+        }
+        for nested in [
+            optional(optional(result(text.clone()))),
+            result(result(text)),
+        ] {
             let nested = callable(Vec::new(), nested);
             assert!(
                 converter
                     .function(&nested, false)
                     .unwrap_err()
-                    .contains("only representable as a direct function return")
+                    .contains(INTERFACE_RESULT_VALUE_GAP)
             );
+        }
+    }
+
+    #[test]
+    fn pointer_width_adaptation_does_not_retype_storage() {
+        let mut doc = document();
+        doc.paths
+            .insert(Id(1), summary(["alloc", "vec", "Vec"], ItemKind::Struct));
+        let names = BTreeMap::new();
+        let converter = Converter::new(&doc, &names);
+        for scalar in ["usize", "isize"] {
+            let width = rust::Type::Primitive(scalar.into());
+            let signature = |input| callable(vec![("value".into(), input)], width.clone());
+            let adapted = converter
+                .function(&signature(width.clone()), false)
+                .unwrap();
+            assert_eq!(adapted.params[0].ty, named("int"));
+            assert_eq!(adapted.result, Some(named("int")));
+            for storage in [
+                borrow("'_", true, width.clone()),
+                path(Id(1), "Vec", vec![width.clone()]),
+            ] {
+                assert!(
+                    converter
+                        .function(&signature(storage), false)
+                        .unwrap_err()
+                        .contains("native width")
+                );
+            }
         }
     }
 

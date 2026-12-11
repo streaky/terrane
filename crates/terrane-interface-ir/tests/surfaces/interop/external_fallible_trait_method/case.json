@@ -4,7 +4,7 @@
   "model": "unrepresented",
   "gap": "The interface can express mutable calls and typed failures separately but cannot preserve a native boxed erased Error carrier with its auto traits or the external trait operation that uses that carrier.",
   "omissions": {
-    "MutableValue": "external Rust re-export is not projected"
+    "MutableValue::update": "Rust type `NativeFailure` has no projected declaration"
   },
   "partial_declarations": {
     "Mutator": ["trait implementation MutableValue is not represented"]

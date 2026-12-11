@@ -25,7 +25,7 @@ fn mode(receiver: Receiver) -> Option<ReceiverMode> {
     }
 }
 
-pub(super) fn report_endpoint_adaptations(owner: &Owner, path: &str, gaps: &mut Vec<Gap>) {
+pub(super) fn project_endpoint_adaptations(owner: &mut Owner, path: &str, gaps: &mut Vec<Gap>) {
     if !owner
         .methods
         .iter()
@@ -33,14 +33,14 @@ pub(super) fn report_endpoint_adaptations(owner: &Owner, path: &str, gaps: &mut 
     {
         return;
     }
-    for (name, method) in &owner.methods {
-        let function = &method.function;
+    for (name, method) in &mut owner.methods {
+        let function = &mut method.function;
         let result = match &function.result {
             Some(Type::Optional(_)) => EndpointResult::Optional,
             Some(Type::Named(name)) if name == "bool" => EndpointResult::Boolean,
             _ => EndpointResult::Other,
         };
-        let reason = match endpoint_promotion(
+        match endpoint_promotion(
             name,
             mode(function.receiver),
             function.is_async,
@@ -49,14 +49,18 @@ pub(super) fn report_endpoint_adaptations(owner: &Owner, path: &str, gaps: &mut 
             result,
         ) {
             Some(EndpointPromotion::IterationStep) => {
-                "native async iteration step facade is not preserved by the raw optional signature"
+                let Some(Type::Optional(item)) = function.result.take() else {
+                    unreachable!("iteration promotion requires an optional result");
+                };
+                function.result = Some(Type::Apply("async-iteration-step".into(), vec![*item]));
             }
-            Some(EndpointPromotion::SendOutcome) => {
-                "native async sink outcome facade is not preserved by the raw boolean signature"
-            }
-            None => continue,
-        };
-        gap(gaps, &member_path(path, name), reason);
+            Some(EndpointPromotion::SendOutcome) => gap(
+                gaps,
+                &member_path(path, name),
+                "native async sink outcome facade is not preserved by the raw boolean signature",
+            ),
+            None => {}
+        }
     }
 }
 

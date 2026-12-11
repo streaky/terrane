@@ -2,10 +2,7 @@
   "evidence": [
     "run/rust-dependency-async-sequences"
   ],
-  "contract": "An async fallible factory yields an owned text sequence. Its exclusive async next returns an owned text item, end, or a typed failure; a separate async close consumes the sequence.",
+  "contract": "An async fallible factory yields an owned text sequence. A separate async close consumes the sequence. As in the accepted rust-dependency-async-sequences witness, exclusive async next returns a step with value/end members, not a raw optional item, and can fail with a typed error. The declarations do not describe native resource or cancellation behavior.",
   "model": "represented",
-  "gap": "The converter retains raw native signatures but cannot express the iteration-step facade or the native Error and Display implementations on SequenceError.",
-  "partial_declarations": {
-    "TextSequence::next": ["native async iteration step facade is not preserved"]
-  }
+  "other_impls": ["SequenceError: Debug", "SequenceError: Display", "SequenceError: Error"]
 }

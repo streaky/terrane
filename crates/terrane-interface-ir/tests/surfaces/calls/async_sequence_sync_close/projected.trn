@@ -2,6 +2,6 @@ namespace surface
 
 public class QueueSequence
     public consuming function close bool throws SequenceError;
-    public mutable async function next string|none throws SequenceError;
+    public mutable async function next async-iteration-step of string throws SequenceError;
 
 public class SequenceError

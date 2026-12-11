@@ -6,7 +6,6 @@
   "model": "unrepresented",
   "gap": "A generic bound does not distinguish the compiler-selected native usize ordinal and its checked pre-call adaptation from the native method error.",
   "omissions": {
-    "Ordinal::index": "Rust primitive `usize` has no faithful Terrane type; native width depends on the target pointer size",
     "OrdinalRow::cell": "Rust type `std::io::Error` has no projected declaration"
   }
 }

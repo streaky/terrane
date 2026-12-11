@@ -1,10 +1,11 @@
 use std::error::Error;
 use std::io::{self, Write};
 use terrane_interface_ir::{
-    project_rustdoc, read_artifact, read_terrane, render_terrane, write_artifact,
+    RustdocDependency, project_rustdoc_with_dependencies, read_artifact, read_terrane,
+    render_terrane, write_artifact,
 };
 
-const USAGE: &str = "usage:\n  terrane-interface-ir from-terrane <interface.trn>\n  terrane-interface-ir to-terrane <interface.ir.yaml>\n  terrane-interface-ir from-rustdoc <rustdoc.json> <namespace> [--allow-gaps]\n\nRustdoc input is JSON. Interface artifacts and native gap reports are YAML. Gap reports go to stderr; partial projection requires --allow-gaps.";
+const USAGE: &str = "usage:\n  terrane-interface-ir from-terrane <interface.trn>\n  terrane-interface-ir to-terrane <interface.ir.yaml>\n  terrane-interface-ir from-rustdoc <rustdoc.json> <namespace> [--dependency <crate-id> <rustdoc.json> <absolute-namespace|->]... [--allow-gaps]\n\nUse - for a dependency that callers cannot name directly. Rustdoc input is JSON. Interface artifacts and native gap reports are YAML. Gap reports go to stderr; partial projection requires --allow-gaps.";
 
 fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
     match args {
@@ -16,21 +17,43 @@ fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
             let ir = read_artifact(&std::fs::read_to_string(input)?)?;
             Ok(render_terrane(&ir)?)
         }
-        [cmd, input, namespace, options @ ..]
-            if cmd == "from-rustdoc" && (options.is_empty() || options == ["--allow-gaps"]) =>
-        {
+        [cmd, input, namespace, mut_options @ ..] if cmd == "from-rustdoc" => {
             let doc = terrane_rust_analysis::parse_rustdoc(
                 input,
                 &std::fs::read(input)?,
                 terrane_rust_analysis::RUSTDOC_TOOLCHAIN,
             )?;
-            let projection = project_rustdoc(&doc, namespace)?;
+            let mut options = mut_options;
+            let mut dependencies = Vec::new();
+            let mut allow_gaps = false;
+            while !options.is_empty() {
+                match options {
+                    [flag, rest @ ..] if flag == "--allow-gaps" && !allow_gaps => {
+                        allow_gaps = true;
+                        options = rest;
+                    }
+                    [flag, id, path, ns, rest @ ..] if flag == "--dependency" => {
+                        dependencies.push(RustdocDependency {
+                            crate_id: id.parse()?,
+                            document: terrane_rust_analysis::parse_rustdoc(
+                                path,
+                                &std::fs::read(path)?,
+                                terrane_rust_analysis::RUSTDOC_TOOLCHAIN,
+                            )?,
+                            namespace: (ns != "-").then(|| ns.clone()),
+                        });
+                        options = rest;
+                    }
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            let projection = project_rustdoc_with_dependencies(&doc, namespace, &dependencies)?;
             if !projection.gaps.is_empty() {
                 let mut stderr = io::stderr().lock();
                 stderr.write_all(
                     terrane_interface_ir::write_gap_report(&projection.gaps)?.as_bytes(),
                 )?;
-                if options.is_empty() {
+                if !allow_gaps {
                     return Err("# surface is partial; no interface written".into());
                 }
             }

@@ -17,8 +17,7 @@ impl Fixture {
         fs::create_dir(&dir).unwrap();
         let fixture = Self(dir);
         let toolchain = format!("+{}", terrane_rust_analysis::RUSTDOC_TOOLCHAIN);
-        let mut rustdoc = Command::new("rustdoc");
-        rustdoc.arg(&toolchain);
+        let mut rustdoc = fixture.document_command(&toolchain, name);
         for path in dependencies {
             let dep = path.file_stem().unwrap().to_str().unwrap();
             let metadata = fixture.0.join(format!("lib{dep}.rmeta"));
@@ -42,9 +41,31 @@ impl Fixture {
                 path.display(),
                 String::from_utf8_lossy(&result.stderr)
             );
+            let result = fixture
+                .document_command(&toolchain, dep)
+                .arg(path)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
             rustdoc.args(["--extern", &format!("{dep}={}", metadata.display())]);
         }
-        let result = rustdoc
+        let result = rustdoc.arg(src).output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}: {}",
+            src.display(),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fixture
+    }
+
+    fn document_command(&self, toolchain: &str, name: &str) -> Command {
+        let mut cmd = Command::new("rustdoc");
+        cmd.arg(toolchain)
             .args([
                 "--edition=2024",
                 "--crate-type=lib",
@@ -55,17 +76,8 @@ impl Fixture {
                 "--output-format=json",
                 "-o",
             ])
-            .arg(&fixture.0)
-            .arg(src)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "{}: {}",
-            src.display(),
-            String::from_utf8_lossy(&result.stderr)
-        );
-        fixture
+            .arg(&self.0);
+        cmd
     }
 }
 impl Drop for Fixture {

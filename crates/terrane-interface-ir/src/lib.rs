@@ -10,8 +10,18 @@ mod terrane;
 mod yaml_emit;
 mod yaml_model;
 mod yaml_parse;
-pub use rust_surface::project_rustdoc;
+pub use rust_surface::{project_rustdoc, project_rustdoc_with_dependencies};
 pub use terrane::{read_terrane, render_terrane};
+
+/// One defining document from the root's resolved native graph. Providing the
+/// document lets projection follow reexports; it does not grant caller visibility.
+pub struct RustdocDependency {
+    /// Key in the root document's `external_crates` table.
+    pub crate_id: u32,
+    pub document: rustdoc_types::Crate,
+    /// Absolute Terrane namespace if callers may name this dependency directly.
+    pub namespace: Option<String>,
+}
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -6,7 +6,7 @@
   "model": "unrepresented",
   "omissions": {
     "ConnectionOptions::connect": "Rust type `QueryError` has no projected declaration",
-    "QueryError": "defining document required"
+    "QueryError": "interface model cannot represent a closed Rust enum"
   },
   "gap": "The owned success and shared async receiver fit, but the whole surface cannot express the re-exported native QueryError enum as the thrown identity."
 }
