@@ -3764,3 +3764,10 @@ id,target,kind,name,active
 3763,unittests src/main.rs [terrane],libtest,tests::run_and_debug_require_program_argument_separator,1
 3764,unittests src/main.rs [terrane],libtest,tests::source_path_dispatches_to_run_and_forwards_arguments,1
 3765,unittests src/main.rs [terrane],libtest,tests::windows_import_library_cache_copies_the_dll_companion,1
+3766,conformance cases [terrane_compiler],nested,reject/aggregate-loan-concrete-join,1
+3767,conformance cases [terrane_compiler],nested,reject/aggregate-loan-concrete-relay,1
+3768,conformance cases [terrane_compiler],nested,reject/aggregate-loan-direct-sibling,1
+3769,conformance cases [terrane_compiler],nested,reject/aggregate-loan-list-join,1
+3770,conformance cases [terrane_compiler],nested,run/aggregate-loan-concrete-branches,1
+3771,conformance cases [terrane_compiler],nested,run/aggregate-loan-list-branches,1
+3772,conformance cases [terrane_compiler],nested,run/aggregate-loan-receiver-mirror,1
