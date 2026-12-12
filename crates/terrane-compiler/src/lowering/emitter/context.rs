@@ -607,7 +607,7 @@ impl<'unit> Emitter<'unit> {
         )
     }
 
-    fn list_append_binding(&self, node: &SyntaxNode) -> Option<crate::Span> {
+    pub(super) fn list_append_binding(&self, node: &SyntaxNode) -> Option<crate::Span> {
         let [callee, arguments] = node.children.as_slice() else {
             return None;
         };

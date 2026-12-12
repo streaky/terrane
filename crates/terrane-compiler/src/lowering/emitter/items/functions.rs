@@ -1339,25 +1339,32 @@ impl Emitter<'_> {
             if plan.target == body
                 || matches!(plan.observer, Observation::Sibling(site) if body == site)
             {
-                let node = find_node_by_span(&self.unit.tree.root, plan.declaration)
-                    .expect("planned local initializer");
-                if plan.target == body && !matches!(plan.observer, Observation::None) {
+                let node = find_node_by_span(&self.unit.tree.root, plan.statement)
+                    .expect("planned loan prefix");
+                let statement = crate::checked_program::CheckedStmt::new(node, self.unit);
+                if plan.target == body
+                    && !matches!(plan.observer, Observation::None)
+                    && !matches!(
+                        statement.kind,
+                        crate::checked_program::stmt::StmtKind::Call { .. }
+                    )
+                {
                     let binding = self
                         .unit
                         .typed_bindings
                         .iter()
-                        .find(|binding| binding.span == plan.declaration)
+                        .find(|binding| binding.span == plan.statement)
                         .expect("planned loan storage");
                     self.line(&format!("let {};", self.binding_storage_name(binding)));
                 }
-                self.statement(crate::checked_program::CheckedStmt::new(node, self.unit));
+                self.statement(statement);
             }
         }
         self.plan_branch_initializers(block);
         let mut statements = block.statements().enumerate();
         while let Some((index, statement)) = statements.next() {
             if self.branch_initializers[inherited..].iter().any(|plan| {
-                plan.declaration == statement.original.span
+                plan.statement == statement.original.span
                     && !matches!(plan.observer, Observation::Original)
             }) {
                 continue;

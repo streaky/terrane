@@ -45,7 +45,7 @@ fn whole_store(mut statement: CheckedStmt<'_>) -> Option<(&SyntaxNode, &SyntaxNo
 
 #[derive(Clone, Copy)]
 pub(super) struct BranchInitializer {
-    pub(super) declaration: Span,
+    pub(super) statement: Span,
     pub(super) target: Span,
     // Keep an independent prefix for earlier observers. If the only other
     // observer is a sibling, build it there instead of allocating twice.
@@ -74,8 +74,8 @@ fn encloses(outer: Span, inner: Span) -> bool {
     outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
 }
 
-// Only value projections can be observed without exporting a handle to
-// the original cell. Passing the collection itself to a call can alias it.
+// A value-list parameter receives a snapshot, not the caller's shared cell.
+// Keep the call (including any effects) at its authored site.
 fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool {
     if node.kind == SyntaxKind::AnonymousFunction
         || (node.kind == SyntaxKind::Assignment
@@ -85,6 +85,21 @@ fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool 
                 .is_some_and(|place| encloses(place.span, read)))
     {
         return false;
+    }
+    if node.kind == SyntaxKind::CallExpression
+        && let [callee, args] = node.children.as_slice()
+        && callee.kind == SyntaxKind::Name
+        && let [arg] = args.children.as_slice()
+        && ungrouped_expression(arg.children.last().unwrap_or(arg)).span == read
+        && let Some(contract) =
+            emitter.contract_for_call(callee, crate::syntax::call_is_unsafe(node))
+        && let [parameter] = contract.parameters.as_slice()
+        && !parameter.mutable
+        && !parameter.variadic
+        && matches!(parameter.value_type, Some(ValueType::List(_)))
+        && matches!(contract.return_type, Some(ValueType::Scalar(_)))
+    {
+        return true;
     }
     if matches!(
         node.kind,
@@ -120,31 +135,79 @@ impl<'unit> Emitter<'unit> {
                 continue;
             };
             for (condition, arm) in branch.reachable_branches() {
-                for writer in arm.statements() {
-                    let StmtKind::Call { arguments, .. } = writer.kind else {
-                        continue;
-                    };
-                    if self.loan_writer(writer).is_none() {
-                        continue;
-                    }
-                    for argument in &arguments.children {
-                        let value = argument.children.last().unwrap_or(argument);
-                        let base = self.branch_initializers.len();
-                        if self
-                            .plan_borrow_chain(&nodes[..index], node, arm, value)
-                            .is_some()
-                        {
-                            self.branch_initializers[base..].reverse();
-                        } else {
-                            self.branch_initializers.truncate(base);
-                        }
-                    }
-                }
+                self.plan_arm_writers(&nodes[..index], node, arm, arm);
                 if condition.is_none() {
                     break;
                 }
             }
         }
+    }
+
+    // A nested writer still belongs to the outer arm. Rebuild the prefix
+    // once at that arm's entry, before any intervening reads or mutations.
+    fn plan_arm_writers<'a>(
+        &mut self,
+        before: &'a [SyntaxNode],
+        branch: &SyntaxNode,
+        arm: CheckedBlock<'a>,
+        block: CheckedBlock<'a>,
+    ) {
+        for writer in block.statements() {
+            if let StmtKind::If(nested) = writer.kind {
+                for (condition, body) in nested.reachable_branches() {
+                    self.plan_arm_writers(before, branch, arm, body);
+                    if condition.is_none() {
+                        break;
+                    }
+                }
+            } else if let StmtKind::Call { arguments, .. } = writer.kind
+                && self.loan_writer(writer).is_some()
+            {
+                for argument in &arguments.children {
+                    let value = argument.children.last().unwrap_or(argument);
+                    let base = self.branch_initializers.len();
+                    if self.plan_borrow_chain(before, branch, arm, value).is_some() {
+                        self.branch_initializers[base..].reverse();
+                    } else {
+                        self.branch_initializers.truncate(base);
+                    }
+                }
+            }
+        }
+    }
+
+    fn singleton_list_item<'a>(&self, value: &'a SyntaxNode) -> Option<&'a SyntaxNode> {
+        let [callee, args] = value.children.as_slice() else {
+            return None;
+        };
+        let [item] = args.children.as_slice() else {
+            return None;
+        };
+        (value.kind == SyntaxKind::CallExpression
+            && matches!(
+                empty_collection_identity(self.unit, callee, &self.unit.typed_bindings),
+                Some("list" | "/core/collections::list")
+            ))
+        .then(|| item.children.last().unwrap_or(item))
+    }
+
+    // Only reconstruct a builtin append of the very same reference. An
+    // arbitrary argument could have effects or introduce a second lender.
+    fn extends_loan_list(&self, site: &SyntaxNode, list: Span, init: &SyntaxNode) -> bool {
+        if self.list_append_binding(site) != Some(list) {
+            return false;
+        }
+        let Some(original) = self.singleton_list_item(init) else {
+            return false;
+        };
+        let appended = &site.children[1].children[0];
+        let value = appended.children.last().unwrap_or(appended);
+        original.kind == SyntaxKind::Name
+            && value.kind == SyntaxKind::Name
+            && self.local_typed_binding(original).is_some_and(|binding| {
+                matches!(binding.value_type, ValueType::Reference(_))
+                    && self.local_binding_identity(value) == Some(binding.span)
+            })
     }
 
     // Check writes only over the interval crossed by the initializer. A
@@ -220,7 +283,7 @@ impl<'unit> Emitter<'unit> {
             if self
                 .branch_initializers
                 .iter()
-                .any(|planned| planned.declaration == span)
+                .any(|planned| planned.statement == span)
                 || !self.active_function_bindings.contains(&span)
                 || !has_explicit_loans(&carrier.value_type, &|_| false)
             {
@@ -228,6 +291,7 @@ impl<'unit> Emitter<'unit> {
             }
             let index = before.iter().rposition(|node| node.span == span)?;
             let (_, init) = whole_store(CheckedStmt::new(&before[index], self.unit))?;
+            let mut updates = Vec::new();
             if !crate::semantics::binding_reads_confined(self.package, span, |read| {
                 if encloses(region, read) || encloses(target, read) {
                     return true;
@@ -254,16 +318,28 @@ impl<'unit> Emitter<'unit> {
                     && !matches!(carrier.value_type, ValueType::Reference(_))
                     && !observes_value(self, site, read)
                 {
-                    return false;
+                    if !self.extends_loan_list(site, span, ungrouped_expression(init)) {
+                        return false;
+                    }
+                    updates.push(site.span);
                 }
                 observer.include(sibling);
                 true
             }) {
                 return None;
             }
+            // The chain is accumulated backwards, then reversed as a unit.
+            updates.sort_unstable_by_key(|site| site.start);
+            for statement in updates.into_iter().rev() {
+                self.branch_initializers.push(BranchInitializer {
+                    target,
+                    statement,
+                    observer: Observation::Original,
+                });
+            }
             self.branch_initializers.push(BranchInitializer {
                 target,
-                declaration: span,
+                statement: span,
                 observer,
             });
             let value = ungrouped_expression(init);
@@ -277,23 +353,7 @@ impl<'unit> Emitter<'unit> {
                     );
                 }
                 Some("shared ref") => value.children.last()?,
-                _ => {
-                    let [callee, args] = value.children.as_slice() else {
-                        return None;
-                    };
-                    if value.kind != SyntaxKind::CallExpression
-                        || !matches!(
-                            empty_collection_identity(self.unit, callee, &self.unit.typed_bindings),
-                            Some("list" | "/core/collections::list")
-                        )
-                    {
-                        return None;
-                    }
-                    let [item] = args.children.as_slice() else {
-                        return None;
-                    };
-                    item.children.last().unwrap_or(item)
-                }
+                _ => self.singleton_list_item(value)?,
             };
             region = span;
             before = &before[..index];
@@ -468,8 +528,8 @@ impl<'unit> Emitter<'unit> {
             )
             || self.initializer_consumes_binding(writer.syntax, identity)
             || self.branch_initializers.iter().any(|plan| {
-                writer.original.span.end <= plan.declaration.start
-                    && plan.declaration.end <= replacement.span.start
+                writer.original.span.end <= plan.statement.start
+                    && plan.statement.end <= replacement.span.start
             })
             || rest[..index].iter().any(|node| {
                 !matches!(

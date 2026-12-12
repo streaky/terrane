@@ -3,7 +3,9 @@ use super::prelude::*;
 
 #[path = "scoped_regions/aggregate_loans.rs"]
 mod aggregate_loans;
-pub(super) use aggregate_loans::{contains_loan, validate as validate_aggregate_loan_consumptions};
+pub(super) use aggregate_loans::{
+    contains_loan, validate as validate_aggregate_loan_invalidations,
+};
 
 #[path = "scoped_regions/helper_loans.rs"]
 mod helper_loans;

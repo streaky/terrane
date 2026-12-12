@@ -4,7 +4,7 @@
 //! through each continuation, including loop exits.
 use super::super::prelude::*;
 use super::{
-    aggregate_loans::{self, SourceCollector},
+    aggregate_loans::{self, LenderInvalidation, SourceCollector},
     binding_identity_at,
     helper_loans::{self, HelperLoanInput, HelperLoanSummaries, HelperLoanWriter, HelperLoans},
 };
@@ -1166,11 +1166,11 @@ impl Flow {
         first
     }
 
-    pub(super) fn aggregate_consumption_conflict(
+    pub(super) fn aggregate_invalidation_conflict(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         function: &SyntaxNode,
-        consumptions: &BTreeMap<Span, Span>,
+        invalidations: &BTreeMap<Span, LenderInvalidation>,
     ) -> Option<(Span, Span)> {
         let flow = Self::with_mode(
             package,
@@ -1182,7 +1182,13 @@ impl Flow {
         let mut candidates = BTreeMap::new();
         let mut joined = BTreeMap::<_, Vec<usize>>::new();
         let consumed: BTreeSet<_> = if flow.steps.iter().any(|step| step.previous.len() > 1) {
-            consumptions.values().copied().collect()
+            invalidations
+                .values()
+                .filter_map(|invalidation| match *invalidation {
+                    LenderInvalidation::Consume(owner) => Some(owner),
+                    LenderInvalidation::Replace(_) => None,
+                })
+                .collect()
         } else {
             BTreeSet::new()
         };
@@ -1192,16 +1198,24 @@ impl Flow {
             Lenders::new(),
             |index, step, state| {
                 if let Some(span) = step.span
-                    && let Some(&owner) = consumptions.get(&span)
+                    && let Some(&invalidation) = invalidations.get(&span)
                     && conflict.is_none_or(|(first, _): (Span, Span)| span.start < first.start)
                 {
+                    let owner = match invalidation {
+                        LenderInvalidation::Consume(owner) | LenderInvalidation::Replace(owner) => {
+                            owner
+                        }
+                    };
                     if flow.live_after[index].iter().any(|binding| {
-                        state
-                            .get(binding)
-                            .is_some_and(|owners| owners.contains(&owner))
+                        // A definition's future reads refer to the new value.
+                        step.definition != Some(*binding)
+                            && state
+                                .get(binding)
+                                .is_some_and(|owners| owners.contains(&owner))
                     }) {
                         conflict = Some((span, owner));
-                    } else if !consumed.is_empty()
+                    } else if matches!(invalidation, LenderInvalidation::Consume(_))
+                        && !consumed.is_empty()
                         && state.values().any(|owners| owners.contains(&owner))
                     {
                         candidates.insert(index, (span, owner));
@@ -1209,6 +1223,9 @@ impl Flow {
                 }
             },
             |from, index, state| {
+                if consumed.is_empty() {
+                    return;
+                }
                 let step = &flow.steps[index];
                 for &binding in step.reads.union(&flow.live_after[index]) {
                     if step.definition != Some(binding)

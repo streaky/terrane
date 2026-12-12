@@ -347,13 +347,24 @@ fn is_function(node: &SyntaxNode) -> bool {
     )
 }
 
-fn collect_consumptions(
+#[derive(Clone, Copy)]
+pub(super) enum LenderInvalidation {
+    Consume(Span),
+    Replace(Span),
+}
+
+fn collect_invalidations(
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    consumptions: &mut BTreeMap<Span, Span>,
+    invalidations: &mut BTreeMap<Span, LenderInvalidation>,
 ) {
     if is_function(node) {
         return;
+    }
+    // Scope flow identifies the previous owner, not the new definition, and
+    // excludes writes through a mutable reference and writes to projections.
+    if let Some(&owner) = unit.flow_replacements.get(&node.span) {
+        invalidations.insert(node.span, LenderInvalidation::Replace(owner));
     }
     if node.kind == SyntaxKind::UnaryExpression
         && let Some(operand) = node.children.last()
@@ -366,11 +377,11 @@ fn collect_consumptions(
         if let Some(place) = place.filter(|place| place.kind == SyntaxKind::Name)
             && let Some(owner) = binding_identity_at(unit, place)
         {
-            consumptions.insert(node.span, owner);
+            invalidations.insert(node.span, LenderInvalidation::Consume(owner));
         }
     }
     for child in &node.children {
-        collect_consumptions(unit, child, consumptions);
+        collect_invalidations(unit, child, invalidations);
     }
 }
 
@@ -380,13 +391,13 @@ fn visit(
     node: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
     if is_function(node) {
-        let mut consumptions = BTreeMap::new();
+        let mut invalidations = BTreeMap::new();
         for child in &node.children {
-            collect_consumptions(unit, child, &mut consumptions);
+            collect_invalidations(unit, child, &mut invalidations);
         }
-        if !consumptions.is_empty()
-            && let Some((consumption, owner)) =
-                Flow::aggregate_consumption_conflict(package, unit, node, &consumptions)
+        if !invalidations.is_empty()
+            && let Some((invalidation, owner)) =
+                Flow::aggregate_invalidation_conflict(package, unit, node, &invalidations)
         {
             let name = unit
                 .typed_bindings
@@ -399,7 +410,7 @@ fn visit(
                 format!(
                     "reference to owner `{name}` remains in use after this mutation, move, or replacement"
                 ),
-                consumption,
+                invalidation,
             ));
         }
     }

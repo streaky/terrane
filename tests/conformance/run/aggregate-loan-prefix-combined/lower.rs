@@ -1,0 +1,334 @@
+// Generated deterministically by Terrane <version>.
+include!("lower.support.rs");
+// Source: case.trn
+// Namespace: app
+#[derive(Clone)]
+pub struct Holder<TerraneType54> {
+    __terrane_phantom: std::marker::PhantomData<fn(TerraneType54)>,
+    pub items: terrane_collection_support::List<
+        std::sync::Arc<TerraneSharedCell<TerraneType54>>,
+    >,
+}
+impl<TerraneType54> Holder<TerraneType54> {
+    pub fn terrane_construct() -> Self {
+        let mut __terrane_constructed_value = Self {
+            __terrane_phantom: std::marker::PhantomData,
+            items: terrane_collection_support::List::<
+                std::sync::Arc<TerraneSharedCell<TerraneType54>>,
+            >::new(Vec::new()),
+        };
+        __terrane_constructed_value.construct();
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self) {
+        println!("{}", String::from("constructed"));
+    }
+    pub fn remember(&mut self, value: std::sync::Arc<TerraneSharedCell<TerraneType54>>) {
+        println!("{}", String::from("remembered"));
+        {
+            let __terrane_collection_argument_0 = value.clone();
+            self.items.append(__terrane_collection_argument_0);
+        };
+    }
+}
+fn count(values: terrane_collection_support::List<&String>) -> terrane_int_support::Int {
+    return terrane_int_support::Int::from(values.length());
+}
+fn append_and_count(flag: bool) {
+    let source: String;
+    let loan: &String;
+    let bag: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let handle: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let mut owned: Holder<terrane_collection_support::List<&String>>;
+    let moved: String;
+    source = String::from("direct");
+    loan = &source;
+    bag = std::sync::Arc::new(
+        TerraneSharedCell::new(
+            terrane_collection_support::List::<&String>::new(vec![loan]),
+        ),
+    );
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+    {
+        let __terrane_owner_0 = bag.clone();
+        let __terrane_collection_argument_0 = loan;
+        __terrane_owner_0
+            .lock()
+            .expect("reference lock poisoned")
+            .append(__terrane_collection_argument_0);
+    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&count({ let __terrane_value = bag
+        .lock().expect("reference lock poisoned").clone(); __terrane_value }))
+    );
+    if flag {
+        moved = source;
+        println!("{}", terrane_scalar_support::scalar_text(&moved));
+    } else {
+        let loan;
+        loan = &source;
+        let bag;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        {
+            let __terrane_owner_1 = bag.clone();
+            let __terrane_collection_argument_0 = loan;
+            __terrane_owner_1
+                .lock()
+                .expect("reference lock poisoned")
+                .append(__terrane_collection_argument_0);
+        };
+        handle = bag.clone();
+        owned.remember(handle.clone());
+        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+        owned.remember(handle.clone());
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
+            let __terrane_value = __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            0 /* terrane-site: case.trn:33:16-33:30 */)), 0 /* terrane-site: case.trn:33:16-33:30 */).lock().expect("shared reference lock poisoned")
+            .clone(); __terrane_value } .length()))
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 =
+            __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            1 /* terrane-site: case.trn:34:16-34:30 */)), 1 /* terrane-site: case.trn:34:16-34:30 */); __terrane_raised(__terrane_owner_2.lock()
+            .expect("shared reference lock poisoned")
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+            2 /* terrane-site: case.trn:34:16-34:33 */)), 2 /* terrane-site: case.trn:34:16-34:33 */) })
+        );
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+        .items.length()))
+    );
+}
+fn append_and_nest(flag: bool) {
+    let source: String;
+    let loan: &String;
+    let bag: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let handle: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let mut owned: Holder<terrane_collection_support::List<&String>>;
+    let moved: String;
+    source = String::from("direct");
+    loan = &source;
+    bag = std::sync::Arc::new(
+        TerraneSharedCell::new(
+            terrane_collection_support::List::<&String>::new(vec![loan]),
+        ),
+    );
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+    {
+        let __terrane_owner_3 = bag.clone();
+        let __terrane_collection_argument_0 = loan;
+        __terrane_owner_3
+            .lock()
+            .expect("reference lock poisoned")
+            .append(__terrane_collection_argument_0);
+    };
+    if flag {
+        moved = source;
+        println!("{}", terrane_scalar_support::scalar_text(&moved));
+    } else {
+        let loan;
+        loan = &source;
+        let bag;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        {
+            let __terrane_owner_4 = bag.clone();
+            let __terrane_collection_argument_0 = loan;
+            __terrane_owner_4
+                .lock()
+                .expect("reference lock poisoned")
+                .append(__terrane_collection_argument_0);
+        };
+        handle = bag.clone();
+        owned.remember(handle.clone());
+        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+        owned.remember(handle.clone());
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
+            let __terrane_value = __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            3 /* terrane-site: case.trn:52:20-52:34 */)), 3 /* terrane-site: case.trn:52:20-52:34 */).lock().expect("shared reference lock poisoned")
+            .clone(); __terrane_value } .length()))
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_5 =
+            __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            4 /* terrane-site: case.trn:53:20-53:34 */)), 4 /* terrane-site: case.trn:53:20-53:34 */); __terrane_raised(__terrane_owner_5.lock()
+            .expect("shared reference lock poisoned")
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+            5 /* terrane-site: case.trn:53:20-53:37 */)), 5 /* terrane-site: case.trn:53:20-53:37 */) })
+        );
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+        .items.length()))
+    );
+}
+fn count_and_nest(flag: bool) {
+    let source: String;
+    let loan: &String;
+    let bag: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let handle: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let mut owned: Holder<terrane_collection_support::List<&String>>;
+    let moved: String;
+    source = String::from("direct");
+    loan = &source;
+    bag = std::sync::Arc::new(
+        TerraneSharedCell::new(
+            terrane_collection_support::List::<&String>::new(vec![loan]),
+        ),
+    );
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&count({ let __terrane_value = bag
+        .lock().expect("reference lock poisoned").clone(); __terrane_value }))
+    );
+    if flag {
+        moved = source;
+        println!("{}", terrane_scalar_support::scalar_text(&moved));
+    } else {
+        let loan;
+        loan = &source;
+        let bag;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        handle = bag.clone();
+        owned.remember(handle.clone());
+        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+        owned.remember(handle.clone());
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
+            let __terrane_value = __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            6 /* terrane-site: case.trn:71:20-71:34 */)), 6 /* terrane-site: case.trn:71:20-71:34 */).lock().expect("shared reference lock poisoned")
+            .clone(); __terrane_value } .length()))
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_6 =
+            __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            7 /* terrane-site: case.trn:72:20-72:34 */)), 7 /* terrane-site: case.trn:72:20-72:34 */); __terrane_raised(__terrane_owner_6.lock()
+            .expect("shared reference lock poisoned")
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            8 /* terrane-site: case.trn:72:20-72:37 */)), 8 /* terrane-site: case.trn:72:20-72:37 */) })
+        );
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+        .items.length()))
+    );
+}
+fn append_count_and_nest(flag: bool) {
+    let source: String;
+    let loan: &String;
+    let bag: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let handle: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let mut owned: Holder<terrane_collection_support::List<&String>>;
+    let moved: String;
+    source = String::from("direct");
+    loan = &source;
+    bag = std::sync::Arc::new(
+        TerraneSharedCell::new(
+            terrane_collection_support::List::<&String>::new(vec![loan]),
+        ),
+    );
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+    {
+        let __terrane_owner_7 = bag.clone();
+        let __terrane_collection_argument_0 = loan;
+        __terrane_owner_7
+            .lock()
+            .expect("reference lock poisoned")
+            .append(__terrane_collection_argument_0);
+    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&count({ let __terrane_value = bag
+        .lock().expect("reference lock poisoned").clone(); __terrane_value }))
+    );
+    if flag {
+        moved = source;
+        println!("{}", terrane_scalar_support::scalar_text(&moved));
+    } else {
+        let loan;
+        loan = &source;
+        let bag;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        {
+            let __terrane_owner_8 = bag.clone();
+            let __terrane_collection_argument_0 = loan;
+            __terrane_owner_8
+                .lock()
+                .expect("reference lock poisoned")
+                .append(__terrane_collection_argument_0);
+        };
+        handle = bag.clone();
+        owned.remember(handle.clone());
+        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+        owned.remember(handle.clone());
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
+            let __terrane_value = __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            9 /* terrane-site: case.trn:91:20-91:34 */)), 9 /* terrane-site: case.trn:91:20-91:34 */).lock().expect("shared reference lock poisoned")
+            .clone(); __terrane_value } .length()))
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_9 =
+            __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            10 /* terrane-site: case.trn:92:20-92:34 */)), 10 /* terrane-site: case.trn:92:20-92:34 */); __terrane_raised(__terrane_owner_9.lock()
+            .expect("shared reference lock poisoned")
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+            11 /* terrane-site: case.trn:92:20-92:37 */)), 11 /* terrane-site: case.trn:92:20-92:37 */) })
+        );
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+        .items.length()))
+    );
+}
+fn main() {
+    append_and_count(true);
+    append_and_count(false);
+    append_and_nest(true);
+    append_and_nest(false);
+    count_and_nest(true);
+    count_and_nest(false);
+    append_count_and_nest(true);
+    append_count_and_nest(false);
+}
