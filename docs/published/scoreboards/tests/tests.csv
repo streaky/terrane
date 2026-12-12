@@ -3779,3 +3779,15 @@ id,target,kind,name,active
 3778,conformance cases [terrane_compiler],nested,run/aggregate-loan-private-construct,1
 3779,conformance cases [terrane_compiler],nested,run/aggregate-loan-private-restored,1
 3780,conformance cases [terrane_compiler],nested,run/aggregate-loan-private-tagged,1
+3781,conformance cases [terrane_compiler],nested,reject/aggregate-loan-observed-conditional,1
+3782,conformance cases [terrane_compiler],nested,reject/aggregate-loan-observed-live-bag,1
+3783,conformance cases [terrane_compiler],nested,reject/aggregate-loan-observed-live-handle,1
+3784,conformance cases [terrane_compiler],nested,reject/aggregate-loan-observed-live-loan,1
+3785,conformance cases [terrane_compiler],nested,reject/aggregate-loan-observed-retained,1
+3786,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-alias,1
+3787,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-branches,1
+3788,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-effects,1
+3789,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-identity,1
+3790,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-index,1
+3791,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-mixed,1
+3792,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-multi,1
