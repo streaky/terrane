@@ -110,15 +110,14 @@ pub(crate) fn local_rust_inputs_from_metadata(
 }
 
 fn mutable_rust_manifests(metadata: &serde_json::Value) -> Result<Vec<PathBuf>, String> {
-    let root = metadata["resolve"]["root"]
-        .as_str()
-        .ok_or("Cargo metadata has no resolved root")?;
+    // Virtual workspaces have no root package: fingerprint every local member.
+    let root = metadata["resolve"]["root"].as_str();
     let packages = metadata["packages"]
         .as_array()
         .ok_or("Cargo metadata has no packages")?;
     let mut manifests = packages
         .iter()
-        .filter(|package| package["id"].as_str() != Some(root))
+        .filter(|package| root.is_none_or(|id| package["id"].as_str() != Some(id)))
         .filter_map(|package| {
             let path = Path::new(package["manifest_path"].as_str()?);
             let directory = path.parent()?;
