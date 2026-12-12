@@ -1143,7 +1143,7 @@ mod tests {
     }
 
     #[test]
-    fn construction_and_await_keep_distinct_scoped_requirements() {
+    fn construction_and_await_have_distinct_bounds() {
         let paths = paths();
         let converter = Converter::new(&paths);
         let function = function(parameter("S"));
@@ -1335,7 +1335,7 @@ mod tests {
     }
 
     #[test]
-    fn unresolved_or_unrepresentable_nested_bound_rejects_candidate() {
+    fn rejects_unresolved_or_unsupported_nested_bounds() {
         let paths = paths();
         let converter = Converter::new(&paths);
         let identity = segments("server::serve");
@@ -1364,7 +1364,7 @@ mod tests {
     }
 
     #[test]
-    fn lookalike_into_future_and_unsupported_impl_conditions_are_rejected() {
+    fn rejects_into_future_lookalikes_and_bad_bounds() {
         let paths = paths();
         let converter = Converter::new(&paths);
         let function = function(parameter("S"));

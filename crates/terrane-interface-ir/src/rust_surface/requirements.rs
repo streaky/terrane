@@ -782,7 +782,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_constructor_survives_admission_at_both_public_paths() {
+    fn sync_constructor_keeps_both_public_paths() {
         let projection = project_rustdoc(&document(), "api").unwrap();
         let constructors = &projection.requirements.constructors;
         let candidate = &constructors["/api/construct"];
@@ -830,7 +830,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_explicit_standard_impl_is_retained_for_each_owner() {
+    fn keeps_only_explicit_std_impl_per_owner() {
         let projection = project_rustdoc(&document(), "api").unwrap();
         let into_future = &projection.requirements.into_future;
         for owner in ["Server", "Graceful"] {
