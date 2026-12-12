@@ -44,6 +44,119 @@ fn whole_store(mut statement: CheckedStmt<'_>) -> Option<(&SyntaxNode, &SyntaxNo
 }
 
 impl<'unit> Emitter<'unit> {
+    /// An invariant shared cell can keep a pre-fork borrow live on the moving
+    /// path even though only the other arm ever reads the handle. Form that
+    /// borrow on its sole path instead. Never delay a user call or the holder.
+    pub(super) fn plan_branch_initializers(&mut self, block: CheckedBlock<'_>) {
+        let nodes = &block.syntax().children;
+        for (index, node) in nodes.iter().enumerate() {
+            if index == 0 || node.kind != SyntaxKind::IfStatement {
+                continue;
+            }
+            let StmtKind::If(branch) = CheckedStmt::new(node, self.unit).kind else {
+                continue;
+            };
+            for (condition, arm) in branch.reachable_branches() {
+                for writer in arm.statements() {
+                    let StmtKind::Call { arguments, .. } = writer.kind else {
+                        continue;
+                    };
+                    if self.loan_writer(writer).is_none() {
+                        continue;
+                    }
+                    for argument in &arguments.children {
+                        let value = argument.children.last().unwrap_or(argument);
+                        let base = self.branch_initializers.len();
+                        if self
+                            .plan_private_chain(&nodes[..index], arm, value)
+                            .is_some()
+                        {
+                            self.branch_initializers[base..].reverse();
+                        } else {
+                            self.branch_initializers.truncate(base);
+                        }
+                    }
+                }
+                if condition.is_none() {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn plan_private_chain<'a>(
+        &mut self,
+        mut before: &'a [SyntaxNode],
+        arm: CheckedBlock<'_>,
+        argument: &'a SyntaxNode,
+    ) -> Option<()> {
+        let target = arm.syntax().span;
+        let mut region = target;
+        let mut input = argument;
+        loop {
+            if input.kind != SyntaxKind::Name {
+                return None;
+            }
+            let carrier = self.local_typed_binding(input)?;
+            let span = carrier.span;
+            if self
+                .branch_initializers
+                .iter()
+                .any(|&(_, planned)| planned == span)
+                || !crate::semantics::binding_private_to(self.package, span, region)
+                || !self.active_function_bindings.contains(&span)
+                || !has_explicit_loans(&carrier.value_type, &|_| false)
+            {
+                return None;
+            }
+            let index = before.iter().rposition(|node| node.span == span)?;
+            let (_, init) = whole_store(CheckedStmt::new(&before[index], self.unit))?;
+            self.branch_initializers.push((target, span));
+            let value = ungrouped_expression(init);
+            input = match value.unary_operator_text(self.unit.source.text()) {
+                Some("ref") => {
+                    let owner = value.children.last()?;
+                    if owner.kind != SyntaxKind::Name {
+                        return None;
+                    }
+                    let binding = self.local_typed_binding(owner)?;
+                    if self.reference_backed(binding)
+                        || binding_span_is_mutated(
+                            self.package,
+                            self.unit,
+                            binding.span,
+                            true,
+                            ClosureWrites::Include,
+                        )
+                    {
+                        return None;
+                    }
+                    return Some(());
+                }
+                Some("shared ref") => value.children.last()?,
+                _ => {
+                    let [callee, args] = value.children.as_slice() else {
+                        return None;
+                    };
+                    if value.kind != SyntaxKind::CallExpression
+                        || !matches!(
+                            empty_collection_identity(self.unit, callee, &self.unit.typed_bindings),
+                            Some("list" | "/core/collections::list")
+                        )
+                    {
+                        return None;
+                    }
+                    let [item] = args.children.as_slice() else {
+                        return None;
+                    };
+                    item.children.last().unwrap_or(item)
+                }
+            };
+            region = span;
+            before = &before[..index];
+        }
+    }
+
     // An ordinary helper may return a fresh instance. Check its actual return,
     // not just the result type: a populated holder is not interchangeable.
     fn starts_empty(&self, initial: &SyntaxNode) -> bool {
@@ -211,6 +324,9 @@ impl<'unit> Emitter<'unit> {
                 false,
             )
             || self.initializer_consumes_binding(writer.syntax, identity)
+            || self.branch_initializers.iter().any(|&(_, span)| {
+                writer.original.span.end <= span.start && span.end <= replacement.span.start
+            })
             || rest[..index].iter().any(|node| {
                 !matches!(
                     CheckedStmt::new(node, self.unit).kind,

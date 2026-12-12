@@ -613,6 +613,32 @@ pub(super) fn span_key(span: Span) -> (u32, usize, usize) {
     (span.file, span.start, span.end)
 }
 
+/// A single initialization may follow its consumers into a narrower region
+/// only when no other read or later write observes this storage.
+pub(crate) fn binding_private_to(
+    package: &SemanticPackage,
+    declaration: Span,
+    region: Span,
+) -> bool {
+    let Some(events) = package.binding_events.get(&span_key(declaration)) else {
+        return false;
+    };
+    let mut read = false;
+    for event in events {
+        match event {
+            BindingEvent::Read { span, .. } => {
+                if span.file != region.file || span.start < region.start || span.end > region.end {
+                    return false;
+                }
+                read = true;
+            }
+            BindingEvent::Write { span, .. } if *span != declaration => return false,
+            BindingEvent::Write { .. } => {}
+        }
+    }
+    read
+}
+
 pub(super) fn binding_event_child_repeats(node: &SyntaxNode, index: usize) -> bool {
     if matches!(
         node.kind,

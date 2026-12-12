@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use crate::{
     ScalarType,
-    checked_program::CheckedFunction,
+    checked_program::{CheckedFunction, walk::find_node_by_span},
     lowering::{
         emitter::Emitter,
         helpers::{
@@ -1331,8 +1331,24 @@ impl Emitter<'_> {
         &mut self,
         block: crate::checked_program::CheckedBlock<'_>,
     ) {
+        let inherited = self.branch_initializers.len();
+        for index in 0..inherited {
+            let (target, declaration) = self.branch_initializers[index];
+            if target == block.syntax().span {
+                let node = find_node_by_span(&self.unit.tree.root, declaration)
+                    .expect("planned local initializer");
+                self.statement(crate::checked_program::CheckedStmt::new(node, self.unit));
+            }
+        }
+        self.plan_branch_initializers(block);
         let mut statements = block.statements().enumerate();
         while let Some((index, statement)) = statements.next() {
+            if self.branch_initializers[inherited..]
+                .iter()
+                .any(|&(_, span)| span == statement.original.span)
+            {
+                continue;
+            }
             let rest = &block.syntax().children[index + 1..];
             if let Some(consumed) = self.emit_discarded_loan(statement, rest) {
                 statements.nth(consumed - 1);
@@ -1340,5 +1356,6 @@ impl Emitter<'_> {
                 self.statement(statement);
             }
         }
+        self.branch_initializers.truncate(inherited);
     }
 }

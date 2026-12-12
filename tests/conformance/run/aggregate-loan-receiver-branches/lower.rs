@@ -37,15 +37,15 @@ fn trial(flag: bool) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let moved: String;
     source = String::from("direct");
-    loan = &source;
-    bag = std::sync::Arc::new(
-        TerraneSharedCell::new(
-            terrane_collection_support::List::<&String>::new(vec![loan]),
-        ),
-    );
-    handle = bag.clone();
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
+        loan = &source;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        handle = bag.clone();
         owned.remember(handle.clone());
         println!(
             "{}",
@@ -69,19 +69,19 @@ fn early(flag: bool) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let moved: String;
     source = String::from("direct");
-    loan = &source;
-    bag = std::sync::Arc::new(
-        TerraneSharedCell::new(
-            terrane_collection_support::List::<&String>::new(vec![loan]),
-        ),
-    );
-    handle = bag.clone();
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
         return ();
     } else {
+        loan = &source;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        handle = bag.clone();
         owned.remember(handle.clone());
     }
     println!(
@@ -101,19 +101,19 @@ fn replace_before(flag: bool) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let moved: String;
     source = String::from("direct");
-    loan = &source;
-    bag = std::sync::Arc::new(
-        TerraneSharedCell::new(
-            terrane_collection_support::List::<&String>::new(vec![loan]),
-        ),
-    );
-    handle = bag.clone();
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
         owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
     } else {
+        loan = &source;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        handle = bag.clone();
         owned.remember(handle.clone());
     }
     println!(
@@ -133,19 +133,19 @@ fn replace_after(flag: bool) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let moved: String;
     source = String::from("direct");
-    loan = &source;
-    bag = std::sync::Arc::new(
-        TerraneSharedCell::new(
-            terrane_collection_support::List::<&String>::new(vec![loan]),
-        ),
-    );
-    handle = bag.clone();
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
         owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     } else {
+        loan = &source;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        handle = bag.clone();
         owned.remember(handle.clone());
     }
     println!(

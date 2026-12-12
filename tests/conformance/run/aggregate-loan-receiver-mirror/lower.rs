@@ -37,18 +37,18 @@ fn trial(flag: bool) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let moved: String;
     source = String::from("direct");
-    loan = &source;
-    bag = std::sync::Arc::new(
-        TerraneSharedCell::new(
-            terrane_collection_support::List::<&String>::new(vec![loan]),
-        ),
-    );
-    handle = bag.clone();
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
     } else {
+        loan = &source;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        handle = bag.clone();
         owned = {
             let __terrane_empty = owned;
             let mut owned = Holder::<
@@ -84,13 +84,6 @@ fn reversed(flag: bool) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let moved: String;
     source = String::from("reversed");
-    loan = &source;
-    bag = std::sync::Arc::new(
-        TerraneSharedCell::new(
-            terrane_collection_support::List::<&String>::new(vec![loan]),
-        ),
-    );
-    handle = bag.clone();
     next_source = String::from("next");
     next_loan = &next_source;
     next_bag = std::sync::Arc::new(
@@ -101,6 +94,13 @@ fn reversed(flag: bool) {
     next_handle = next_bag.clone();
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
+        loan = &source;
+        bag = std::sync::Arc::new(
+            TerraneSharedCell::new(
+                terrane_collection_support::List::<&String>::new(vec![loan]),
+            ),
+        );
+        handle = bag.clone();
         owned = {
             let __terrane_empty = owned;
             let mut owned = Holder::<

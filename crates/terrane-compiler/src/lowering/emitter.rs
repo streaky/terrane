@@ -240,6 +240,7 @@ pub(super) struct Emitter<'a> {
     direct_await_operand: Option<crate::Span>,
     fresh_empty_lists: Vec<crate::Span>,
     active_function_bindings: HashSet<crate::Span>,
+    branch_initializers: Vec<(crate::Span, crate::Span)>,
     active_local_functions: std::collections::BTreeSet<crate::Span>,
     debug_information: bool,
 }
@@ -289,6 +290,7 @@ impl<'a> Emitter<'a> {
             direct_await_operand: None,
             fresh_empty_lists: Vec::new(),
             active_function_bindings: HashSet::new(),
+            branch_initializers: Vec::new(),
             active_local_functions: std::collections::BTreeSet::new(),
             debug_information,
         }
