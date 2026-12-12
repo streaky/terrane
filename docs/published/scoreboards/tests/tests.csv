@@ -3771,3 +3771,8 @@ id,target,kind,name,active
 3770,conformance cases [terrane_compiler],nested,run/aggregate-loan-concrete-branches,1
 3771,conformance cases [terrane_compiler],nested,run/aggregate-loan-list-branches,1
 3772,conformance cases [terrane_compiler],nested,run/aggregate-loan-receiver-mirror,1
+3773,conformance cases [terrane_compiler],nested,reject/aggregate-loan-mirror-loaded,1
+3774,conformance cases [terrane_compiler],nested,reject/aggregate-loan-nested-move,1
+3775,conformance cases [terrane_compiler],nested,run/aggregate-loan-mirror-flow,1
+3776,conformance cases [terrane_compiler],nested,run/aggregate-loan-nested-fields,1
+3777,conformance cases [terrane_compiler],nested,run/aggregate-loan-nested-transitive,1

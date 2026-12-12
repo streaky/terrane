@@ -6,32 +6,8 @@
     "timing_mode": "cargo test with bounded --test-threads; scheduler-inferred active durations plus nested timing records",
     "history_limit": 8
   },
-  "next_test_id": 3773,
+  "next_test_id": 3778,
   "runs": [
-    {
-      "measured_at": "2026-12-11T19:51:09Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.0-4-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
-        "revision": "2673367a"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 704.292318,
-      "test_seconds": 3374.79121,
-      "measured_tests": 3665,
-      "passed": 3665,
-      "failed": 0,
-      "ignored": 0,
-      "id": 3
-    },
     {
       "measured_at": "2026-12-12T02:29:16Z",
       "command": [
@@ -102,8 +78,7 @@
       "passed": 3711,
       "failed": 0,
       "ignored": 0,
-      "id": 6,
-      "samples": 3711
+      "id": 6
     },
     {
       "measured_at": "2026-12-12T05:52:01Z",
@@ -127,8 +102,7 @@
       "passed": 2187,
       "failed": 2,
       "ignored": 576,
-      "id": 7,
-      "samples": 2765
+      "id": 7
     },
     {
       "measured_at": "2026-12-12T06:14:12Z",
@@ -304,6 +278,31 @@
       "failed": 0,
       "ignored": 0,
       "samples": 3772
+    },
+    {
+      "id": 15,
+      "measured_at": "2026-12-12T19:38:25Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.0-4-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+        "revision": "bb8b0892a"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 734.39546,
+      "test_seconds": 3534.510924,
+      "measured_tests": 3777,
+      "passed": 3777,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 3777
     }
   ]
 }
