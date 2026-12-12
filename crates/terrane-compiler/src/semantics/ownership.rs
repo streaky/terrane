@@ -4468,6 +4468,27 @@ fn callable_operand_transfers(
     false
 }
 
+/// A reference keeps the carrier live without taking ownership of its drop.
+/// Consult reaching versions so that retargeting an observer ends the old loan.
+fn reads_callable_carrier(unit: &SemanticUnit, name: &SyntaxNode, carrier: Span) -> bool {
+    let Some(binding) = callable_storage_at(unit, name) else {
+        return false;
+    };
+    if binding == carrier {
+        return true;
+    }
+    let Some(initial) = unit.reference_provenance.get(&(binding.start, binding.end)) else {
+        return false;
+    };
+    let key = (name.span.file, name.span.start, name.span.end);
+    if let Some(origins) = unit.flow_read_bindings.get(&key) {
+        return unit.reference_assignment_provenance.iter().any(|version| {
+            version.provenance.owner == carrier && origins.contains(&version.assignment)
+        });
+    }
+    initial.owner == carrier
+}
+
 /// Returns the last use and the storage that still owns the carrier after it.
 /// A nested closure lends the carrier, whereas a by-value operand transfers it.
 fn last_callable_carrier_use(
@@ -4527,9 +4548,7 @@ fn last_callable_carrier_use(
         {
             return Some((node.span, None));
         }
-        if node.span.start >= carrier.span.end
-            && callable_storage_at(unit, node) == Some(carrier.span)
-        {
+        if node.span.start >= carrier.span.end && reads_callable_carrier(unit, node, carrier.span) {
             return Some((node.span, Some(carrier.span)));
         }
         node.children

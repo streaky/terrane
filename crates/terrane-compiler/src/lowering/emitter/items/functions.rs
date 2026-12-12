@@ -620,7 +620,7 @@ impl Emitter<'_> {
         )
         .unwrap();
         if let Some(receiver) = receiver {
-            self.output.push_str(receiver);
+            self.output.push_str(loan_signature.receiver(receiver));
         }
         for (index, parameter) in contract.parameters.iter().enumerate() {
             if receiver.is_some() || index != 0 {

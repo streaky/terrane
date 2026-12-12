@@ -1,0 +1,33 @@
+namespace app
+
+from /core/collections import list
+
+function empty;
+    bag list of ref string = list
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    print; observer.length
+
+function empty-mutable;
+    bag list of ref string = list
+    callbacks = list; function int;
+        return bag.length
+    observer = mutable ref callbacks
+    print; observer.length
+
+function main;
+    empty;
+    empty-mutable;
+    source string = 'released'
+    loan = ref source
+    bag = list; loan
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    alias = observer
+    print; alias.length
+    writer = mutable ref callbacks
+    print; writer.length
+    moved = move source
+    print; moved

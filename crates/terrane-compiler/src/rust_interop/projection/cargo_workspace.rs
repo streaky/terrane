@@ -15,9 +15,11 @@ pub(super) use crate::native_hydration::DEPENDENCY_LOCK_FILE;
 pub(super) const TIMING_FILE: &str = "TERRANE_TEST_TIMING_FILE";
 
 /// Cargo can turn an index read error into "no matching package" in frozen
-/// mode. Keep the underlying cache path and OS error in measured failures.
-pub(super) fn measured_registry_log() -> Option<&'static str> {
-    (std::env::var_os(TIMING_FILE).is_some() && std::env::var_os("CARGO_LOG").is_none())
+/// mode. Keep the error visible without changing the effective build
+/// environment (and hence the Rustdoc cache key) when timing is enabled.
+pub(super) fn default_registry_log() -> Option<&'static str> {
+    std::env::var_os("CARGO_LOG")
+        .is_none()
         .then_some("cargo::sources::registry::index::cache=debug")
 }
 
@@ -212,7 +214,7 @@ fn run_cargo_with_fetch_root(
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {
         command.env_remove(TIMING_FILE);
-        if let Some(log) = measured_registry_log() {
+        if let Some(log) = default_registry_log() {
             command.env("CARGO_LOG", log);
         }
         command.arg(format!("+{RUSTDOC_TOOLCHAIN}"));

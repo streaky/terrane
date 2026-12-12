@@ -23,6 +23,7 @@ mod scopes;
 mod task_groups;
 
 pub(crate) use scope_flow::constant_boolean;
+pub(crate) use scoped_regions::HelperLoanInput;
 // Type contracts and expression-family inference.
 mod calls;
 mod capabilities;

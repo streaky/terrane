@@ -7,6 +7,7 @@ pub(super) use aggregate_loans::{contains_loan, validate as validate_aggregate_l
 
 #[path = "scoped_regions/helper_loans.rs"]
 mod helper_loans;
+pub(crate) use helper_loans::HelperLoanInput;
 pub(super) use helper_loans::HelperLoanSummaries;
 
 #[path = "scoped_regions/liveness.rs"]

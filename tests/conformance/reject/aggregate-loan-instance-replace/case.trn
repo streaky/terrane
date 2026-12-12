@@ -1,0 +1,17 @@
+namespace app
+
+from /core/collections import list
+
+class helper
+    function replace of (T); writer mutable ref list of T, item T
+        writer = list; item
+
+function main;
+    worker = instance helper;
+    source string = 'alpha'
+    loan = ref source
+    bag list of ref string = list
+    writer = mutable ref bag
+    (worker.replace of (ref string)); writer, loan
+    moved = move source
+    print; bag.length, moved

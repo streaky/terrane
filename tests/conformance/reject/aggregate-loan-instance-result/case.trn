@@ -1,0 +1,17 @@
+namespace app
+
+from /core/collections import list
+
+class helper
+    function singleton of (T) list of T; value T, ignored ref string
+        return list; value
+
+function main;
+    worker = instance helper;
+    source string = 'alpha'
+    irrelevant string = 'other'
+    loan = ref source
+    other-loan = ref irrelevant
+    result = (worker.singleton of (ref string)); loan, other-loan
+    moved = move source
+    print; moved, result.length

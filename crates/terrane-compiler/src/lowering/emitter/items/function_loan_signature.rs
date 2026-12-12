@@ -2,11 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     lowering::helpers::{rust_reference_element_type, rust_value_type_named_loans},
-    semantics::{FunctionContract, SemanticPackage, ValueType},
+    semantics::{FunctionContract, HelperLoanInput, SemanticPackage, ValueType},
 };
 
 #[derive(Default)]
 pub(super) struct LoanSignature {
+    borrows_receiver: bool,
     parameters: BTreeMap<usize, String>,
     result: Option<String>,
     lifetimes: BTreeMap<String, BTreeSet<String>>,
@@ -48,7 +49,9 @@ impl LoanSignature {
         for (&writer, sources) in &summary.stored {
             if !matches!(&contract.parameters[writer].value_type, Some(ValueType::MutableReference(item))
                 if has_source_reference(item.value_type_ref()))
-                || sources.iter().all(|&source| source == writer)
+                || sources
+                    .iter()
+                    .all(|&source| source == HelperLoanInput::Parameter(writer))
             {
                 continue;
             }
@@ -81,10 +84,22 @@ impl LoanSignature {
     fn link(
         &mut self,
         contract: &FunctionContract,
-        source: usize,
+        source: HelperLoanInput,
         destination: &str,
         reference_lender: Option<usize>,
     ) {
+        let source = match source {
+            HelperLoanInput::Parameter(index) => index,
+            HelperLoanInput::ReceiverContents => return,
+            HelperLoanInput::ReceiverPlace => {
+                self.borrows_receiver = true;
+                self.lifetimes
+                    .entry("'loan_self".to_owned())
+                    .or_default()
+                    .insert(destination.to_owned());
+                return;
+            }
+        };
         if !contract.parameters[source]
             .binding_value_type()
             .as_ref()
@@ -107,6 +122,9 @@ impl LoanSignature {
         if has_reference_lender {
             generics.push(self.lifetime_declaration("'a"));
         }
+        if self.borrows_receiver {
+            generics.push(self.lifetime_declaration("'loan_self"));
+        }
         generics.extend(
             self.parameters
                 .values()
@@ -119,6 +137,18 @@ impl LoanSignature {
                 .map(|name| self.lifetime_declaration(name)),
         );
         generics
+    }
+
+    pub(super) fn receiver<'a>(&self, receiver: &'a str) -> &'a str {
+        if self.borrows_receiver {
+            match receiver {
+                "&self" => "&'loan_self self",
+                "&mut self" => "&'loan_self mut self",
+                _ => receiver,
+            }
+        } else {
+            receiver
+        }
     }
 
     fn lifetime_declaration(&self, name: &str) -> String {

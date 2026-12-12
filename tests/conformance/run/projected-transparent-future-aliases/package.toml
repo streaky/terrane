@@ -1,0 +1,13 @@
+package = "projected-transparent-future-aliases"
+executor = "threaded"
+
+[profile]
+name = "transparent-future-aliases"
+capabilities = ["build", "threads"]
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-transparent-future-witness]
+version = "=0.1.0"
+effects = ["build"]

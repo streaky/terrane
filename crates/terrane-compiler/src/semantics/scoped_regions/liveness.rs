@@ -6,7 +6,7 @@ use super::super::prelude::*;
 use super::{
     aggregate_loans::{self, SourceCollector},
     binding_identity_at,
-    helper_loans::{self, HelperLoanSummaries, HelperLoans},
+    helper_loans::{self, HelperLoanInput, HelperLoanSummaries, HelperLoans},
 };
 use std::rc::Rc;
 
@@ -336,7 +336,7 @@ impl Builder<'_> {
         if !call.summary.result.is_empty() && self.carries_loan(node) {
             event.definition = Some(node.span);
             for argument in &call.arguments {
-                if call.summary.result.contains(&argument.index) {
+                if call.summary.result.contains(&argument.input) {
                     collector.collect_argument(
                         argument,
                         &mut event.sources,
@@ -346,7 +346,8 @@ impl Builder<'_> {
             }
         }
         for (&writer, stored) in &call.summary.writes {
-            let replaces = !stored.contains(&writer);
+            let writer_input = HelperLoanInput::Parameter(writer);
+            let replaces = !stored.contains(&writer_input);
             let additional_stores = symbolic
                 .then(|| call.summary.stored.get(&writer))
                 .flatten()
@@ -357,7 +358,7 @@ impl Builder<'_> {
             let Some(argument) = call
                 .arguments
                 .iter()
-                .find(|argument| argument.index == writer)
+                .find(|argument| argument.input == writer_input)
             else {
                 continue;
             };
@@ -370,7 +371,7 @@ impl Builder<'_> {
                 continue;
             }
             for argument in &call.arguments {
-                if argument.index != writer && stored.contains(&argument.index) {
+                if argument.input != writer_input && stored.contains(&argument.input) {
                     collector.collect_argument(
                         argument,
                         &mut transfer.inputs.sources,
@@ -381,8 +382,11 @@ impl Builder<'_> {
             if let Some(ever_stored) = additional_stores {
                 let mut additional = Box::<LoanInputs>::default();
                 for argument in &call.arguments {
-                    let index = argument.index;
-                    if index != writer && ever_stored.contains(&index) && !stored.contains(&index) {
+                    let input = argument.input;
+                    if input != writer_input
+                        && ever_stored.contains(&input)
+                        && !stored.contains(&input)
+                    {
                         collector.collect_argument(
                             argument,
                             &mut additional.sources,
@@ -941,9 +945,9 @@ fn function_steps(
 }
 
 fn record_symbolic_writes(
-    stored: &mut BTreeMap<usize, BTreeSet<usize>>,
+    stored: &mut BTreeMap<usize, BTreeSet<HelperLoanInput>>,
     writers: &BTreeMap<Span, usize>,
-    parameters: &BTreeMap<Span, usize>,
+    parameters: &BTreeMap<Span, HelperLoanInput>,
     targets: impl Iterator<Item = Span>,
     lenders: Option<&BTreeSet<Span>>,
 ) {
@@ -1019,7 +1023,7 @@ impl Flow {
                 .as_ref()
                 .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
             {
-                parameters.insert(parameter.span, index);
+                parameters.insert(parameter.span, HelperLoanInput::Parameter(index));
             }
             if helper_loans::writer_item(parameter)
                 .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
@@ -1027,10 +1031,19 @@ impl Flow {
                 writers.insert(parameter.span, index);
             }
         }
-        let initial = parameters
+        let mut initial: Lenders = parameters
             .keys()
             .map(|&span| (span, Rc::new(BTreeSet::from([span]))))
             .collect();
+        if contract.owner.is_some() && !contract.is_static {
+            let receiver = super::super::model::implicit_receiver_span(function, "this");
+            // Reading a generic field retains the loans already in `this`, not
+            // a borrow of `this` itself. Use the declaration span to mark that
+            // symbolic input separately from the receiver's storage identity.
+            parameters.insert(function.span, HelperLoanInput::ReceiverContents);
+            parameters.insert(receiver, HelperLoanInput::ReceiverPlace);
+            initial.insert(receiver, Rc::new(BTreeSet::from([function.span])));
+        }
         let (steps, entry) = function_steps(
             Builder {
                 package,

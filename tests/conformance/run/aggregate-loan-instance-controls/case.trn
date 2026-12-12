@@ -1,0 +1,66 @@
+namespace app
+
+from /core/collections import list
+
+class helper
+    function replace of (T); writer mutable ref list of T, item T
+        writer = list; item
+
+    function append of (T); writer mutable ref list of ref string, item ref string, ignored T
+        writer.append; item
+
+    function forward of (T); writer mutable ref list of ref string, item ref string, ignored T
+        (this.append of T); writer, item, ignored
+
+    function select of (T) list of ref string; retained ref string, ignored T
+        return list; retained
+
+    function empty of (T) list of T; ignored ref string
+        return list
+
+class holder of (T)
+    value T|none = none
+
+    function replace; writer mutable ref list of T, item T
+        writer = list; item
+
+function main;
+    worker = instance helper;
+    source string = 'replacement'
+    loan = ref source
+    bag list of ref string = list
+    writer = mutable ref bag
+    (worker.replace of (ref string)); writer, loan
+    print; bag[0]
+    moved = move source
+    print; moved
+
+    kept string = 'kept'
+    ignored string = 'ignored'
+    kept-loan = ref kept
+    ignored-loan = ref ignored
+    appended list of ref string = list
+    append-writer = mutable ref appended
+    (worker.forward of (ref string)); append-writer, kept-loan, ignored-loan
+    selected = (worker.select of (ref string)); ignored = ignored-loan, retained = kept-loan
+    moved-ignored = move ignored
+    print; appended[0]
+    print; selected[0]
+    print; moved-ignored
+
+    empty-source string = 'empty'
+    empty-loan = ref empty-source
+    empty-result = (worker.empty of (ref string)); empty-loan
+    moved-empty = move empty-source
+    print; empty-result.length
+    print; moved-empty
+
+    typed-worker = instance holder of (ref string);
+    typed-source string = 'typed'
+    typed-loan = ref typed-source
+    typed-bag list of ref string = list
+    typed-writer = mutable ref typed-bag
+    typed-worker.replace; typed-writer, typed-loan
+    print; typed-bag[0]
+    moved-typed = move typed-source
+    print; moved-typed

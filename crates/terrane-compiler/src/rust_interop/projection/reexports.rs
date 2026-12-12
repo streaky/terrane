@@ -487,7 +487,7 @@ impl<'a> RustdocInputs<'a> {
         let mut environment = std::env::vars_os()
             .filter(|(name, _)| name != super::cargo_workspace::TIMING_FILE)
             .collect::<Vec<_>>();
-        if let Some(log) = super::cargo_workspace::measured_registry_log() {
+        if let Some(log) = super::cargo_workspace::default_registry_log() {
             environment.push(("CARGO_LOG".into(), log.into()));
         }
         environment.sort_unstable();
