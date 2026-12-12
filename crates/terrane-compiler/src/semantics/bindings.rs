@@ -613,12 +613,12 @@ pub(super) fn span_key(span: Span) -> (u32, usize, usize) {
     (span.file, span.start, span.end)
 }
 
-/// A single initialization may follow its consumers into a narrower region
-/// only when no other read or later write observes this storage.
-pub(crate) fn binding_private_to(
+/// Check every use of a single-initialization slot, including reads that
+/// resolve through flow bindings rather than the declaration spelling.
+pub(crate) fn binding_reads_confined(
     package: &SemanticPackage,
     declaration: Span,
-    region: Span,
+    mut accepts: impl FnMut(Span) -> bool,
 ) -> bool {
     let Some(events) = package.binding_events.get(&span_key(declaration)) else {
         return false;
@@ -627,7 +627,7 @@ pub(crate) fn binding_private_to(
     for event in events {
         match event {
             BindingEvent::Read { span, .. } => {
-                if span.file != region.file || span.start < region.start || span.end > region.end {
+                if !accepts(*span) {
                     return false;
                 }
                 read = true;

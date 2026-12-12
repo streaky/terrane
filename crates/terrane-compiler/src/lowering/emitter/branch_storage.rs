@@ -43,10 +43,73 @@ fn whole_store(mut statement: CheckedStmt<'_>) -> Option<(&SyntaxNode, &SyntaxNo
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct BranchInitializer {
+    pub(super) declaration: Span,
+    pub(super) target: Span,
+    // Keep an independent prefix for earlier observers. If the only other
+    // observer is a sibling, build it there instead of allocating twice.
+    pub(super) observer: Observation,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum Observation {
+    #[default]
+    None,
+    Sibling(Span),
+    Original,
+}
+
+impl Observation {
+    fn include(&mut self, path: Option<Span>) {
+        *self = match (*self, path) {
+            (Self::None, Some(body)) => Self::Sibling(body),
+            (Self::Sibling(prior), Some(body)) if prior == body => *self,
+            _ => Self::Original,
+        };
+    }
+}
+
+fn encloses(outer: Span, inner: Span) -> bool {
+    outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
+}
+
+// Only value projections can be observed without exporting a handle to
+// the original cell. Passing the collection itself to a call can alias it.
+fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool {
+    if node.kind == SyntaxKind::AnonymousFunction
+        || (node.kind == SyntaxKind::Assignment
+            && node
+                .children
+                .first()
+                .is_some_and(|place| encloses(place.span, read)))
+    {
+        return false;
+    }
+    if matches!(
+        node.kind,
+        SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
+    ) && node
+        .children
+        .first()
+        .is_some_and(|receiver| ungrouped_expression(receiver).span == read)
+        && matches!(
+            emitter.value_type(node),
+            Some(ValueType::Scalar(_) | ValueType::Reference(_))
+        )
+    {
+        return true;
+    }
+    node.children
+        .iter()
+        .find(|child| encloses(child.span, read))
+        .is_some_and(|child| observes_value(emitter, child, read))
+}
+
 impl<'unit> Emitter<'unit> {
-    /// An invariant shared cell can keep a pre-fork borrow live on the moving
-    /// path even though only the other arm ever reads the handle. Form that
-    /// borrow on its sole path instead. Never delay a user call or the holder.
+    /// A pre-fork invariant cell can tie an otherwise finished observation
+    /// to the lifetime of a different arm's receiver. Give the storing path
+    /// its own borrow origin, preserving evaluation of all user expressions.
     pub(super) fn plan_branch_initializers(&mut self, block: CheckedBlock<'_>) {
         let nodes = &block.syntax().children;
         for (index, node) in nodes.iter().enumerate() {
@@ -68,7 +131,7 @@ impl<'unit> Emitter<'unit> {
                         let value = argument.children.last().unwrap_or(argument);
                         let base = self.branch_initializers.len();
                         if self
-                            .plan_private_chain(&nodes[..index], arm, value)
+                            .plan_borrow_chain(&nodes[..index], node, arm, value)
                             .is_some()
                         {
                             self.branch_initializers[base..].reverse();
@@ -84,14 +147,69 @@ impl<'unit> Emitter<'unit> {
         }
     }
 
-    fn plan_private_chain<'a>(
+    // Check writes only over the interval crossed by the initializer. A
+    // previous assignment establishes the value being borrowed; it cannot
+    // invalidate that borrow. Writes in sibling bodies are disjoint.
+    fn stable_loan_origin(
+        &self,
+        owner: &SyntaxNode,
+        intervening: &[SyntaxNode],
+        branch: &SyntaxNode,
+        observed: Observation,
+    ) -> Option<()> {
+        if owner.kind != SyntaxKind::Name {
+            return None;
+        }
+        let binding = self.local_typed_binding(owner)?;
+        if self.reference_backed(binding)
+            || (!matches!(observed, Observation::None)
+                && !self.initializer_consumes_binding(branch, binding.span))
+        {
+            return None;
+        }
+        if binding_span_is_mutated(
+            self.package,
+            self.unit,
+            binding.span,
+            true,
+            ClosureWrites::Include,
+        ) {
+            let writes = |node: &SyntaxNode| {
+                binding_span_is_mutated_in(
+                    self.package,
+                    self.unit,
+                    node,
+                    binding.span,
+                    true,
+                    ClosureWrites::Include,
+                )
+            };
+            let StmtKind::If(checked) = CheckedStmt::new(branch, self.unit).kind else {
+                return None;
+            };
+            if intervening.iter().any(writes)
+                || checked
+                    .reachable_branches()
+                    .filter_map(|(condition, _)| condition)
+                    .any(writes)
+            {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    fn plan_borrow_chain<'a>(
         &mut self,
         mut before: &'a [SyntaxNode],
+        branch: &SyntaxNode,
         arm: CheckedBlock<'_>,
         argument: &'a SyntaxNode,
     ) -> Option<()> {
         let target = arm.syntax().span;
         let mut region = target;
+        let prefix = before;
+        let mut observer = Observation::None;
         let mut input = argument;
         loop {
             if input.kind != SyntaxKind::Name {
@@ -102,8 +220,7 @@ impl<'unit> Emitter<'unit> {
             if self
                 .branch_initializers
                 .iter()
-                .any(|&(_, planned)| planned == span)
-                || !crate::semantics::binding_private_to(self.package, span, region)
+                .any(|planned| planned.declaration == span)
                 || !self.active_function_bindings.contains(&span)
                 || !has_explicit_loans(&carrier.value_type, &|_| false)
             {
@@ -111,27 +228,53 @@ impl<'unit> Emitter<'unit> {
             }
             let index = before.iter().rposition(|node| node.span == span)?;
             let (_, init) = whole_store(CheckedStmt::new(&before[index], self.unit))?;
-            self.branch_initializers.push((target, span));
+            if !crate::semantics::binding_reads_confined(self.package, span, |read| {
+                if encloses(region, read) || encloses(target, read) {
+                    return true;
+                }
+                if read.end > branch.span.end {
+                    return false;
+                }
+                let StmtKind::If(checked) = CheckedStmt::new(branch, self.unit).kind else {
+                    return false;
+                };
+                let sibling = checked
+                    .reachable_branches()
+                    .map(|(_, block)| block.syntax().span)
+                    .find(|&body| encloses(body, read));
+                let site = if encloses(branch.span, read) {
+                    branch
+                } else {
+                    let Some(site) = prefix.iter().find(|node| encloses(node.span, read)) else {
+                        return false;
+                    };
+                    site
+                };
+                if sibling.is_none()
+                    && !matches!(carrier.value_type, ValueType::Reference(_))
+                    && !observes_value(self, site, read)
+                {
+                    return false;
+                }
+                observer.include(sibling);
+                true
+            }) {
+                return None;
+            }
+            self.branch_initializers.push(BranchInitializer {
+                target,
+                declaration: span,
+                observer,
+            });
             let value = ungrouped_expression(init);
             input = match value.unary_operator_text(self.unit.source.text()) {
                 Some("ref") => {
-                    let owner = value.children.last()?;
-                    if owner.kind != SyntaxKind::Name {
-                        return None;
-                    }
-                    let binding = self.local_typed_binding(owner)?;
-                    if self.reference_backed(binding)
-                        || binding_span_is_mutated(
-                            self.package,
-                            self.unit,
-                            binding.span,
-                            true,
-                            ClosureWrites::Include,
-                        )
-                    {
-                        return None;
-                    }
-                    return Some(());
+                    return self.stable_loan_origin(
+                        value.children.last()?,
+                        &prefix[index + 1..],
+                        branch,
+                        observer,
+                    );
                 }
                 Some("shared ref") => value.children.last()?,
                 _ => {
@@ -324,8 +467,9 @@ impl<'unit> Emitter<'unit> {
                 false,
             )
             || self.initializer_consumes_binding(writer.syntax, identity)
-            || self.branch_initializers.iter().any(|&(_, span)| {
-                writer.original.span.end <= span.start && span.end <= replacement.span.start
+            || self.branch_initializers.iter().any(|plan| {
+                writer.original.span.end <= plan.declaration.start
+                    && plan.declaration.end <= replacement.span.start
             })
             || rest[..index].iter().any(|node| {
                 !matches!(

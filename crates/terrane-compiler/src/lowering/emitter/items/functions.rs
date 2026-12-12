@@ -1331,22 +1331,35 @@ impl Emitter<'_> {
         &mut self,
         block: crate::checked_program::CheckedBlock<'_>,
     ) {
+        use crate::lowering::emitter::branch_storage::Observation;
         let inherited = self.branch_initializers.len();
         for index in 0..inherited {
-            let (target, declaration) = self.branch_initializers[index];
-            if target == block.syntax().span {
-                let node = find_node_by_span(&self.unit.tree.root, declaration)
+            let plan = self.branch_initializers[index];
+            let body = block.syntax().span;
+            if plan.target == body
+                || matches!(plan.observer, Observation::Sibling(site) if body == site)
+            {
+                let node = find_node_by_span(&self.unit.tree.root, plan.declaration)
                     .expect("planned local initializer");
+                if plan.target == body && !matches!(plan.observer, Observation::None) {
+                    let binding = self
+                        .unit
+                        .typed_bindings
+                        .iter()
+                        .find(|binding| binding.span == plan.declaration)
+                        .expect("planned loan storage");
+                    self.line(&format!("let {};", self.binding_storage_name(binding)));
+                }
                 self.statement(crate::checked_program::CheckedStmt::new(node, self.unit));
             }
         }
         self.plan_branch_initializers(block);
         let mut statements = block.statements().enumerate();
         while let Some((index, statement)) = statements.next() {
-            if self.branch_initializers[inherited..]
-                .iter()
-                .any(|&(_, span)| span == statement.original.span)
-            {
+            if self.branch_initializers[inherited..].iter().any(|plan| {
+                plan.declaration == statement.original.span
+                    && !matches!(plan.observer, Observation::Original)
+            }) {
                 continue;
             }
             let rest = &block.syntax().children[index + 1..];
