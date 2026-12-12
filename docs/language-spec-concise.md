@@ -1573,7 +1573,7 @@ General declaration annotations and documentation metadata are implemented and v
 - `DeclarationInterface` format 1 provides `to_json`/`from_json`, package identity, metadata fingerprint, referenced-file-ID-to-path `sources`, and declarations without source bodies. Public interfaces omit bundled roots and private descendants, and redact non-public or secret defaults. Fingerprints include byte spans so moved origins invalidate them. Runtime-only defaults have tagged `kind: "unsupported"`, not an absent value. Aliases/overrides do not copy metadata; compile-time use needs no runtime reflection storage.
 - Applying an annotation does not activate a tool or rewrite its declaration. Explicit tool execution and generation are documented separately under `BUILD_TIME_TOOLS`.
 
-Evidence: `crates/terrane-compiler/src/parser/documentation.rs`, `crates/terrane-compiler/tests/annotations.rs`, and the annotation conformance cases. Full-workspace results are revision-specific in `docs/test-scoreboard.yaml`.
+Evidence: `crates/terrane-compiler/src/parser/documentation.rs`, `crates/terrane-compiler/tests/annotations.rs`, and the annotation conformance cases. Full-workspace results are revision-specific in `docs/published/scoreboards/tests/runs.yaml`.
 
 ## BUILD_TIME_TOOLS
 

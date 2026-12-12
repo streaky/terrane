@@ -38,9 +38,13 @@ Run the timing collector from a clean, committed tree. Do not run competing Carg
 python docs/measure-test-times.py -- --workspace
 ```
 
-The collector lists tests for the selected Cargo arguments before timing them and rejects fully qualified Rust test names longer than 80 characters, including module prefixes. Discovery may build the test targets; discovery time is not included in the measurements. The collector returns Cargo's exit status and still validates the collected rows before publishing, even with `--no-html`. It uses bounded parallelism; reduce `TERRANE_SCORECARD_JOBS` or `TERRANE_CONFORMANCE_JOBS` on constrained hosts. Review and commit both the YAML and HTML scoreboard together.
+The collector lists tests for the selected Cargo arguments before timing them and rejects fully qualified Rust test names longer than 80 characters, including module prefixes. Discovery may build the test targets; discovery time is not included in the measurements. The collector returns Cargo's exit status and still validates the collected rows before publishing, even with `--no-html`. It uses bounded parallelism; reduce `TERRANE_SCORECARD_JOBS` or `TERRANE_CONFORMANCE_JOBS` on constrained hosts. Commit the changes under `docs/published/scoreboards/tests/` together, including new and expired snapshots. The viewer itself only changes when its template, script or descriptive text changes.
 
-To regenerate or verify only the HTML view:
+`tests/tests.csv` gives each test a stable numeric ID. `tests/runs.yaml` contains the last twelve run summaries in JSON-compatible YAML, plus older runs still needed by a test. Each `tests/timings/<run-id>.csv` stores the test ID, integer microseconds and status (`P`, `F`, `I`). The viewer uses each test’s latest eight observations, not just the last eight runs. Retired tests are hidden; their IDs remain reserved while historical snapshots reference them. Failed or partial runs preserve unobserved tests. Only a successful, unfiltered workspace run retires missing tests.
+
+Serve `docs/published/scoreboards/` over HTTP and open `tests.html`. To view a single file offline, run `python docs/generate-test-scoreboard.py --standalone --output target/tests.html` and open that file directly. For scratch measurements, `--output` on the collector selects a data directory; the generator accepts that directory via `--input`.
+
+To regenerate or verify the linked viewer and validate its data:
 
 ```sh
 python docs/generate-test-scoreboard.py

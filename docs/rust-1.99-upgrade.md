@@ -75,7 +75,7 @@ Strict schema checks and toolchain/format cache identities remain in place. Revi
 
 ## Verification
 
-The final unfiltered workspace outcome, revision, rustc identity and individual timings are recorded in the latest entry of [`test-scoreboard.yaml`](test-scoreboard.yaml) and the published test scoreboard. Golden updates are disabled for that verification run. Failed exploratory runs remain scorecard provenance rather than release instructions.
+The final unfiltered workspace outcome, revision, rustc identity and individual timings are available via [`published/scoreboards/tests/runs.yaml`](published/scoreboards/tests/runs.yaml) and the published test scoreboard. Golden updates are disabled for that verification run. Failed exploratory runs remain scorecard provenance rather than release instructions.
 
 The latest full-workspace counts and tested implementation revision are recorded in the scoreboard linked above, alongside earlier upgrade runs. Workspace formatting and Clippy with `-D warnings` are also checked before collecting full-suite evidence.
 

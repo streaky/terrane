@@ -76,7 +76,7 @@ entry therefore has `milestone: null`.
 - **Evidence:** `sequential-pipeline` and `sequential-pipeline-native-copy` run
   cases, the `sequential-pipeline-*` rejection cases, generated Rust at the
   `value-protocols`/`native-lifetimes` suite roots, and the latest committed
-  workspace run in `docs/test-scoreboard.yaml`. Canonical syntax, ownership and
+  workspace run in `docs/published/scoreboards/tests/runs.yaml`. Canonical syntax, ownership and
   current limits live in the manual's
   [collection contract](../manual/reference/records/language/collections.yaml#sequential-pipelines)
   and [lowering contract](../manual/reference/records/internals/proof-guided-lowering.yaml#sequential-pipelines).
@@ -1989,7 +1989,7 @@ Libraries may also export buildable tools through `[consumer-tools]`, selected b
 
 #### Verification
 
-`cargo test -p terrane-compiler --test annotations` passed all 10 tests. `TERRANE_CONFORMANCE_FILTER=annotation cargo test -p terrane-compiler --test conformance` passed all 12 harness test functions, including CLI, codec, declaration, and source-free interface cases through generated Rust/Cargo. `cargo clippy --workspace --all-targets -- -D warnings` passed. The latest full-workspace timing evidence, including the checked revision and pass/failure/ignored totals, is the final `runs[]` entry in `docs/test-scoreboard.yaml`; refresh it with `python docs/measure-test-times.py -- --workspace` and commit both scoreboard files together. Source-free fixture `tests/conformance/run/annotation-source-free` consumes `library.interface.json` after the dependency `.trn` source is absent; its `case.toml` records the regeneration command and tracked producer source.
+`cargo test -p terrane-compiler --test annotations` passed all 10 tests. `TERRANE_CONFORMANCE_FILTER=annotation cargo test -p terrane-compiler --test conformance` passed all 12 harness test functions, including CLI, codec, declaration, and source-free interface cases through generated Rust/Cargo. `cargo clippy --workspace --all-targets -- -D warnings` passed. The latest full-workspace timing evidence, including the checked revision and pass/failure/ignored totals, is the final `runs[]` entry in `docs/published/scoreboards/tests/runs.yaml`; refresh it with `python docs/measure-test-times.py -- --workspace` and commit the refreshed scoreboard data together. Source-free fixture `tests/conformance/run/annotation-source-free` consumes `library.interface.json` after the dependency `.trn` source is absent; its `case.toml` records the regeneration command and tracked producer source.
 
 Arbitrary executable decorators, HTTP/OpenAPI implementation, database drivers, test-discovery migration, and the deferred `with` protocol remain outside this milestone.
 
