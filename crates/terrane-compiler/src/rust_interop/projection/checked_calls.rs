@@ -936,6 +936,7 @@ mod tests {
         methods.push(overloaded);
         let projection = Projection {
             cache_identity: String::new(),
+            dependency_lock: None,
             native_build_identity: ResolvedBuildId::new("witness-build"),
             checked_calls: Handoff::default(),
             interface_inventory: NativeInterfaceInventory::default(),

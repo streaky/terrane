@@ -375,13 +375,8 @@ fn build_host_executable_for_target(
     let compilation = compile_tool(diagnostic_owner, package)?;
     let crate_root = write_host_workspace(diagnostic_owner, package, &compilation)?;
     let target = package.root.join(".trn/cache/target");
-    let mut cargo = prepare_cargo_command(
-        &crate_root,
-        &target,
-        !compilation.rust_dependencies.is_empty(),
-        compilation.dependency_containment,
-    )
-    .map_err(|error| failure(diagnostic_owner, error.to_string()))?;
+    let mut cargo = prepare_cargo_command(&crate_root, &target, &compilation)
+        .map_err(|error| failure(diagnostic_owner, error.to_string()))?;
     cargo
         .args(["build", "--quiet", "--manifest-path"])
         .arg(crate_root.join("Cargo.toml"))
@@ -542,16 +537,6 @@ fn write_host_workspace(
             format!("cannot resolve consumer native workspace: {error}"),
         )
     })?;
-    if let Ok(lock) = fs::read(package.root.join("terrane-dependencies.lock")) {
-        crate::native_build::write_if_changed(&crate_root.join("Cargo.lock"), &lock).map_err(
-            |error| {
-                failure(
-                    diagnostic_owner,
-                    format!("cannot seed consumer native lock: {error}"),
-                )
-            },
-        )?;
-    }
     Ok(crate_root)
 }
 

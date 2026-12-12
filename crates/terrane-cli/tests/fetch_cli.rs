@@ -182,7 +182,7 @@ struct Registry {
 }
 
 impl Registry {
-    fn new() -> Self {
+    fn new(yanked: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -197,7 +197,7 @@ impl Registry {
             let checksum = format!("{:x}", Sha256::digest(&archive));
             let entry = serde_json::json!({
                 "name": name, "vers": VERSION, "deps": [], "cksum": checksum,
-                "features": {}, "yanked": false,
+                "features": {}, "yanked": yanked,
             });
             routes.insert(format!("/te/rr/{name}"), format!("{entry}\n").into_bytes());
             routes.insert(format!("/crates/{name}/{VERSION}"), archive);
@@ -363,12 +363,16 @@ pub fn write() {
 #[test]
 fn fetch_warms_locked_application_and_consumer_crates_without_running_the_consumer() {
     let fixture = Fixture::new();
-    let registry = Registry::new();
-    registry.configure(&fixture, "seed-home");
-    registry.configure(&fixture, "test-home");
+    let original = Registry::new(false);
+    original.configure(&fixture, "seed-home");
     write_application_and_consumer(&fixture);
     let app_lock = fixture.seed_lock("app", APP_CRATE);
     let tool_lock = fixture.seed_lock("provider/generator", TOOL_CRATE);
+    // New resolutions can no longer select either version. Both the application
+    // and its consumer must carry their own projection lock into the native build.
+    drop(original);
+    let registry = Registry::new(true);
+    registry.configure(&fixture, "test-home");
     let check_locks = || {
         assert_eq!(
             fs::read(fixture.0.join("app").join(LOCK)).unwrap(),

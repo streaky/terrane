@@ -138,6 +138,7 @@ fn locked_transitive_owner() {
     let facade_projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "recursive-owner".to_owned(),
+        dependency_lock: None,
         native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
         checked_calls: super::super::checked_calls::Handoff::default(),
         interface_inventory: super::super::NativeInterfaceInventory::default(),

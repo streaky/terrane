@@ -97,6 +97,7 @@ fn checks_versions_keep_removed() {
         let mut old = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: "old".to_owned(),
+            dependency_lock: None,
             native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
             checked_calls: Handoff::default(),
             interface_inventory: NativeInterfaceInventory::default(),
@@ -115,6 +116,7 @@ fn checks_versions_keep_removed() {
         let mut current = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: "current".to_owned(),
+            dependency_lock: None,
             native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
             checked_calls: Handoff::default(),
             interface_inventory: NativeInterfaceInventory::default(),
@@ -181,6 +183,7 @@ fn cache_hits_keep_content_origin() {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "stable-identity".to_owned(),
+        dependency_lock: None,
         native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -244,6 +247,7 @@ fn v3_migration_keeps_removed_members() {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "format-three-migration".to_owned(),
         content_hash: String::new(),
+        dependency_lock: None,
         native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -299,6 +303,7 @@ fn migration_detects_replay_drift() {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "stable-identity".to_owned(),
+        dependency_lock: None,
         native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -358,6 +363,7 @@ fn empty_projection() -> Projection {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "stable-identity".to_owned(),
+        dependency_lock: None,
         native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),

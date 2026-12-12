@@ -440,12 +440,21 @@ pub fn write_regex_support(directory: &Path) -> std::io::Result<()> {
 pub fn prepare_cargo_command(
     crate_dir: &Path,
     target_dir: &Path,
-    has_rust_dependencies: bool,
-    containment: crate::rust_interop::projection::Containment,
+    compilation: &crate::Compilation,
 ) -> Result<Command, NativeBuildError> {
+    let has_rust_dependencies = !compilation.rust_dependencies.is_empty();
+    let containment = compilation.dependency_containment;
     let contained = has_rust_dependencies
         && containment == crate::rust_interop::projection::Containment::Enforced;
     if has_rust_dependencies {
+        // Cargo must reconcile the different root and runtime support packages
+        // before the frozen build. Never seed from another tier's current lock.
+        let lock_path = crate_dir.join("Cargo.lock");
+        if let Some(seed) = &compilation.dependency_lock {
+            write_if_changed(&lock_path, seed.as_bytes()).map_err(|error| {
+                NativeBuildError::backend(format!("cannot seed generated dependency lock: {error}"))
+            })?;
+        }
         let mut fetch = Command::new("cargo");
         crate::rust_interop::configure_cargo_command(&mut fetch);
         configure_generated_toolchain(&mut fetch, crate_dir);
@@ -464,6 +473,13 @@ pub fn prepare_cargo_command(
                 "Cargo dependency fetch failed: {}",
                 String::from_utf8_lossy(&fetched.stderr).trim()
             )));
+        }
+        if let Some(seed) = &compilation.dependency_lock {
+            let resolved = fs::read_to_string(lock_path).map_err(|error| {
+                NativeBuildError::backend(format!("cannot read generated dependency lock: {error}"))
+            })?;
+            crate::native_hydration::verify_generated_lock(seed, &resolved)
+                .map_err(NativeBuildError::backend)?;
         }
         if !contained {
             eprintln!(

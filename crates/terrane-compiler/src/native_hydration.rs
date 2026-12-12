@@ -114,6 +114,88 @@ struct LockedPackage {
     version: String,
     source: Option<String>,
     checksum: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<String>,
+}
+
+/// Cargo may qualify an edge with a version or source only after runtime
+/// packages are added. Compare resolved identities, not lockfile spellings.
+pub(crate) fn verify_generated_lock(seed: &str, generated: &str) -> Result<(), String> {
+    let expected = parse_lock(seed)?;
+    let actual = parse_lock(generated)?;
+    let before = LockIndex::new(&expected);
+    let after = LockIndex::new(&actual);
+    for package in &expected.package {
+        let root = package.name == PROJECTION_ROOT && package.source.is_none();
+        let current = if root {
+            actual.package.iter().find(|p| {
+                p.source.is_none()
+                    && p.version == "0.0.0"
+                    && (p.name.starts_with("terrane_program_") || p.name == "terrane_consumer_tool")
+            })
+        } else {
+            after.packages.get(&package.id()).copied()
+        };
+        if let Some(current) = current
+            && package.checksum == current.checksum
+        {
+            let edges = after.edges(current)?;
+            if before.edges(package)?.is_subset(&edges) {
+                continue;
+            }
+        }
+        return Err(format!(
+            "generated Cargo workspace changed projected dependency `{} {}`",
+            package.name, package.version
+        ));
+    }
+    Ok(())
+}
+
+type PackageId<'a> = (&'a str, &'a str, Option<&'a str>);
+
+impl LockedPackage {
+    fn id(&self) -> PackageId<'_> {
+        (&self.name, &self.version, self.source.as_deref())
+    }
+}
+
+struct LockIndex<'a> {
+    packages: std::collections::BTreeMap<PackageId<'a>, &'a LockedPackage>,
+}
+
+impl<'a> LockIndex<'a> {
+    fn new(lock: &'a Lock) -> Self {
+        Self {
+            packages: lock.package.iter().map(|p| (p.id(), p)).collect(),
+        }
+    }
+
+    fn edges(
+        &self,
+        package: &LockedPackage,
+    ) -> Result<std::collections::BTreeSet<PackageId<'a>>, String> {
+        package
+            .dependencies
+            .iter()
+            .map(|edge| {
+                let mut parts = edge.splitn(3, ' ');
+                let name = parts.next().unwrap_or_default();
+                let version = parts.next();
+                let source = parts.next().map(|s| s.trim_matches(['(', ')']));
+                self.packages
+                    .range((name, version.unwrap_or_default(), source)..)
+                    .next()
+                    .map(|(_, p)| p.id())
+                    .filter(|id| {
+                        id.0 == name
+                            && version.is_none_or(|v| id.1 == v)
+                            && source.is_none_or(|s| id.2 == Some(s))
+                    })
+                    .ok_or_else(|| format!("cannot resolve Cargo lock dependency `{edge}`"))
+            })
+            .collect()
+    }
 }
 
 fn parse_lock(text: &str) -> Result<Lock, String> {
@@ -249,6 +331,28 @@ mod tests {
             stdout: Vec::new(),
             stderr: stderr.as_bytes().to_vec(),
         }
+    }
+
+    #[test]
+    fn generated_lock_cannot_redirect_a_projected_edge() {
+        let seed = r#"version = 4
+[[package]]
+name = "client"
+version = "1.0.0"
+dependencies = ["wire"]
+[[package]]
+name = "wire"
+version = "1.0.0"
+"#;
+        let expanded = seed.replace("[\"wire\"]", "[\"wire 1.0.0\"]")
+            + "[[package]]\nname = \"wire\"\nversion = \"2.0.0\"\n";
+        super::verify_generated_lock(seed, &expanded).unwrap();
+        let redirected = expanded.replace("wire 1.0.0", "wire 2.0.0");
+        assert!(
+            super::verify_generated_lock(seed, &redirected)
+                .unwrap_err()
+                .contains("client")
+        );
     }
 
     #[test]

@@ -676,6 +676,7 @@ mod tests {
         let projection = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: "witness".to_owned(),
+            dependency_lock: None,
             native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(
                 "witness-build",
             ),

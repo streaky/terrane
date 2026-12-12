@@ -553,11 +553,9 @@ fn build_native_compilation(
         &target_dir,
         &rust_files,
         &package.units,
-        !compilation.rust_dependencies.is_empty(),
-        compilation.dependency_containment,
+        compilation,
         terrane_compiler::ArtifactKind::Executable,
         crate::CargoProfile::Debug,
-        compilation.native_dependency_identity(),
     )?
     .ok_or_else(|| CliFailure::backend("native build produced no executable".to_owned()))
 }

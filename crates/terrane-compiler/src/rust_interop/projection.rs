@@ -198,6 +198,9 @@ pub const GENERATED_PROJECTION_FILE: &str = ".trn/terrane-projection.generated.t
 pub struct Projection {
     pub cache_identity: String,
     pub(crate) native_build_identity: ResolvedBuildId,
+    /// Captured under the resolution lock, never restored from a projection artifact.
+    #[serde(skip)]
+    pub(crate) dependency_lock: Option<std::sync::Arc<str>>,
     #[serde(default, skip_serializing_if = "checked_calls::Handoff::is_empty")]
     pub(crate) checked_calls: checked_calls::Handoff,
     #[serde(default, skip_serializing_if = "NativeInterfaceInventory::is_empty")]

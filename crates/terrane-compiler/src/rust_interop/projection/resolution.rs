@@ -57,6 +57,7 @@ pub(crate) fn resolve_observing(
         let mut projection = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: String::from("no-rust-dependencies"),
+            dependency_lock: None,
             native_build_identity: super::ResolvedBuildId::new("no-rust-dependencies"),
             checked_calls: super::checked_calls::Handoff::default(),
             interface_inventory: super::NativeInterfaceInventory::default(),
@@ -93,7 +94,7 @@ pub(crate) fn resolve_observing(
     if demands.is_none() {
         let inventory = prepared.as_ref().map(|entry| Rc::clone(&entry.inventory));
         history::apply_projection_history(root, &mut projection, inventory)?;
-        persist_dependency_lock(root, &workspace)?;
+        projection.dependency_lock = Some(persist_dependency_lock(root, &workspace)?);
         if let Some(prepared) = prepared {
             crate::check_batch::with_projection_cache(|batch| batch.remember(prepared));
         }
@@ -703,6 +704,7 @@ fn resolve_dependencies(
     let mut projection = Projection {
         native_owner_aliases,
         cache_identity: identity,
+        dependency_lock: None,
         native_build_identity: binding_build_identity(&native_inputs, &bound_dependencies),
         checked_calls: super::checked_calls::Handoff::default(),
         interface_inventory: super::NativeInterfaceInventory::default(),

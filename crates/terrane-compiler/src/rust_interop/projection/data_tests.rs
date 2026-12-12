@@ -58,6 +58,7 @@ fn projection_with_operations(reverse: bool) -> ProjectedDependency {
 fn projection(dependency: ProjectedDependency) -> Projection {
     Projection {
         cache_identity: "same-inputs".to_owned(),
+        dependency_lock: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: super::super::checked_calls::Handoff::default(),
         interface_inventory: super::super::NativeInterfaceInventory::default(),

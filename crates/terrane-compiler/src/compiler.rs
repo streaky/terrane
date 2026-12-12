@@ -85,6 +85,7 @@ pub struct Compilation {
     pub rust_dependencies: Vec<RustDependency>,
     pub dependency_containment: crate::rust_interop::projection::Containment,
     native_dependency_identity: Option<String>,
+    pub(crate) dependency_lock: Option<std::sync::Arc<str>>,
     debug_symbols: Option<crate::debugging::DebugSymbols>,
     authored_rust_modules: Vec<AuthoredRustModule>,
 }
@@ -1039,6 +1040,7 @@ pub(crate) fn compile_analyzed_package(
         warnings,
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
+        dependency_lock: semantic.projection.dependency_lock.clone(),
         native_dependency_identity: (!semantic.projection.dependencies.is_empty())
             .then(|| semantic.projection.native_build_identity().to_owned()),
         authored_rust_modules: package.authored_rust_modules.clone(),
@@ -1513,6 +1515,7 @@ fn lower_test_tier(
         warnings,
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
+        dependency_lock: semantic.projection.dependency_lock.clone(),
         native_dependency_identity: (!semantic.projection.dependencies.is_empty())
             .then(|| semantic.projection.native_build_identity().to_owned()),
     })
