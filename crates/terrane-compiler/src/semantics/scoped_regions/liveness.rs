@@ -896,7 +896,17 @@ fn walk_lenders(
     steps: &[Step],
     entry: usize,
     initial: Lenders,
+    visit: impl FnMut(usize, &Step, &Lenders),
+) {
+    walk_lender_edges(steps, entry, initial, visit, |_, _, _| {});
+}
+
+fn walk_lender_edges(
+    steps: &[Step],
+    entry: usize,
+    initial: Lenders,
     mut visit: impl FnMut(usize, &Step, &Lenders),
+    mut incoming: impl FnMut(usize, usize, &Lenders),
 ) {
     let mut joins = BTreeMap::<usize, Rc<Lenders>>::new();
     let mut pending = vec![(entry, Rc::new(initial))];
@@ -938,6 +948,11 @@ fn walk_lenders(
             let Some((&next, branches)) = step.next.split_first() else {
                 break;
             };
+            for &successor in &step.next {
+                if steps[successor].previous.len() > 1 {
+                    incoming(index, successor, &state);
+                }
+            }
             pending.extend(branches.iter().map(|&branch| (branch, Rc::clone(&state))));
             index = next;
         }
@@ -1083,26 +1098,51 @@ impl Flow {
         }
     }
 
-    // A loan created before a fork can enter live storage on one arm
-    // while the other consumes its owner. Rust joins the storage lifetime
-    // at the common use. Do not extend loans into arms that exit early,
-    // or back across a new definition of the owner or the storage.
+    // Walk back only through the current storage and owner lifetimes.
+    // A whole-binding assignment ends the path; a field write does not.
+    fn storage_predecessors(
+        &self,
+        mut pending: Vec<usize>,
+        storage: Span,
+        owner: Span,
+    ) -> BTreeSet<usize> {
+        let mut visited = BTreeSet::new();
+        while let Some(index) = pending.pop() {
+            let step = &self.steps[index];
+            if step.definition != Some(owner)
+                && step.definition != Some(storage)
+                && visited.insert(index)
+            {
+                pending.extend(&step.previous);
+            }
+        }
+        visited
+    }
+
     fn joined_consumption(
         &self,
         join: usize,
         storage: Span,
         owner: Span,
+        loan_edges: Vec<usize>,
         candidates: &BTreeMap<usize, (Span, Span)>,
     ) -> Option<(Span, Span)> {
-        let mut pending = self.steps[join].previous.clone();
-        let mut visited = BTreeSet::new();
+        // A move must both reach the join and share a storage lifetime
+        // with an incoming loan. Walking back only from the join misses
+        // replacements *before* the move on the consuming arm.
+        let mut paths =
+            self.storage_predecessors(self.steps[join].previous.clone(), storage, owner);
+        if !candidates.keys().any(|index| paths.contains(index)) {
+            return None;
+        }
+        let mut pending: Vec<_> = self
+            .storage_predecessors(loan_edges, storage, owner)
+            .into_iter()
+            .filter(|&index| self.steps[index].next.len() > 1)
+            .collect();
         let mut first = None;
         while let Some(index) = pending.pop() {
-            let step = &self.steps[index];
-            if step.definition == Some(owner)
-                || step.definition == Some(storage)
-                || !visited.insert(index)
-            {
+            if !paths.remove(&index) {
                 continue;
             }
             if let Some(&(span, consumed)) = candidates.get(&index)
@@ -1111,7 +1151,7 @@ impl Flow {
             {
                 first = Some((span, owner));
             }
-            pending.extend(&step.previous);
+            pending.extend(&self.steps[index].next);
         }
         first
     }
@@ -1130,30 +1170,17 @@ impl Flow {
         );
         let mut conflict = None;
         let mut candidates = BTreeMap::new();
-        let mut joined = BTreeSet::new();
+        let mut joined = BTreeMap::<_, Vec<usize>>::new();
         let consumed: BTreeSet<_> = if flow.steps.iter().any(|step| step.previous.len() > 1) {
             consumptions.values().copied().collect()
         } else {
             BTreeSet::new()
         };
-        walk_lenders(
+        walk_lender_edges(
             &flow.steps,
             flow.entry,
             Lenders::new(),
             |index, step, state| {
-                if step.previous.len() > 1 {
-                    for &binding in step.reads.iter().chain(&flow.live_after[index]) {
-                        if step.definition != Some(binding)
-                            && let Some(owners) = state.get(&binding)
-                        {
-                            joined.extend(
-                                owners
-                                    .intersection(&consumed)
-                                    .map(|&owner| (index, binding, owner)),
-                            );
-                        }
-                    }
-                }
                 if let Some(span) = step.span
                     && let Some(&owner) = consumptions.get(&span)
                     && conflict.is_none_or(|(first, _): (Span, Span)| span.start < first.start)
@@ -1171,11 +1198,26 @@ impl Flow {
                     }
                 }
             },
+            |from, index, state| {
+                let step = &flow.steps[index];
+                for &binding in step.reads.union(&flow.live_after[index]) {
+                    if step.definition != Some(binding)
+                        && let Some(owners) = state.get(&binding)
+                    {
+                        for &owner in owners.intersection(&consumed) {
+                            joined
+                                .entry((index, binding, owner))
+                                .or_default()
+                                .push(from);
+                        }
+                    }
+                }
+            },
         );
         if !candidates.is_empty() {
-            for (index, binding, owner) in joined {
+            for ((index, binding, owner), edges) in joined {
                 if let Some((span, owner)) =
-                    flow.joined_consumption(index, binding, owner, &candidates)
+                    flow.joined_consumption(index, binding, owner, edges, &candidates)
                     && conflict.is_none_or(|(first, _)| span.start < first.start)
                 {
                     conflict = Some((span, owner));

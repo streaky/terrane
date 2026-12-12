@@ -89,9 +89,77 @@ fn early(flag: bool) {
         .items.length()))
     );
 }
+fn replace_before(flag: bool) {
+    let source: String;
+    let loan: &String;
+    let bag: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let handle: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let mut owned: Holder<terrane_collection_support::List<&String>>;
+    let moved: String;
+    source = String::from("direct");
+    loan = &source;
+    bag = std::sync::Arc::new(
+        TerraneSharedCell::new(
+            terrane_collection_support::List::<&String>::new(vec![loan]),
+        ),
+    );
+    handle = bag.clone();
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+    if flag {
+        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+        moved = source;
+        println!("{}", terrane_scalar_support::scalar_text(&moved));
+    } else {
+        owned.remember(handle.clone());
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+        .items.length()))
+    );
+}
+fn replace_after(flag: bool) {
+    let source: String;
+    let loan: &String;
+    let bag: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let handle: std::sync::Arc<
+        TerraneSharedCell<terrane_collection_support::List<&String>>,
+    >;
+    let mut owned: Holder<terrane_collection_support::List<&String>>;
+    let moved: String;
+    source = String::from("direct");
+    loan = &source;
+    bag = std::sync::Arc::new(
+        TerraneSharedCell::new(
+            terrane_collection_support::List::<&String>::new(vec![loan]),
+        ),
+    );
+    handle = bag.clone();
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+    if flag {
+        moved = source;
+        println!("{}", terrane_scalar_support::scalar_text(&moved));
+        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
+    } else {
+        owned.remember(handle.clone());
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+        .items.length()))
+    );
+}
 fn main() {
     trial(true);
     trial(false);
     early(true);
     early(false);
+    replace_before(true);
+    replace_before(false);
+    replace_after(true);
+    replace_after(false);
 }
