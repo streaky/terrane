@@ -1,3 +1,5 @@
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::future::{Future, IntoFuture, Ready, ready};
 use std::io;
 use std::pin::Pin;
@@ -12,6 +14,40 @@ static POLL_PROBE_POLLED: AtomicBool = AtomicBool::new(false);
 
 pub fn take_upstream_poll() -> bool {
     POLL_PROBE_POLLED.swap(false, Ordering::Relaxed)
+}
+
+// Count allocations only on the thread actively polling the regression task,
+// so executor startup and incidental work on other threads are excluded.
+thread_local! {
+    static ALLOCATIONS: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+struct CountingAllocator;
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = ALLOCATIONS.try_with(|count| {
+            if let Some(current) = count.get() {
+                count.set(Some(current.saturating_add(1)));
+            }
+        });
+        // SAFETY: The caller supplies a layout valid for this allocation.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: All allocations are delegated to System with this layout.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+pub fn count_allocations(probe: impl FnOnce() -> bool) -> (bool, usize) {
+    ALLOCATIONS.set(Some(0));
+    let completed = probe();
+    (completed, ALLOCATIONS.take().unwrap())
 }
 
 pub struct Listener(u32);
@@ -152,6 +188,25 @@ impl<T: Copy> IntoFuture for Pending<T> {
 
     fn into_future(self) -> Self::IntoFuture {
         ready(self.0)
+    }
+}
+
+pub struct PinnedPending<T>(T);
+
+pub fn start_pinned<T>(value: T) -> PinnedPending<T> {
+    PinnedPending(value)
+}
+
+type BoxedFuture<T> = Pin<Box<dyn Future<Output = io::Result<T>> + Send>>;
+
+impl<T: Copy + Send + 'static> IntoFuture for PinnedPending<T> {
+    type Output = io::Result<T>;
+    type IntoFuture = BoxedFuture<T>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        // Keep the upstream allocation observable even in optimized runs.
+        let boxed: Self::IntoFuture = Box::pin(ready(Ok(self.0)));
+        std::hint::black_box(boxed)
     }
 }
 

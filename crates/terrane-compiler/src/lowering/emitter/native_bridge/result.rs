@@ -350,7 +350,19 @@ impl Emitter<'_> {
         };
         let failure = native_failure(plan.result_error.as_deref(), plan.error_optional_depth);
         let unwind = self.package.profile.panic != crate::package::PanicProfile::Abort;
-        let invocation = "__terrane_await(Box::pin(std::future::IntoFuture::into_future(__terrane_await_owner))).await";
+        let pin = if plan.future_is_pinned_box {
+            "std::convert::identity"
+        } else {
+            "Box::pin"
+        };
+        let invocation = || {
+            let future = "std::future::IntoFuture::into_future(__terrane_await_owner)";
+            if plan.future_is_pinned_box {
+                format!("__terrane_await({future}).await")
+            } else {
+                format!("__terrane_await(Box::pin({future})).await")
+            }
+        };
         let converted = (!discard_output).then(|| {
             let projected = match (failure, &plan.projected_result) {
                 (NativeFailure::OptionalResult(_), ProjectedType::Optional(inner)) => {
@@ -361,6 +373,7 @@ impl Emitter<'_> {
             projected_result_expression("value", projected)
         });
         let result = if !unwind && matches!(failure, NativeFailure::Infallible) {
+            let invocation = invocation();
             converted.map_or_else(
                 || format!("let _ = {invocation};"),
                 |converted| format!("let value = {invocation}; {converted}"),
@@ -385,12 +398,12 @@ impl Emitter<'_> {
                     true,
                 );
                 format!(
-                    "match __terrane_await(crate::__terrane_dependency_into_future_unwind(__terrane_await_owner)).await {{ Ok(output) => {mapped}, Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
+                    "match __terrane_await(crate::__terrane_dependency_into_future_unwind(__terrane_await_owner, {pin})).await {{ Ok(output) => {mapped}, Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
                 )
             } else {
                 self.map_native_failure(
                     failure,
-                    invocation,
+                    &invocation(),
                     converted.as_deref(),
                     dependency,
                     &member,

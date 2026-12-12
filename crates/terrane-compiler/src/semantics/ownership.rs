@@ -299,7 +299,7 @@ fn moved_binding_failure(
     )
 }
 
-fn native_await_consumed_name<'a>(
+pub(super) fn native_await_consumed_name<'a>(
     unit: &SemanticUnit,
     await_node: &SyntaxNode,
     mut operand: &'a SyntaxNode,
@@ -3664,7 +3664,7 @@ fn reference_return_lender_failure(
     ))
 }
 
-fn reaching_reference_provenances(
+pub(super) fn reaching_reference_provenances(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,
@@ -4766,6 +4766,7 @@ pub(super) fn validate_referenced_replacements(
             }
         }
         validate_reassigned_reference_versions(package, unit)?;
+        super::scoped_regions::validate_aggregate_loan_consumptions(package, unit)?;
     }
     Ok(())
 }

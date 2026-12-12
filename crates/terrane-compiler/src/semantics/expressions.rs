@@ -2,6 +2,31 @@ use super::prelude::*;
 
 mod inference_scope;
 
+impl FunctionContract {
+    pub(crate) fn borrows_environment(
+        &self,
+        unit: &SemanticUnit,
+        bindings: &[TypedBinding],
+    ) -> bool {
+        self.captures.iter().any(|capture| {
+            bindings
+                .iter()
+                .rev()
+                .find(|binding| {
+                    binding.name == *capture
+                        && binding.is_visible_at(unit.source.id(), self.span.start)
+                })
+                .is_some_and(|binding| {
+                    super::scoped_regions::contains_loan(
+                        unit.flow_binding_types
+                            .get(&binding.span)
+                            .unwrap_or(&binding.value_type),
+                    )
+                })
+        })
+    }
+}
+
 #[cfg(test)]
 pub(super) fn count_inference_work() {
     inference_scope::count_computation();
@@ -411,23 +436,7 @@ fn infer_nonbinary_value_type(
                 .unwrap_or(ValueType::Scalar(ScalarType::None)),
         );
         let effects = CallableEffects {
-            borrowed_environment: contract.captures.iter().any(|capture| {
-                bindings
-                    .iter()
-                    .rev()
-                    .find(|binding| {
-                        binding.name == *capture
-                            && binding.is_visible_at(unit.source.id(), node.span.start)
-                    })
-                    .is_some_and(|binding| {
-                        matches!(
-                            unit.flow_binding_types
-                                .get(&binding.span)
-                                .unwrap_or(&binding.value_type),
-                            ValueType::Reference(_) | ValueType::MutableReference(_)
-                        )
-                    })
-            }),
+            borrowed_environment: contract.borrows_environment(unit, bindings),
             ..CallableEffects::from_contract(contract)
         };
         if contract.is_async

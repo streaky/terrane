@@ -1813,6 +1813,8 @@ pub(crate) struct CheckedNativeAwait {
     pub rust_path: String,
     pub value_type: ValueType,
     pub transferable: bool,
+    /// The concrete `IntoFuture::IntoFuture` already has pinned box storage.
+    pub future_is_pinned_box: bool,
 }
 
 /// Immutable compile-time data admitted as declaration annotation payload.

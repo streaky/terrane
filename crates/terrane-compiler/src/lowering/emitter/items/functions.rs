@@ -1122,22 +1122,8 @@ impl Emitter<'_> {
             } else {
                 ""
             };
-        let borrowed_environment = contract.captures.iter().any(|capture| {
-            self.unit
-                .typed_bindings
-                .iter()
-                .rev()
-                .find(|binding| {
-                    binding.name == *capture
-                        && binding.is_visible_at(self.source.id(), node.span.start)
-                })
-                .is_some_and(|binding| {
-                    matches!(
-                        binding.value_type,
-                        ValueType::Reference(_) | ValueType::MutableReference(_)
-                    )
-                })
-        });
+        let borrowed_environment =
+            contract.borrows_environment(self.unit, &self.unit.typed_bindings);
         let borrowed_inputs_constructor = if contract.is_async {
             None
         } else {

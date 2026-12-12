@@ -164,6 +164,7 @@ async fn ready_factory() -> Result<u32, TerraneError> {
                     match __terrane_await(
                             crate::__terrane_dependency_into_future_unwind(
                                 __terrane_await_owner,
+                                Box::pin,
                             ),
                         )
                         .await
@@ -225,6 +226,106 @@ fn factory_await_boundary() -> bool {
     };
     return result;
 }
+#[allow(dead_code)]
+async fn pinned_factory() -> Result<u32, TerraneError> {
+    let seed: u32;
+    let pending: factory_witness::PinnedPending<u32>;
+    let value: u32;
+    seed = 19;
+    pending = {
+        let __terrane_conversion_input_0 = seed;
+        __terrane_raised_err(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let value = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > {
+                            Ok(
+                                factory_witness::start_pinned(__terrane_conversion_input_0),
+                            )
+                        }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-conditional-factory-witness",
+                                    "factory_witness::start_pinned",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(value)
+                }
+            }(),
+            8 /* terrane-site: src/main.trn:40:15-40:33 */,
+        )?
+    };
+    value = {
+        let __terrane_await_owner = pending;
+        __terrane_raised_err(
+            match __terrane_await(
+                    crate::__terrane_dependency_into_future_unwind(
+                        __terrane_await_owner,
+                        std::convert::identity,
+                    ),
+                )
+                .await
+            {
+                Ok(output) => {
+                    match output {
+                        Ok(value) => Ok(value),
+                        Err(error) => {
+                            Err(
+                                crate::TerraneForeignError(
+                                    crate::TerraneError::custom_raised(
+                                        crate::TERRANE_DEPENDENCY_ERROR,
+                                        format!(
+                                            "Rust dependency `{}` member `{}` failed: {error}",
+                                            "terrane-conditional-factory-witness",
+                                            "factory_witness::PinnedPending::into_future"
+                                        ),
+                                        crate::TERRANE_NO_SITE,
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+                Err(payload) => {
+                    Err(
+                        crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-conditional-factory-witness",
+                            "factory_witness::PinnedPending::into_future",
+                        ),
+                    )
+                }
+            },
+            9 /* terrane-site: src/main.trn:41:20-41:33 */,
+        )?
+    };
+    return Ok(value);
+}
+fn pinned_factory_allocation() -> bool {
+    let result: bool;
+    result = {
+        use std::future::Future as _;
+        use std::task::{Context, Poll, Waker};
+        let mut future = std::pin::pin!(pinned_factory());
+        let mut cx = Context::from_waker(Waker::noop());
+        let (completed, allocations) = factory_witness::count_allocations(|| {
+            future.as_mut().poll(&mut cx).is_pending()
+                && future.as_mut().poll(&mut cx).is_pending()
+                && matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(19)))
+        });
+        completed && allocations == 1
+    };
+    return result;
+}
 fn main() {
     __terrane_run(async move {
         let direct_endpoint: Listener;
@@ -282,20 +383,20 @@ fn main() {
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_traced(construct_without_await(),
-            8 /* terrane-site: src/main.trn:39:13-39:37 */))
+            10 /* terrane-site: src/main.trn:63:13-63:37 */))
         );
         direct_endpoint = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(30_i128);
             __terrane_raised(
                 listener(__terrane_conversion_input_0),
-                9 /* terrane-site: src/main.trn:41:23-41:35 */,
+                11 /* terrane-site: src/main.trn:65:23-65:35 */,
             )
         };
         direct_maker = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
             __terrane_raised(
                 send_maker(__terrane_conversion_input_0),
-                10 /* terrane-site: src/main.trn:42:20-42:33 */,
+                12 /* terrane-site: src/main.trn:66:20-66:33 */,
             )
         };
         direct_ticket = {
@@ -331,7 +432,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                11 /* terrane-site: src/main.trn:43:21-43:69 */,
+                13 /* terrane-site: src/main.trn:67:21-67:69 */,
             )
         };
         direct = !{
@@ -340,6 +441,7 @@ fn main() {
                 match __terrane_await(
                         crate::__terrane_dependency_into_future_unwind(
                             __terrane_await_owner,
+                            Box::pin,
                         ),
                     )
                     .await
@@ -376,7 +478,7 @@ fn main() {
                         )
                     }
                 },
-                12 /* terrane-site: src/main.trn:44:16-44:35 */,
+                14 /* terrane-site: src/main.trn:68:16-68:35 */,
             )
         };
         println!("{}", terrane_scalar_support::scalar_text(&direct));
@@ -384,14 +486,14 @@ fn main() {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(40_i128);
             __terrane_raised(
                 listener(__terrane_conversion_input_0),
-                13 /* terrane-site: src/main.trn:47:23-47:35 */,
+                15 /* terrane-site: src/main.trn:71:23-71:35 */,
             )
         };
         stored_maker = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
             __terrane_raised(
                 send_maker(__terrane_conversion_input_0),
-                14 /* terrane-site: src/main.trn:48:20-48:33 */,
+                16 /* terrane-site: src/main.trn:72:20-72:33 */,
             )
         };
         ticket = {
@@ -427,7 +529,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                15 /* terrane-site: src/main.trn:49:14-49:62 */,
+                17 /* terrane-site: src/main.trn:73:14-73:62 */,
             )
         };
         loan = &ticket;
@@ -440,7 +542,7 @@ fn main() {
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
             "factory_witness::Ticket::number")) }; Ok:: < _, crate ::TerraneForeignError
             > (terrane_int_support::Int::from_u128(value as u128)) } } (),
-            16 /* terrane-site: src/main.trn:51:13-51:25 */))
+            18 /* terrane-site: src/main.trn:75:13-75:25 */))
         );
         stored = __terrane_raised(
             terrane_int_support::coerce::<
@@ -452,6 +554,7 @@ fn main() {
                         match __terrane_await(
                                 crate::__terrane_dependency_into_future_unwind(
                                     __terrane_await_owner,
+                                    Box::pin,
                                 ),
                             )
                             .await
@@ -488,25 +591,25 @@ fn main() {
                                 )
                             }
                         },
-                        17 /* terrane-site: src/main.trn:52:21-52:33 */,
+                        19 /* terrane-site: src/main.trn:76:21-76:33 */,
                     )
                 },
             ),
-            17 /* terrane-site: src/main.trn:52:21-52:33 */,
+            19 /* terrane-site: src/main.trn:76:21-76:33 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&stored));
         panic_endpoint = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(51_i128);
             __terrane_raised(
                 listener(__terrane_conversion_input_0),
-                18 /* terrane-site: src/main.trn:55:22-55:34 */,
+                20 /* terrane-site: src/main.trn:79:22-79:34 */,
             )
         };
         panic_maker = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
             __terrane_raised(
                 send_maker(__terrane_conversion_input_0),
-                19 /* terrane-site: src/main.trn:56:19-56:32 */,
+                21 /* terrane-site: src/main.trn:80:19-80:32 */,
             )
         };
         let __terrane_completion_0: TerraneCompletion<()> = async {
@@ -527,13 +630,13 @@ fn main() {
                             "terrane-conditional-factory-witness",
                             "factory_witness::prepare_again")) }; Ok:: < _, crate
                             ::TerraneForeignError > (value) } } (),
-                            20 /* terrane-site: src/main.trn:58:15-58:80 */
+                            22 /* terrane-site: src/main.trn:82:15-82:80 */
                         )
                     };
                     __terrane_raised_completion!(
                         match __terrane_await(crate
-                        ::__terrane_dependency_into_future_unwind(__terrane_await_owner))
-                        . await { Ok(output) => match output { Ok(_) => Ok(()),
+                        ::__terrane_dependency_into_future_unwind(__terrane_await_owner,
+                        Box::pin)). await { Ok(output) => match output { Ok(_) => Ok(()),
                         Err(error) => Err(crate ::TerraneForeignError(crate
                         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
                         format!("Rust dependency `{}` member `{}` failed: {error}",
@@ -543,7 +646,7 @@ fn main() {
                         ::__terrane_dependency_panic(payload,
                         "terrane-conditional-factory-witness",
                         "factory_witness::Ticket::into_future")) },
-                        21 /* terrane-site: src/main.trn:58:9-58:80 */
+                        23 /* terrane-site: src/main.trn:82:9-82:80 */
                     )
                 };
                 TerraneCompletion::Normal
@@ -608,14 +711,14 @@ fn main() {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(61_i128);
             __terrane_raised(
                 listener(__terrane_conversion_input_0),
-                22 /* terrane-site: src/main.trn:64:22-64:34 */,
+                24 /* terrane-site: src/main.trn:88:22-88:34 */,
             )
         };
         error_maker = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
             __terrane_raised(
                 send_maker(__terrane_conversion_input_0),
-                23 /* terrane-site: src/main.trn:65:19-65:32 */,
+                25 /* terrane-site: src/main.trn:89:19-89:32 */,
             )
         };
         error_ticket = {
@@ -652,7 +755,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                24 /* terrane-site: src/main.trn:66:20-66:85 */,
+                26 /* terrane-site: src/main.trn:90:20-90:85 */,
             )
         };
         println!(
@@ -664,7 +767,7 @@ fn main() {
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
             "factory_witness::Ticket::number")) }; Ok:: < _, crate ::TerraneForeignError
             > (terrane_int_support::Int::from_u128(value as u128)) } } (),
-            25 /* terrane-site: src/main.trn:67:13-67:33 */))
+            27 /* terrane-site: src/main.trn:91:13-91:33 */))
         );
         let __terrane_completion_1: TerraneCompletion<()> = async {
             let __terrane_try_1: TerraneCompletion<()> = async {
@@ -672,8 +775,8 @@ fn main() {
                     let __terrane_await_owner = error_ticket;
                     __terrane_raised_completion!(
                         match __terrane_await(crate
-                        ::__terrane_dependency_into_future_unwind(__terrane_await_owner))
-                        . await { Ok(output) => match output { Ok(_) => Ok(()),
+                        ::__terrane_dependency_into_future_unwind(__terrane_await_owner,
+                        Box::pin)). await { Ok(output) => match output { Ok(_) => Ok(()),
                         Err(error) => Err(crate ::TerraneForeignError(crate
                         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
                         format!("Rust dependency `{}` member `{}` failed: {error}",
@@ -683,7 +786,7 @@ fn main() {
                         ::__terrane_dependency_panic(payload,
                         "terrane-conditional-factory-witness",
                         "factory_witness::Ticket::into_future")) },
-                        26 /* terrane-site: src/main.trn:69:9-69:38 */
+                        28 /* terrane-site: src/main.trn:93:9-93:38 */
                     )
                 };
                 TerraneCompletion::Normal
@@ -772,30 +875,30 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                27 /* terrane-site: src/main.trn:76:15-76:26 */,
+                29 /* terrane-site: src/main.trn:100:15-100:26 */,
             )
         };
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_await_owner =
             pending; __terrane_raised(match __terrane_await(crate
-            ::__terrane_dependency_into_future_unwind(__terrane_await_owner)). await {
-            Ok(output) => { let value = output; Ok:: < _, crate ::TerraneForeignError >
-            (value) }, Err(payload) => Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-conditional-factory-witness",
-            "factory_witness::Pending::into_future")) }, 28 /* terrane-site: src/main.trn:77:13-77:26 */) })
+            ::__terrane_dependency_into_future_unwind(__terrane_await_owner, Box::pin)).
+            await { Ok(output) => { let value = output; Ok:: < _, crate
+            ::TerraneForeignError > (value) }, Err(payload) => Err(crate
+            ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
+            "factory_witness::Pending::into_future")) }, 30 /* terrane-site: src/main.trn:101:13-101:26 */) })
         );
         unprintable_endpoint = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(80_i128);
             __terrane_raised(
                 listener(__terrane_conversion_input_0),
-                29 /* terrane-site: src/main.trn:79:28-79:40 */,
+                31 /* terrane-site: src/main.trn:103:28-103:40 */,
             )
         };
         unprintable_maker = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
             __terrane_raised(
                 send_maker(__terrane_conversion_input_0),
-                30 /* terrane-site: src/main.trn:80:25-80:38 */,
+                32 /* terrane-site: src/main.trn:104:25-104:38 */,
             )
         };
         unprintable_ticket = {
@@ -831,7 +934,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                31 /* terrane-site: src/main.trn:81:26-81:96 */,
+                33 /* terrane-site: src/main.trn:105:26-105:96 */,
             )
         };
         println!(
@@ -843,8 +946,11 @@ fn main() {
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
             "factory_witness::UnprintableTicket::number")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 32 /* terrane-site: src/main.trn:82:13-82:39 */))
+            } } (), 34 /* terrane-site: src/main.trn:106:13-106:39 */))
         );
         println!("{}", terrane_scalar_support::scalar_text(&factory_await_boundary()));
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&pinned_factory_allocation())
+        );
     });
 }

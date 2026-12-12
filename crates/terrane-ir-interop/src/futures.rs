@@ -55,6 +55,22 @@ pub enum NativeApplication {
     Unknown,
 }
 
+/// Reject a candidate only when Rustdoc proves that its impl cannot apply.
+/// Missing evidence still requires conversion or a native probe.
+#[must_use]
+pub fn is_definitely_inapplicable(
+    implementation: &rustdoc_types::Impl,
+    actual: &Path,
+    scopes: [Option<&Generics>; 2],
+    index: &Index,
+    paths: &Paths,
+) -> bool {
+    matches!(
+        applicability::applicable(implementation, actual, scopes, index, paths),
+        applicability::Applicability::Inapplicable
+    )
+}
+
 impl<'a> Boundary<'a> {
     #[must_use]
     pub fn classify(

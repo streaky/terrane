@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use rustdoc_types as rust;
 use serde::{Deserialize, Serialize};
+use terrane_ir_interop::receiver::{NativeReceiver, classify, split_self};
 
 /// Extra native declarations keyed by public interface paths. An owner can
 /// have several candidates; none is selected before instantiation.
@@ -475,38 +476,20 @@ impl<'a> Converter<'a> {
         &self,
         function: &'f rust::Function,
     ) -> Result<(&'f rust::Path, Option<&'f str>), Unsupported> {
-        if function.header.is_async {
-            return Err(Unsupported("expected a synchronous native method"));
-        }
-        let Some((
-            (
-                name,
-                rust::Type::BorrowedRef {
-                    lifetime,
-                    is_mutable: false,
-                    type_,
-                },
-            ),
-            inputs,
-        )) = function.sig.inputs.split_first()
-        else {
-            return Err(Unsupported("expected a shared native receiver"));
-        };
-        if name != "self" || !matches!(type_.as_ref(), rust::Type::Generic(name) if name == "Self")
-        {
-            return Err(Unsupported("expected a shared native receiver"));
-        }
-        let receiver_lifetime = lifetime.as_deref().filter(|lifetime| *lifetime != "'_");
+        let (returned, receiver_lifetime) =
+            self.shared_receiver_future_return(function)
+                .ok_or(Unsupported(
+                    "expected a receiver-tied nominal native future return",
+                ))?;
         if let Some(lifetime) = receiver_lifetime
-            && (lifetime == "'static"
-                || !function.generics.params.iter().any(|parameter| {
-                    parameter.name == lifetime
-                        && matches!(parameter.kind, rust::GenericParamDefKind::Lifetime { .. })
-                }))
+            && !function.generics.params.iter().any(|parameter| {
+                parameter.name == lifetime
+                    && matches!(parameter.kind, rust::GenericParamDefKind::Lifetime { .. })
+            })
         {
             return Err(Unsupported("receiver lifetime is not bound by the method"));
         }
-        if inputs
+        if function.sig.inputs[1..]
             .iter()
             .any(|(_, type_)| !is_region_free_syntax(type_))
         {
@@ -514,30 +497,25 @@ impl<'a> Converter<'a> {
                 "borrowed future method has a non-receiver loan",
             ));
         }
-        let Some(rust::Type::ResolvedPath(returned)) = function.sig.output.as_ref() else {
-            return Err(Unsupported("expected a nominal native future return"));
-        };
-        if !self.is_nominal(returned) {
-            return Err(Unsupported("expected a nominal native future return"));
-        }
         let Some(rust::GenericArgs::AngleBracketed { args, constraints }) =
             returned.args.as_deref()
         else {
-            return Err(Unsupported(
-                "future return is missing its receiver lifetime",
-            ));
+            return Err(Unsupported("expected a nominal native future application"));
         };
         let mut lifetimes = args.iter().filter_map(|arg| match arg {
             rust::GenericArg::Lifetime(lifetime) => Some(lifetime.as_str()),
             _ => None,
         });
-        // Rust's receiver elision ties an anonymous output lifetime to the
-        // receiver. A named output must name the same method binder.
         if !lifetimes
             .next()
-            .is_some_and(|output| output == "'_" || Some(output) == receiver_lifetime)
+            .is_some_and(|lifetime| ReceiverRegion::new(receiver_lifetime).matches(lifetime))
+        {
+            return Err(Unsupported(
+                "future return needs a direct receiver lifetime",
+            ));
+        }
+        if !constraints.is_empty()
             || lifetimes.next().is_some()
-            || !constraints.is_empty()
             || args.iter().any(
                 |arg| matches!(arg, rust::GenericArg::Type(type_) if !is_region_free_syntax(type_)),
             )
@@ -547,6 +525,41 @@ impl<'a> Converter<'a> {
             ));
         }
         Ok((returned, receiver_lifetime))
+    }
+
+    /// Identify receiver loans for diagnostics, including unsupported nested loans.
+    pub(crate) fn receiver_borrowed_future_return<'f>(
+        &self,
+        function: &'f rust::Function,
+    ) -> Option<&'f rust::Path> {
+        let (returned, lifetime) = self.shared_receiver_future_return(function)?;
+        // Output elision uses the receiver's region, even with other inputs.
+        ReceiverRegion::new(lifetime)
+            .in_arguments(returned.args.as_deref())
+            .then_some(returned)
+    }
+
+    fn shared_receiver_future_return<'f>(
+        &self,
+        function: &'f rust::Function,
+    ) -> Option<(&'f rust::Path, Option<&'f str>)> {
+        if function.header.is_async {
+            return None;
+        }
+        let (receiver, _) = split_self(&function.sig.inputs);
+        let NativeReceiver::Borrowed {
+            mutable: false,
+            lifetime,
+        } = classify(receiver?, self.paths)?
+        else {
+            return None;
+        };
+        let lifetime = lifetime.filter(|lifetime| *lifetime != "'_");
+        let rust::Type::ResolvedPath(returned) = function.sig.output.as_ref()? else {
+            return None;
+        };
+        // A static receiver isn't a loan.
+        (lifetime != Some("'static") && self.is_nominal(returned)).then_some((returned, lifetime))
     }
 
     fn is_nominal(&self, path: &rust::Path) -> bool {
@@ -885,7 +898,7 @@ impl<'a> Converter<'a> {
     }
 }
 
-fn is_explicit_positive_impl(implementation: &rust::Impl) -> bool {
+pub(crate) fn is_explicit_positive_impl(implementation: &rust::Impl) -> bool {
     !implementation.is_negative
         && !implementation.is_synthetic
         && !implementation.is_unsafe
@@ -902,6 +915,125 @@ pub(crate) fn has_requirements(generics: &rust::Generics) -> bool {
                 rust::GenericParamDefKind::Lifetime { outlives } => !outlives.is_empty(),
                 rust::GenericParamDefKind::Const { .. } => false,
             })
+}
+
+// This syntax walk only determines whether to report a requirements gap.
+// Admission still requires a single, direct lifetime on the return carrier.
+#[derive(Clone, Copy)]
+struct ReceiverRegion<'a> {
+    named: Option<&'a str>,
+    elided: bool,
+}
+
+impl<'a> ReceiverRegion<'a> {
+    fn new(named: Option<&'a str>) -> Self {
+        Self {
+            named,
+            elided: true,
+        }
+    }
+
+    fn matches(self, lifetime: &str) -> bool {
+        (self.elided && lifetime == "'_") || self.named == Some(lifetime)
+    }
+
+    fn in_type(self, type_: &rust::Type) -> bool {
+        match type_ {
+            rust::Type::BorrowedRef {
+                lifetime, type_, ..
+            } => self.matches(lifetime.as_deref().unwrap_or("'_")) || self.in_type(type_),
+            rust::Type::ResolvedPath(path) => self.in_arguments(path.args.as_deref()),
+            rust::Type::QualifiedPath {
+                args,
+                self_type,
+                trait_,
+                ..
+            } => {
+                self.in_type(self_type)
+                    || self.in_arguments(args.as_deref())
+                    || trait_
+                        .as_ref()
+                        .is_some_and(|path| self.in_arguments(path.args.as_deref()))
+            }
+            rust::Type::Tuple(elements) => elements.iter().any(|element| self.in_type(element)),
+            rust::Type::Slice(type_)
+            | rust::Type::Array { type_, .. }
+            | rust::Type::RawPointer { type_, .. }
+            | rust::Type::Pat { type_, .. } => self.in_type(type_),
+            rust::Type::DynTrait(object) => {
+                object
+                    .lifetime
+                    .as_deref()
+                    .is_some_and(|lifetime| self.matches(lifetime))
+                    || object
+                        .traits
+                        .iter()
+                        .any(|bound| self.in_arguments(bound.trait_.args.as_deref()))
+            }
+            rust::Type::ImplTrait(bounds) => bounds.iter().any(|bound| self.in_bound(bound)),
+            rust::Type::FunctionPointer(pointer) => {
+                // Function signatures bind elided lifetimes independently.
+                let region = Self {
+                    elided: false,
+                    ..self
+                };
+                region.named.is_some()
+                    && (pointer.sig.inputs.iter().any(|(_, ty)| region.in_type(ty))
+                        || pointer
+                            .sig
+                            .output
+                            .as_ref()
+                            .is_some_and(|ty| region.in_type(ty)))
+            }
+            rust::Type::Generic(_) | rust::Type::Primitive(_) | rust::Type::Infer => false,
+        }
+    }
+
+    fn in_arguments(self, arguments: Option<&rust::GenericArgs>) -> bool {
+        match arguments {
+            Some(rust::GenericArgs::AngleBracketed { args, constraints }) => {
+                args.iter().any(|argument| match argument {
+                    rust::GenericArg::Lifetime(lifetime) => self.matches(lifetime),
+                    rust::GenericArg::Type(type_) => self.in_type(type_),
+                    rust::GenericArg::Const(_) | rust::GenericArg::Infer => false,
+                }) || constraints.iter().any(|constraint| {
+                    self.in_arguments(constraint.args.as_deref())
+                        || match &constraint.binding {
+                            rust::AssocItemConstraintKind::Equality(rust::Term::Type(type_)) => {
+                                self.in_type(type_)
+                            }
+                            rust::AssocItemConstraintKind::Constraint(bounds) => {
+                                bounds.iter().any(|bound| self.in_bound(bound))
+                            }
+                            rust::AssocItemConstraintKind::Equality(rust::Term::Constant(_)) => {
+                                false
+                            }
+                        }
+                })
+            }
+            Some(rust::GenericArgs::Parenthesized { inputs, output }) => {
+                // The Fn trait's callable syntax has the same elision boundary.
+                let region = Self {
+                    elided: false,
+                    ..self
+                };
+                region.named.is_some()
+                    && (inputs.iter().any(|ty| region.in_type(ty))
+                        || output.as_ref().is_some_and(|ty| region.in_type(ty)))
+            }
+            Some(rust::GenericArgs::ReturnTypeNotation) | None => false,
+        }
+    }
+
+    fn in_bound(self, bound: &rust::GenericBound) -> bool {
+        match bound {
+            rust::GenericBound::TraitBound { trait_, .. } => self.in_arguments(trait_.args.as_deref()),
+            rust::GenericBound::Outlives(lifetime) => self.matches(lifetime),
+            rust::GenericBound::Use(captures) => captures.iter().any(|capture| {
+                matches!(capture, rust::PreciseCapturingArg::Lifetime(lifetime) if self.matches(lifetime))
+            }),
+        }
+    }
 }
 
 // Only inspect signature syntax; a use-site proof still checks concrete

@@ -393,6 +393,7 @@ struct AwaitQuestion {
     completion: CallQuestion,
     error_display: Option<CallQuestion>,
     transfer: CallQuestion,
+    pinned_box: CallQuestion,
     plan: CheckedNativeAwait,
 }
 
@@ -471,6 +472,22 @@ fn await_owner(
     (!owner.contains_open_generic() && !owner.contains_opaque()).then_some(owner)
 }
 
+// Test the converted type, not the carrier's spelling or its Output. This
+// resolves aliases and the particular IntoFuture impl's generic selection,
+// and does not require naming the boxed pointee.
+fn pinned_box_question(owner: &str) -> CallQuestion {
+    CallQuestion::new(
+        format!("pinned boxed native future for {owner}"),
+        format!(
+            "#![deny(elided_lifetimes_in_paths)]\nextern crate alloc;\n\
+             trait PinnedBox {{}}\n\
+             impl<T: ?Sized> PinnedBox for ::core::pin::Pin<::alloc::boxed::Box<T>> {{}}\n\
+             fn check<T: ::core::future::IntoFuture>() where T::IntoFuture: PinnedBox {{}}\n\
+             fn main() {{ check::<{owner}>(); }}\n"
+        ),
+    )
+}
+
 fn completion_questions(
     package: &SemanticPackage,
     owner: &ProjectedType,
@@ -525,6 +542,7 @@ fn completion_questions(
                     native_failure(candidate.error.as_deref(), candidate.error_optional_depth),
                 ),
                 transfer: CallQuestion::owned_send_future(&rust_owner, &output),
+                pinned_box: pinned_box_question(&rust_owner),
                 plan: CheckedNativeAwait {
                     projected_result: result,
                     result_error: candidate.error.clone(),
@@ -532,6 +550,7 @@ fn completion_questions(
                     rust_path: format!("<{rust_owner} as std::future::IntoFuture>::into_future"),
                     value_type,
                     transferable: false,
+                    future_is_pinned_box: false,
                 },
             });
         }
@@ -572,10 +591,14 @@ pub(super) fn select_awaits(package: &mut SemanticPackage) -> Result<bool, Seman
                     .iter()
                     .flat_map(|site| {
                         site.questions.iter().flat_map(|question| {
-                            [&question.completion, &question.transfer]
-                                .into_iter()
-                                .chain(question.error_display.iter())
-                                .cloned()
+                            [
+                                &question.completion,
+                                &question.transfer,
+                                &question.pinned_box,
+                            ]
+                            .into_iter()
+                            .chain(question.error_display.iter())
+                            .cloned()
                         })
                     })
                     .collect::<Vec<_>>(),
@@ -610,6 +633,8 @@ pub(super) fn select_awaits(package: &mut SemanticPackage) -> Result<bool, Seman
             }
             let mut plan = question.plan;
             plan.transferable = answers.get(&question.transfer).copied() == Some(&ProbeAnswer::Yes);
+            plan.future_is_pinned_box =
+                answers.get(&question.pinned_box).copied() == Some(&ProbeAnswer::Yes);
             Some(plan)
         });
         let Some(plan) = selected.next() else {

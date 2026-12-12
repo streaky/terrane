@@ -1,7 +1,7 @@
 namespace app
 
 from /core/errors import dependency-error, dependency-panic
-from /deps/factory-witness import listener, local_maker, prepare, prepare_again, prepare_unprintable, send_maker, start
+from /deps/factory-witness import listener, local_maker, prepare, prepare_again, prepare_unprintable, send_maker, start, start_pinned
 
 function construct-without-await uint32;
     endpoint = listener; 20
@@ -32,6 +32,30 @@ function factory-await-boundary bool;
                 && future.as_mut().poll(&mut cx).is_pending()
                 && factory_witness::take_upstream_poll()
                 && matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(78)))
+        }
+    return result
+
+async function pinned-factory uint32;
+    seed uint32 = 19
+    pending = start_pinned; seed
+    value uint32 = await pending
+    return value
+
+function pinned-factory-allocation bool;
+    result bool = rust
+        {
+            use std::future::Future as _;
+            use std::task::{Context, Poll, Waker};
+
+            let mut future = std::pin::pin!(pinned_factory());
+            let mut cx = Context::from_waker(Waker::noop());
+            let (completed, allocations) = factory_witness::count_allocations(|| {
+                future.as_mut().poll(&mut cx).is_pending()
+                    && future.as_mut().poll(&mut cx).is_pending()
+                    && matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(19)))
+            });
+            // Only the upstream future should allocate.
+            completed && allocations == 1
         }
     return result
 
@@ -82,3 +106,4 @@ async function main;
     print; (unprintable-ticket.number;)
 
     print; (factory-await-boundary;)
+    print; (pinned-factory-allocation;)

@@ -1,0 +1,12 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source string = 'first'
+    loan = ref source
+    bag list of ref string = list
+    writer = mutable ref bag
+    writer.append; loan
+    destination = move source
+    print; bag.length, destination

@@ -1,13 +1,12 @@
 use rustdoc_types::{Attribute, Crate, Generics, Id, Impl, Item, ItemEnum, ItemKind, Type};
-use terrane_ir_interop::futures::{Awaitable, Boundary};
+use terrane_ir_interop::futures::{Awaitable, Boundary, is_definitely_inapplicable};
 use terrane_ir_interop::public_bindings::is_documented_public;
-use terrane_ir_interop::receiver::split_self;
 
 use super::{gap, member_path};
 use crate::Gap;
 use crate::native::requirements::{
     BorrowedFutureMethodCandidate, CallableCandidate, Converter, IntoFutureCandidate,
-    NativeRequirements, Unsupported, has_requirements,
+    NativeRequirements, Unsupported, has_requirements, is_explicit_positive_impl,
 };
 
 pub(super) fn collect(
@@ -147,7 +146,9 @@ fn collect_methods(
     candidates: &mut Vec<BorrowedFutureMethodCandidate>,
     gaps: &mut Vec<Gap>,
 ) {
-    if !matches!(&inherent.for_, Type::ResolvedPath(target) if target.id == owner) {
+    if !is_explicit_positive_impl(inherent)
+        || !matches!(&inherent.for_, Type::ResolvedPath(target) if target.id == owner)
+    {
         return;
     }
     let Some(definition) = document.paths.get(&owner) else {
@@ -172,18 +173,7 @@ fn collect_methods(
         {
             continue;
         }
-        if function.header.is_async
-            || !matches!(
-                split_self(&function.sig.inputs).0,
-                Some(Type::BorrowedRef {
-                    is_mutable: false,
-                    ..
-                })
-            )
-        {
-            continue;
-        }
-        let Some(Type::ResolvedPath(returned)) = function.sig.output.as_ref() else {
+        let Some(returned) = converter.receiver_borrowed_future_return(function) else {
             continue;
         };
         let Some((_, future_impls)) = document.index.get(&returned.id).and_then(nominal_parts)
@@ -200,6 +190,17 @@ fn collect_methods(
                     && matches!(&implementation.for_, Type::ResolvedPath(target) if target.id == returned.id)
             })
         {
+            // The requirements are still useful when obligations are unresolved,
+            // but not when the documented impl cannot match this return.
+            if is_definitely_inapplicable(
+                future,
+                returned,
+                [Some(&function.generics), Some(&inherent.generics)],
+                &document.index,
+                &document.paths,
+            ) {
+                continue;
+            }
             let method_path = method_path.get_or_insert_with(|| {
                 let mut path = definition.path.clone();
                 path.push(name.clone());
@@ -536,7 +537,7 @@ mod tests {
                 },
             ),
         );
-        function.sig.output = Some(Type::ResolvedPath(borrowed_path("T")));
+        function.sig.output = Some(Type::ResolvedPath(borrowed_path(Type::Generic("T".into()))));
         let rust::WherePredicate::BoundPredicate { bounds, .. } =
             &mut function.generics.where_predicates[0]
         else {
@@ -574,7 +575,7 @@ mod tests {
             unreachable!();
         };
         impl_.generics = binder("Task", true);
-        impl_.for_ = Type::ResolvedPath(borrowed_path("Task"));
+        impl_.for_ = Type::ResolvedPath(borrowed_path(Type::Generic("Task".into())));
         impl_.items = vec![Id(17)];
 
         let mut output = document.index[&Id(10)].clone();
@@ -604,12 +605,12 @@ mod tests {
         document
     }
 
-    fn borrowed_path(parameter: &str) -> rust::Path {
+    fn borrowed_path(argument: Type) -> rust::Path {
         rust::Path {
             args: Some(Box::new(rust::GenericArgs::AngleBracketed {
                 args: vec![
                     rust::GenericArg::Lifetime("'_".into()),
-                    rust::GenericArg::Type(Type::Generic(parameter.into())),
+                    rust::GenericArg::Type(argument),
                 ],
                 constraints: Vec::new(),
             })),
@@ -770,6 +771,162 @@ mod tests {
                 projection.requirements.borrowed_future_methods.is_empty(),
                 "{region}"
             );
+            assert!(!projection_has_borrowed_future_gap(
+                &projection.gaps,
+                "/api/transport/Server::run"
+            ));
+        }
+    }
+
+    fn projection_has_borrowed_future_gap(gaps: &[Gap], path: &str) -> bool {
+        gaps.iter().any(|gap| {
+            gap.path == path
+                && gap
+                    .reason
+                    .starts_with("native borrowed Future method requirements")
+        })
+    }
+
+    #[test]
+    fn owned_build_omits_borrowed_future_gap() {
+        let mut document = borrowed_method_document();
+        document.index.get_mut(&Id(14)).unwrap().name = Some("build".into());
+        let method = borrowed_method(&mut document);
+        method.generics.params.clear();
+        method.generics.where_predicates.clear();
+        method.sig.inputs.truncate(1);
+        method.sig.output = Some(Type::ResolvedPath(path(
+            15,
+            Some(Type::Primitive("bool".into())),
+        )));
+        let ItemEnum::Struct(carrier) = &mut document.index.get_mut(&Id(15)).unwrap().inner else {
+            unreachable!();
+        };
+        carrier.generics.params.remove(0);
+        borrowed_method_impl(&mut document, 13)
+            .generics
+            .where_predicates
+            .clear();
+        borrowed_method_impl(&mut document, 16).for_ = Type::ResolvedPath(path(
+            15,
+            Some(Type::Tuple(vec![Type::Generic("Task".into())])),
+        ));
+
+        let projection = project_rustdoc(&document, "api").unwrap();
+        let crate::Kind::Class(owner) =
+            &projection.interface.namespaces["api/transport"].declarations["Server"].kind
+        else {
+            panic!("expected the builder class");
+        };
+        let build = &owner.methods["build"].function;
+        assert_eq!(build.receiver, crate::Receiver::Shared);
+        assert!(!build.is_async);
+        assert_eq!(
+            build.result,
+            Some(crate::Type::Apply(
+                "Borrowed".into(),
+                vec![crate::Type::Named("bool".into())]
+            ))
+        );
+        assert!(projection.requirements.borrowed_future_methods.is_empty());
+        assert!(!projection_has_borrowed_future_gap(
+            &projection.gaps,
+            "/api/transport/Server::build"
+        ));
+    }
+
+    #[test]
+    fn specialized_future_gap_needs_match() {
+        let mut document = borrowed_method_document();
+        let tuple = |argument| Type::Tuple(vec![argument]);
+        borrowed_method_impl(&mut document, 16).for_ =
+            Type::ResolvedPath(borrowed_path(tuple(Type::Generic("Task".into()))));
+        let ItemEnum::AssocType { type_, .. } = &mut document.index.get_mut(&Id(17)).unwrap().inner
+        else {
+            unreachable!();
+        };
+        *type_ = Some(Type::Array {
+            type_: Box::new(Type::Primitive("u8".into())),
+            len: "2".into(),
+        });
+        let method_path = "/api/transport/Server::run";
+
+        borrowed_method(&mut document).sig.output = Some(Type::ResolvedPath(borrowed_path(
+            Type::Primitive("bool".into()),
+        )));
+        let mismatch = project_rustdoc(&document, "api").unwrap();
+        assert!(mismatch.requirements.borrowed_future_methods.is_empty());
+        assert!(!projection_has_borrowed_future_gap(
+            &mismatch.gaps,
+            method_path
+        ));
+
+        borrowed_method(&mut document).sig.output = Some(Type::ResolvedPath(borrowed_path(tuple(
+            Type::Generic("T".into()),
+        ))));
+        let unsupported = project_rustdoc(&document, "api").unwrap();
+        assert!(unsupported.requirements.borrowed_future_methods.is_empty());
+        assert!(unsupported.gaps.contains(&Gap {
+            path: method_path.into(),
+            reason: "native borrowed Future method requirements cannot be retained: unsupported native type".into(),
+        }));
+    }
+
+    fn nested_future_document(output_lifetime: Option<&str>) -> Crate {
+        let mut document = borrowed_method_document();
+        let method = borrowed_method(&mut document);
+        method.generics.params = vec![lifetime("'loan"), lifetime("'other")];
+        method.generics.where_predicates.clear();
+        method.sig.inputs.truncate(1);
+        let Type::BorrowedRef { lifetime, .. } = &mut method.sig.inputs[0].1 else {
+            unreachable!();
+        };
+        *lifetime = Some("'loan".into());
+        method.sig.output = Some(Type::ResolvedPath(path(
+            15,
+            Some(Type::Tuple(vec![Type::BorrowedRef {
+                lifetime: output_lifetime.map(str::to_owned),
+                is_mutable: false,
+                type_: Box::new(Type::Primitive("u8".into())),
+            }])),
+        )));
+
+        let ItemEnum::Struct(carrier) = &mut document.index.get_mut(&Id(15)).unwrap().inner else {
+            unreachable!();
+        };
+        carrier.generics.params.remove(0);
+        borrowed_method_impl(&mut document, 16).for_ = Type::ResolvedPath(path(
+            15,
+            Some(Type::Tuple(vec![Type::Generic("Task".into())])),
+        ));
+        document
+    }
+
+    #[test]
+    fn nested_receiver_loan_reports_gap() {
+        for lifetime in [None, Some("'_"), Some("'loan")] {
+            let projection = project_rustdoc(&nested_future_document(lifetime), "api").unwrap();
+            assert!(projection.requirements.borrowed_future_methods.is_empty());
+            assert!(
+                projection.gaps.contains(&Gap {
+                    path: "/api/transport/Server::run".into(),
+                    reason: "native borrowed Future method requirements cannot be retained: future return needs a direct receiver lifetime".into(),
+                }),
+                "{lifetime:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unrelated_nested_loan_omits_gap() {
+        for lifetime in ["'other", "'static"] {
+            let projection =
+                project_rustdoc(&nested_future_document(Some(lifetime)), "api").unwrap();
+            assert!(projection.requirements.borrowed_future_methods.is_empty());
+            assert!(
+                !projection_has_borrowed_future_gap(&projection.gaps, "/api/transport/Server::run"),
+                "{lifetime}"
+            );
         }
     }
 
@@ -787,6 +944,24 @@ mod tests {
                     unreachable!();
                 };
                 *is_mutable = true;
+            }),
+            ("static receiver lifetime", |doc| {
+                let Type::BorrowedRef { lifetime, .. } = &mut borrowed_method(doc).sig.inputs[0].1
+                else {
+                    unreachable!();
+                };
+                *lifetime = Some("'static".into());
+            }),
+            ("ordinary input loan", |doc| {
+                let receiver = &mut borrowed_method(doc).sig.inputs[0];
+                *receiver = (
+                    "context".into(),
+                    Type::BorrowedRef {
+                        lifetime: None,
+                        is_mutable: false,
+                        type_: Box::new(Type::Primitive("str".into())),
+                    },
+                );
             }),
             ("non-public", |doc| {
                 doc.index.get_mut(&Id(14)).unwrap().visibility = rust::Visibility::Default;
@@ -849,6 +1024,11 @@ mod tests {
             let projection = project_rustdoc(&document, "api").unwrap();
             assert!(
                 projection.requirements.borrowed_future_methods.is_empty(),
+                "{name}"
+            );
+            assert_eq!(
+                projection_has_borrowed_future_gap(&projection.gaps, "/api/transport/Server::run"),
+                matches!(*name, "other loan" | "nested return loan" | "no completion"),
                 "{name}"
             );
         }

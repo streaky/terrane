@@ -4,6 +4,7 @@
 //! through each continuation, including loop exits.
 use super::super::prelude::*;
 use super::binding_identity_at;
+use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 struct Exits {
@@ -21,12 +22,59 @@ struct Step {
     definition: Option<Span>,
     sources: BTreeSet<Span>,
     value_origins: BTreeSet<Span>,
+    partial_writes: Vec<Span>,
     next: Vec<usize>,
     previous: Vec<usize>,
     capture_region: Option<Span>,
 }
 
 type StorageAliases = BTreeMap<Span, BTreeSet<Span>>;
+
+// A copied aggregate snapshots the same lender set until either copy changes.
+type Lenders = BTreeMap<Span, Rc<BTreeSet<Span>>>;
+
+fn extend_lenders(state: &mut Lenders, target: Span, extra: &Rc<BTreeSet<Span>>) -> bool {
+    if let Some(current) = state.get_mut(&target) {
+        if Rc::ptr_eq(current, extra) || extra.is_subset(current) {
+            return false;
+        }
+        Rc::make_mut(current).extend(extra.iter().copied());
+    } else {
+        state.insert(target, Rc::clone(extra));
+    }
+    true
+}
+
+impl Step {
+    fn transfer(&self, state: &mut Lenders) {
+        if self.definition.is_none() && self.partial_writes.is_empty() {
+            return;
+        }
+        let mut inherited = self.sources.iter().filter_map(|source| state.get(source));
+        let mut lenders = if self.value_origins.is_empty() {
+            inherited.next().cloned()
+        } else {
+            Some(Rc::new(self.value_origins.clone()))
+        };
+        if let Some(lenders) = &mut lenders {
+            for extra in inherited {
+                if !Rc::ptr_eq(lenders, extra) {
+                    Rc::make_mut(lenders).extend(extra.iter().copied());
+                }
+            }
+            for &target in &self.partial_writes {
+                extend_lenders(state, target, lenders);
+            }
+        }
+        if let Some(target) = self.definition {
+            if let Some(lenders) = lenders {
+                state.insert(target, lenders);
+            } else {
+                state.remove(&target);
+            }
+        }
+    }
+}
 
 pub(super) struct Flow {
     steps: Vec<Step>,
@@ -39,6 +87,7 @@ struct Builder<'a> {
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
     steps: Vec<Step>,
+    ordinary: bool,
 }
 
 impl Builder<'_> {
@@ -129,6 +178,9 @@ impl Builder<'_> {
     }
 
     fn carries_loan(&self, value: &SyntaxNode) -> bool {
+        if self.ordinary {
+            return super::aggregate_loans::carries_loan(self.unit, value);
+        }
         infer_value_type(self.unit, value, &self.unit.typed_bindings)
             .ok()
             .flatten()
@@ -184,6 +236,21 @@ impl Builder<'_> {
         }
     }
 
+    fn record_loan_sources(&self, value: &SyntaxNode, event: &mut Step) {
+        if self.ordinary {
+            super::aggregate_loans::collect_sources(
+                self.package,
+                self.unit,
+                value,
+                &mut event.sources,
+                &mut event.value_origins,
+            );
+        } else {
+            self.loan_sources(value, &mut event.sources);
+            self.loan_value_origins(value, &mut event.value_origins);
+        }
+    }
+
     fn iteration_loan_entry(&mut self, node: &SyntaxNode, body_entry: usize) -> usize {
         if node.kind == SyntaxKind::ForStatement
             && let [target, collection, _body] = node.children.as_slice()
@@ -197,7 +264,11 @@ impl Builder<'_> {
             if let Some(name) = target.children.first() {
                 event.definition = self.identity(name);
             }
-            self.loan_sources(collection, &mut event.sources);
+            if self.ordinary {
+                self.record_loan_sources(collection, &mut event);
+            } else {
+                self.loan_sources(collection, &mut event.sources);
+            }
             return self.step(event);
         }
         body_entry
@@ -506,29 +577,28 @@ impl Builder<'_> {
                 }
             }
             if callee.kind == SyntaxKind::MemberExpression
-                && callee.children.last().is_some_and(|member| {
-                    matches!(node_text(&self.unit.source, member), "append" | "set")
-                })
+                && let Some(member) = callee.children.last()
+                && let operation @ ("append" | "set") = node_text(&self.unit.source, member)
                 && let Some(receiver) = callee.children.first()
-                && matches!(
+                && let Ok(Some(ty)) =
                     infer_value_type(self.unit, receiver, &self.unit.typed_bindings)
-                        .ok()
-                        .flatten(),
-                    Some(ValueType::List(_) | ValueType::Map(_, _) | ValueType::UnorderedMap(_, _),)
+                && let Some(argument) = super::super::collections::collection_mutator_value_argument(
+                    operation, arguments,
                 )
             {
-                event.definition = self.identity(receiver);
-                if let Some(definition) = event.definition {
-                    event.sources.insert(definition);
-                }
-                if let Some(argument) = arguments.children.get(usize::from(
-                    callee
-                        .children
-                        .last()
-                        .is_none_or(|member| node_text(&self.unit.source, member) != "append"),
-                )) {
-                    self.loan_sources(argument, &mut event.sources);
-                    self.loan_value_origins(argument, &mut event.value_origins);
+                if self.ordinary && super::aggregate_loans::stores_loan(&ty) {
+                    event.partial_writes =
+                        super::aggregate_loans::write_targets(self.package, self.unit, receiver);
+                    self.record_loan_sources(argument, &mut event);
+                } else if !self.ordinary
+                    && matches!(
+                        ty,
+                        ValueType::List(_) | ValueType::Map(_, _) | ValueType::UnorderedMap(_, _)
+                    )
+                {
+                    event.definition = self.identity(receiver);
+                    event.sources.extend(event.definition);
+                    self.record_loan_sources(argument, &mut event);
                 }
             }
         }
@@ -536,18 +606,30 @@ impl Builder<'_> {
             && let Some(target) = node
                 .children
                 .first()
-                .filter(|target| target.kind == SyntaxKind::Name)
+                .filter(|target| self.ordinary || target.kind == SyntaxKind::Name)
         {
-            event.definition = self.identity(target).or_else(|| {
+            let place = if self.ordinary {
+                super::root_name(target)
+            } else {
+                Some(target)
+            };
+            event.definition = place.and_then(|place| self.identity(place)).or_else(|| {
                 declared_bindings_at_node(self.unit, node)
                     .next()
                     .map(|binding| binding.span)
             });
+            if self.ordinary && target.kind != SyntaxKind::Name {
+                event.definition = None;
+                event.partial_writes =
+                    super::aggregate_loans::write_targets(self.package, self.unit, target);
+                event.reads.extend(&event.partial_writes);
+            }
             if let Some(value) = node.children.last()
+                && (!self.ordinary
+                    || super::aggregate_loans::destination_carries_loan(self.unit, node, target))
                 && self.carries_loan(value)
             {
-                self.loan_sources(value, &mut event.sources);
-                self.loan_value_origins(value, &mut event.value_origins);
+                self.record_loan_sources(value, &mut event);
             }
         }
         if matches!(
@@ -597,10 +679,71 @@ impl Flow {
         unit: &SemanticUnit,
         function: &SyntaxNode,
     ) -> Self {
+        Self::with_mode(package, unit, function, false)
+    }
+
+    pub(super) fn aggregate_consumption_conflict(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        consumptions: &BTreeMap<Span, Span>,
+    ) -> Option<(Span, Span)> {
+        let flow = Self::with_mode(package, unit, function, true);
+        // Stream straight-line state. Only a join (including a loop header)
+        // needs a retained incoming map, not every expression in the CFG.
+        let mut joins = BTreeMap::<usize, Lenders>::new();
+        let mut pending = vec![(flow.entry, Lenders::new())];
+        let mut conflict = None;
+        while let Some((mut index, mut state)) = pending.pop() {
+            loop {
+                let step = &flow.steps[index];
+                if step.previous.len() + usize::from(index == flow.entry) > 1 {
+                    if let Some(join) = joins.get_mut(&index) {
+                        let mut changed = false;
+                        for (binding, extra) in state {
+                            changed |= extend_lenders(join, binding, &extra);
+                        }
+                        if !changed {
+                            break;
+                        }
+                        state = join.clone();
+                    } else {
+                        joins.insert(index, state.clone());
+                    }
+                }
+                step.transfer(&mut state);
+                if let Some(span) = step.span
+                    && let Some(&owner) = consumptions.get(&span)
+                    && conflict.is_none_or(|(first, _): (Span, Span)| span.start < first.start)
+                    && flow.live_after[index].iter().any(|binding| {
+                        state
+                            .get(binding)
+                            .is_some_and(|owners| owners.contains(&owner))
+                    })
+                {
+                    conflict = Some((span, owner));
+                }
+                let Some((&next, branches)) = step.next.split_first() else {
+                    break;
+                };
+                pending.extend(branches.iter().map(|&branch| (branch, state.clone())));
+                index = next;
+            }
+        }
+        conflict
+    }
+
+    fn with_mode(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        ordinary: bool,
+    ) -> Self {
         let mut builder = Builder {
             package,
             unit,
             steps: vec![Step::default()],
+            ordinary,
         };
         let exits = Exits {
             normal: 0,
@@ -651,7 +794,9 @@ impl Flow {
                 break;
             }
         }
-        flow.aliases = flow.storage_aliases(package, unit);
+        if !ordinary {
+            flow.aliases = flow.storage_aliases(package, unit);
+        }
         flow
     }
 

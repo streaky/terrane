@@ -126,6 +126,7 @@ pub struct Drive<'a, I, S, E> {
     builder: &'a Builder<E>,
     inputs: Cell<Option<(I, S)>>,
     yielded: Cell<bool>,
+    buffer: [u8; 16 * 1024],
 }
 
 impl<E> Builder<E> {
@@ -142,6 +143,7 @@ impl<E> Builder<E> {
             builder: self,
             inputs: Cell::new(Some((io, service))),
             yielded: Cell::new(false),
+            buffer: [0; 16 * 1024],
         }
     }
 }
@@ -156,6 +158,7 @@ where
     type Output = Result<i64, Box<dyn Error + Send + Sync>>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        std::hint::black_box(&self.buffer);
         if !self.yielded.replace(true) {
             cx.waker().wake_by_ref();
             return Poll::Pending;
