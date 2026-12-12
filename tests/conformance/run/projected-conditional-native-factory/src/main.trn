@@ -1,7 +1,7 @@
 namespace app
 
 from /core/errors import dependency-error, dependency-panic
-from /deps/terrane-conditional-factory-witness import listener, local_maker, prepare, send_maker
+from /deps/factory-witness import listener, local_maker, prepare, prepare_again, prepare_unprintable, send_maker, start
 
 function construct-without-await uint32;
     endpoint = listener; 20
@@ -9,35 +9,76 @@ function construct-without-await uint32;
     ticket = prepare; move endpoint, move maker
     return ticket.number;
 
+async function ready-factory uint32;
+    endpoint = listener; 71
+    maker = send_maker; 7
+    value uint32 = await prepare; move endpoint, move maker
+    return value
+
+function factory-await-boundary bool;
+    result bool = rust
+        {
+            use std::future::Future as _;
+            use std::task::{Context, Poll, Waker};
+
+            // The ready upstream future carries 16 KiB; do not inline it in the task frame.
+            let task = ready_factory();
+            let compact = std::mem::size_of_val(&task) < 4096;
+            let mut future = std::pin::pin!(task);
+            let mut cx = Context::from_waker(Waker::noop());
+            compact
+                && future.as_mut().poll(&mut cx).is_pending()
+                && !factory_witness::take_upstream_poll()
+                && future.as_mut().poll(&mut cx).is_pending()
+                && factory_witness::take_upstream_poll()
+                && matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(78)))
+        }
+    return result
+
 async function main;
     print; (construct-without-await;)
 
     direct-endpoint = listener; 30
     direct-maker = send_maker; 7
-    direct uint32 = await prepare; move direct-endpoint, move direct-maker
+    direct-ticket = prepare; move direct-endpoint, move direct-maker
+    direct = ~(await direct-ticket)
     print; direct
 
     stored-endpoint = listener; 40
     stored-maker = send_maker; 9
     ticket = prepare; move stored-endpoint, move stored-maker
-    print; (ticket.number;)
+    loan = ref ticket
+    print; (loan.number;)
     stored uint32 = await ticket
     print; stored
 
     panic-endpoint = listener; 51
     panic-maker = send_maker; 9
     try
-        await prepare; move panic-endpoint, move panic-maker
+        await prepare_again; 'alternate', move panic-endpoint, move panic-maker
     catch dependency-panic as failure
         message = failure.message
         print; (message.contains; 'factory IntoFuture witness')
+        print; (message.contains; 'factory_witness::Ticket::into_future')
 
     error-endpoint = listener; 61
     error-maker = send_maker; 9
-    error-ticket = prepare; move error-endpoint, move error-maker
+    error-ticket = prepare_again; 'alternate', move error-endpoint, move error-maker
     print; (error-ticket.number;)
     try
-        await error-ticket
+        await ((move (error-ticket)))
     catch dependency-error as failure
         message = failure.message
         print; (message.contains; 'factory completion witness')
+        print; (message.contains; 'factory_witness::Ticket::into_future')
+
+    seed uint32 = 17
+    pending = start; seed
+    print; (await pending)
+
+    unprintable-endpoint = listener; 80
+    unprintable-maker = send_maker; 9
+    unprintable-ticket = prepare_unprintable; move unprintable-endpoint, move unprintable-maker
+    print; (unprintable-ticket.number;)
+
+    print; (factory-await-boundary;)

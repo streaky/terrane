@@ -4,7 +4,7 @@ use crate::{
     lowering::prelude::*,
     rust_interop::projection::{
         ProjectedFunction, ProjectedType, Receiver,
-        native_binding::{NativeExecution, OutputConversion},
+        native_binding::{NativeExecution, OutputConversion, native_failure},
     },
     semantics::ProjectedCallSpecialization,
 };
@@ -348,15 +348,9 @@ impl Emitter<'_> {
         } else {
             self.expression(operand)
         };
-        let failure = if plan.error_optional_depth == 1 {
-            NativeFailure::OptionalResult(plan.result_error.as_deref())
-        } else if plan.result_error.is_some() {
-            NativeFailure::Result(plan.result_error.as_deref())
-        } else {
-            NativeFailure::Infallible
-        };
+        let failure = native_failure(plan.result_error.as_deref(), plan.error_optional_depth);
         let unwind = self.package.profile.panic != crate::package::PanicProfile::Abort;
-        let invocation = "std::future::IntoFuture::into_future(__terrane_await_owner).await";
+        let invocation = "__terrane_await(Box::pin(std::future::IntoFuture::into_future(__terrane_await_owner))).await";
         let converted = (!discard_output).then(|| {
             let projected = match (failure, &plan.projected_result) {
                 (NativeFailure::OptionalResult(_), ProjectedType::Optional(inner)) => {
@@ -388,9 +382,10 @@ impl Emitter<'_> {
                     converted.as_deref(),
                     dependency,
                     &member,
+                    true,
                 );
                 format!(
-                    "match crate::__terrane_dependency_into_future_unwind(__terrane_await_owner).await {{ Ok(output) => {mapped}, Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
+                    "match __terrane_await(crate::__terrane_dependency_into_future_unwind(__terrane_await_owner)).await {{ Ok(output) => {mapped}, Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
                 )
             } else {
                 self.map_native_failure(
@@ -399,6 +394,7 @@ impl Emitter<'_> {
                     converted.as_deref(),
                     dependency,
                     &member,
+                    true,
                 )
             };
             self.fallible(mapped, node)
@@ -558,14 +554,16 @@ impl Emitter<'_> {
             (!discarded_unit).then_some(converted.as_str()),
             &dependency,
             &member,
+            method.scoped_await.is_some(),
         );
-        // Keep future construction in the caller's loan region.
+        // Keep future construction in the caller's loan region, but pin the
+        // native Future before capturing it in the completion wrapper.
         if method.scoped_await.is_some() {
             return if self.package.profile.panic == crate::package::PanicProfile::Abort {
-                format!("{{ let __terrane_call = {call}; async move {{ {mapped} }} }}")
+                format!("{{ let __terrane_call = Box::pin({call}); async move {{ {mapped} }} }}")
             } else {
                 format!(
-                    "{{ let __terrane_constructed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {call})); async move {{ let __terrane_call = __terrane_constructed.map_err(|payload| crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?}))?; {mapped} }} }}"
+                    "{{ let __terrane_constructed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {call})).map(Box::pin); async move {{ let __terrane_call = __terrane_constructed.map_err(|payload| crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?}))?; {mapped} }} }}"
                 )
             };
         }
@@ -589,6 +587,7 @@ impl Emitter<'_> {
         converted: Option<&str>,
         dependency: &str,
         member: &str,
+        display_proven: bool,
     ) -> String {
         if matches!(failure, NativeFailure::Infallible) {
             return converted.map_or_else(
@@ -617,7 +616,12 @@ impl Emitter<'_> {
                     let descriptor = self.registry.register_descriptor(&identity, &name);
                     (
                         format!("DescriptorId({descriptor})"),
-                        "error.to_string()".to_owned(),
+                        if display_proven {
+                            "::std::string::ToString::to_string(&error)"
+                        } else {
+                            "error.to_string()"
+                        }
+                        .to_owned(),
                     )
                 },
             );

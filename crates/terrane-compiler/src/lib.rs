@@ -19,6 +19,7 @@ pub mod lexer;
 mod lowering;
 pub mod native_build;
 mod native_hydration;
+mod native_snapshot;
 pub mod package;
 pub mod parser;
 mod platform_support;

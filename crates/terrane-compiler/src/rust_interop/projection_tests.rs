@@ -65,7 +65,7 @@ fn public_reexports_share_members() {
             "owner::Value".to_owned(),
         )]),
         cache_identity: "public-member-demands".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -158,7 +158,7 @@ fn type_lookup_uses_canonical_namespace() {
     let projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "canonical-identities".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -220,7 +220,7 @@ fn declared_type_refines_only_its_owner() {
     let mut projection = Projection {
         native_owner_aliases: BTreeMap::new(),
         cache_identity: String::new(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -411,7 +411,7 @@ fn inventory_separates_unused_and_demanded() {
     let projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "inventory".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -567,7 +567,7 @@ fn inventory_records_admissions_and_declines() {
     let projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "members".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -716,7 +716,7 @@ fn ambiguous_types_do_not_resolve() {
     let projection = |dependencies| Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "ambiguous-identities".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -1465,7 +1465,7 @@ fn associated_reply_projection() -> Projection {
     };
     Projection {
         cache_identity: "associated-output-recipes".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),

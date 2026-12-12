@@ -130,7 +130,7 @@ fn remote_fixture() -> (ProjectionArtifact, RustDependency) {
     let mut payload = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "exact".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: super::super::binding_build_identity("native", &[]),
         checked_calls: super::super::checked_calls::Handoff::default(),
         interface_inventory: super::super::NativeInterfaceInventory::default(),

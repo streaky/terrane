@@ -8,6 +8,9 @@ use std::rc::Rc;
 
 use rustdoc_types::Id;
 
+use crate::cache_identity::LocalRustInputs;
+use crate::native_snapshot::{DependencySnapshot, local_manifests};
+
 use super::cache_identity::{selected_target, stable_rustc_verbose};
 use super::cargo_workspace::fetch_offline;
 use super::future_probes::FutureProbes;
@@ -42,7 +45,7 @@ pub fn resolve(
     dependencies: &[RustDependency],
     demands: Option<&BTreeSet<(String, String)>>,
 ) -> Result<Projection, ProjectionError> {
-    resolve_observing(root, dependencies, demands, None)
+    resolve_observing(root, dependencies, demands, false, None)
 }
 
 // The observer sees the finalized native inputs while the workspace remains locked.
@@ -50,6 +53,7 @@ pub(crate) fn resolve_observing(
     root: &Path,
     dependencies: &[RustDependency],
     demands: Option<&BTreeSet<(String, String)>>,
+    native_runtime: bool,
     observe: Option<&mut dyn FnMut(&str)>,
 ) -> Result<Projection, ProjectionError> {
     let sandbox = containment();
@@ -57,7 +61,7 @@ pub(crate) fn resolve_observing(
         let mut projection = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: String::from("no-rust-dependencies"),
-            dependency_lock: None,
+            dependency_snapshot: None,
             native_build_identity: super::ResolvedBuildId::new("no-rust-dependencies"),
             checked_calls: super::checked_calls::Handoff::default(),
             interface_inventory: super::NativeInterfaceInventory::default(),
@@ -88,24 +92,68 @@ pub(crate) fn resolve_observing(
     workspace_lock
         .lock()
         .map_err(super::io_error("lock dependency workspace"))?;
-    let (mut projection, local_sources, prepared) =
+    let (mut projection, mut local_inputs, base_metadata, prepared) =
         resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
     // Only a complete inventory can establish removed members and bound-owner edges.
     if demands.is_none() {
         let inventory = prepared.as_ref().map(|entry| Rc::clone(&entry.inventory));
         history::apply_projection_history(root, &mut projection, inventory)?;
-        projection.dependency_lock = Some(persist_dependency_lock(root, &workspace)?);
+        if native_runtime {
+            super::core_native::prepare_runtime(root, &workspace, dependencies, &mut projection)?;
+        }
+        let final_metadata;
+        let metadata = if projection.bound_dependencies.is_empty() {
+            &base_metadata
+        } else {
+            final_metadata = resolved_dependency_metadata(&workspace)?;
+            local_inputs
+                .use_resolved_metadata(&final_metadata)
+                .map_err(|message| ProjectionError { message })?;
+            write_local_identity(&workspace, &local_inputs.identity)?;
+            &final_metadata
+        };
+        let local_manifests =
+            local_manifests(metadata).map_err(|message| ProjectionError { message })?;
+        let manifest = fs::read(workspace.join("Cargo.toml"))
+            .map_err(super::io_error("read final dependency manifest"))?;
+        let lock = persist_dependency_lock(root, &workspace)?;
+        let mut fingerprint = crate::cache_io::HashWriter::new();
+        for input in [
+            projection.native_build_identity().as_bytes(),
+            &manifest,
+            lock.as_bytes(),
+            local_inputs.identity.as_bytes(),
+        ] {
+            fingerprint.part(input);
+        }
+        projection.dependency_snapshot = Some(std::sync::Arc::new(DependencySnapshot {
+            lock,
+            local_manifests,
+            build_identity: fingerprint.finish_hex(),
+        }));
         if let Some(prepared) = prepared {
             crate::check_batch::with_projection_cache(|batch| batch.remember(prepared));
         }
     }
     if let Some(observe) = observe {
-        observe(&local_sources);
+        observe(&local_inputs.identity);
     }
     Ok(projection)
 }
 
-type ResolvedDependencies = (Projection, String, Option<Rc<PreparedProjection>>);
+type ResolvedDependencies = (
+    Projection,
+    LocalRustInputs,
+    serde_json::Value,
+    Option<Rc<PreparedProjection>>,
+);
+
+fn write_local_identity(workspace: &Path, local_sources: &str) -> Result<(), ProjectionError> {
+    let path = workspace.join("local-source-identity");
+    write_if_changed(&path, local_sources.as_bytes()).map_err(|error| ProjectionError {
+        message: format!("{}: {}", path.display(), error.message),
+    })
+}
 
 fn exact_cache_resolution(identity: &str, installed: bool) -> ProjectionResolution {
     let reason = if installed {
@@ -165,18 +213,13 @@ fn resolve_dependencies(
     // Keep this base lock private: projection can add bound-owner dependencies below.
     let cache_check =
         crate::compilation_progress::start("validating projection cache", root.display());
-    // This includes fresh Cargo metadata resolution with --offline --locked.
-    let local_inputs = crate::cache_identity::local_rust_inputs(workspace)
+    let metadata = resolved_dependency_metadata(workspace)?;
+    let local_inputs = crate::cache_identity::local_rust_inputs_from_metadata(workspace, &metadata)
         .map_err(|message| ProjectionError { message })?;
     let local_sources = &local_inputs.identity;
     let native_inputs = native_input_identity(workspace, local_sources, &target, &rustc_verbose)?;
     let identity = projection_cache_identity(&native_inputs, dependencies, demands, sandbox);
-    let local_identity_path = workspace.join("local-source-identity");
-    write_if_changed(&local_identity_path, local_sources.as_bytes()).map_err(|error| {
-        ProjectionError {
-            message: format!("{}: {}", local_identity_path.display(), error.message),
-        }
-    })?;
+    write_local_identity(workspace, local_sources)?;
     let cache_path = workspace.join("projection.json");
     let on_disk = fs::read(&cache_path);
     let (in_batch, reuse) = if demands.is_none() {
@@ -201,7 +244,7 @@ fn resolve_dependencies(
         let mut projection = prepared.projection.clone();
         projection.containment = sandbox;
         projection.resolution = exact_cache_resolution(&identity, install);
-        return Ok((projection, local_inputs.identity, Some(prepared)));
+        return Ok((projection, local_inputs, metadata, Some(prepared)));
     }
     if let Ok(bytes) = on_disk {
         let matches_identity = serde_json::from_slice::<ProjectionCacheIdentity<'_>>(&bytes)
@@ -241,7 +284,7 @@ fn resolve_dependencies(
             let prepared = in_batch
                 .then(|| PreparedProjection::new(&cached, bytes, false))
                 .flatten();
-            return Ok((cached, local_inputs.identity, prepared));
+            return Ok((cached, local_inputs, metadata, prepared));
         }
     }
     cache_check.finish();
@@ -286,7 +329,7 @@ fn resolve_dependencies(
                 .probes
                 .sort_by(|left, right| left.question.cmp(&right.question));
             artifact.finish();
-            return Ok((*projection, local_inputs.identity, None));
+            return Ok((*projection, local_inputs, metadata, None));
         }
         PublishedProjection::Event(event) => resolution_events.push(event),
     }
@@ -296,12 +339,8 @@ fn resolve_dependencies(
     // Producer proofs run in the base native workspace. Interface selection
     // and projection schema change the questions, not their Cargo graph.
     let proof_identity = proof_graph_identity(&native_inputs, sandbox, &[]);
-    let metadata_progress =
-        crate::compilation_progress::start("reading Rust dependency metadata", root.display());
-    let metadata = resolved_dependency_metadata(workspace)?;
     let rustdoc_inputs = super::reexports::RustdocInputs::new(workspace, &metadata, &local_inputs);
     let overlays = namespace_overlays_from_metadata(&metadata, dependencies)?;
-    metadata_progress.finish();
 
     let packages = super::package_identities::Packages::new(&metadata, BTreeMap::new());
     let mut rustdocs = Vec::new();
@@ -704,7 +743,7 @@ fn resolve_dependencies(
     let mut projection = Projection {
         native_owner_aliases,
         cache_identity: identity,
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: binding_build_identity(&native_inputs, &bound_dependencies),
         checked_calls: super::checked_calls::Handoff::default(),
         interface_inventory: super::NativeInterfaceInventory::default(),
@@ -758,7 +797,7 @@ fn resolve_dependencies(
             PreparedProjection::new(&projection, bytes, share_on_miss)
         })
         .flatten();
-    Ok((projection, local_inputs.identity, prepared))
+    Ok((projection, local_inputs, metadata, prepared))
 }
 type ProjectionDocument<'a> = (
     &'a RustDependency,

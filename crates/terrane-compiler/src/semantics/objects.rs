@@ -6966,8 +6966,13 @@ fn specialize_projected_destination(
     }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
-        && let Some(function) =
-            projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))
+        && let Ok(Some(binding)) = super::bindings::projected_function_binding_for_call(
+            package,
+            unit,
+            callee,
+            crate::syntax::call_is_unsafe(node),
+        )
+        && let function = binding.operation.as_ref()
         && (function.conditional_factory.is_some()
             || function.scoped_await.is_some()
             || function
@@ -7819,13 +7824,15 @@ fn specialize_projected_destination(
                     })
             })
             .collect();
-        if let Some(factory) = &function.conditional_factory {
+        if function.conditional_factory.is_some() {
+            let native_path = binding
+                .target_path
+                .expect("checked native factory has a Rust call target");
             let projected_result = specialize(&function.result);
             let question = native_factories::construction_question(
                 unit,
                 node.span,
-                &function,
-                factory,
+                native_path,
                 &projected_parameters,
                 &projected_result,
             )?;
@@ -7859,7 +7866,7 @@ fn specialize_projected_destination(
             });
             return Ok(());
         }
-        if let Some(scoped_await) = &function.scoped_await {
+        if function.scoped_await.is_some() {
             let projected_result = specialize(&function.result);
             let value_type =
                 closed_projected_value_type(package, &projected_result).ok_or_else(|| {
@@ -7883,7 +7890,7 @@ fn specialize_projected_destination(
                             .map(|(name, ty)| (name.clone(), ty.clone())),
                     )
                     .collect(),
-                scoped_await,
+                &function,
             )?;
             pending.push(PendingProjectedSpecialization {
                 unit: unit_index,

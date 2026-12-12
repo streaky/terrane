@@ -1,9 +1,13 @@
 use rustdoc_types::{Attribute, Crate, Generics, Id, Impl, Item, ItemEnum, ItemKind, Type};
+use terrane_ir_interop::futures::{Awaitable, Boundary};
 use terrane_ir_interop::public_bindings::is_documented_public;
+use terrane_ir_interop::receiver::split_self;
 
+use super::{gap, member_path};
+use crate::Gap;
 use crate::native::requirements::{
     BorrowedFutureMethodCandidate, CallableCandidate, Converter, IntoFutureCandidate,
-    NativeRequirements, has_requirements,
+    NativeRequirements, Unsupported, has_requirements,
 };
 
 pub(super) fn collect(
@@ -11,10 +15,17 @@ pub(super) fn collect(
     item: &Item,
     path: &str,
     requirements: &mut NativeRequirements,
+    gaps: &mut Vec<Gap>,
 ) {
     if matches!(item.inner, ItemEnum::Function(_)) {
-        if let Some(candidate) = constructor(document, item) {
-            requirements.constructors.insert(path.to_owned(), candidate);
+        match constructor(document, item) {
+            Some(Ok(candidate)) => {
+                requirements.constructors.insert(path.to_owned(), candidate);
+            }
+            Some(Err(reason)) => {
+                requirement_gap(gaps, path, "constructor", reason);
+            }
+            None => {}
         }
         return;
     }
@@ -28,15 +39,15 @@ pub(super) fn collect(
         implementations,
         path,
         requirements,
+        gaps,
     );
 }
 
-fn constructor(document: &Crate, item: &Item) -> Option<CallableCandidate> {
+fn constructor(document: &Crate, item: &Item) -> Option<Result<CallableCandidate, Unsupported>> {
     let ItemEnum::Function(function) = &item.inner else {
         return None;
     };
     if function.header.is_async
-        || !has_requirements(&function.generics)
         || item
             .attrs
             .iter()
@@ -56,10 +67,23 @@ fn constructor(document: &Crate, item: &Item) -> Option<CallableCandidate> {
     ) {
         return None;
     }
-    let path = &document.paths.get(&item.id)?.path;
-    Converter::new(&document.paths)
-        .callable(path, function)
-        .ok()
+    if !has_requirements(&function.generics)
+        && !matches!(
+            Boundary::classify(function, &document.index, &document.paths, None).awaitable,
+            Some(Awaitable::Unproven(_))
+        )
+    {
+        return None;
+    }
+    Some(
+        document
+            .paths
+            .get(&item.id)
+            .ok_or(Unsupported::new("missing native function definition path"))
+            .and_then(|definition| {
+                Converter::new(&document.paths).callable(&definition.path, function)
+            }),
+    )
 }
 
 fn nominal_parts(item: &Item) -> Option<(&Generics, &[Id])> {
@@ -85,6 +109,7 @@ fn collect_owner(
     implementations: &[Id],
     path: &str,
     requirements: &mut NativeRequirements,
+    gaps: &mut Vec<Gap>,
 ) {
     let converter = Converter::new(&document.paths);
     let mut awaitable = Vec::new();
@@ -94,9 +119,13 @@ fn collect_owner(
         .filter_map(|id| implementation(document, *id))
     {
         if impl_.trait_.is_none() {
-            collect_methods(document, &converter, owner, generics, impl_, &mut methods);
-        } else if let Some(candidate) = await_candidate(document, &converter, owner, impl_) {
-            awaitable.push(candidate);
+            collect_methods(document, owner, generics, impl_, path, &mut methods, gaps);
+        } else {
+            match await_candidate(document, &converter, owner, impl_) {
+                Some(Ok(candidate)) => awaitable.push(candidate),
+                Some(Err(reason)) => requirement_gap(gaps, path, "IntoFuture", reason),
+                None => {}
+            }
         }
     }
     if !awaitable.is_empty() {
@@ -111,11 +140,12 @@ fn collect_owner(
 
 fn collect_methods(
     document: &Crate,
-    converter: &Converter<'_>,
     owner: Id,
     owner_generics: &Generics,
     inherent: &Impl,
+    path: &str,
     candidates: &mut Vec<BorrowedFutureMethodCandidate>,
+    gaps: &mut Vec<Gap>,
 ) {
     if !matches!(&inherent.for_, Type::ResolvedPath(target) if target.id == owner) {
         return;
@@ -123,6 +153,7 @@ fn collect_methods(
     let Some(definition) = document.paths.get(&owner) else {
         return;
     };
+    let converter = Converter::new(&document.paths);
     for id in &inherent.items {
         let Some(method) = document
             .index
@@ -141,6 +172,17 @@ fn collect_methods(
         {
             continue;
         }
+        if function.header.is_async
+            || !matches!(
+                split_self(&function.sig.inputs).0,
+                Some(Type::BorrowedRef {
+                    is_mutable: false,
+                    ..
+                })
+            )
+        {
+            continue;
+        }
         let Some(Type::ResolvedPath(returned)) = function.sig.output.as_ref() else {
             continue;
         };
@@ -152,25 +194,35 @@ fn collect_methods(
         for future in future_impls
             .iter()
             .filter_map(|id| implementation(document, *id))
-            .filter(|implementation| converter.is_future(implementation))
+            .filter(|implementation| {
+                converter.is_future(implementation)
+                    && has_requirements(&implementation.generics)
+                    && matches!(&implementation.for_, Type::ResolvedPath(target) if target.id == returned.id)
+            })
         {
-            let Some(output) = associated_output(document, future) else {
-                continue;
-            };
             let method_path = method_path.get_or_insert_with(|| {
                 let mut path = definition.path.clone();
                 path.push(name.clone());
                 path
             });
-            if let Ok(candidate) = converter.borrowed_future_method(
-                method_path,
-                owner_generics,
-                inherent,
-                function,
-                future,
-                output,
-            ) {
-                candidates.push(candidate);
+            let candidate = associated_output(document, future).and_then(|output| {
+                converter.borrowed_future_method(
+                    method_path,
+                    owner_generics,
+                    inherent,
+                    function,
+                    future,
+                    output,
+                )
+            });
+            match candidate {
+                Ok(candidate) => candidates.push(candidate),
+                Err(reason) => requirement_gap(
+                    gaps,
+                    &member_path(path, name),
+                    "borrowed Future method",
+                    reason,
+                ),
             }
         }
     }
@@ -181,7 +233,7 @@ fn await_candidate(
     converter: &Converter<'_>,
     owner: Id,
     implementation: &Impl,
-) -> Option<IntoFutureCandidate> {
+) -> Option<Result<IntoFutureCandidate, Unsupported>> {
     if !converter.is_into_future(implementation) {
         return None;
     }
@@ -191,20 +243,37 @@ fn await_candidate(
     if self_type.id != owner {
         return None;
     }
-    let output = associated_output(document, implementation)?;
-    converter.await_candidate(implementation, output).ok()
+    Some(
+        associated_output(document, implementation)
+            .and_then(|output| converter.await_candidate(implementation, output)),
+    )
 }
 
-fn associated_output<'d>(document: &'d Crate, implementation: &Impl) -> Option<&'d Type> {
-    implementation.items.iter().find_map(|id| {
-        let item = document.index.get(id)?;
-        match &item.inner {
-            ItemEnum::AssocType { type_, .. } if item.name.as_deref() == Some("Output") => {
-                type_.as_ref()
+fn associated_output<'d>(
+    document: &'d Crate,
+    implementation: &Impl,
+) -> Result<&'d Type, Unsupported> {
+    implementation
+        .items
+        .iter()
+        .find_map(|id| {
+            let item = document.index.get(id)?;
+            match &item.inner {
+                ItemEnum::AssocType { type_, .. } if item.name.as_deref() == Some("Output") => {
+                    type_.as_ref()
+                }
+                _ => None,
             }
-            _ => None,
-        }
-    })
+        })
+        .ok_or(Unsupported::new("missing native implementation Output"))
+}
+
+fn requirement_gap(gaps: &mut Vec<Gap>, path: &str, operation: &str, reason: Unsupported) {
+    gap(
+        gaps,
+        path,
+        format!("native {operation} requirements cannot be retained: {reason}"),
+    );
 }
 
 #[cfg(test)]
@@ -566,12 +635,16 @@ mod tests {
         }
     }
 
-    fn borrowed_method(document: &mut Crate) -> &mut rust::Function {
-        let ItemEnum::Function(function) = &mut document.index.get_mut(&Id(14)).unwrap().inner
+    fn function_mut(document: &mut Crate, id: u32) -> &mut rust::Function {
+        let ItemEnum::Function(function) = &mut document.index.get_mut(&Id(id)).unwrap().inner
         else {
             unreachable!();
         };
         function
+    }
+
+    fn borrowed_method(document: &mut Crate) -> &mut rust::Function {
+        function_mut(document, 14)
     }
 
     fn borrowed_return_region(function: &mut rust::Function) -> &mut String {
@@ -827,6 +900,115 @@ mod tests {
                 .declarations
                 .contains_key("from")
         );
+    }
+
+    #[test]
+    fn bound_free_factory_publishes_owned_return() {
+        let mut document = document();
+        function_mut(&mut document, 2)
+            .generics
+            .where_predicates
+            .clear();
+        let projection = project_rustdoc(&document, "api").unwrap();
+        let generic = crate::Type::Named("T".into());
+        for (namespace, owner) in [
+            ("api", "/api/transport/Server"),
+            ("api/transport", "Server"),
+        ] {
+            let crate::Kind::Function(function) =
+                &projection.interface.namespaces[namespace].declarations["construct"].kind
+            else {
+                panic!("the owned nominal factory must remain callable at /{namespace}/construct");
+            };
+            assert!(!function.is_async);
+            assert_eq!(function.throws, None);
+            assert_eq!(function.params[0].ty, generic);
+            assert_eq!(
+                function.result,
+                Some(crate::Type::Apply(owner.into(), vec![generic.clone()]))
+            );
+            let constructor =
+                &projection.requirements.constructors[&format!("/{namespace}/construct")];
+            assert_eq!(constructor.execution, Execution::Sync);
+            assert_eq!(constructor.generics.predicates, []);
+        }
+        assert!(matches!(
+            projection.requirements.into_future["/api/transport/Server"].as_slice(),
+            [candidate] if !candidate.generics.predicates.is_empty()
+        ));
+
+        // An impl that always applies still has an Output relationship
+        // the standalone interface cannot represent.
+        borrowed_method_impl(&mut document, 6)
+            .generics
+            .where_predicates
+            .clear();
+        let known_awaitable = project_rustdoc(&document, "api").unwrap();
+        assert!(
+            !known_awaitable.interface.namespaces["api/transport"]
+                .declarations
+                .contains_key("construct")
+        );
+        assert!(known_awaitable.gaps.contains(&Gap {
+            path: "/api/transport/construct".into(),
+            reason: "Rust IntoFuture return has no interface representation for its Output relationship"
+                .into(),
+        }));
+    }
+
+    #[test]
+    fn unsupported_requirements_report_all_paths() {
+        let mut document = borrowed_method_document();
+        let baseline = project_rustdoc(&document, "api").unwrap();
+        let unsupported = rust::WherePredicate::BoundPredicate {
+            type_: Type::Array {
+                type_: Box::new(Type::Primitive("u8".into())),
+                len: "2".into(),
+            },
+            bounds: vec![rust::GenericBound::TraitBound {
+                trait_: path(100, None),
+                generic_params: Vec::new(),
+                modifier: rust::TraitBoundModifier::None,
+            }],
+            generic_params: Vec::new(),
+        };
+        function_mut(&mut document, 2)
+            .generics
+            .where_predicates
+            .push(unsupported.clone());
+        borrowed_method_impl(&mut document, 6)
+            .generics
+            .where_predicates
+            .push(unsupported.clone());
+        borrowed_method(&mut document)
+            .generics
+            .where_predicates
+            .push(unsupported);
+
+        let projection = project_rustdoc(&document, "api").unwrap();
+        assert_eq!(projection.interface, baseline.interface);
+        for (path, operation) in [
+            ("/api/construct", "constructor"),
+            ("/api/from", "constructor"),
+            ("/api/transport/construct", "constructor"),
+            ("/api/transport/Server", "IntoFuture"),
+            ("/api/transport/Server::run", "borrowed Future method"),
+        ] {
+            assert!(
+                projection.gaps.contains(&Gap {
+                    path: path.into(),
+                    reason: format!(
+                        "native {operation} requirements cannot be retained: unsupported native type"
+                    ),
+                }),
+                "missing diagnostic at {path}"
+            );
+        }
+        assert!(projection.requirements.constructors.is_empty());
+        let awaitability = &projection.requirements.into_future;
+        assert!(!awaitability.contains_key("/api/transport/Server"));
+        assert!(awaitability.contains_key("/api/transport/Graceful"));
+        assert!(projection.requirements.borrowed_future_methods.is_empty());
     }
 
     #[test]

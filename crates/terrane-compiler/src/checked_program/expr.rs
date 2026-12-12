@@ -478,10 +478,21 @@ impl<'a> UnaryExpr<'a> {
             Some("~") => UnaryOperator::Complement,
             _ => unreachable!("checked unary operator at {:?}", node.span),
         };
+        let operand = node.children.last().expect("checked unary operand");
+        let operand = if operator == UnaryOperator::Move {
+            let place = semantics::ungrouped_expression(operand);
+            if place.kind == SyntaxKind::Name {
+                place
+            } else {
+                operand
+            }
+        } else {
+            operand
+        };
         Self {
             node,
             operator,
-            operand: node.children.last().expect("checked unary operand"),
+            operand,
         }
     }
 }

@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0119"
+contains = "native conditional factories are invocation-only"
+line = "6"

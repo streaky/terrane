@@ -536,7 +536,7 @@ impl<'a> Surface<'a, '_> {
             {
                 if let Some(requirements) = &mut self.requirements {
                     let document = self.documents.document(export.slot);
-                    requirements::collect(document, export.item, &path, requirements);
+                    requirements::collect(document, export.item, &path, requirements, self.gaps);
                 }
                 let accepted = match export.item.inner {
                     ItemEnum::Function(_) => function_name(&name),

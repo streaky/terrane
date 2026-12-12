@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0119"
+contains = "native factory await could not be proven: the native completion error does not implement Display"
+line = "10"

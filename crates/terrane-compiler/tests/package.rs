@@ -1047,7 +1047,7 @@ fn standalone_test_tier_preserves_authored_rust_at_runtime() {
     )
     .unwrap();
     let target = crate_dir.join("target");
-    let built = prepare_cargo_command(&crate_dir, &target, &compilation)
+    let built = prepare_cargo_command(&crate_dir, &target, &compilation, role)
         .unwrap()
         .args(["build", "--offline", "--quiet"])
         .output()

@@ -3,6 +3,7 @@ use super::{
     ProjectedBoundaryCapabilities, ProjectedDependency, ProjectedItem, ProjectedKind, Projection,
 };
 use std::collections::BTreeMap;
+use std::path::Path;
 
 pub(crate) const NAMESPACE: &str = "/core/networking/native";
 
@@ -71,14 +72,12 @@ pub(crate) fn augment(projection: &mut Projection) {
 }
 
 pub(crate) fn prepare_runtime(
-    package: &crate::package::Package,
+    root: &Path,
+    workspace: &Path,
+    dependencies: &[crate::RustDependency],
     projection: &mut Projection,
 ) -> Result<(), super::ProjectionError> {
-    if package.rust_dependencies.is_empty() {
-        return Ok(());
-    }
-    let workspace = package.root.join(".trn/dependencies");
-    let versions = super::cargo_workspace::resolved_package_versions(&workspace)?;
+    let versions = super::cargo_workspace::resolved_package_versions(workspace)?;
     let default_runtime = crate::with_tokio_runtime(&[], &["net"])
         .into_iter()
         .next()
@@ -95,8 +94,7 @@ pub(crate) fn prepare_runtime(
         }
         None => default_runtime.version,
     };
-    let name = package
-        .rust_dependencies
+    let name = dependencies
         .iter()
         .find(|dependency| dependency.package == "tokio")
         .map(|dependency| dependency.name.clone())
@@ -115,6 +113,7 @@ pub(crate) fn prepare_runtime(
     {
         if !existing.features.iter().any(|feature| feature == "net") {
             existing.features.push("net".to_owned());
+            existing.features.sort();
         }
     } else {
         projection
@@ -126,6 +125,9 @@ pub(crate) fn prepare_runtime(
                 features: vec!["net".to_owned()],
             });
     }
+    projection
+        .bound_dependencies
+        .sort_by(|a, b| a.name.cmp(&b.name));
     for native in [
         "native-tcp-listener",
         "native-tcp-stream",
@@ -139,10 +141,9 @@ pub(crate) fn prepare_runtime(
             .insert(rust.to_owned(), owner);
     }
     super::cargo_workspace::write_workspace_with_bound_dependencies(
-        &package.root,
-        &workspace,
-        &package.rust_dependencies,
+        root,
+        workspace,
+        dependencies,
         &projection.bound_dependencies,
-    )?;
-    Ok(())
+    )
 }

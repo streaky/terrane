@@ -299,6 +299,27 @@ fn moved_binding_failure(
     )
 }
 
+fn native_await_consumed_name<'a>(
+    unit: &SemanticUnit,
+    await_node: &SyntaxNode,
+    mut operand: &'a SyntaxNode,
+) -> Option<&'a SyntaxNode> {
+    unit.checked_native_await_at(await_node.span)?;
+    // A grouped or explicitly moved name still consumes the same storage.
+    loop {
+        operand = ungrouped_expression(operand);
+        match operand.kind {
+            SyntaxKind::Name => return Some(operand),
+            SyntaxKind::UnaryExpression
+                if unary_operator_text(unit, operand).as_deref() == Some("move") =>
+            {
+                operand = operand.children.last()?;
+            }
+            _ => return None,
+        }
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "move provenance and its control-flow join remain one auditable analysis"
@@ -967,7 +988,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         loop_exits: &mut LoopMoveExits,
     ) -> Result<bool, SemanticFailure> {
         if node.kind == SyntaxKind::UnaryExpression
-            && let Some(operand) = node.children.last()
+            && let Some(operand) = node.children.last().map(ungrouped_expression)
             && unary_operator_text(unit, node).as_deref() == Some("move")
             && operand.kind == SyntaxKind::Name
         {
@@ -980,17 +1001,32 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
             return Ok(true);
         }
         if node.kind == SyntaxKind::UnaryExpression
-            && let Some(operand) = node.children.last().map(ungrouped_expression)
+            && let Some(operand) = node.children.last()
             && unary_operator_text(unit, node).as_deref() == Some("await")
+            && let native_name = native_await_consumed_name(unit, node, operand)
+            && let operand = native_name.unwrap_or_else(|| ungrouped_expression(operand))
             && operand.kind == SyntaxKind::Name
             && let Some(binding) =
                 binding_at(unit, node_text(&unit.source, operand), operand.span.start)
-            && (unit.checked_native_await_at(node.span).is_some()
+            && (native_name.is_some()
                 || matches!(
                     unit.typed_bindings[binding].value_type,
                     ValueType::Task(_, _)
                 ))
         {
+            if native_name.is_some()
+                && package.binding_uses_shared_storage(unit, &unit.typed_bindings[binding])
+            {
+                return Err(failure(
+                    &unit.source,
+                    "T0058",
+                    format!(
+                        "cannot await `{}` because it is stored in shared storage",
+                        unit.typed_bindings[binding].name
+                    ),
+                    operand.span,
+                ));
+            }
             visit(
                 package,
                 unit,
@@ -2685,11 +2721,14 @@ fn first_owner_lifetime_end(
         SyntaxKind::Binding | SyntaxKind::Assignment | SyntaxKind::PostfixExpression => {
             node.children.first()
         }
-        SyntaxKind::UnaryExpression
-            if unary_operator_text(unit, node).as_deref() == Some("move") =>
-        {
-            node.children.last()
-        }
+        SyntaxKind::UnaryExpression => match unary_operator_text(unit, node).as_deref() {
+            Some("move") => node.children.last(),
+            Some("await") => node
+                .children
+                .last()
+                .and_then(|operand| native_await_consumed_name(unit, node, operand)),
+            _ => None,
+        },
         SyntaxKind::CallExpression if mutations_end_lifetime => {
             let lender_reference = unit.typed_bindings.iter().any(|binding| {
                 binding.span == owner

@@ -5,9 +5,10 @@ use super::{
 };
 use crate::rust_interop::projection::{
     ProjectedConditionalFactory, ProjectedFunction, ProjectedKind, ProjectedParameter,
-    ProjectedType,
+    ProjectedType, native_binding::native_failure,
 };
 use crate::rust_interop::{CallQuestion, ProbeAnswer, ProjectionOracle};
+use terrane_interface_ir::native::operations::NativeFailure;
 use terrane_interface_ir::native::requirements::{
     AppliedPath, AssociatedRequirement, Bound, BoundModifier, GenericParameter, NativeType,
     Predicate, ReferenceMutability, TypeArgument, TypeArguments,
@@ -26,6 +27,56 @@ pub(super) fn render_selected_type(
         static_lifetimes: BTreeSet::new(),
     }
     .ty(ty)
+}
+
+pub(super) fn render_selected_parameter(parameter: &ProjectedParameter) -> Option<String> {
+    if parameter.ty.contains_open_generic() || parameter.ty.contains_opaque() {
+        return None;
+    }
+    if parameter.borrowed_str {
+        let text = if parameter.requires_static_text_literal() {
+            "&'static str"
+        } else {
+            "&str"
+        };
+        return Some(text.to_owned());
+    }
+    let rust = parameter.ty.rust_type();
+    if matches!(
+        parameter.ty,
+        ProjectedType::Reference { .. }
+            | ProjectedType::BorrowedString
+            | ProjectedType::BorrowedBytes
+    ) {
+        Some(rust)
+    } else if parameter.mutable_borrow {
+        Some(format!("&mut {rust}"))
+    } else if parameter.borrowed {
+        Some(format!("&{rust}"))
+    } else {
+        Some(rust)
+    }
+}
+
+pub(super) const fn completion_error_failure(answer: Option<&ProbeAnswer>) -> Option<&'static str> {
+    match answer {
+        Some(ProbeAnswer::Yes) => None,
+        Some(ProbeAnswer::No) => Some("the native completion error does not implement Display"),
+        _ => Some("could not prove Display for the native completion error"),
+    }
+}
+
+pub(super) fn completion_error_question(
+    output: &str,
+    failure: NativeFailure<Option<&str>>,
+) -> Option<CallQuestion> {
+    match failure {
+        NativeFailure::Infallible => None,
+        NativeFailure::Result(_) => Some(CallQuestion::completion_error_display(output, false)),
+        NativeFailure::OptionalResult(_) => {
+            Some(CallQuestion::completion_error_display(output, true))
+        }
+    }
 }
 
 fn path(path: &[String]) -> String {
@@ -241,8 +292,7 @@ pub(super) fn close_arguments(
 pub(super) fn construction_question(
     unit: &SemanticUnit,
     span: Span,
-    operation: &ProjectedFunction,
-    factory: &ProjectedConditionalFactory,
+    native_path: &str,
     parameters: &[ProjectedParameter],
     result: &ProjectedType,
 ) -> Result<CallQuestion, SemanticFailure> {
@@ -258,28 +308,11 @@ pub(super) fn construction_question(
     }
     let arguments = parameters
         .iter()
-        .map(|parameter| {
-            if parameter.ty.contains_open_generic() || parameter.ty.contains_opaque() {
-                return None;
-            }
-            let rust_type = parameter.ty.rust_type();
-            Some(if parameter.borrowed_str {
-                "&str".to_owned()
-            } else if parameter.borrowed {
-                let mutable = if parameter.mutable_borrow { "mut " } else { "" };
-                format!("&{mutable}{rust_type}")
-            } else {
-                rust_type
-            })
-        })
+        .map(render_selected_parameter)
         .collect::<Option<Vec<_>>>()
         .ok_or_else(invalid)?;
-    let native_path = operation
-        .native_path
-        .clone()
-        .unwrap_or_else(|| path(&factory.construction.path));
     Ok(CallQuestion::native_factory(
-        &native_path,
+        native_path,
         &arguments,
         Some(&result.rust_type()),
     ))
@@ -354,14 +387,11 @@ fn await_failure(unit: &SemanticUnit, span: Span, reason: &str) -> SemanticFailu
     )
 }
 
-type Factory<'a> = (
-    &'a str,
-    &'a ProjectedFunction,
-    &'a ProjectedConditionalFactory,
-);
+type Factory<'a> = (&'a ProjectedFunction, &'a ProjectedConditionalFactory);
 
 struct AwaitQuestion {
     completion: CallQuestion,
+    error_display: Option<CallQuestion>,
     transfer: CallQuestion,
     plan: CheckedNativeAwait,
 }
@@ -390,10 +420,7 @@ fn factories(package: &SemanticPackage) -> impl Iterator<Item = Factory<'_>> {
                 .flatten()?;
             let operation = binding.operation.as_ref();
             let factory = operation.conditional_factory.as_deref()?;
-            let path = binding
-                .target_path
-                .map_or(item.rust_path.as_str(), |path| path.as_ref());
-            Some((path, operation, factory))
+            Some((operation, factory))
         })
 }
 
@@ -458,7 +485,7 @@ fn completion_questions(
     };
     let mut matched = false;
     let mut questions = Vec::new();
-    for &(rust_path, function, factory) in factories {
+    for &(function, factory) in factories {
         let ProjectedType::Foreign { base_rust_path, .. } = &function.result else {
             continue;
         };
@@ -493,12 +520,16 @@ fn completion_questions(
             let rust_owner = owner.rust_type();
             questions.push(AwaitQuestion {
                 completion: CallQuestion::future(&rust_owner, Some(&output)),
+                error_display: completion_error_question(
+                    &output,
+                    native_failure(candidate.error.as_deref(), candidate.error_optional_depth),
+                ),
                 transfer: CallQuestion::owned_send_future(&rust_owner, &output),
                 plan: CheckedNativeAwait {
                     projected_result: result,
                     result_error: candidate.error.clone(),
                     error_optional_depth: candidate.error_optional_depth,
-                    rust_path: rust_path.to_owned(),
+                    rust_path: format!("<{rust_owner} as std::future::IntoFuture>::into_future"),
                     value_type,
                     transferable: false,
                 },
@@ -541,7 +572,10 @@ pub(super) fn select_awaits(package: &mut SemanticPackage) -> Result<bool, Seman
                     .iter()
                     .flat_map(|site| {
                         site.questions.iter().flat_map(|question| {
-                            [question.completion.clone(), question.transfer.clone()]
+                            [&question.completion, &question.transfer]
+                                .into_iter()
+                                .chain(question.error_display.iter())
+                                .cloned()
                         })
                     })
                     .collect::<Vec<_>>(),
@@ -563,25 +597,26 @@ pub(super) fn select_awaits(package: &mut SemanticPackage) -> Result<bool, Seman
         .collect::<BTreeMap<_, _>>();
     for site in pending {
         let unit = &mut package.units[site.unit];
-        let mut selected = site.questions.into_iter().filter_map(
-            |AwaitQuestion {
-                 completion,
-                 transfer,
-                 mut plan,
-             }| {
-                if answers.get(&completion).copied() != Some(&ProbeAnswer::Yes) {
-                    return None;
-                }
-                plan.transferable = answers.get(&transfer).copied() == Some(&ProbeAnswer::Yes);
-                Some(plan)
-            },
-        );
+        let mut display_failure = None;
+        let mut selected = site.questions.into_iter().filter_map(|question| {
+            if answers.get(&question.completion).copied() != Some(&ProbeAnswer::Yes) {
+                return None;
+            }
+            if let Some(display) = &question.error_display
+                && let Some(reason) = completion_error_failure(answers.get(display).copied())
+            {
+                display_failure = Some(reason);
+                return None;
+            }
+            let mut plan = question.plan;
+            plan.transferable = answers.get(&question.transfer).copied() == Some(&ProbeAnswer::Yes);
+            Some(plan)
+        });
         let Some(plan) = selected.next() else {
-            return Err(await_failure(
-                unit,
-                site.span,
+            let reason = display_failure.unwrap_or(
                 "the selected carrier does not have a supported native IntoFuture completion",
-            ));
+            );
+            return Err(await_failure(unit, site.span, reason));
         };
         if selected.any(|other| {
             other.projected_result != plan.projected_result

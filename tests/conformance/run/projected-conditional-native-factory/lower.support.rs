@@ -508,8 +508,12 @@ mod __terrane_trace {
         pub end_column: u32,
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
-    pub static FUNCTIONS: [&str; 2] = ["/app::construct-without-await", "/app::main"];
-    pub static SITES: [Site; 23] = [
+    pub static FUNCTIONS: [&str; 3] = [
+        "/app::construct-without-await",
+        "/app::ready-factory",
+        "/app::main",
+    ];
+    pub static SITES: [Site; 33] = [
         /* terrane-site-row: site 0: /app::construct-without-await (src/main.trn:7:16-7:28) */
         { Site { function: 0, file: 0, line: 7, column: 16, end_line: 7, end_column: 28 } },
         /* terrane-site-row: site 1: /app::construct-without-await (src/main.trn:8:13-8:27) */
@@ -518,44 +522,64 @@ mod __terrane_trace {
         { Site { function: 0, file: 0, line: 9, column: 14, end_line: 9, end_column: 48 } },
         /* terrane-site-row: site 3: /app::construct-without-await (src/main.trn:10:12-10:26) */
         { Site { function: 0, file: 0, line: 10, column: 12, end_line: 10, end_column: 26 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:13:13-13:37) */
-        { Site { function: 1, file: 0, line: 13, column: 13, end_line: 13, end_column: 37 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:15:23-15:35) */
-        { Site { function: 1, file: 0, line: 15, column: 23, end_line: 15, end_column: 35 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:16:20-16:33) */
-        { Site { function: 1, file: 0, line: 16, column: 20, end_line: 16, end_column: 33 } },
-        /* terrane-site-row: site 7: /app::main (src/main.trn:17:27-17:75) */
-        { Site { function: 1, file: 0, line: 17, column: 27, end_line: 17, end_column: 75 } },
-        /* terrane-site-row: site 8: /app::main (src/main.trn:17:21-17:75) */
-        { Site { function: 1, file: 0, line: 17, column: 21, end_line: 17, end_column: 75 } },
-        /* terrane-site-row: site 9: /app::main (src/main.trn:20:23-20:35) */
-        { Site { function: 1, file: 0, line: 20, column: 23, end_line: 20, end_column: 35 } },
-        /* terrane-site-row: site 10: /app::main (src/main.trn:21:20-21:33) */
-        { Site { function: 1, file: 0, line: 21, column: 20, end_line: 21, end_column: 33 } },
-        /* terrane-site-row: site 11: /app::main (src/main.trn:22:14-22:62) */
-        { Site { function: 1, file: 0, line: 22, column: 14, end_line: 22, end_column: 62 } },
-        /* terrane-site-row: site 12: /app::main (src/main.trn:23:13-23:27) */
-        { Site { function: 1, file: 0, line: 23, column: 13, end_line: 23, end_column: 27 } },
-        /* terrane-site-row: site 13: /app::main (src/main.trn:24:21-24:33) */
-        { Site { function: 1, file: 0, line: 24, column: 21, end_line: 24, end_column: 33 } },
-        /* terrane-site-row: site 14: /app::main (src/main.trn:27:22-27:34) */
-        { Site { function: 1, file: 0, line: 27, column: 22, end_line: 27, end_column: 34 } },
-        /* terrane-site-row: site 15: /app::main (src/main.trn:28:19-28:32) */
-        { Site { function: 1, file: 0, line: 28, column: 19, end_line: 28, end_column: 32 } },
-        /* terrane-site-row: site 16: /app::main (src/main.trn:30:15-30:61) */
-        { Site { function: 1, file: 0, line: 30, column: 15, end_line: 30, end_column: 61 } },
-        /* terrane-site-row: site 17: /app::main (src/main.trn:30:9-30:61) */
-        { Site { function: 1, file: 0, line: 30, column: 9, end_line: 30, end_column: 61 } },
-        /* terrane-site-row: site 18: /app::main (src/main.trn:35:22-35:34) */
-        { Site { function: 1, file: 0, line: 35, column: 22, end_line: 35, end_column: 34 } },
-        /* terrane-site-row: site 19: /app::main (src/main.trn:36:19-36:32) */
-        { Site { function: 1, file: 0, line: 36, column: 19, end_line: 36, end_column: 32 } },
-        /* terrane-site-row: site 20: /app::main (src/main.trn:37:20-37:66) */
-        { Site { function: 1, file: 0, line: 37, column: 20, end_line: 37, end_column: 66 } },
-        /* terrane-site-row: site 21: /app::main (src/main.trn:38:13-38:33) */
-        { Site { function: 1, file: 0, line: 38, column: 13, end_line: 38, end_column: 33 } },
-        /* terrane-site-row: site 22: /app::main (src/main.trn:40:9-40:27) */
-        { Site { function: 1, file: 0, line: 40, column: 9, end_line: 40, end_column: 27 } },
+        /* terrane-site-row: site 4: /app::ready-factory (src/main.trn:13:16-13:28) */
+        { Site { function: 1, file: 0, line: 13, column: 16, end_line: 13, end_column: 28 } },
+        /* terrane-site-row: site 5: /app::ready-factory (src/main.trn:14:13-14:26) */
+        { Site { function: 1, file: 0, line: 14, column: 13, end_line: 14, end_column: 26 } },
+        /* terrane-site-row: site 6: /app::ready-factory (src/main.trn:15:26-15:60) */
+        { Site { function: 1, file: 0, line: 15, column: 26, end_line: 15, end_column: 60 } },
+        /* terrane-site-row: site 7: /app::ready-factory (src/main.trn:15:20-15:60) */
+        { Site { function: 1, file: 0, line: 15, column: 20, end_line: 15, end_column: 60 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:39:13-39:37) */
+        { Site { function: 2, file: 0, line: 39, column: 13, end_line: 39, end_column: 37 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:41:23-41:35) */
+        { Site { function: 2, file: 0, line: 41, column: 23, end_line: 41, end_column: 35 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:42:20-42:33) */
+        { Site { function: 2, file: 0, line: 42, column: 20, end_line: 42, end_column: 33 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:43:21-43:69) */
+        { Site { function: 2, file: 0, line: 43, column: 21, end_line: 43, end_column: 69 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:44:16-44:35) */
+        { Site { function: 2, file: 0, line: 44, column: 16, end_line: 44, end_column: 35 } },
+        /* terrane-site-row: site 13: /app::main (src/main.trn:47:23-47:35) */
+        { Site { function: 2, file: 0, line: 47, column: 23, end_line: 47, end_column: 35 } },
+        /* terrane-site-row: site 14: /app::main (src/main.trn:48:20-48:33) */
+        { Site { function: 2, file: 0, line: 48, column: 20, end_line: 48, end_column: 33 } },
+        /* terrane-site-row: site 15: /app::main (src/main.trn:49:14-49:62) */
+        { Site { function: 2, file: 0, line: 49, column: 14, end_line: 49, end_column: 62 } },
+        /* terrane-site-row: site 16: /app::main (src/main.trn:51:13-51:25) */
+        { Site { function: 2, file: 0, line: 51, column: 13, end_line: 51, end_column: 25 } },
+        /* terrane-site-row: site 17: /app::main (src/main.trn:52:21-52:33) */
+        { Site { function: 2, file: 0, line: 52, column: 21, end_line: 52, end_column: 33 } },
+        /* terrane-site-row: site 18: /app::main (src/main.trn:55:22-55:34) */
+        { Site { function: 2, file: 0, line: 55, column: 22, end_line: 55, end_column: 34 } },
+        /* terrane-site-row: site 19: /app::main (src/main.trn:56:19-56:32) */
+        { Site { function: 2, file: 0, line: 56, column: 19, end_line: 56, end_column: 32 } },
+        /* terrane-site-row: site 20: /app::main (src/main.trn:58:15-58:80) */
+        { Site { function: 2, file: 0, line: 58, column: 15, end_line: 58, end_column: 80 } },
+        /* terrane-site-row: site 21: /app::main (src/main.trn:58:9-58:80) */
+        { Site { function: 2, file: 0, line: 58, column: 9, end_line: 58, end_column: 80 } },
+        /* terrane-site-row: site 22: /app::main (src/main.trn:64:22-64:34) */
+        { Site { function: 2, file: 0, line: 64, column: 22, end_line: 64, end_column: 34 } },
+        /* terrane-site-row: site 23: /app::main (src/main.trn:65:19-65:32) */
+        { Site { function: 2, file: 0, line: 65, column: 19, end_line: 65, end_column: 32 } },
+        /* terrane-site-row: site 24: /app::main (src/main.trn:66:20-66:85) */
+        { Site { function: 2, file: 0, line: 66, column: 20, end_line: 66, end_column: 85 } },
+        /* terrane-site-row: site 25: /app::main (src/main.trn:67:13-67:33) */
+        { Site { function: 2, file: 0, line: 67, column: 13, end_line: 67, end_column: 33 } },
+        /* terrane-site-row: site 26: /app::main (src/main.trn:69:9-69:38) */
+        { Site { function: 2, file: 0, line: 69, column: 9, end_line: 69, end_column: 38 } },
+        /* terrane-site-row: site 27: /app::main (src/main.trn:76:15-76:26) */
+        { Site { function: 2, file: 0, line: 76, column: 15, end_line: 76, end_column: 26 } },
+        /* terrane-site-row: site 28: /app::main (src/main.trn:77:13-77:26) */
+        { Site { function: 2, file: 0, line: 77, column: 13, end_line: 77, end_column: 26 } },
+        /* terrane-site-row: site 29: /app::main (src/main.trn:79:28-79:40) */
+        { Site { function: 2, file: 0, line: 79, column: 28, end_line: 79, end_column: 40 } },
+        /* terrane-site-row: site 30: /app::main (src/main.trn:80:25-80:38) */
+        { Site { function: 2, file: 0, line: 80, column: 25, end_line: 80, end_column: 38 } },
+        /* terrane-site-row: site 31: /app::main (src/main.trn:81:26-81:96) */
+        { Site { function: 2, file: 0, line: 81, column: 26, end_line: 81, end_column: 96 } },
+        /* terrane-site-row: site 32: /app::main (src/main.trn:82:13-82:39) */
+        { Site { function: 2, file: 0, line: 82, column: 13, end_line: 82, end_column: 39 } },
     ];
     #[cold]
     #[inline(never)]
@@ -784,16 +808,30 @@ fn __terrane_dependency_into_future_unwind<F: std::future::IntoFuture>(
     owner: F,
 ) -> impl Future<Output = Result<F::Output, Box<dyn std::any::Any + Send>>> {
     let future = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| owner.into_future()),
-    );
+            std::panic::AssertUnwindSafe(|| owner.into_future()),
+        )
+        .map(Box::pin);
     async move { __terrane_dependency_await_unwind(future?).await }
 }
-// Source: <terrane>/projected/deps/terrane-conditional-factory-witness.trn
-// Namespace: deps/terrane-conditional-factory-witness
-pub use terrane_conditional_factory_witness::Listener;
-pub use terrane_conditional_factory_witness::LocalMaker;
-pub use terrane_conditional_factory_witness::SendMaker;
-pub use terrane_conditional_factory_witness::Ticket;
+fn __terrane_uninitialized_binding(
+    name: &str,
+    path: &str,
+    line: usize,
+    column: usize,
+) -> ! {
+    eprintln!(
+        "{path}:{line}:{column}: error[T0007]: `{name}` may be read before it is assigned"
+    );
+    std::process::exit(1);
+}
+// Source: <terrane>/projected/deps/factory-witness.trn
+// Namespace: deps/factory-witness
+pub use factory_witness::Listener;
+pub use factory_witness::LocalMaker;
+pub use factory_witness::Pending;
+pub use factory_witness::SendMaker;
+pub use factory_witness::Ticket;
+pub use factory_witness::UnprintableTicket;
 pub fn listener(
     number: terrane_int_support::Int,
 ) -> Result<Listener, crate::TerraneForeignError> {
@@ -802,9 +840,7 @@ pub fn listener(
             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
         ))?;
     match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_conditional_factory_witness::listener(
-            number,
-        )),
+        std::panic::AssertUnwindSafe(|| factory_witness::listener(number)),
     ) {
         Ok(value) => Ok(value),
         Err(payload) => {
@@ -812,7 +848,7 @@ pub fn listener(
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-conditional-factory-witness",
-                    "terrane_conditional_factory_witness::listener",
+                    "factory_witness::listener",
                 ),
             )
         }
@@ -826,9 +862,7 @@ pub fn local_maker(
             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
         ))?;
     match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_conditional_factory_witness::local_maker(
-            number,
-        )),
+        std::panic::AssertUnwindSafe(|| factory_witness::local_maker(number)),
     ) {
         Ok(value) => Ok(value),
         Err(payload) => {
@@ -836,7 +870,7 @@ pub fn local_maker(
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-conditional-factory-witness",
-                    "terrane_conditional_factory_witness::local_maker",
+                    "factory_witness::local_maker",
                 ),
             )
         }
@@ -850,9 +884,7 @@ pub fn send_maker(
             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
         ))?;
     match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_conditional_factory_witness::send_maker(
-            number,
-        )),
+        std::panic::AssertUnwindSafe(|| factory_witness::send_maker(number)),
     ) {
         Ok(value) => Ok(value),
         Err(payload) => {
@@ -860,7 +892,7 @@ pub fn send_maker(
                 crate::__terrane_dependency_panic(
                     payload,
                     "terrane-conditional-factory-witness",
-                    "terrane_conditional_factory_witness::send_maker",
+                    "factory_witness::send_maker",
                 ),
             )
         }

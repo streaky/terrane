@@ -433,6 +433,70 @@ fn fetch_warms_locked_application_and_consumer_crates_without_running_the_consum
 }
 
 #[test]
+fn generated_build_rejects_same_version_path_patch() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "package.toml",
+        format!(
+            "package = 'patched-fetch'\n[namespaces]\napp = 'src'\n\n\
+             [rust-dependencies.{APP_CRATE}]\nversion = '={VERSION}'\n"
+        ),
+    );
+    fixture.write(
+        "src/main.trn",
+        format!(
+            "namespace app\nfrom /deps/{APP_CRATE} import value\n\n\
+             function main;\n    print; (value;)\n"
+        ),
+    );
+    for (name, value) in [("projected", 41), ("redirected", 99)] {
+        fixture.write(
+            &format!("{name}/Cargo.toml"),
+            format!("[package]\nname = '{APP_CRATE}'\nversion = '{VERSION}'\nedition = '2024'\n"),
+        );
+        fixture.write(
+            &format!("{name}/src/lib.rs"),
+            format!("pub fn value() -> i64 {{ {value} }}\n"),
+        );
+    }
+    let patch = |name| {
+        let path = toml::Value::String(fixture.0.join(name).to_string_lossy().into_owned());
+        format!("[patch.crates-io]\n{APP_CRATE} = {{ path = {path} }}\n")
+    };
+    fixture.write(".cargo/config.toml", patch("projected"));
+    let build = || {
+        Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .current_dir(&fixture.0)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env_remove("TERRANE_PROJECTION_ARTIFACT_URL")
+            .args(["build", "."])
+            .output()
+            .unwrap()
+    };
+    let artifact = success(build());
+    assert_eq!(
+        success(
+            Command::new(fixture.0.join(artifact.trim()))
+                .output()
+                .unwrap()
+        ),
+        "41\n"
+    );
+
+    // The generated workspace must not trust same-version lock entries absent
+    // a source/checksum. Its nearer config overrides only the native-build patch.
+    fixture.write(
+        ".trn/build/application/.cargo/config.toml",
+        patch("redirected"),
+    );
+    let error = failure(build());
+    assert!(
+        error.contains("S9002") && error.contains("manifest") && error.contains(APP_CRATE),
+        "{error}"
+    );
+}
+
+#[test]
 fn fetch_rejects_a_native_package_without_a_lock() {
     let fixture = Fixture::new();
     fixture.write(

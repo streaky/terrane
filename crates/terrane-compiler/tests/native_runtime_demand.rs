@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use terrane_compiler::{Package, analyze};
+use terrane_compiler::{Package, analyze, compile_package, with_compilation_cache};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -95,4 +95,79 @@ fn networking_allows_tokio_owners_native_transfer_rejects() {
                 .message
                 .contains("requires one resolved Tokio owner")
     }));
+}
+
+#[test]
+fn late_runtime_owner_reaches_compilation_snapshot() {
+    let fixture = Fixture::new();
+    // This local Tokio stand-in is only resolved, not linked: it adds a known
+    // path dependency exclusively when the native transport needs `net`.
+    fs::create_dir_all(fixture.0.join("net-owner/src")).unwrap();
+    for (path, content) in [
+        (
+            "witness/Cargo.toml",
+            "[package]\nname = 'multi-runtime-witness'\nversion = '0.1.0'\nedition = '2021'\n\
+             [dependencies]\ntokio = '=1.47.1'\n",
+        ),
+        (
+            "legacy/Cargo.toml",
+            "[package]\nname = 'tokio'\nversion = '1.47.1'\nedition = '2021'\n\
+             [features]\nnet = ['dep:witness-net-owner']\n\
+             [dependencies]\nwitness-net-owner = { path = '../net-owner', optional = true }\n",
+        ),
+        (
+            "net-owner/Cargo.toml",
+            "[package]\nname = 'witness-net-owner'\nversion = '0.1.0'\nedition = '2021'\n",
+        ),
+        ("net-owner/src/lib.rs", ""),
+    ] {
+        fs::write(fixture.0.join(path), content).unwrap();
+    }
+    let compile = |source| {
+        let package = fixture.package(source);
+        with_compilation_cache(|| compile_package(&package)).unwrap()
+    };
+    let has_net_owner = || {
+        let lock: toml::Value = fs::read_to_string(fixture.0.join("terrane-dependencies.lock"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        lock["package"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|package| package["name"].as_str() == Some("witness-net-owner"))
+    };
+
+    let base = compile("namespace app\nfunction main;\n    return\n");
+    assert!(!has_net_owner());
+    let native = concat!(
+        "namespace app\nfrom /core/networking/native import native-tcp-stream\n",
+        "function main;\n    return\n"
+    );
+    let widened = compile(native);
+    assert_ne!(
+        base.native_dependency_identity(),
+        widened.native_dependency_identity()
+    );
+    assert!(
+        has_net_owner(),
+        "the published lock dropped the late net edge"
+    );
+    assert_eq!(
+        widened.native_dependency_identity(),
+        compile(native).native_dependency_identity()
+    );
+
+    // The newly resolved owner is not in the base projection. Its source can
+    // change without changing any lockfile fields or the projected interface.
+    fs::write(
+        fixture.0.join("net-owner/src/lib.rs"),
+        "pub const EXECUTION_INPUT: u8 = 42;\n",
+    )
+    .unwrap();
+    assert_ne!(
+        widened.native_dependency_identity(),
+        compile(native).native_dependency_identity()
+    );
 }

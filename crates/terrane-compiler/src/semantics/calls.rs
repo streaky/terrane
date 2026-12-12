@@ -26,7 +26,15 @@ pub(super) fn validate_calls(package: &SemanticPackage) -> Result<(), SemanticFa
             contracts: &contracts,
             checked: BTreeMap::new(),
         };
-        validate_call_nodes(package, unit, &unit.tree.root, &mut checks, None, &bindings)?;
+        validate_call_nodes(
+            package,
+            unit,
+            &unit.tree.root,
+            &mut checks,
+            None,
+            &bindings,
+            false,
+        )?;
         unit.checked_native_calls
             .set(checks.checked)
             .expect("check each semantic unit once");
@@ -128,6 +136,7 @@ fn validate_call_nodes<'a>(
     checks: &mut CallChecks<'_>,
     active_function: Option<&'a FunctionContract>,
     scoped_bindings: &[TypedBinding],
+    direct_callee: bool,
 ) -> Result<(), SemanticFailure> {
     if matches!(
         node.kind,
@@ -139,6 +148,9 @@ fn validate_call_nodes<'a>(
             | SyntaxKind::TypeExpression
     ) {
         return Ok(());
+    }
+    if !direct_callee && !package.projection.checked_calls.is_empty() {
+        validate_invocation_only_callable_reference(package, unit, node)?;
     }
     let entered_function = is_function_node(node)
         .then(|| {
@@ -194,24 +206,20 @@ fn validate_call_nodes<'a>(
     validate_string_member_expression(unit, node, scoped_bindings)?;
     validate_coercion_family_expression(unit, node)?;
     for (index, child) in node.children.iter().enumerate() {
-        if node.kind.child_field(index, child.kind) == "name" {
+        if is_nonvalue_call_child(node, index, child) {
             continue;
         }
-        validate_static_literal_callable_reference(package, unit, node, index, child)?;
-        if node.kind == SyntaxKind::CallExpression
-            && index == 0
-            && let Some((source, _)) = numeric_coercion_call(&unit.source, child)
-        {
-            validate_call_nodes(
-                package,
-                unit,
-                source,
-                checks,
-                active_function,
-                scoped_bindings,
-            )?;
-            continue;
-        }
+        let (child, direct_callee) = match (node.kind, index) {
+            (SyntaxKind::CallExpression, 0) => {
+                if let Some((source, _)) = numeric_coercion_call(&unit.source, child) {
+                    (source, false)
+                } else {
+                    (child, true)
+                }
+            }
+            (SyntaxKind::GroupExpression | SyntaxKind::AppliedType, 0) => (child, direct_callee),
+            _ => (child, false),
+        };
         validate_call_nodes(
             package,
             unit,
@@ -219,42 +227,70 @@ fn validate_call_nodes<'a>(
             checks,
             active_function,
             scoped_bindings,
+            direct_callee,
         )?;
     }
     Ok(())
 }
 
-fn validate_static_literal_callable_reference(
+fn is_nonvalue_call_child(parent: &SyntaxNode, index: usize, child: &SyntaxNode) -> bool {
+    if child.kind != SyntaxKind::Name {
+        return false;
+    }
+    if parent.kind == SyntaxKind::Binding {
+        // The broad syntax role labels every direct Name child of a binding,
+        // including a bare reference in its initializer.
+        return parent.assignment_target() == Some(child);
+    }
+    matches!(
+        parent.kind.child_field(index, child.kind),
+        "name"
+            | "member"
+            | "variant"
+            | "variant-name"
+            | "parameter-name"
+            | "associated-name"
+            | "annotation-type"
+            | "modifier-type"
+            | "target"
+    ) || index == 0
+        && (parent.kind == SyntaxKind::Parameter
+            || parent.kind == SyntaxKind::Argument && parent.children.len() > 1)
+}
+
+fn validate_invocation_only_callable_reference(
     package: &SemanticPackage,
     unit: &SemanticUnit,
-    parent: &SyntaxNode,
-    index: usize,
-    child: &SyntaxNode,
+    node: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
     use crate::rust_interop::projection::ProjectedParameter;
 
-    if !(parent.kind == SyntaxKind::CallExpression && index == 0)
-        && parent.kind != SyntaxKind::GroupExpression
-        && let Some(head) = child.type_designator_head()
-        && matches!(
-            head.kind,
-            SyntaxKind::Name | SyntaxKind::StaticMemberExpression
-        )
-        && projected_function_for_call(package, unit, head, false).is_some_and(|function| {
-            function
-                .parameters
-                .iter()
-                .any(ProjectedParameter::requires_static_text_literal)
-        })
-    {
-        return Err(failure(
-            &unit.source,
-            "T0119",
-            "native operations requiring a static string literal are invocation-only",
-            child.span,
-        ));
+    if !matches!(
+        node.kind,
+        SyntaxKind::Name | SyntaxKind::StaticMemberExpression | SyntaxKind::MemberExpression
+    ) {
+        return Ok(());
     }
-    Ok(())
+    let Some(function) = projected_function_for_call(package, unit, node, false) else {
+        return Ok(());
+    };
+    let message = if function.conditional_factory.is_some() {
+        "native conditional factories are invocation-only; call the factory directly"
+    } else if function.scoped_await.is_some() {
+        "native borrowed async methods are invocation-only; call and await the method directly"
+    } else if matches!(
+        node.kind,
+        SyntaxKind::Name | SyntaxKind::StaticMemberExpression
+    ) && function
+        .parameters
+        .iter()
+        .any(ProjectedParameter::requires_static_text_literal)
+    {
+        "native operations requiring a static string literal are invocation-only"
+    } else {
+        return Ok(());
+    };
+    Err(failure(&unit.source, "T0119", message, node.span))
 }
 
 #[inline(never)]
@@ -277,6 +313,7 @@ fn validate_loop_calls<'a>(
             checks,
             active_function,
             scoped_bindings,
+            false,
         )?;
         let collection_type =
             infer_value_type(unit, collection, scoped_bindings)?.ok_or_else(|| {
@@ -306,6 +343,7 @@ fn validate_loop_calls<'a>(
             checks,
             active_function,
             &loop_bindings,
+            false,
         )?;
         return Ok(true);
     }
@@ -849,6 +887,7 @@ fn validate_macro_arguments<'a>(
             checks,
             active_function,
             scoped_bindings,
+            false,
         )?;
     }
     Ok(())
@@ -872,6 +911,7 @@ fn validate_print_arguments<'a>(
             checks,
             active_function,
             scoped_bindings,
+            false,
         )?;
         let value_type = transparent_value_type(infer_value_type(unit, value, scoped_bindings)?);
         let printable = |value_type: &ValueType| {

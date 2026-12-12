@@ -518,7 +518,7 @@ fn build_native_compilation(
     let uses_platform_support = compilation.requires_platform_support;
     let uses_tokio_blocking = compilation.requires_blocking_runtime;
     let uses_tokio_sync = compilation.requires_runtime_sync;
-    let crate_dir = generated_crate_path(&package.root, role)?;
+    let (crate_dir, _build_lock) = generated_crate_path(&package.root, role)?;
     write_generated_crate(
         &crate_dir,
         &rust_files,

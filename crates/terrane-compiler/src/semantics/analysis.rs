@@ -694,17 +694,9 @@ fn dependency_projection(
         &package.root,
         &package.rust_dependencies,
         None,
+        runtime_demand,
         observe,
     )
-    .and_then(|mut projection| {
-        if runtime_demand {
-            crate::rust_interop::projection::core_native::prepare_runtime(
-                package,
-                &mut projection,
-            )?;
-        }
-        Ok(projection)
-    })
     .map_err(|error| {
         failure(
             &package.units[0].source,

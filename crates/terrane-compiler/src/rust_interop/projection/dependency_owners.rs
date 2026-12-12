@@ -243,11 +243,6 @@ pub(super) fn decline_unrepresentable_error_types(projected: &mut [ProjectedDepe
                         });
                         continue;
                     }
-                    retain_displayable_await_candidates(
-                        function,
-                        &projected_error_types,
-                        &displayable,
-                    );
                 }
                 ProjectedKind::ForeignType {
                     methods,
@@ -299,27 +294,6 @@ pub(super) fn decline_unrepresentable_error_types(projected: &mut [ProjectedDepe
     }
 }
 
-fn retain_displayable_await_candidates(
-    function: &mut ProjectedFunction,
-    projected_error_types: &BTreeSet<String>,
-    displayable: &BTreeSet<String>,
-) {
-    let Some(factory) = &mut function.conditional_factory else {
-        return;
-    };
-    let unsupported = |candidate: &super::ProjectedAwaitCandidate| {
-        candidate
-            .error
-            .as_deref()
-            .is_some_and(|error| unsupported_error_path(error, projected_error_types, displayable))
-    };
-    if factory.awaitability.iter().any(unsupported) {
-        std::sync::Arc::make_mut(factory)
-            .awaitability
-            .retain(|candidate| !unsupported(candidate));
-    }
-}
-
 fn retain_displayable_error_methods(
     methods: &mut Vec<ProjectedFunction>,
     projected_error_types: &BTreeSet<String>,
@@ -345,6 +319,11 @@ fn unsupported_projected_error<'a>(
     projected_error_types: &BTreeSet<String>,
     displayable: &BTreeSet<String>,
 ) -> Option<&'a str> {
+    // Scoped completion is selected at the await site. Prove Display on the
+    // actual error there, not on a nominal facet of the open projected signature.
+    if function.scoped_await.is_some() {
+        return None;
+    }
     function
         .error
         .as_deref()

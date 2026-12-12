@@ -193,7 +193,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "413";
+const PROJECTION_SCHEMA: &str = "414";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -203,9 +203,10 @@ pub const GENERATED_PROJECTION_FILE: &str = ".trn/terrane-projection.generated.t
 pub struct Projection {
     pub cache_identity: String,
     pub(crate) native_build_identity: ResolvedBuildId,
-    /// Captured under the resolution lock, never restored from a projection artifact.
+    /// Final native inputs captured under the resolution lock, not projection artifact data.
     #[serde(skip)]
-    pub(crate) dependency_lock: Option<std::sync::Arc<str>>,
+    pub(crate) dependency_snapshot:
+        Option<std::sync::Arc<crate::native_snapshot::DependencySnapshot>>,
     #[serde(default, skip_serializing_if = "checked_calls::Handoff::is_empty")]
     pub(crate) checked_calls: checked_calls::Handoff,
     #[serde(default, skip_serializing_if = "NativeInterfaceInventory::is_empty")]
@@ -241,6 +242,13 @@ impl Projection {
         &self.native_build_identity
     }
 
+    pub(crate) fn native_artifact_identity(&self) -> &str {
+        self.dependency_snapshot.as_deref().map_or_else(
+            || self.native_build_identity(),
+            |snapshot| snapshot.build_identity.as_str(),
+        )
+    }
+
     pub(crate) fn bind_macro(
         &self,
         item: &ProjectedItem,
@@ -261,7 +269,7 @@ impl Projection {
         // The runtime can add Cargo edges after projection. Those edges and
         // the probe toolchain affect caller proof, not the stored declaration.
         proof_graph_identity(
-            self.native_build_identity(),
+            self.native_artifact_identity(),
             self.containment,
             &self.bound_dependencies,
         )

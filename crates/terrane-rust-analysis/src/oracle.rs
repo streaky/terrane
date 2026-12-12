@@ -153,6 +153,26 @@ impl CallQuestion {
         )
     }
 
+    /// Prove `Display` for the error lowering formats, not for a projected
+    /// error identity, which may be opaque or hide a concrete generic argument.
+    #[must_use]
+    pub fn completion_error_display(output: &str, optional: bool) -> Self {
+        let shape = if optional {
+            "::core::option::Option<::core::result::Result<T, E>>"
+        } else {
+            "::core::result::Result<T, E>"
+        };
+        Self::new(
+            "native completion error Display".to_owned(),
+            format!(
+                "#![deny(elided_lifetimes_in_paths)]\nextern crate alloc;\n\
+                 fn display_error<T, E: ::core::fmt::Display>(_: {shape}) {{}}\n\
+                 fn check(output: {output}) {{ display_error(output); }}\n\
+                 fn main() {{}}\n"
+            ),
+        )
+    }
+
     /// Asks whether a closed, rendered Rust type satisfies the future obligation.
     ///
     /// A failed assertion is inconclusive unless a separate target also proves
@@ -1549,6 +1569,44 @@ mod tests {
                     "{evidence:?}"
                 );
             }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn completion_error_display_checks_exact_result() {
+        let dir = workspace("completion-display");
+        fs::write(
+            dir.join("src/lib.rs"),
+            "pub type Nested<E> = Option<Result<u32, E>>;\n",
+        )
+        .unwrap();
+        let cases = [
+            ("Result<u32, ()>", false, ProbeAnswer::No),
+            ("Result<(), String>", false, ProbeAnswer::Yes),
+            (
+                "terrane_dependency_projection::Nested<()>",
+                true,
+                ProbeAnswer::No,
+            ),
+            (
+                "terrane_dependency_projection::Nested<String>",
+                true,
+                ProbeAnswer::Yes,
+            ),
+        ];
+        let questions = cases
+            .each_ref()
+            .map(|&(output, optional, _)| CallQuestion::completion_error_display(output, optional));
+        let oracle = ProjectionOracle::new(&dir, "completion-display", Containment::Unavailable);
+        let report = oracle.prove_calls(&questions).unwrap();
+        for (question, (_, _, expected)) in questions.iter().zip(cases) {
+            let evidence = report
+                .evidence
+                .iter()
+                .find(|e| &e.question == question)
+                .unwrap();
+            assert_eq!(evidence.answer, expected, "{question:?}");
         }
         fs::remove_dir_all(dir).unwrap();
     }

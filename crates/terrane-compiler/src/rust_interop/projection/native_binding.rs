@@ -130,6 +130,19 @@ impl ProjectedParameter {
     }
 }
 
+pub(crate) const fn native_failure(
+    error: Option<&str>,
+    optional_depth: usize,
+) -> NativeFailure<Option<&str>> {
+    if optional_depth == 1 {
+        NativeFailure::OptionalResult(error)
+    } else if error.is_some() {
+        NativeFailure::Result(error)
+    } else {
+        NativeFailure::Infallible
+    }
+}
+
 impl ProjectedFunction {
     pub(crate) const fn native_execution(&self) -> NativeExecution {
         if self.into_future {
@@ -144,13 +157,7 @@ impl ProjectedFunction {
     }
 
     pub(crate) fn native_failure(&self) -> NativeFailure<Option<&str>> {
-        if self.error_optional_depth == 1 {
-            NativeFailure::OptionalResult(self.error.as_deref())
-        } else if self.error.is_some() {
-            NativeFailure::Result(self.error.as_deref())
-        } else {
-            NativeFailure::Infallible
-        }
+        native_failure(self.error.as_deref(), self.error_optional_depth)
     }
 
     pub(crate) const fn native_receiver(&self) -> Option<Receiver> {

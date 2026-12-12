@@ -85,7 +85,8 @@ pub struct Compilation {
     pub rust_dependencies: Vec<RustDependency>,
     pub dependency_containment: crate::rust_interop::projection::Containment,
     native_dependency_identity: Option<String>,
-    pub(crate) dependency_lock: Option<std::sync::Arc<str>>,
+    pub(crate) dependency_snapshot:
+        Option<std::sync::Arc<crate::native_snapshot::DependencySnapshot>>,
     debug_symbols: Option<crate::debugging::DebugSymbols>,
     authored_rust_modules: Vec<AuthoredRustModule>,
 }
@@ -254,7 +255,10 @@ impl Compilation {
     /// Native artifact caches must include this even when generated Rust is unchanged.
     #[must_use]
     pub fn native_dependency_identity(&self) -> Option<&str> {
-        self.native_dependency_identity.as_deref()
+        self.dependency_snapshot
+            .as_deref()
+            .map(|snapshot| snapshot.build_identity.as_str())
+            .or(self.native_dependency_identity.as_deref())
     }
 
     fn rendered_files_for(
@@ -1040,9 +1044,10 @@ pub(crate) fn compile_analyzed_package(
         warnings,
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
-        dependency_lock: semantic.projection.dependency_lock.clone(),
-        native_dependency_identity: (!semantic.projection.dependencies.is_empty())
-            .then(|| semantic.projection.native_build_identity().to_owned()),
+        dependency_snapshot: semantic.projection.dependency_snapshot.clone(),
+        native_dependency_identity: (semantic.projection.dependency_snapshot.is_none()
+            && !semantic.projection.dependencies.is_empty())
+        .then(|| semantic.projection.native_build_identity().to_owned()),
         authored_rust_modules: package.authored_rust_modules.clone(),
     })
 }
@@ -1515,9 +1520,10 @@ fn lower_test_tier(
         warnings,
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
-        dependency_lock: semantic.projection.dependency_lock.clone(),
-        native_dependency_identity: (!semantic.projection.dependencies.is_empty())
-            .then(|| semantic.projection.native_build_identity().to_owned()),
+        dependency_snapshot: semantic.projection.dependency_snapshot.clone(),
+        native_dependency_identity: (semantic.projection.dependency_snapshot.is_none()
+            && !semantic.projection.dependencies.is_empty())
+        .then(|| semantic.projection.native_build_identity().to_owned()),
     })
 }
 

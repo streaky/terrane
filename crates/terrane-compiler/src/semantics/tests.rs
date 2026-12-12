@@ -44,7 +44,7 @@ fn ambiguous_projection() -> Projection {
     Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "ambiguous-semantics".to_owned(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),
@@ -282,7 +282,7 @@ fn unavailable_projection() -> Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "unavailable-semantics".to_owned(),
         content_hash: String::new(),
-        dependency_lock: None,
+        dependency_snapshot: None,
         native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
         checked_calls: Handoff::default(),
         interface_inventory: NativeInterfaceInventory::default(),

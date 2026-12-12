@@ -170,3 +170,32 @@ where
         ))
     }
 }
+
+pub struct NotDisplay;
+
+pub struct UnprintableDrive<'a, E, I> {
+    builder: &'a Builder<E>,
+    io: Cell<Option<I>>,
+}
+
+impl<E> Builder<E> {
+    pub fn drive_unprintable<I>(&self, io: I) -> UnprintableDrive<'_, E, I> {
+        UnprintableDrive {
+            builder: self,
+            io: Cell::new(Some(io)),
+        }
+    }
+}
+
+impl<E: Dispatch, I: Into<i64>> Future for UnprintableDrive<'_, E, I> {
+    type Output = Option<Result<i64, NotDisplay>>;
+
+    fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+        let number = self.io.take().expect("polled after completion").into();
+        Poll::Ready(Some(if number < 0 {
+            Err(NotDisplay)
+        } else {
+            Ok(self.builder.executor.offset() + number)
+        }))
+    }
+}

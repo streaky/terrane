@@ -1203,11 +1203,18 @@ pub(super) fn infer_unary_type(
             )),
         };
     }
+    // A native await has no result type until its carrier and completion have
+    // been selected. Preserve that unresolved operand through enclosing unary
+    // expressions; the postselection binding rebuild checks the concrete type.
+    let operand = infer_value_type(unit, operand_node, bindings)?;
+    if operand.is_none() && unit.pending_native_awaits {
+        return Ok(None);
+    }
     if matches!(
         operator.as_str(),
         "ref" | "mutable ref" | "shared ref" | "move"
     ) {
-        let Some(operand) = infer_value_type(unit, operand_node, bindings)? else {
+        let Some(operand) = operand else {
             return Err(operator_failure(
                 unit,
                 node,
@@ -1245,8 +1252,7 @@ pub(super) fn infer_unary_type(
             _ => unreachable!(),
         }));
     }
-    let Some(ValueType::Scalar(operand)) = infer_receiver_value_type(unit, operand_node, bindings)?
-    else {
+    let Some(ValueType::Scalar(operand)) = transparent_value_type(operand) else {
         return Err(operator_failure(
             unit,
             node,

@@ -165,15 +165,18 @@ fn reuse_graph() {
         Some(terrane_interface_ir::MacroSignature::expression()),
     );
     assert!(macro_declaration.parameters(false).is_none());
-    assert_eq!(
-        cold.native_dependency_identity(),
-        Some(projection.native_build_identity())
-    );
 
     let edited = SOURCE.replace("reserve; 1", "reserve; 2");
     write_source(&edited);
     let (warm, reused) = compile();
     assert_ne!(cold.rust, warm.rust);
+    assert_eq!(
+        Some(
+            cold.native_dependency_identity()
+                .expect("resolved native build")
+        ),
+        warm.native_dependency_identity()
+    );
     assert_eq!(reused, Work::default());
     assert_eq!(fs::read(&artifact).unwrap(), original_artifact);
 

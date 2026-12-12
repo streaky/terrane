@@ -12,7 +12,7 @@ use terrane_ir_interop::bounds;
 use terrane_ir_interop::callback::{self, Invocation, OwningCarrier};
 use terrane_ir_interop::collections::{Collection, Payload, tuple_description};
 use terrane_ir_interop::errors::{interface_parts, is_interface_result};
-use terrane_ir_interop::futures::Boundary;
+use terrane_ir_interop::futures::{Awaitable, Boundary};
 use terrane_ir_interop::loans::{
     ErasedInputLoans, Loan, Reference, ReferenceTarget, contains_reference,
 };
@@ -255,7 +255,11 @@ impl<'a> Converter<'a> {
             &self.document.paths,
             self.impl_generics,
         );
-        if let Some(awaitable) = &boundary.awaitable {
+        // An unproven conditional await does not constrain constructing the
+        // owned return of a free function. Publish only the call signature.
+        if let Some(awaitable) = &boundary.awaitable
+            && (in_owner || !matches!(awaitable, Awaitable::Unproven(_)))
+        {
             return Err(awaitable.interface_gap().to_owned());
         }
         // Rustdoc already reports the settled output of a declared `async fn`.

@@ -1724,6 +1724,45 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn bound_free_factory_keeps_owner() {
+        use terrane_interface_ir::native::requirements::{Bound, GenericParameter};
+
+        let (mut function, index, paths) = conditional_factory_fixture();
+        function.generics.where_predicates.clear();
+        let projected = project_free_function(
+            &function,
+            &index,
+            &paths,
+            &BTreeMap::new(),
+            &["fixture".into(), "start".into()],
+            "start",
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            &projected.result,
+            ProjectedType::Foreign { arguments, .. }
+                if matches!(arguments.as_slice(), [ProjectedType::Generic(name)] if name == "Input")
+        ));
+        assert_eq!(
+            projected.native_execution(),
+            super::super::native_binding::NativeExecution::Immediate
+        );
+        let factory = projected.conditional_factory.unwrap();
+        assert_eq!(factory.construction.generics.predicates, []);
+        let [await_] = factory.awaitability.as_slice() else {
+            panic!("construction must retain the distinct conditional IntoFuture candidate");
+        };
+        assert!(matches!(&await_.result, ProjectedType::Generic(name) if name == "Input"));
+        assert!(matches!(
+            await_.candidate.generics.parameters.as_slice(),
+            [GenericParameter::Type { bounds, .. }]
+                if matches!(bounds.as_slice(), [Bound::Trait { trait_, .. }]
+                    if trait_.path == ["dependency", "Condition"])
+        ));
+    }
+
     fn scoped_method_fixture() -> (
         Function,
         HashMap<Id, Item>,

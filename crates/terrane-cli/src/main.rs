@@ -405,7 +405,7 @@ fn run_package_command(
     } else {
         GeneratedCrateRole::Application
     };
-    let crate_dir = generated_crate_path(&package.root, role)?;
+    let (crate_dir, build_lock) = generated_crate_path(&package.root, role)?;
     let artifact_profile = match command {
         CliCommand::Debug => Some(profile_with_panic(
             terrane_compiler::debugging::DEBUG_ARTIFACT_PROFILE,
@@ -487,6 +487,7 @@ fn run_package_command(
             artifact_profile.expect("profile build has an artifact profile"),
             "profiling",
         )?;
+        drop(build_lock);
         return profile_command::record(
             options,
             &package,
@@ -515,6 +516,7 @@ fn run_package_command(
         )
         .map_err(CliFailure::backend)?;
         let sidecar = debug_command::write_provenance(&crate_dir, &executable, &provenance)?;
+        drop(build_lock);
         if debug_build_only {
             let artifacts = debug_command::artifact_json_paths(&executable, &sidecar)?;
             println!("{artifacts}");
@@ -524,6 +526,7 @@ fn run_package_command(
         let program_arguments = separator.map_or(&[][..], |index| &arguments[index + 1..]);
         return debug_command::run_cli(&executable, &sidecar, program_arguments);
     }
+    drop(build_lock);
     let separator = arguments.iter().position(|argument| argument == "--");
     let program_arguments = separator.map_or(&[][..], |index| &arguments[index + 1..]);
     let error = Command::new(executable).args(program_arguments).exec();
@@ -794,7 +797,7 @@ fn artifact_identity(
         Ok(())
     }
     let mut hash = Sha256::new();
-    hash.update(b"terrane-native-artifact-v6\0");
+    hash.update(b"terrane-native-artifact-v7\0");
     hash.update(terrane_compiler::VERSION.as_bytes());
     if let Some(identity) = dependency_identity {
         hash.update(b"native-dependency-inputs\0");
@@ -894,7 +897,7 @@ fn prepare_artifact(
         if !stamp.is_file() {
             run_cargo(
                 "check",
-                crate_dir,
+                (crate_dir, role),
                 target_dir,
                 rust_files,
                 units,
@@ -931,7 +934,7 @@ fn prepare_artifact(
             } else {
                 "build"
             },
-            crate_dir,
+            (crate_dir, role),
             target_dir,
             rust_files,
             units,
@@ -1121,7 +1124,7 @@ fn write_rust(
 
 fn run_cargo(
     command: &str,
-    crate_dir: &Path,
+    (crate_dir, role): (&Path, GeneratedCrateRole),
     target_dir: &Path,
     rust_files: &[terrane_compiler::rust_ir::RenderedFile],
     units: &[terrane_compiler::SourceUnit],
@@ -1129,8 +1132,12 @@ fn run_cargo(
     profile: CargoProfile,
 ) -> Result<(), CliFailure> {
     let rustflags = std::env::var_os("RUSTFLAGS").unwrap_or_default();
-    let mut cargo =
-        terrane_compiler::native_build::prepare_cargo_command(crate_dir, target_dir, compilation)?;
+    let mut cargo = terrane_compiler::native_build::prepare_cargo_command(
+        crate_dir,
+        target_dir,
+        compilation,
+        role,
+    )?;
     cargo.args([
         command,
         "--quiet",
@@ -1218,13 +1225,14 @@ fn native_diagnostic_origin<'a>(
 fn generated_crate_path(
     package_root: &Path,
     role: GeneratedCrateRole,
-) -> Result<PathBuf, CliFailure> {
+) -> Result<(PathBuf, fs::File), CliFailure> {
     let root = package_root.canonicalize().map_err(|error| {
         CliFailure::backend(format!(
             "cannot locate package root {}: {error}",
             package_root.display()
         ))
     })?;
+    let lock = role.lock_workspace(&root).map_err(CliFailure::backend)?;
     let build = root.join(".trn/build");
     if build.is_dir() {
         for entry in fs::read_dir(&build).map_err(|error| {
@@ -1246,7 +1254,7 @@ fn generated_crate_path(
             }
         }
     }
-    Ok(build.join(role.directory()))
+    Ok((build.join(role.directory()), lock))
 }
 
 fn profile_with_panic(
@@ -2012,6 +2020,37 @@ mod tests {
     };
     use toml::Value as TomlValue;
 
+    #[test]
+    fn generated_workspaces_exclude_only_same_role_writers() {
+        use GeneratedCrateRole::{Application, Inspection, UnitTest};
+        let root = std::env::temp_dir().join(format!("terrane-role-locks-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        for role in [Application, Inspection, UnitTest] {
+            let (_, guard) = generated_crate_path(&root, role).unwrap();
+            for candidate in [Application, Inspection, UnitTest] {
+                let other = fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(
+                        root.join(".trn/locks")
+                            .join(format!("{}.lock", candidate.directory())),
+                    )
+                    .unwrap();
+                if candidate.directory() == role.directory() {
+                    assert!(matches!(
+                        other.try_lock(),
+                        Err(std::fs::TryLockError::WouldBlock)
+                    ));
+                } else {
+                    other.try_lock().unwrap();
+                }
+            }
+            drop(guard);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     fn toml_table<'a>(value: &'a TomlValue, path: &[&str]) -> &'a toml::Table {
         path.iter()
             .fold(value, |value, key| &value[*key])
@@ -2354,7 +2393,7 @@ mod tests {
 
         let failure = run_cargo(
             "check",
-            &directory,
+            (&directory, GeneratedCrateRole::Application),
             &directory.join("target"),
             &rust_files,
             &units,

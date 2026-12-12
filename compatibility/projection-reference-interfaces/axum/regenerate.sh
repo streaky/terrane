@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check ]]; then
+    printf 'usage: %s [--check]\n' "$0" >&2
+    exit 2
+fi
+
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(cd -- "$here/../../.." && pwd -P)
 triple=x86_64-unknown-linux-gnu
@@ -61,6 +66,14 @@ staged=$(mktemp "$here/.actual.trn.XXXXXX")
         "$run/cargo-features.txt" "$run/actual.ir.yaml" "$run/requirements.yaml" "$run/gaps.yaml"
     printf '%s  actual.trn\n' "$(sha256sum < "$staged" | cut -d' ' -f1)"
 } > "$run/provenance.txt"
+if [[ ${1-} == --check ]]; then
+    if ! cmp -- "$here/actual.trn" "$staged"; then
+        printf 'Axum snapshot differs; inspect %s and regenerate after review.\n' "$run" >&2
+        exit 1
+    fi
+    printf 'Current: %s\n' "$here/actual.trn"
+    exit 0
+fi
 chmod 644 -- "$staged"
 mv -fT -- "$staged" "$here/actual.trn"
 staged=
