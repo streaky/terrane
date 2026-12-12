@@ -3791,3 +3791,12 @@ id,target,kind,name,active
 3790,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-index,1
 3791,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-mixed,1
 3792,conformance cases [terrane_compiler],nested,run/aggregate-loan-observed-multi,1
+3793,conformance cases [terrane_compiler],nested,reject/aggregate-loan-prefix-retained,1
+3794,conformance cases [terrane_compiler],nested,reject/aggregate-loan-reassign-join,1
+3795,conformance cases [terrane_compiler],nested,reject/aggregate-loan-reassign-list,1
+3796,conformance cases [terrane_compiler],nested,run/aggregate-loan-prefix-append,1
+3797,conformance cases [terrane_compiler],nested,run/aggregate-loan-prefix-combined,1
+3798,conformance cases [terrane_compiler],nested,run/aggregate-loan-prefix-helper,1
+3799,conformance cases [terrane_compiler],nested,run/aggregate-loan-prefix-nested,1
+3800,conformance cases [terrane_compiler],nested,run/aggregate-loan-reassign-controls,1
+3801,conformance cases [terrane_compiler],nested,run/aggregate-loan-reassign-loop,1
