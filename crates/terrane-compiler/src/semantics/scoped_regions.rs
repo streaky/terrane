@@ -17,6 +17,49 @@ mod native_loans;
 #[path = "scoped_regions/try_captures.rs"]
 mod try_captures;
 
+#[derive(Default)]
+pub(super) struct CallableLoanUses {
+    pub(super) last: BTreeMap<Span, Span>,
+    pub(super) dependents: BTreeMap<Span, BTreeSet<Span>>,
+}
+
+pub(super) fn callable_loan_uses(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    carriers: &BTreeSet<Span>,
+) -> CallableLoanUses {
+    fn visit(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+        carriers: &BTreeSet<Span>,
+        uses: &mut CallableLoanUses,
+    ) {
+        let span = node.span;
+        let first = Span::new(span.file, span.start, span.start);
+        let last = Span::new(span.file, span.end, span.end);
+        if !carriers
+            .range(first..=last)
+            .any(|carrier| carrier.end <= span.end)
+        {
+            return;
+        }
+        if matches!(
+            node.kind,
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+        ) {
+            liveness::Flow::callable_loan_uses(package, unit, node, carriers, uses);
+        }
+        for child in &node.children {
+            visit(package, unit, child, carriers, uses);
+        }
+    }
+
+    let mut uses = CallableLoanUses::default();
+    visit(package, unit, &unit.tree.root, carriers, &mut uses);
+    uses
+}
+
 type NativeLenderPlace = (Span, Vec<ReferenceProjection>);
 
 #[derive(Clone, Copy)]

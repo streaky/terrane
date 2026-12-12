@@ -28,6 +28,7 @@ struct Step {
     value_origins: BTreeSet<Span>,
     partial_writes: Vec<Span>,
     writer_transfers: Vec<WriterTransfer>,
+    helper_result: bool,
     next: Vec<usize>,
     previous: Vec<usize>,
     capture_region: Option<Span>,
@@ -335,6 +336,7 @@ impl Builder<'_> {
         let collector = self.source_collector();
         if !call.summary.result.is_empty() && self.carries_loan(node) {
             event.definition = Some(node.span);
+            event.helper_result = true;
             for argument in &call.arguments {
                 if call.summary.result.contains(&argument.input) {
                     collector.collect_argument(
@@ -991,6 +993,129 @@ impl Flow {
         Self::with_mode(package, unit, function, None)
     }
 
+    /// Extra dependent uses introduced by calls, whose writes cannot be
+    /// recovered from the reaching source-binding definitions alone.
+    pub(super) fn callable_loan_uses(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        carriers: &BTreeSet<Span>,
+        uses: &mut super::CallableLoanUses,
+    ) {
+        let (steps, entry) = Self::steps_with_mode(
+            package,
+            unit,
+            function,
+            Some(package.aggregate_helper_loans()),
+        );
+        if !steps.iter().any(|step| {
+            step.helper_result
+                || !step.partial_writes.is_empty()
+                || !step.writer_transfers.is_empty()
+        }) {
+            return;
+        }
+        let mut affected = BTreeSet::new();
+        let mut latest = BTreeMap::<Span, Span>::new();
+        walk_lenders(&steps, entry, Lenders::new(), |_, step, state| {
+            let Some(span) = step.span else {
+                return;
+            };
+            let mut record = |owner| {
+                latest
+                    .entry(owner)
+                    .and_modify(|old| *old = (*old).max(span))
+                    .or_insert(span);
+            };
+            let mut record_dependent = |owner, dependent| {
+                if owner != dependent && carriers.contains(&dependent) {
+                    uses.dependents.entry(owner).or_default().insert(dependent);
+                }
+            };
+            for (&binding, owners) in step
+                .reads
+                .iter()
+                .filter_map(|binding| state.get(binding).map(|owners| (binding, owners)))
+            {
+                for &owner in owners.iter().filter(|owner| carriers.contains(*owner)) {
+                    record(owner);
+                    record_dependent(owner, binding);
+                }
+            }
+            let inputs = (step.helper_result || !step.partial_writes.is_empty())
+                .then_some((None, &step.sources, &step.value_origins))
+                .into_iter()
+                .chain(
+                    step.writer_transfers
+                        .iter()
+                        .filter(|write| !write.targets.is_empty())
+                        .map(|write| (Some(write), &write.inputs.sources, &write.inputs.origins)),
+                );
+            for (writer, sources, origins) in inputs {
+                for &owner in origins.iter().chain(
+                    sources
+                        .iter()
+                        .filter_map(|source| state.get(source))
+                        .flat_map(|owners| owners.iter()),
+                ) {
+                    if carriers.contains(&owner) {
+                        affected.insert(owner);
+                        record(owner);
+                        if let Some(writer) = writer {
+                            for &(target, _, _) in &writer.targets {
+                                record_dependent(owner, target);
+                            }
+                        } else {
+                            for &target in &step.partial_writes {
+                                record_dependent(owner, target);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        for owner in affected {
+            let span = latest[&owner];
+            uses.last
+                .entry(owner)
+                .and_modify(|old| *old = (*old).max(span))
+                .or_insert(span);
+        }
+    }
+
+    // A loan created before a fork can enter live storage on one arm
+    // while the other consumes its owner. Rust joins the storage lifetime
+    // at the common use. Do not extend loans into arms that exit early,
+    // or back across a new definition of the owner or the storage.
+    fn joined_consumption(
+        &self,
+        join: usize,
+        storage: Span,
+        owner: Span,
+        candidates: &BTreeMap<usize, (Span, Span)>,
+    ) -> Option<(Span, Span)> {
+        let mut pending = self.steps[join].previous.clone();
+        let mut visited = BTreeSet::new();
+        let mut first = None;
+        while let Some(index) = pending.pop() {
+            let step = &self.steps[index];
+            if step.definition == Some(owner)
+                || step.definition == Some(storage)
+                || !visited.insert(index)
+            {
+                continue;
+            }
+            if let Some(&(span, consumed)) = candidates.get(&index)
+                && consumed == owner
+                && first.is_none_or(|(old, _): (Span, Span)| span.start < old.start)
+            {
+                first = Some((span, owner));
+            }
+            pending.extend(&step.previous);
+        }
+        first
+    }
+
     pub(super) fn aggregate_consumption_conflict(
         package: &SemanticPackage,
         unit: &SemanticUnit,
@@ -1004,24 +1129,59 @@ impl Flow {
             Some(package.aggregate_helper_loans()),
         );
         let mut conflict = None;
+        let mut candidates = BTreeMap::new();
+        let mut joined = BTreeSet::new();
+        let consumed: BTreeSet<_> = if flow.steps.iter().any(|step| step.previous.len() > 1) {
+            consumptions.values().copied().collect()
+        } else {
+            BTreeSet::new()
+        };
         walk_lenders(
             &flow.steps,
             flow.entry,
             Lenders::new(),
             |index, step, state| {
+                if step.previous.len() > 1 {
+                    for &binding in step.reads.iter().chain(&flow.live_after[index]) {
+                        if step.definition != Some(binding)
+                            && let Some(owners) = state.get(&binding)
+                        {
+                            joined.extend(
+                                owners
+                                    .intersection(&consumed)
+                                    .map(|&owner| (index, binding, owner)),
+                            );
+                        }
+                    }
+                }
                 if let Some(span) = step.span
                     && let Some(&owner) = consumptions.get(&span)
                     && conflict.is_none_or(|(first, _): (Span, Span)| span.start < first.start)
-                    && flow.live_after[index].iter().any(|binding| {
+                {
+                    if flow.live_after[index].iter().any(|binding| {
                         state
                             .get(binding)
                             .is_some_and(|owners| owners.contains(&owner))
-                    })
-                {
-                    conflict = Some((span, owner));
+                    }) {
+                        conflict = Some((span, owner));
+                    } else if !consumed.is_empty()
+                        && state.values().any(|owners| owners.contains(&owner))
+                    {
+                        candidates.insert(index, (span, owner));
+                    }
                 }
             },
         );
+        if !candidates.is_empty() {
+            for (index, binding, owner) in joined {
+                if let Some((span, owner)) =
+                    flow.joined_consumption(index, binding, owner, &candidates)
+                    && conflict.is_none_or(|(first, _)| span.start < first.start)
+                {
+                    conflict = Some((span, owner));
+                }
+            }
+        }
         conflict
     }
 
@@ -1150,12 +1310,12 @@ impl Flow {
         summary
     }
 
-    fn with_mode(
+    fn steps_with_mode(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         function: &SyntaxNode,
         summaries: Option<&HelperLoanSummaries>,
-    ) -> Self {
+    ) -> (Vec<Step>, usize) {
         let ordinary = summaries.is_some();
         let builder = Builder {
             package,
@@ -1172,7 +1332,16 @@ impl Flow {
             broken: 0,
             continued: 0,
         };
-        let (steps, entry) = function_steps(builder, function, exits);
+        function_steps(builder, function, exits)
+    }
+
+    fn with_mode(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        summaries: Option<&HelperLoanSummaries>,
+    ) -> Self {
+        let (steps, entry) = Self::steps_with_mode(package, unit, function, summaries);
         let mut flow = Self {
             live_after: vec![BTreeSet::new(); steps.len()],
             steps,
@@ -1204,7 +1373,7 @@ impl Flow {
                 break;
             }
         }
-        if !ordinary {
+        if summaries.is_none() {
             flow.aliases = flow.storage_aliases(package, unit);
         }
         flow

@@ -1,0 +1,18 @@
+namespace app
+
+from /core/collections import list
+
+function store of (T) list of ref T; value ref T
+    return (list; value)
+
+function main;
+    source = 'captured'
+    loan = ref source
+    bag = list; loan
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    observers = store; observer
+    moved = move source
+    print; observers[0].length
+    print; moved

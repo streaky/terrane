@@ -4230,16 +4230,34 @@ fn callable_drop_facts(
     unit: &SemanticUnit,
 ) -> BTreeMap<(u32, usize, usize), Vec<Span>> {
     let mut drops: BTreeMap<(u32, usize, usize), Vec<Span>> = BTreeMap::new();
+    let carriers: BTreeSet<_> = unit
+        .typed_bindings
+        .iter()
+        .filter(|binding| {
+            binding.name != "_" && owns_repeatable_borrowed_callable(&binding.value_type)
+        })
+        .map(|binding| binding.span)
+        .collect();
+    let loan_uses = super::scoped_regions::callable_loan_uses(package, unit, &carriers);
     // Later declarations can borrow earlier callable carriers. Destroy the
     // dependent first when their cleanup falls on the same statement.
-    for carrier in unit.typed_bindings.iter().rev().filter(|binding| {
-        binding.name != "_" && owns_repeatable_borrowed_callable(&binding.value_type)
-    }) {
-        let (last_use, final_carrier) = last_callable_carrier_use(package, unit, carrier.span)
-            .unwrap_or((carrier.span, Some(carrier.span)));
+    for carrier in unit
+        .typed_bindings
+        .iter()
+        .rev()
+        .map(|binding| binding.span)
+        .filter(|span| carriers.contains(span))
+    {
+        let (mut last_use, final_carrier) =
+            last_callable_carrier_use(package, unit, carrier).unwrap_or((carrier, Some(carrier)));
         let Some(final_carrier) = final_carrier else {
             continue;
         };
+        if final_carrier == carrier
+            && let Some(&loan_use) = loan_uses.last.get(&carrier)
+        {
+            last_use = last_use.max(loan_use);
+        }
         let Some(boundary) = callable_cleanup_boundary(unit, last_use, final_carrier) else {
             continue;
         };
@@ -4252,6 +4270,26 @@ fn callable_drop_facts(
             .or_default();
         if !carriers.contains(&final_carrier) {
             carriers.push(final_carrier);
+        }
+    }
+    // Mutating an existing collection can give an older storage a loan of a
+    // newer carrier. Respect actual dependencies before the declaration-order
+    // tie-breaker when several values are destroyed at the same boundary.
+    for carriers in drops.values_mut().filter(|carriers| carriers.len() > 1) {
+        for index in 0..carriers.len() - 1 {
+            let Some(next) = (index..carriers.len()).find(|&candidate| {
+                loan_uses
+                    .dependents
+                    .get(&carriers[candidate])
+                    .is_none_or(|dependents| {
+                        !carriers[index..]
+                            .iter()
+                            .any(|carrier| dependents.contains(carrier))
+                    })
+            }) else {
+                break;
+            };
+            carriers[index..=next].rotate_right(1);
         }
     }
     drops

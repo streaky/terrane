@@ -4169,6 +4169,43 @@ fn collect_projected_call_result_types(
     )
 }
 
+fn unit_can_refresh_callable_result(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    call: &SyntaxNode,
+    is_async: bool,
+    result: &ValueType,
+) -> bool {
+    let mut needs_projection = false;
+    let mut carries_callable = false;
+    super::capabilities::walk_value_type(result, &mut |value| {
+        carries_callable |= matches!(
+            value,
+            ValueType::Function(..) | ValueType::AsyncFunction(..)
+        );
+        needs_projection |= match value {
+            ValueType::Object(identity) => {
+                identity.native_projection.is_some()
+                    || package
+                        .projection
+                        .item(&identity.namespace, &identity.name)
+                        .is_some()
+            }
+            ValueType::InvocationScopedNative { .. } => true,
+            _ => false,
+        };
+    });
+    carries_callable
+        && !needs_projection
+        && infer_value_type(unit, call, &unit.typed_bindings).is_ok_and(|inferred| {
+            match (is_async, inferred) {
+                (true, Some(ValueType::Task(item, _))) => item.value_type_ref() == result,
+                (false, Some(inferred)) => &inferred == result,
+                _ => false,
+            }
+        })
+}
+
 #[inline(never)]
 #[expect(
     clippy::too_many_lines,
@@ -4231,6 +4268,13 @@ fn refine_projected_call_result(
             value_type => value_type,
         };
         canonicalize_native_value_type(package, &mut value_type);
+        // Source inference must be free to refresh closure capture and effect
+        // facts. Only publish a package-level selection if it adds information.
+        if projected_function.is_none()
+            && unit_can_refresh_callable_result(package, unit, node, contract.is_async, &value_type)
+        {
+            return Ok(());
+        }
         additions.push((
             unit_index,
             (node.span.file, node.span.start, node.span.end),

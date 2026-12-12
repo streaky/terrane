@@ -1396,9 +1396,75 @@ pub(crate) fn binding_read_value_is_reused(
     binding_read_loops_again(package, read_span, read_loops, declaration_span)
 }
 
+/// A snapshot capture reads the reaching store at closure creation. A Rust
+/// local can represent that store only when all its consumers are dominated
+/// by it inside the same declaration block, with no live flow join.
+fn captured_reference_stores_are_independent(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    binding: &TypedBinding,
+) -> bool {
+    fn containing_block(node: &SyntaxNode, span: Span) -> Option<Span> {
+        if node.span.file != span.file || node.span.start > span.start || span.end > node.span.end {
+            return None;
+        }
+        // Do not descend into the initializer, which may itself be a closure.
+        if node.span == span {
+            return None;
+        }
+        node.children
+            .iter()
+            .find_map(|child| containing_block(child, span))
+            .or_else(|| (node.kind == SyntaxKind::Block).then_some(node.span))
+    }
+
+    let Some(events) = package.binding_events.get(&span_key(binding.span)) else {
+        return false;
+    };
+    let Some(scope) = binding.scope else {
+        return false;
+    };
+    let mut stores = BTreeMap::new();
+    for event in events {
+        if let BindingEvent::Write {
+            span,
+            declaration_store,
+            ..
+        } = event
+        {
+            // Only ordinary assignments are emitted as new shadowing
+            // locals; keep redeclarations and writes across closures shared.
+            if (*span != binding.span && *declaration_store)
+                || unit.enclosing_function_spans.get(&span.start) != Some(&Some(scope))
+            {
+                return false;
+            }
+            let Some(block) = containing_block(&unit.tree.root, *span) else {
+                return false;
+            };
+            stores.insert(*span, block);
+        }
+    }
+    stores.len() > 1
+        && events.iter().all(|event| {
+            let BindingEvent::Read { span, .. } = event else {
+                return true;
+            };
+            let Some(origins) = unit.flow_read_bindings.get(&span_key(*span)) else {
+                return false;
+            };
+            origins.len() == 1
+                && origins.first().is_some_and(|origin| {
+                    stores
+                        .get(origin)
+                        .is_some_and(|block| origin.end <= span.start && span.end <= block.end)
+                })
+        })
+}
+
 /// Unread straight-line stores may use independent Rust bindings rather than
-/// tying distinct borrowed values to one Rust storage lifetime. Captured,
-/// address-observable, and live joined storage retain their existing place.
+/// tying distinct borrowed values to one Rust storage lifetime. Addressable
+/// and live joined storage retain their existing place.
 pub(crate) fn binding_stores_are_independent(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -1451,16 +1517,19 @@ pub(crate) fn binding_stores_are_independent(
             .reference_owner_spans
             .contains(&(binding.span.start, binding.span.end))
         || unit.completion_capture_slots.contains(&binding.span)
-        || unit.functions.iter().any(|function| {
-            function.captures.contains(&binding.name)
-                && package
-                    .resolve_name_at(unit, function.span.start, &binding.name)
-                    .and_then(|symbol| symbol.declaration_span)
-                    == Some(binding.span)
-        })
         || binding_span_has_interior_mutation(package, unit, binding.span, ClosureWrites::Include)
     {
         return false;
+    }
+    if unit.functions.iter().any(|function| {
+        function.captures.contains(&binding.name)
+            && package
+                .resolve_name_at(unit, function.span.start, &binding.name)
+                .and_then(|symbol| symbol.declaration_span)
+                == Some(binding.span)
+    }) {
+        return matches!(binding.value_type, ValueType::Reference(_))
+            && captured_reference_stores_are_independent(package, unit, binding);
     }
     let Some(body) = binding.scope.and_then(|scope| body(&unit.tree.root, scope)) else {
         return false;

@@ -1,0 +1,24 @@
+namespace app
+
+from /core/collections import list
+
+function store of (T); writer mutable ref list of ref T, value ref T
+    writer = list; value
+
+function main;
+    source = 'store'
+    loan = ref source
+    bag = list; loan
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    seed-bag list of ref string = list
+    seed-callbacks = list; function int;
+        return seed-bag.length
+    seed-observer = ref seed-callbacks
+    observers = list; seed-observer
+    writer = mutable ref observers
+    store; value = observer, writer = writer
+    moved = move source
+    print; observers[0].length
+    print; moved

@@ -1,0 +1,22 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source = 'capture'
+    loan = ref source
+    bag = list; loan
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    seed-bag list of ref string = list
+    seed-callbacks = list; function int;
+        return seed-bag.length
+    seed-observer = ref seed-callbacks
+    observers = list; seed-observer
+    observers.append; observer
+    read = function int;
+        return observers[1].length
+    moved = move source
+    print; (read;)
+    print; moved
