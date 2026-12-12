@@ -3,7 +3,11 @@
 //! its origin only while a reachable use needs them. Finally blocks are routed
 //! through each continuation, including loop exits.
 use super::super::prelude::*;
-use super::binding_identity_at;
+use super::{
+    aggregate_loans::{self, SourceCollector},
+    binding_identity_at,
+    helper_loans::{self, HelperLoanSummaries, HelperLoans},
+};
 use std::rc::Rc;
 
 #[derive(Clone, Copy)]
@@ -23,6 +27,7 @@ struct Step {
     sources: BTreeSet<Span>,
     value_origins: BTreeSet<Span>,
     partial_writes: Vec<Span>,
+    writer_transfers: Vec<WriterTransfer>,
     next: Vec<usize>,
     previous: Vec<usize>,
     capture_region: Option<Span>,
@@ -33,45 +38,104 @@ type StorageAliases = BTreeMap<Span, BTreeSet<Span>>;
 // A copied aggregate snapshots the same lender set until either copy changes.
 type Lenders = BTreeMap<Span, Rc<BTreeSet<Span>>>;
 
-fn extend_lenders(state: &mut Lenders, target: Span, extra: &Rc<BTreeSet<Span>>) -> bool {
+#[derive(Default)]
+struct LoanInputs {
+    sources: BTreeSet<Span>,
+    origins: BTreeSet<Span>,
+}
+
+#[derive(Default)]
+struct WriterTransfer {
+    // Canonical observer/backing stores; a projected write cannot replace
+    // the whole owner. Keep the observer's distinct borrow of its storage.
+    targets: Vec<(Span, bool, Option<Span>)>,
+    inputs: LoanInputs,
+    additional_stores: Option<Box<LoanInputs>>,
+    replaces: bool,
+}
+
+fn reaching_lenders(
+    state: &Lenders,
+    sources: &BTreeSet<Span>,
+    origins: &BTreeSet<Span>,
+) -> Option<Rc<BTreeSet<Span>>> {
+    let mut inherited = sources.iter().filter_map(|source| state.get(source));
+    let mut lenders = if origins.is_empty() {
+        inherited.next().cloned()
+    } else {
+        Some(Rc::new(origins.clone()))
+    };
+    if let Some(lenders) = &mut lenders {
+        for extra in inherited {
+            if !Rc::ptr_eq(lenders, extra) && !extra.is_subset(lenders) {
+                Rc::make_mut(lenders).extend(extra.iter().copied());
+            }
+        }
+    }
+    lenders
+}
+
+fn define_lenders(state: &mut Lenders, target: Span, lenders: Option<Rc<BTreeSet<Span>>>) {
+    if let Some(lenders) = lenders {
+        state.insert(target, lenders);
+    } else {
+        state.remove(&target);
+    }
+}
+
+fn extend_lenders(state: &mut Lenders, target: Span, extra: &Rc<BTreeSet<Span>>) {
     if let Some(current) = state.get_mut(&target) {
         if Rc::ptr_eq(current, extra) || extra.is_subset(current) {
-            return false;
+            return;
         }
         Rc::make_mut(current).extend(extra.iter().copied());
     } else {
         state.insert(target, Rc::clone(extra));
     }
-    true
 }
 
 impl Step {
+    fn changes_lenders(&self) -> bool {
+        self.definition.is_some()
+            || !self.partial_writes.is_empty()
+            || !self.writer_transfers.is_empty()
+    }
+
     fn transfer(&self, state: &mut Lenders) {
-        if self.definition.is_none() && self.partial_writes.is_empty() {
-            return;
-        }
-        let mut inherited = self.sources.iter().filter_map(|source| state.get(source));
-        let mut lenders = if self.value_origins.is_empty() {
-            inherited.next().cloned()
-        } else {
-            Some(Rc::new(self.value_origins.clone()))
-        };
-        if let Some(lenders) = &mut lenders {
-            for extra in inherited {
-                if !Rc::ptr_eq(lenders, extra) {
-                    Rc::make_mut(lenders).extend(extra.iter().copied());
+        let lenders = reaching_lenders(state, &self.sources, &self.value_origins);
+        let writes: Vec<_> = self
+            .writer_transfers
+            .iter()
+            .map(|write| {
+                (
+                    write,
+                    reaching_lenders(state, &write.inputs.sources, &write.inputs.origins),
+                )
+            })
+            .collect();
+        for (write, transferred) in writes {
+            for &(target, whole, retained_owner) in &write.targets {
+                if write.replaces && whole {
+                    let mut transferred = transferred.clone();
+                    if let Some(owner) = retained_owner {
+                        let lenders = transferred.get_or_insert_with(|| Rc::new(BTreeSet::new()));
+                        if !lenders.contains(&owner) {
+                            Rc::make_mut(lenders).insert(owner);
+                        }
+                    }
+                    define_lenders(state, target, transferred);
+                } else if let Some(transferred) = &transferred {
+                    extend_lenders(state, target, transferred);
                 }
             }
+        }
+        if let Some(lenders) = &lenders {
             for &target in &self.partial_writes {
                 extend_lenders(state, target, lenders);
             }
         }
         if let Some(target) = self.definition {
-            if let Some(lenders) = lenders {
-                state.insert(target, lenders);
-            } else {
-                state.remove(&target);
-            }
+            define_lenders(state, target, lenders);
         }
     }
 }
@@ -88,6 +152,8 @@ struct Builder<'a> {
     unit: &'a SemanticUnit,
     steps: Vec<Step>,
     ordinary: bool,
+    summaries: Option<&'a HelperLoanSummaries>,
+    symbolic_result: Option<Span>,
 }
 
 impl Builder<'_> {
@@ -179,7 +245,7 @@ impl Builder<'_> {
 
     fn carries_loan(&self, value: &SyntaxNode) -> bool {
         if self.ordinary {
-            return super::aggregate_loans::carries_loan(self.unit, value);
+            return aggregate_loans::carries_loan(self.unit, value, self.symbolic_result.is_some());
         }
         infer_value_type(self.unit, value, &self.unit.typed_bindings)
             .ok()
@@ -238,17 +304,122 @@ impl Builder<'_> {
 
     fn record_loan_sources(&self, value: &SyntaxNode, event: &mut Step) {
         if self.ordinary {
-            super::aggregate_loans::collect_sources(
-                self.package,
-                self.unit,
-                value,
-                &mut event.sources,
-                &mut event.value_origins,
-            );
+            self.source_collector()
+                .collect(value, &mut event.sources, &mut event.value_origins);
         } else {
             self.loan_sources(value, &mut event.sources);
             self.loan_value_origins(value, &mut event.value_origins);
         }
+    }
+
+    fn source_collector(&self) -> SourceCollector<'_> {
+        SourceCollector {
+            package: self.package,
+            unit: self.unit,
+            summaries: self
+                .summaries
+                .expect("ordinary loan flow has helper summaries"),
+            symbolic: self.symbolic_result.is_some(),
+        }
+    }
+
+    fn call_transfers(&self, node: &SyntaxNode, event: &mut Step) {
+        let symbolic = self.symbolic_result.is_some();
+        let Some(summaries) = self.summaries else {
+            return;
+        };
+        let Some(call) = helper_loans::resolve(self.package, self.unit, node, summaries, symbolic)
+        else {
+            return;
+        };
+        let collector = self.source_collector();
+        if !call.summary.result.is_empty() && self.carries_loan(node) {
+            event.definition = Some(node.span);
+            for argument in &call.arguments {
+                if call.summary.result.contains(&argument.index) {
+                    collector.collect_argument(
+                        argument,
+                        &mut event.sources,
+                        &mut event.value_origins,
+                    );
+                }
+            }
+        }
+        for (&writer, stored) in &call.summary.writes {
+            let replaces = !stored.contains(&writer);
+            let additional_stores = symbolic
+                .then(|| call.summary.stored.get(&writer))
+                .flatten()
+                .filter(|ever_stored| !ever_stored.is_subset(stored));
+            if !replaces && stored.len() == 1 && additional_stores.is_none() {
+                continue;
+            }
+            let Some(argument) = call
+                .arguments
+                .iter()
+                .find(|argument| argument.index == writer)
+            else {
+                continue;
+            };
+            let mut transfer = WriterTransfer {
+                targets: aggregate_loans::writer_targets(self.package, self.unit, argument.value),
+                replaces,
+                ..WriterTransfer::default()
+            };
+            if transfer.targets.is_empty() {
+                continue;
+            }
+            for argument in &call.arguments {
+                if argument.index != writer && stored.contains(&argument.index) {
+                    collector.collect_argument(
+                        argument,
+                        &mut transfer.inputs.sources,
+                        &mut transfer.inputs.origins,
+                    );
+                }
+            }
+            if let Some(ever_stored) = additional_stores {
+                let mut additional = Box::<LoanInputs>::default();
+                for argument in &call.arguments {
+                    let index = argument.index;
+                    if index != writer && ever_stored.contains(&index) && !stored.contains(&index) {
+                        collector.collect_argument(
+                            argument,
+                            &mut additional.sources,
+                            &mut additional.origins,
+                        );
+                    }
+                }
+                transfer.additional_stores = Some(additional);
+            }
+            event.writer_transfers.push(transfer);
+        }
+    }
+
+    fn writer_assignment(&self, target: &SyntaxNode, value: &SyntaxNode, event: &mut Step) -> bool {
+        let symbolic = self.symbolic_result.is_some();
+        if !self.ordinary
+            || !matches!(infer_value_type(self.unit, target, &self.unit.typed_bindings),
+                Ok(Some(ValueType::MutableReference(item)))
+                    if aggregate_loans::may_contain_loan(item.value_type_ref(), symbolic))
+        {
+            return false;
+        }
+        let mut transfer = WriterTransfer {
+            targets: aggregate_loans::writer_targets(self.package, self.unit, target),
+            replaces: true,
+            ..WriterTransfer::default()
+        };
+        self.source_collector().collect(
+            value,
+            &mut transfer.inputs.sources,
+            &mut transfer.inputs.origins,
+        );
+        event
+            .reads
+            .extend(transfer.targets.iter().map(|(target, _, _)| *target));
+        event.writer_transfers.push(transfer);
+        true
     }
 
     fn iteration_loan_entry(&mut self, node: &SyntaxNode, body_entry: usize) -> usize {
@@ -561,6 +732,13 @@ impl Builder<'_> {
         if node.kind == SyntaxKind::Name {
             event.reads.extend(self.identity(node));
         }
+        if node.kind == SyntaxKind::ReturnStatement
+            && let Some(result) = self.symbolic_result
+            && let Some(value) = node.children.first()
+        {
+            event.definition = Some(result);
+            self.record_loan_sources(value, &mut event);
+        }
         // Borrowed inputs stay live through the call, not just their name reads.
         if node.kind == SyntaxKind::CallExpression
             && let [callee, arguments] = node.children.as_slice()
@@ -586,7 +764,9 @@ impl Builder<'_> {
                     operation, arguments,
                 )
             {
-                if self.ordinary && super::aggregate_loans::stores_loan(&ty) {
+                if self.ordinary
+                    && aggregate_loans::stores_loan(&ty, self.symbolic_result.is_some())
+                {
                     event.partial_writes =
                         super::aggregate_loans::write_targets(self.package, self.unit, receiver);
                     self.record_loan_sources(argument, &mut event);
@@ -601,8 +781,17 @@ impl Builder<'_> {
                     self.record_loan_sources(argument, &mut event);
                 }
             }
+            if self.ordinary {
+                self.call_transfers(node, &mut event);
+            }
         }
-        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+        // An assignment through a writer updates the original storage
+        // instead of defining a new value for the writer itself.
+        let writes_through = node.kind == SyntaxKind::Assignment
+            && matches!(node.children.as_slice(), [target, value]
+                if self.writer_assignment(target, value, &mut event));
+        if !writes_through
+            && matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
             && let Some(target) = node
                 .children
                 .first()
@@ -626,7 +815,12 @@ impl Builder<'_> {
             }
             if let Some(value) = node.children.last()
                 && (!self.ordinary
-                    || super::aggregate_loans::destination_carries_loan(self.unit, node, target))
+                    || aggregate_loans::destination_carries_loan(
+                        self.unit,
+                        node,
+                        target,
+                        self.symbolic_result.is_some(),
+                    ))
                 && self.carries_loan(value)
             {
                 self.record_loan_sources(value, &mut event);
@@ -673,13 +867,107 @@ impl Builder<'_> {
     }
 }
 
+// Only joins retain a state. Straight-line events transfer it in place;
+// branches initially fork by pointer, so read-only paths share their state.
+fn walk_lenders(
+    steps: &[Step],
+    entry: usize,
+    initial: Lenders,
+    mut visit: impl FnMut(usize, &Step, &Lenders),
+) {
+    let mut joins = BTreeMap::<usize, Rc<Lenders>>::new();
+    let mut pending = vec![(entry, Rc::new(initial))];
+    while let Some((mut index, mut state)) = pending.pop() {
+        loop {
+            let step = &steps[index];
+            if step.previous.len() + usize::from(index == entry) > 1 {
+                if let Some(join) = joins.get_mut(&index) {
+                    if Rc::ptr_eq(join, &state) {
+                        break;
+                    }
+                    let mut changed = false;
+                    for (&binding, extra) in state.iter() {
+                        if join.get(&binding).is_some_and(|current| {
+                            Rc::ptr_eq(current, extra) || extra.is_subset(current)
+                        }) {
+                            continue;
+                        }
+                        let merged = Rc::make_mut(join)
+                            .entry(binding)
+                            .or_insert_with(|| Rc::clone(extra));
+                        if !Rc::ptr_eq(merged, extra) {
+                            Rc::make_mut(merged).extend(extra.iter().copied());
+                        }
+                        changed = true;
+                    }
+                    if !changed {
+                        break;
+                    }
+                    state = Rc::clone(join);
+                } else {
+                    joins.insert(index, Rc::clone(&state));
+                }
+            }
+            visit(index, step, &state);
+            if step.changes_lenders() {
+                step.transfer(Rc::make_mut(&mut state));
+            }
+            let Some((&next, branches)) = step.next.split_first() else {
+                break;
+            };
+            pending.extend(branches.iter().map(|&branch| (branch, Rc::clone(&state))));
+            index = next;
+        }
+    }
+}
+
+fn function_steps(
+    mut builder: Builder<'_>,
+    function: &SyntaxNode,
+    exits: Exits,
+) -> (Vec<Step>, usize) {
+    let entry = function
+        .children
+        .iter()
+        .find(|child| child.kind == SyntaxKind::Block)
+        .map_or(exits.normal, |body| builder.build(body, exits));
+    for index in 0..builder.steps.len() {
+        for offset in 0..builder.steps[index].next.len() {
+            let successor = builder.steps[index].next[offset];
+            builder.steps[successor].previous.push(index);
+        }
+    }
+    (builder.steps, entry)
+}
+
+fn record_symbolic_writes(
+    stored: &mut BTreeMap<usize, BTreeSet<usize>>,
+    writers: &BTreeMap<Span, usize>,
+    parameters: &BTreeMap<Span, usize>,
+    targets: impl Iterator<Item = Span>,
+    lenders: Option<&BTreeSet<Span>>,
+) {
+    if let Some(lenders) = lenders {
+        for target in targets {
+            if let Some(&writer) = writers.get(&target) {
+                stored.entry(writer).or_default().extend(
+                    lenders
+                        .iter()
+                        .filter_map(|source| parameters.get(source))
+                        .copied(),
+                );
+            }
+        }
+    }
+}
+
 impl Flow {
     pub(super) fn new(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         function: &SyntaxNode,
     ) -> Self {
-        Self::with_mode(package, unit, function, false)
+        Self::with_mode(package, unit, function, None)
     }
 
     pub(super) fn aggregate_consumption_conflict(
@@ -688,30 +976,18 @@ impl Flow {
         function: &SyntaxNode,
         consumptions: &BTreeMap<Span, Span>,
     ) -> Option<(Span, Span)> {
-        let flow = Self::with_mode(package, unit, function, true);
-        // Stream straight-line state. Only a join (including a loop header)
-        // needs a retained incoming map, not every expression in the CFG.
-        let mut joins = BTreeMap::<usize, Lenders>::new();
-        let mut pending = vec![(flow.entry, Lenders::new())];
+        let flow = Self::with_mode(
+            package,
+            unit,
+            function,
+            Some(package.aggregate_helper_loans()),
+        );
         let mut conflict = None;
-        while let Some((mut index, mut state)) = pending.pop() {
-            loop {
-                let step = &flow.steps[index];
-                if step.previous.len() + usize::from(index == flow.entry) > 1 {
-                    if let Some(join) = joins.get_mut(&index) {
-                        let mut changed = false;
-                        for (binding, extra) in state {
-                            changed |= extend_lenders(join, binding, &extra);
-                        }
-                        if !changed {
-                            break;
-                        }
-                        state = join.clone();
-                    } else {
-                        joins.insert(index, state.clone());
-                    }
-                }
-                step.transfer(&mut state);
+        walk_lenders(
+            &flow.steps,
+            flow.entry,
+            Lenders::new(),
+            |index, step, state| {
                 if let Some(span) = step.span
                     && let Some(&owner) = consumptions.get(&span)
                     && conflict.is_none_or(|(first, _): (Span, Span)| span.start < first.start)
@@ -723,27 +999,127 @@ impl Flow {
                 {
                     conflict = Some((span, owner));
                 }
-                let Some((&next, branches)) = step.next.split_first() else {
-                    break;
-                };
-                pending.extend(branches.iter().map(|&branch| (branch, state.clone())));
-                index = next;
+            },
+        );
+        conflict
+    }
+
+    pub(super) fn summarize_helper(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        contract: &FunctionContract,
+        summaries: &HelperLoanSummaries,
+    ) -> HelperLoans {
+        let mut writers = BTreeMap::new();
+        let mut parameters = BTreeMap::new();
+        for (index, parameter) in contract.parameters.iter().enumerate() {
+            if parameter
+                .value_type
+                .as_ref()
+                .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
+            {
+                parameters.insert(parameter.span, index);
+            }
+            if helper_loans::writer_item(parameter)
+                .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
+            {
+                writers.insert(parameter.span, index);
             }
         }
-        conflict
+        let initial = parameters
+            .keys()
+            .map(|&span| (span, Rc::new(BTreeSet::from([span]))))
+            .collect();
+        let (steps, entry) = function_steps(
+            Builder {
+                package,
+                unit,
+                steps: vec![Step::default(), Step::default()],
+                ordinary: true,
+                summaries: Some(summaries),
+                symbolic_result: Some(function.span),
+            },
+            function,
+            Exits {
+                normal: 0,
+                returned: 0,
+                thrown: 1,
+                broken: 0,
+                continued: 0,
+            },
+        );
+        let mut summary = HelperLoans {
+            writes: writers
+                .values()
+                .map(|&writer| (writer, BTreeSet::new()))
+                .collect(),
+            ..HelperLoans::default()
+        };
+        walk_lenders(&steps, entry, initial, |index, step, state| {
+            if index == 0
+                && let Some(result) = state.get(&function.span)
+            {
+                summary.result.extend(
+                    result
+                        .iter()
+                        .filter_map(|span| parameters.get(span))
+                        .copied(),
+                );
+            }
+            if index < 2 {
+                for &parameter in writers.keys() {
+                    record_symbolic_writes(
+                        &mut summary.writes,
+                        &writers,
+                        &parameters,
+                        std::iter::once(parameter),
+                        state.get(&parameter).map(Rc::as_ref),
+                    );
+                }
+            }
+            if !step.partial_writes.is_empty() {
+                let lenders = reaching_lenders(state, &step.sources, &step.value_origins);
+                record_symbolic_writes(
+                    &mut summary.stored,
+                    &writers,
+                    &parameters,
+                    step.partial_writes.iter().copied(),
+                    lenders.as_deref(),
+                );
+            }
+            for write in &step.writer_transfers {
+                for inputs in
+                    std::iter::once(&write.inputs).chain(write.additional_stores.as_deref())
+                {
+                    let lenders = reaching_lenders(state, &inputs.sources, &inputs.origins);
+                    record_symbolic_writes(
+                        &mut summary.stored,
+                        &writers,
+                        &parameters,
+                        write.targets.iter().map(|(target, _, _)| *target),
+                        lenders.as_deref(),
+                    );
+                }
+            }
+        });
+        summary
     }
 
     fn with_mode(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         function: &SyntaxNode,
-        ordinary: bool,
+        summaries: Option<&HelperLoanSummaries>,
     ) -> Self {
-        let mut builder = Builder {
+        let ordinary = summaries.is_some();
+        let builder = Builder {
             package,
             unit,
             steps: vec![Step::default()],
             ordinary,
+            summaries,
+            symbolic_result: None,
         };
         let exits = Exits {
             normal: 0,
@@ -752,20 +1128,10 @@ impl Flow {
             broken: 0,
             continued: 0,
         };
-        let entry = function
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Block)
-            .map_or(0, |body| builder.build(body, exits));
-        for index in 0..builder.steps.len() {
-            for offset in 0..builder.steps[index].next.len() {
-                let successor = builder.steps[index].next[offset];
-                builder.steps[successor].previous.push(index);
-            }
-        }
+        let (steps, entry) = function_steps(builder, function, exits);
         let mut flow = Self {
-            live_after: vec![BTreeSet::new(); builder.steps.len()],
-            steps: builder.steps,
+            live_after: vec![BTreeSet::new(); steps.len()],
+            steps,
             entry,
             aliases: Vec::new(),
         };

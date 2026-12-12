@@ -185,6 +185,11 @@ def run_tests(cargo_command: list[str]) -> tuple[int, float, list[dict[str, Any]
     environment["TERRANE_TEST_TIMING_FILE"] = str(timing_path)
     started = time.monotonic()
     measured: list[dict[str, Any]] = []
+    # Keep raw diagnostics local, never in the published timing data.
+    transcript = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", prefix="terrane-test-", suffix=".log", delete=False
+    )
+    exit_code = None
     try:
         process = subprocess.Popen(
             command,
@@ -200,6 +205,7 @@ def run_tests(cargo_command: list[str]) -> tuple[int, float, list[dict[str, Any]
         target_events: list[tuple[str, str, float]] = []
         for line in process.stdout:
             print(line, end="", flush=True)
+            transcript.write(line)
             text = line.rstrip("\n")
             running = RUNNING_RE.match(text)
             if running:
@@ -230,11 +236,17 @@ def run_tests(cargo_command: list[str]) -> tuple[int, float, list[dict[str, Any]
                     "ignored": "ignored",
                 }[result.group(2)]
                 target_events.append((result.group(1), status, time.monotonic()))
+        process.stdout.close()
         measured.extend(inferred_parallel_timings(target, target_started, target_events, jobs))
         exit_code = process.wait()
         measured.extend(nested_timings(timing_path))
     finally:
         timing_path.unlink(missing_ok=True)
+        transcript.close()
+        if exit_code == 0:
+            Path(transcript.name).unlink(missing_ok=True)
+        else:
+            print(f"test failure log: {transcript.name}", file=sys.stderr)
     if any(test.get("kind") == "nested" for test in measured):
         measured = [
             test

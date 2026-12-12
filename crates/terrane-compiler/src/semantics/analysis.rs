@@ -1143,6 +1143,7 @@ fn analyze_parsed_with_projection(
         descriptor_constructs,
         units,
         descriptor_index: None,
+        aggregate_helper_loans: std::sync::OnceLock::new(),
         projection,
         native_probe_telemetry: NativeProbeTelemetry::default(),
         native_capabilities: BTreeMap::new(),

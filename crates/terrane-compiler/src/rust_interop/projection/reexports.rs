@@ -482,8 +482,14 @@ impl<'a> RustdocInputs<'a> {
             });
         }
         hash.part(&version.stdout);
-        // Build scripts may read any inherited environmental input.
-        let mut environment = std::env::vars_os().collect::<Vec<_>>();
+        // Fingerprint the environment seen by build scripts, not the random
+        // per-run timing filename that the conformance harness alone consumes.
+        let mut environment = std::env::vars_os()
+            .filter(|(name, _)| name != super::cargo_workspace::TIMING_FILE)
+            .collect::<Vec<_>>();
+        if let Some(log) = super::cargo_workspace::measured_registry_log() {
+            environment.push(("CARGO_LOG".into(), log.into()));
+        }
         environment.sort_unstable();
         for (name, value) in environment {
             hash.part(name.as_encoded_bytes());

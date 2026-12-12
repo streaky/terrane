@@ -3424,6 +3424,7 @@ fn value_type_contains_borrowed_callable(value_type: &ValueType) -> bool {
         | ValueType::ChannelSendOutcome(inner)
         | ValueType::ChannelReceiveOutcome(inner)
         | ValueType::DocumentDecodeOutcome(inner)
+        | ValueType::List(inner)
         | ValueType::Set(inner)
         | ValueType::UnorderedSet(inner)
         | ValueType::Tuple(inner, _)
@@ -4204,22 +4205,41 @@ pub(super) fn analyze_reference_provenance(
     Ok(())
 }
 
-fn callable_drop_facts(unit: &SemanticUnit) -> BTreeMap<(u32, usize, usize), Vec<Span>> {
+fn owns_repeatable_borrowed_callable(value_type: &ValueType) -> bool {
+    match value_type {
+        ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects) => {
+            effects.borrowed_environment && effects.modes.written != InvocationMode::Consuming
+        }
+        ValueType::List(item) | ValueType::Tuple(item, _) => {
+            owns_repeatable_borrowed_callable(item.value_type_ref())
+        }
+        ValueType::Map(key, value)
+        | ValueType::Entry(key, value)
+        | ValueType::UnorderedMap(key, value) => {
+            owns_repeatable_borrowed_callable(key.value_type_ref())
+                || owns_repeatable_borrowed_callable(value.value_type_ref())
+        }
+        ValueType::Optional(inner) => owns_repeatable_borrowed_callable(inner),
+        ValueType::Union(arms) => arms.iter().any(owns_repeatable_borrowed_callable),
+        _ => false,
+    }
+}
+
+fn callable_drop_facts(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+) -> BTreeMap<(u32, usize, usize), Vec<Span>> {
     let mut drops: BTreeMap<(u32, usize, usize), Vec<Span>> = BTreeMap::new();
-    for carrier in unit.typed_bindings.iter().filter(|binding| {
-        matches!(
-            &binding.value_type,
-            ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects)
-                if effects.borrowed_environment && effects.modes.written != InvocationMode::Consuming
-        )
+    // Later declarations can borrow earlier callable carriers. Destroy the
+    // dependent first when their cleanup falls on the same statement.
+    for carrier in unit.typed_bindings.iter().rev().filter(|binding| {
+        binding.name != "_" && owns_repeatable_borrowed_callable(&binding.value_type)
     }) {
-        let last_use = last_callable_carrier_use(
-            unit, &unit.tree.root, carrier.span,
-            &mut BTreeSet::from([carrier.span]),
-        ).unwrap_or(carrier.span);
-        let final_carrier = unit.flow_binding_ids
-            .get(&(last_use.file, last_use.start, last_use.end))
-            .copied().unwrap_or(carrier.span);
+        let (last_use, final_carrier) = last_callable_carrier_use(package, unit, carrier.span)
+            .unwrap_or((carrier.span, Some(carrier.span)));
+        let Some(final_carrier) = final_carrier else {
+            continue;
+        };
         let Some(boundary) = callable_cleanup_boundary(unit, last_use, final_carrier) else {
             continue;
         };
@@ -4227,7 +4247,9 @@ fn callable_drop_facts(unit: &SemanticUnit) -> BTreeMap<(u32, usize, usize), Vec
             continue;
         }
         let boundary = boundary.span;
-        let carriers = drops.entry((boundary.file, boundary.start, boundary.end)).or_default();
+        let carriers = drops
+            .entry((boundary.file, boundary.start, boundary.end))
+            .or_default();
         if !carriers.contains(&final_carrier) {
             carriers.push(final_carrier);
         }
@@ -4239,7 +4261,7 @@ pub(super) fn record_callable_drop_facts(package: &mut SemanticPackage) {
     for index in 0..package.units.len() {
         let drops = {
             let unit = &package.units[index];
-            callable_drop_facts(unit)
+            callable_drop_facts(package, unit)
         };
         package.units[index].callable_drops_after = drops;
     }
@@ -4274,12 +4296,19 @@ fn callable_cleanup_boundary(
             enclosing_controls(child, use_span, controls);
         }
     }
-    fn containing_statement(node: &SyntaxNode, use_span: Span) -> Option<&SyntaxNode> {
+    fn containing_statement(
+        node: &SyntaxNode,
+        use_span: Span,
+        carrier: Span,
+    ) -> Option<&SyntaxNode> {
         let child = node
             .children
             .iter()
             .find(|child| child.span.start <= use_span.start && child.span.end >= use_span.end)?;
-        containing_statement(child, use_span)
+        if child.kind == SyntaxKind::AnonymousFunction && carrier.start < child.span.start {
+            return (node.kind == SyntaxKind::Block).then_some(child);
+        }
+        containing_statement(child, use_span, carrier)
             .or_else(|| (node.kind == SyntaxKind::Block).then_some(child))
     }
 
@@ -4287,19 +4316,20 @@ fn callable_cleanup_boundary(
     enclosing_controls(&unit.tree.root, use_span, &mut controls);
     controls
         .into_iter()
-        .filter(|node| carrier.start < node.span.start)
+        .filter(|node| {
+            carrier.start < node.span.start
+                && unit
+                    .containing_function(node.span)
+                    .map(|contract| contract.span)
+                    == unit
+                        .containing_function(carrier)
+                        .map(|contract| contract.span)
+        })
         .max_by_key(|node| node.span.end - node.span.start)
-        .map_or_else(|| containing_statement(&unit.tree.root, use_span), Some)
-}
-
-fn span_is_iteration_binding(node: &SyntaxNode, span: Span) -> bool {
-    node.span.start <= span.start
-        && span.end <= node.span.end
-        && (node.kind == SyntaxKind::ForTarget
-            || node
-                .children
-                .iter()
-                .any(|child| span_is_iteration_binding(child, span)))
+        .map_or_else(
+            || containing_statement(&unit.tree.root, use_span, carrier),
+            Some,
+        )
 }
 
 fn reference_read_reaches(
@@ -4319,32 +4349,31 @@ fn reference_read_reaches(
         }
         node.children.iter().any(|child| is_retarget(child, target))
     }
-    if node.kind == SyntaxKind::Name
-        && binding_at(unit, node).is_some_and(|binding| {
-            matches!(
-                binding.value_type,
-                ValueType::Reference(_) | ValueType::SharedReference(_)
-            )
-        })
-        && is_retarget(&unit.tree.root, node.span)
-    {
-        return false;
-    }
-    let origins = unit
-        .flow_read_bindings
-        .get(&(node.span.file, node.span.start, node.span.end));
-    if let Some(origins) = origins {
-        return origins.contains(&declaration);
-    }
-    let same_storage = binding_at(unit, node)
-        .map(|binding| binding.span)
-        .or_else(|| {
+    let key = (node.span.file, node.span.start, node.span.end);
+    let binding = if let Some(origins) = unit.flow_read_bindings.get(&key) {
+        if !origins.contains(&declaration) {
+            return false;
+        }
+        binding_at(unit, node)
+    } else {
+        let binding = binding_at(unit, node);
+        let origin = binding.map(|binding| binding.span).or_else(|| {
             package
                 .resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
                 .and_then(|symbol| symbol.declaration_span)
-        })
-        == Some(declaration);
-    same_storage && (origins.is_none() || !span_is_iteration_binding(&unit.tree.root, declaration))
+        });
+        if origin != Some(declaration) {
+            return false;
+        }
+        binding
+    };
+    // Only check retargeting for a name that reaches this version.
+    !(binding.is_some_and(|binding| {
+        matches!(
+            binding.value_type,
+            ValueType::Reference(_) | ValueType::SharedReference(_)
+        )
+    }) && is_retarget(&unit.tree.root, node.span))
 }
 
 fn first_use_after(
@@ -4393,43 +4422,133 @@ fn last_use_of_binding(
         .max_by_key(|span| span.start)
 }
 
-fn last_callable_carrier_use(
+fn callable_storage_at(unit: &SemanticUnit, name: &SyntaxNode) -> Option<Span> {
+    (name.kind == SyntaxKind::Name).then_some(())?;
+    unit.flow_binding_ids
+        .get(&(name.span.file, name.span.start, name.span.end))
+        .copied()
+        .or_else(|| binding_at(unit, name).map(|binding| binding.span))
+}
+
+fn callable_operand_transfers(
     unit: &SemanticUnit,
     node: &SyntaxNode,
+    carrier: &TypedBinding,
+    bare_name_transfers: bool,
+) -> bool {
+    let node = ungrouped_expression(node);
+    if node.kind == SyntaxKind::UnaryExpression
+        && unary_operator_text(unit, node).as_deref() == Some("move")
+    {
+        return node.children.last().is_some_and(|operand| {
+            callable_storage_at(unit, ungrouped_expression(operand)) == Some(carrier.span)
+        });
+    }
+    if bare_name_transfers && callable_storage_at(unit, node) == Some(carrier.span) {
+        return true;
+    }
+    if node.kind == SyntaxKind::CallExpression
+        && let [_, arguments] = node.children.as_slice()
+        && super::collections::collection_constructor_identity(unit, node, &unit.typed_bindings)
+            .is_some()
+    {
+        // A by-value constructor operand transfers a named noncopying
+        // callable, unlike an invocation of a callable in that operand.
+        let bare_name_transfers = matches!(
+            &carrier.value_type,
+            ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects)
+                if effects.borrowed_environment
+        );
+        return arguments.children.iter().any(|argument| {
+            argument.children.last().is_some_and(|value| {
+                callable_operand_transfers(unit, value, carrier, bare_name_transfers)
+            })
+        });
+    }
+    false
+}
+
+/// Returns the last use and the storage that still owns the carrier after it.
+/// A nested closure lends the carrier, whereas a by-value operand transfers it.
+fn last_callable_carrier_use(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
     carrier: Span,
-    visited: &mut BTreeSet<Span>,
-) -> Option<Span> {
-    if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-        && let Some(source) = node
-            .children
-            .last()
-            .filter(|source| source.kind == SyntaxKind::Name)
-        && binding_at(unit, source).map(|binding| binding.span) == Some(carrier)
-        && let Some(target) = node
-            .assignment_target()
-            .filter(|child| child.kind == SyntaxKind::Name)
-        && let Some(target_span) = super::bindings::declared_bindings_at_node(unit, node)
-            .map(|binding| binding.span)
-            .next()
-            .or_else(|| binding_at(unit, target).map(|binding| binding.span))
-    {
-        return if visited.insert(target_span) {
-            last_callable_carrier_use(unit, &unit.tree.root, target_span, visited)
-                .or(Some(target.span))
-        } else {
-            Some(target.span)
-        };
+) -> Option<(Span, Option<Span>)> {
+    fn visit(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+        carrier: &TypedBinding,
+        visited: &mut BTreeSet<Span>,
+    ) -> Option<(Span, Option<Span>)> {
+        if node.span.end <= carrier.span.start {
+            return None;
+        }
+        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+            && let Some(source) = node.children.last()
+            && let Some(target) = node.assignment_target()
+            && let Some(target_span) = super::bindings::declared_bindings_at_node(unit, node)
+                .map(|binding| binding.span)
+                .next()
+                .or_else(|| callable_storage_at(unit, target))
+            && target_span != carrier.span
+            && let Some(target) = unit.typed_bindings.iter().find(|binding| {
+                binding.span == target_span
+                    && value_type_contains_borrowed_callable(&binding.value_type)
+            })
+        {
+            let transfer = callable_operand_transfers(unit, source, carrier, true);
+            if transfer || closure_captures_binding(package, unit, source, carrier) {
+                let downstream = if visited.insert(target_span) {
+                    let downstream = visit(package, unit, &unit.tree.root, target, visited);
+                    visited.remove(&target_span);
+                    downstream
+                } else {
+                    None
+                };
+                let (last_use, storage) = downstream
+                    .filter(|(last_use, _)| last_use.start >= node.span.start)
+                    .unwrap_or((node.span, Some(target_span)));
+                return Some((
+                    last_use,
+                    if transfer {
+                        storage
+                    } else {
+                        Some(carrier.span)
+                    },
+                ));
+            }
+        }
+        if matches!(
+            node.kind,
+            SyntaxKind::UnaryExpression | SyntaxKind::CallExpression
+        ) && callable_operand_transfers(unit, node, carrier, false)
+        {
+            return Some((node.span, None));
+        }
+        if node.span.start >= carrier.span.end
+            && callable_storage_at(unit, node) == Some(carrier.span)
+        {
+            return Some((node.span, Some(carrier.span)));
+        }
+        node.children
+            .iter()
+            .filter_map(|child| visit(package, unit, child, carrier, visited))
+            .max_by_key(|(span, _)| span.start)
     }
-    if node.kind == SyntaxKind::Name
-        && node.span.start >= carrier.end
-        && binding_at(unit, node).map(|binding| binding.span) == Some(carrier)
-    {
-        return Some(node.span);
-    }
-    node.children
+
+    let binding = unit
+        .typed_bindings
         .iter()
-        .filter_map(|child| last_callable_carrier_use(unit, child, carrier, visited))
-        .max_by_key(|span| span.start)
+        .find(|binding| binding.span == carrier)?;
+    visit(
+        package,
+        unit,
+        &unit.tree.root,
+        binding,
+        &mut BTreeSet::from([carrier]),
+    )
 }
 
 fn closure_captures_binding(
@@ -4467,13 +4586,9 @@ fn last_closure_carrier_use(
             .iter()
             .find(|binding| binding.span == node.span)
     {
-        return last_callable_carrier_use(
-            unit,
-            &unit.tree.root,
-            carrier.span,
-            &mut BTreeSet::from([carrier.span]),
-        )
-        .or(Some(node.span));
+        return last_callable_carrier_use(package, unit, carrier.span)
+            .map(|(span, _)| span)
+            .or(Some(node.span));
     }
     node.children
         .iter()
@@ -4493,7 +4608,7 @@ fn later_span(left: Option<Span>, right: Option<Span>) -> Option<Span> {
     }
 }
 
-pub(in crate::semantics) fn last_reference_dependent_use(
+fn last_reference_dependent_use(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     observer: &TypedBinding,
@@ -4551,23 +4666,32 @@ fn live_readonly_observer_conflict(
     unit: &SemanticUnit,
     observer: &TypedBinding,
     provenance: &ReferenceProvenance,
+    exclusive_observers: &BTreeMap<Span, Vec<(&TypedBinding, &ReferenceProvenance)>>,
 ) -> Option<SemanticFailure> {
     if provenance.authority != ReferenceAuthority::ReadOnly
         || matches!(observer.value_type, ValueType::SharedReference(_))
     {
         return None;
     }
-    let last_use = last_reference_dependent_use(
-        package,
-        unit,
-        observer,
-        &unit.reference_provenance,
-        &mut BTreeSet::new(),
-    )?;
-    let exclusive = unit.typed_bindings.iter().find(|candidate| {
+    let candidates = exclusive_observers.get(&provenance.owner)?;
+    // Only compute a live range if an exclusive observer can conflict. In
+    // particular, a function with ordinary loans alone never needs this walk.
+    let last_use = std::cell::OnceCell::new();
+    let (exclusive, _) = candidates.iter().find(|(candidate, loan)| {
         candidate.span.start >= observer.span.end
-            && candidate.span.start <= last_use.end
+            && owner_paths_overlap(&loan.path, &provenance.path)
             && !reference_descends_from(candidate.span, observer.span, &unit.reference_provenance)
+            && last_use
+                .get_or_init(|| {
+                    last_reference_dependent_use(
+                        package,
+                        unit,
+                        observer,
+                        &unit.reference_provenance,
+                        &mut BTreeSet::new(),
+                    )
+                })
+                .is_some_and(|last_use| candidate.span.start <= last_use.end)
             && last_reference_dependent_use(
                 package,
                 unit,
@@ -4576,14 +4700,6 @@ fn live_readonly_observer_conflict(
                 &mut BTreeSet::new(),
             )
             .is_some()
-            && unit
-                .reference_provenance
-                .get(&(candidate.span.start, candidate.span.end))
-                .is_some_and(|loan| {
-                    loan.authority == ReferenceAuthority::Exclusive
-                        && loan.owner == provenance.owner
-                        && owner_paths_overlap(&loan.path, &provenance.path)
-                })
     })?;
     let owner_name = unit
         .typed_bindings
@@ -4697,6 +4813,27 @@ pub(super) fn validate_referenced_replacements(
     for unit in &package.units {
         callable_captures::validate(package, unit, &unit.tree.root, &return_lenders)?;
         exclusive_loans::validate_shared_iteration_access(package, unit, &unit.tree.root)?;
+        let mut exclusive_observers = BTreeMap::<_, Vec<_>>::new();
+        if unit
+            .reference_provenance
+            .values()
+            .any(|loan| loan.authority == ReferenceAuthority::Exclusive)
+        {
+            // Keep typed-binding order for diagnostics when several loans
+            // would conflict with the same observer.
+            for binding in &unit.typed_bindings {
+                if let Some(loan) = unit
+                    .reference_provenance
+                    .get(&(binding.span.start, binding.span.end))
+                    .filter(|loan| loan.authority == ReferenceAuthority::Exclusive)
+                {
+                    exclusive_observers
+                        .entry(loan.owner)
+                        .or_default()
+                        .push((binding, loan));
+                }
+            }
+        }
         for (&observer_key, provenance) in &unit.reference_provenance {
             let Some(observer) = unit.typed_bindings.iter().find(|binding| {
                 (binding.span.start, binding.span.end) == observer_key
@@ -4709,9 +4846,13 @@ pub(super) fn validate_referenced_replacements(
             }) else {
                 continue;
             };
-            if let Some(conflict) =
-                live_readonly_observer_conflict(package, unit, observer, provenance)
-            {
+            if let Some(conflict) = live_readonly_observer_conflict(
+                package,
+                unit,
+                observer,
+                provenance,
+                &exclusive_observers,
+            ) {
                 return Err(conflict);
             }
             if !matches!(observer.value_type, ValueType::SharedReference(_))

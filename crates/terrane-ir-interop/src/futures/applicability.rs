@@ -60,6 +60,7 @@ struct Match<'a, 'b> {
     impl_generics: &'a Generics,
     bindings: &'b mut Bindings<'a>,
     bind: bool,
+    index: &'a Index,
     paths: &'b Paths,
 }
 
@@ -74,7 +75,7 @@ impl<'a> Match<'a, '_> {
             {
                 if let Some((_, previous)) = self.bindings.types.iter().find(|(n, _)| *n == name) {
                     // Both terms are already in the caller's scope.
-                    return same_type(previous, actual, self.paths);
+                    return same_type(previous, actual, self.index, self.paths);
                 }
                 if !self.bind {
                     return Unknown;
@@ -146,7 +147,11 @@ impl<'a> Match<'a, '_> {
     }
 
     fn is_alias(&self, path: &Path) -> bool {
-        self.paths
+        matches!(
+            self.index.get(&path.id).map(|item| &item.inner),
+            Some(ItemEnum::TypeAlias(_))
+        ) || self
+            .paths
             .get(&path.id)
             .is_some_and(|summary| summary.kind == ItemKind::TypeAlias)
     }
@@ -159,6 +164,25 @@ impl<'a> Match<'a, '_> {
                 No
             };
         }
+        if self.is_alias(pattern) {
+            // Alias arguments can establish equality, but cannot disprove it or
+            // bind impl parameters: different inputs may normalize to one type.
+            let mut comparison = Match {
+                impl_generics: self.impl_generics,
+                bindings: &mut *self.bindings,
+                bind: false,
+                index: self.index,
+                paths: self.paths,
+            };
+            return match comparison.arguments(pattern, actual) {
+                Yes => Yes,
+                No | Unknown => Unknown,
+            };
+        }
+        self.arguments(pattern, actual)
+    }
+
+    fn arguments(&mut self, pattern: &'a Path, actual: &'a Path) -> Evidence {
         let (Some((pattern, pc)), Some((actual, ac))) = (angle_args(pattern), angle_args(actual))
         else {
             return Unknown;
@@ -239,7 +263,7 @@ fn angle_args(path: &Path) -> Option<(&[GenericArg], &[rustdoc_types::AssocItemC
     }
 }
 
-fn same_type(pattern: &Type, actual: &Type, paths: &Paths) -> Evidence {
+fn same_type(pattern: &Type, actual: &Type, index: &Index, paths: &Paths) -> Evidence {
     Match {
         impl_generics: &Generics {
             params: Vec::new(),
@@ -247,12 +271,18 @@ fn same_type(pattern: &Type, actual: &Type, paths: &Paths) -> Evidence {
         },
         bindings: &mut Bindings::default(),
         bind: false,
+        index,
         paths,
     }
     .ty(pattern, actual)
 }
 
-fn head<'a>(implementation: &'a Impl, actual: &'a Path, paths: &Paths) -> (Evidence, Bindings<'a>) {
+fn head<'a>(
+    implementation: &'a Impl,
+    actual: &'a Path,
+    index: &'a Index,
+    paths: &Paths,
+) -> (Evidence, Bindings<'a>) {
     let Type::ResolvedPath(pattern) = &implementation.for_ else {
         return (Unknown, Bindings::default());
     };
@@ -261,6 +291,7 @@ fn head<'a>(implementation: &'a Impl, actual: &'a Path, paths: &Paths) -> (Evide
         impl_generics: &implementation.generics,
         bindings: &mut bindings,
         bind: true,
+        index,
         paths,
     }
     .path(pattern, actual);
@@ -274,7 +305,7 @@ pub(super) fn applicable<'a>(
     index: &'a Index,
     paths: &Paths,
 ) -> Applicability<'a> {
-    let (head, mut bindings) = head(implementation, actual, paths);
+    let (head, mut bindings) = head(implementation, actual, index, paths);
     if head == No {
         return Applicability::Inapplicable;
     }
@@ -284,6 +315,7 @@ pub(super) fn applicable<'a>(
             impl_generics: generics,
             bindings: &mut bindings,
             bind: false,
+            index,
             paths,
         },
         scopes,
@@ -693,7 +725,7 @@ impl<'a> Proof<'a, '_> {
                     Applicability::Proven(_)
                 ),
                 _ if implementation.generics.params.is_empty() => {
-                    same_type(&implementation.for_, actual, self.paths) == Yes
+                    same_type(&implementation.for_, actual, self.index, self.paths) == Yes
                 }
                 _ => false,
             };

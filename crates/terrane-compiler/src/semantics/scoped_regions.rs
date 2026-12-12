@@ -5,6 +5,10 @@ use super::prelude::*;
 mod aggregate_loans;
 pub(super) use aggregate_loans::{contains_loan, validate as validate_aggregate_loan_consumptions};
 
+#[path = "scoped_regions/helper_loans.rs"]
+mod helper_loans;
+pub(super) use helper_loans::HelperLoanSummaries;
+
 #[path = "scoped_regions/liveness.rs"]
 mod liveness;
 #[path = "scoped_regions/native_loans.rs"]

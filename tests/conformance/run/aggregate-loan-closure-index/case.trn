@@ -1,0 +1,13 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source string = 'indexed'
+    loan = ref source
+    bag = list; loan
+    callbacks = list; function int;
+        return bag.length
+    print; (callbacks[0];)
+    moved = move source
+    print; moved

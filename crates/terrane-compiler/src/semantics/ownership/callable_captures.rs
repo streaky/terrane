@@ -29,7 +29,7 @@ pub(super) fn mutable_reference_captures<'a>(
     })
 }
 
-fn cleanup_end(unit: &SemanticUnit, carrier: Span) -> Option<usize> {
+fn cleanup_end(package: &SemanticPackage, unit: &SemanticUnit, carrier: Span) -> Option<usize> {
     let recorded_end = |carrier| {
         unit.callable_drops_after
             .iter()
@@ -39,22 +39,16 @@ fn cleanup_end(unit: &SemanticUnit, carrier: Span) -> Option<usize> {
             .map(|boundary| boundary.2)
     };
     recorded_end(carrier).or_else(|| {
-        let last_use = last_callable_carrier_use(
-            unit,
-            &unit.tree.root,
-            carrier,
-            &mut BTreeSet::from([carrier]),
-        )?;
-        let final_carrier = unit
-            .flow_binding_ids
-            .get(&(last_use.file, last_use.start, last_use.end))
-            .copied()
-            .unwrap_or(carrier);
-        recorded_end(final_carrier)
+        let (last_use, storage) = last_callable_carrier_use(package, unit, carrier)?;
+        storage.and_then(recorded_end).or_else(|| {
+            super::callable_cleanup_boundary(unit, last_use, carrier)
+                .map(|boundary| boundary.span.end)
+        })
     })
 }
 
 fn capture_scope<'a>(
+    package: &SemanticPackage,
     unit: &'a SemanticUnit,
     node: &'a SyntaxNode,
     closure: Span,
@@ -68,7 +62,7 @@ fn capture_scope<'a>(
     if let Some(scope) = node
         .children
         .iter()
-        .find_map(|child| capture_scope(unit, child, closure))
+        .find_map(|child| capture_scope(package, unit, child, closure))
     {
         return Some(scope);
     }
@@ -99,7 +93,7 @@ fn capture_scope<'a>(
             .typed_bindings
             .iter()
             .find(|binding| binding.span == node.span)?;
-        return cleanup_end(unit, carrier.span).map(|end| (&unit.tree.root, end));
+        return cleanup_end(package, unit, carrier.span).map(|end| (&unit.tree.root, end));
     }
     None
 }
@@ -143,7 +137,7 @@ pub(super) fn validate(
     else {
         return Ok(());
     };
-    let Some((root, end)) = capture_scope(unit, &unit.tree.root, node.span) else {
+    let Some((root, end)) = capture_scope(package, unit, &unit.tree.root, node.span) else {
         return Ok(());
     };
     for (_, provenance) in

@@ -12,6 +12,15 @@ use super::{
 };
 pub(super) use crate::native_hydration::DEPENDENCY_LOCK_FILE;
 
+pub(super) const TIMING_FILE: &str = "TERRANE_TEST_TIMING_FILE";
+
+/// Cargo can turn an index read error into "no matching package" in frozen
+/// mode. Keep the underlying cache path and OS error in measured failures.
+pub(super) fn measured_registry_log() -> Option<&'static str> {
+    (std::env::var_os(TIMING_FILE).is_some() && std::env::var_os("CARGO_LOG").is_none())
+        .then_some("cargo::sources::registry::index::cache=debug")
+}
+
 pub(super) fn seed_dependency_lock(root: &Path, workspace: &Path) -> Result<(), ProjectionError> {
     let path = root.join(DEPENDENCY_LOCK_FILE);
     let Ok(bytes) = fs::read(&path) else {
@@ -202,6 +211,10 @@ fn run_cargo_with_fetch_root(
     };
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {
+        command.env_remove(TIMING_FILE);
+        if let Some(log) = measured_registry_log() {
+            command.env("CARGO_LOG", log);
+        }
         command.arg(format!("+{RUSTDOC_TOOLCHAIN}"));
         "\nIf the pinned projection toolchain or its components are missing, run `terrane toolchain install`."
     } else {

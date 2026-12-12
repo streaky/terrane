@@ -1,0 +1,12 @@
+namespace app
+
+from /core/collections import list
+
+function singleton list of ref string; item ref string
+    return list; item
+
+function main;
+    source string = 'alpha'
+    result = singleton; source
+    moved = move source
+    print; moved, result.length

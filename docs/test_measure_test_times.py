@@ -7,6 +7,7 @@ from contextlib import redirect_stderr
 import importlib.util
 from io import StringIO
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -110,6 +111,21 @@ class CompleteWorkspaceRunTests(unittest.TestCase):
                 self.assertEqual(
                     [test["id"] for test in updated["tests"]], ["active", "deleted"]
                 )
+
+
+class MeasurementDiagnosticsTests(unittest.TestCase):
+    def test_failed_run_retains_child_stderr_outside_scoreboard(self) -> None:
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            code, _, measured, _ = MEASURE.run_tests([
+                sys.executable, "-c",
+                "import sys; print('index read failed', file=sys.stderr); sys.exit(12)",
+            ])
+        self.assertEqual(code, 12)
+        self.assertEqual(measured, [])
+        log = Path(stderr.getvalue().strip().removeprefix("test failure log: "))
+        self.addCleanup(log.unlink)
+        self.assertEqual(log.read_text(encoding="utf-8"), "index read failed\n")
 
 
 class NameLimitPreflightTests(unittest.TestCase):

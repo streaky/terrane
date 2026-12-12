@@ -625,6 +625,15 @@ impl Emitter<'_> {
                 }
             };
             format!("({receiver_expression}).{}", rust_name(self.text(member)))
+        } else if matches!(
+            self.value_type(callee),
+            Some(ValueType::Function(_, _, effects))
+                if effects.borrowed_environment && effects.modes.written == InvocationMode::Shared
+        ) && let Some((setup, place)) =
+            self.borrowed_index_place_parts(crate::semantics::ungrouped_expression(callee))
+        {
+            shared_argument_setup.push_str(&setup);
+            place
         } else {
             self.expression(callee)
         };

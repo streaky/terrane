@@ -121,6 +121,8 @@ pub struct SemanticPackage {
     pub units: Vec<SemanticUnit>,
     // Keep the late-built indexes off the stack when moving semantic packages.
     pub(super) descriptor_index: Option<Box<DescriptorIndex>>,
+    pub(super) aggregate_helper_loans:
+        std::sync::OnceLock<std::sync::Arc<super::scoped_regions::HelperLoanSummaries>>,
     pub(super) binding_events: BTreeMap<(u32, usize, usize), Vec<BindingEvent>>,
     pub(super) metadata_constant_reads: BTreeMap<(u32, usize, usize), Span>,
     /// Ordered, typed modifier applications selected before region lowering.

@@ -902,6 +902,136 @@ mod tests {
         document
     }
 
+    fn repeated_future_document(names: [&str; 2], aliases: bool, nested: bool) -> Crate {
+        let mut document = if nested {
+            nested_future_document(Some("'loan"))
+        } else {
+            borrowed_method_document()
+        };
+        // Alias<T> = <T as Allowed>::Response can give the same type for
+        // different inputs. The use sites retain their alias spellings.
+        document.index.insert(
+            Id(18),
+            item(
+                18,
+                Some("Alias"),
+                ItemEnum::TypeAlias(rust::TypeAlias {
+                    type_: associated_response("T"),
+                    generics: binder("T", true),
+                }),
+            ),
+        );
+        for (id, kind, segments) in [
+            (18, ItemKind::TypeAlias, ["native", "transport", "Alias"]),
+            (106, ItemKind::Trait, ["core", "marker", "Copy"]),
+        ] {
+            document.paths.insert(
+                Id(id),
+                rust::ItemSummary {
+                    crate_id: u32::from(id == 106),
+                    path: segments.map(str::to_owned).into(),
+                    kind,
+                },
+            );
+        }
+        let ItemEnum::Struct(carrier) = &mut document.index.get_mut(&Id(15)).unwrap().inner else {
+            unreachable!();
+        };
+        carrier
+            .generics
+            .params
+            .extend(binder("Other", false).params);
+
+        let applied = |[left, right]: [Type; 2]| {
+            let mut path = if nested {
+                path(15, Some(left))
+            } else {
+                borrowed_path(left)
+            };
+            let Some(rust::GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref_mut()
+            else {
+                unreachable!();
+            };
+            args.push(rust::GenericArg::Type(right));
+            Type::ResolvedPath(path)
+        };
+        borrowed_method(&mut document).sig.output = Some(applied(names.map(|name| {
+            let primitive = Type::Primitive(name.into());
+            let argument = if aliases {
+                Type::ResolvedPath(path(18, Some(primitive)))
+            } else {
+                primitive
+            };
+            if nested {
+                Type::Tuple(vec![
+                    Type::BorrowedRef {
+                        lifetime: Some("'loan".into()),
+                        is_mutable: false,
+                        type_: Box::new(Type::Primitive("u8".into())),
+                    },
+                    argument,
+                ])
+            } else {
+                argument
+            }
+        })));
+        let future = borrowed_method_impl(&mut document, 16);
+        let [rust::WherePredicate::BoundPredicate { bounds, .. }] =
+            future.generics.where_predicates.as_mut_slice()
+        else {
+            unreachable!();
+        };
+        let [rust::GenericBound::TraitBound { trait_, .. }] = bounds.as_mut_slice() else {
+            unreachable!();
+        };
+        *trait_ = path(106, None);
+        future.for_ = applied(["Task", "Task"].map(|name| Type::Generic(name.into())));
+        let ItemEnum::AssocType { type_, .. } = &mut document.index.get_mut(&Id(17)).unwrap().inner
+        else {
+            unreachable!();
+        };
+        *type_ = Some(Type::Primitive("bool".into()));
+        document
+    }
+
+    #[test]
+    fn alias_method_keeps_requirement() {
+        let document = repeated_future_document(["u8", "u16"], true, false);
+        let projection = project_rustdoc(&document, "api").unwrap();
+        let [candidate] =
+            projection.requirements.borrowed_future_methods["/api/transport/Server"].as_slice()
+        else {
+            panic!("expected the borrowed Future method");
+        };
+        assert_eq!(
+            candidate.method.path,
+            ["native", "transport", "Server", "run"]
+        );
+        assert!(!projection_has_borrowed_future_gap(
+            &projection.gaps,
+            "/api/transport/Server::run"
+        ));
+
+        let document = repeated_future_document(["u8", "u16"], false, false);
+        let mismatch = project_rustdoc(&document, "api").unwrap();
+        assert!(mismatch.requirements.borrowed_future_methods.is_empty());
+        assert!(!projection_has_borrowed_future_gap(
+            &mismatch.gaps,
+            "/api/transport/Server::run"
+        ));
+    }
+
+    #[test]
+    fn alias_nested_loan_keeps_gap() {
+        let document = repeated_future_document(["u8", "u16"], true, true);
+        let projection = project_rustdoc(&document, "api").unwrap();
+        assert!(projection.requirements.borrowed_future_methods.is_empty());
+        assert!(projection.gaps.contains(&Gap {
+            path: "/api/transport/Server::run".into(),
+            reason: "native borrowed Future method requirements cannot be retained: future return needs a direct receiver lifetime".into(),
+        }));
+    }
+
     #[test]
     fn nested_receiver_loan_reports_gap() {
         for lifetime in [None, Some("'_"), Some("'loan")] {

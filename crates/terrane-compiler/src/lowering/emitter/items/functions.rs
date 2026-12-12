@@ -17,6 +17,10 @@ use crate::{
     syntax::{SyntaxKind, SyntaxNode},
 };
 
+#[path = "function_loan_signature.rs"]
+mod function_loan_signature;
+use function_loan_signature::LoanSignature;
+
 fn contains_unsafe_call(node: &SyntaxNode) -> bool {
     node.kind == SyntaxKind::UnsafeRustBlock
         || crate::syntax::call_is_unsafe(node)
@@ -557,11 +561,14 @@ impl Emitter<'_> {
                 _ => None,
             })
             .unwrap_or_default();
+        let loan_signature = LoanSignature::new(
+            self.package,
+            contract,
+            return_type.as_ref(),
+            reference_lender,
+        );
         let function_generics = {
-            let mut generics = Vec::new();
-            if reference_lender.is_some() {
-                generics.push("'a".to_owned());
-            }
+            let mut generics = loan_signature.generics(reference_lender.is_some());
             if scoped_lifetime == Some("'view") {
                 generics.push("'view".to_owned());
             }
@@ -633,27 +640,27 @@ impl Emitter<'_> {
                         ClosureWrites::Include,
                         false,
                     ));
-            let ty = match (&binding_type, reference_lender == Some(index)) {
-                (Some(ValueType::MutableReference(item)), _) if native_mutable_reference => {
-                    format!(
-                        "&{}mut {}",
-                        if reference_lender == Some(index) {
-                            "'a "
-                        } else if scoped_lifetime == Some("'view") {
-                            "'view "
-                        } else {
-                            ""
-                        },
-                        rust_reference_element_type(self.package, item),
-                    )
-                }
-                (Some(ValueType::Reference(item)), true) => {
-                    format!("&'a {}", rust_reference_element_type(self.package, item))
-                }
-                (Some(ValueType::Reference(item)), false) if scoped_lifetime == Some("'view") => {
-                    format!("&'view {}", rust_reference_element_type(self.package, item))
-                }
-                (Some(value_type), true) => self
+            let outer_lifetime = if reference_lender == Some(index) {
+                "'a "
+            } else if scoped_lifetime == Some("'view") {
+                "'view "
+            } else {
+                ""
+            };
+            let named_type = binding_type.as_ref().and_then(|parameter| {
+                loan_signature.parameter_type(self.package, parameter, index, outer_lifetime)
+            });
+            let ty = match (named_type, &binding_type, reference_lender == Some(index)) {
+                (Some(named_type), _, _) => named_type,
+                (_, Some(ValueType::MutableReference(item)), _) => format!(
+                    "&{outer_lifetime}mut {}",
+                    rust_reference_element_type(self.package, item),
+                ),
+                (_, Some(ValueType::Reference(item)), _) if !outer_lifetime.is_empty() => format!(
+                    "&{outer_lifetime}{}",
+                    rust_reference_element_type(self.package, item),
+                ),
+                (_, Some(value_type), true) => self
                     .native_lender_signature_type(value_type)
                     .unwrap_or_else(|| rust_value_type(self.package, value_type.clone())),
                 _ => binding_type.map_or_else(
@@ -676,47 +683,40 @@ impl Emitter<'_> {
         }
         self.output.push(')');
         let function_errors = contract.throws && contract.name != "main";
-        if function_errors {
+        if function_errors
+            || return_type
+                .as_ref()
+                .is_some_and(|ty| *ty != ValueType::Scalar(ScalarType::None))
+        {
             let result = return_type.clone().map_or_else(
                 || "()".to_owned(),
-                |value_type| match value_type {
-                    ValueType::Reference(item) if reference_lender.is_some() => {
-                        format!("&'a {}", rust_reference_element_type(self.package, &item))
+                |value_type| {
+                    if let Some(ty) = loan_signature.result_type(self.package, &value_type) {
+                        return ty;
                     }
-                    ValueType::MutableReference(item) if reference_lender.is_some() => {
-                        format!(
-                            "&'a mut {}",
-                            rust_reference_element_type(self.package, &item)
-                        )
+                    match value_type {
+                        ValueType::Reference(item) if reference_lender.is_some() => {
+                            format!("&'a {}", rust_reference_element_type(self.package, &item))
+                        }
+                        ValueType::MutableReference(item) if reference_lender.is_some() => {
+                            format!(
+                                "&'a mut {}",
+                                rust_reference_element_type(self.package, &item)
+                            )
+                        }
+                        ValueType::InvocationScopedNative { rust_type, .. } => rust_type,
+                        value_type if reference_lender.is_some() => self
+                            .native_lender_signature_type(&value_type)
+                            .unwrap_or_else(|| rust_value_type(self.package, value_type)),
+                        value_type => rust_value_type(self.package, value_type),
                     }
-                    ValueType::InvocationScopedNative { rust_type, .. } => rust_type,
-                    value_type if reference_lender.is_some() => self
-                        .native_lender_signature_type(&value_type)
-                        .unwrap_or_else(|| rust_value_type(self.package, value_type)),
-                    value_type => rust_value_type(self.package, value_type),
                 },
             );
-            write!(self.output, " -> Result<{result}, TerraneError>").unwrap();
-        } else if let Some(return_type) = return_type.clone()
-            && return_type != ValueType::Scalar(ScalarType::None)
-        {
-            let return_type = match return_type {
-                ValueType::Reference(item) if reference_lender.is_some() => {
-                    format!("&'a {}", rust_reference_element_type(self.package, &item))
-                }
-                ValueType::MutableReference(item) if reference_lender.is_some() => {
-                    format!(
-                        "&'a mut {}",
-                        rust_reference_element_type(self.package, &item)
-                    )
-                }
-                ValueType::InvocationScopedNative { rust_type, .. } => rust_type,
-                value_type if reference_lender.is_some() => self
-                    .native_lender_signature_type(&value_type)
-                    .unwrap_or_else(|| rust_value_type(self.package, value_type)),
-                return_type => rust_value_type(self.package, return_type),
-            };
-            write!(self.output, " -> {return_type}").unwrap();
+            if function_errors {
+                write!(self.output, " -> Result<{result}, TerraneError>").unwrap();
+            } else {
+                write!(self.output, " -> {result}").unwrap();
+            }
         }
         let block = function.body;
         let body_is_empty = block.is_none_or(|block| block.syntax().children.is_empty());
@@ -1201,6 +1201,29 @@ impl Emitter<'_> {
             .is_some_and(|provenance| !self.reference_owner_uses_shared_storage(provenance.owner))
     }
 
+    fn capture_needs_mut(
+        &self,
+        node: &SyntaxNode,
+        binding: &crate::semantics::TypedBinding,
+    ) -> bool {
+        !matches!(binding.value_type, ValueType::MutableReference(_))
+            && (!matches!(binding.value_type, ValueType::SharedReference(_))
+                || crate::semantics::binding_storage_is_written_in(
+                    self.package,
+                    self.unit,
+                    binding.span,
+                    node.span,
+                ))
+            && crate::semantics::binding_span_is_mutated_in(
+                self.package,
+                self.unit,
+                node,
+                binding.span,
+                true,
+                crate::semantics::ClosureWrites::Include,
+            )
+    }
+
     fn anonymous_function_captures(
         &self,
         node: &SyntaxNode,
@@ -1217,24 +1240,8 @@ impl Emitter<'_> {
                 |binding| self.binding_storage_name(binding).to_owned(),
             );
             let mutable = if contract.written_invocation_mode != InvocationMode::Shared
-                && binding.is_some_and(|binding| {
-                    !matches!(binding.value_type, ValueType::MutableReference(_))
-                        && (!matches!(binding.value_type, ValueType::SharedReference(_))
-                            || crate::semantics::binding_storage_is_written_in(
-                                self.package,
-                                self.unit,
-                                binding.span,
-                                node.span,
-                            ))
-                        && crate::semantics::binding_span_is_mutated_in(
-                            self.package,
-                            self.unit,
-                            node,
-                            binding.span,
-                            true,
-                            crate::semantics::ClosureWrites::Include,
-                        )
-                }) {
+                && binding.is_some_and(|binding| self.capture_needs_mut(node, binding))
+            {
                 "mut "
             } else {
                 ""
@@ -1251,6 +1258,15 @@ impl Emitter<'_> {
                 binding.is_some_and(|binding| self.value_type_owns_resource(&binding.value_type));
             let borrowed =
                 binding.is_some_and(|binding| self.capture_borrows_lexical_reference(binding));
+            let borrowed_shared_callable = binding.is_some_and(|binding| {
+                matches!(&binding.value_type, ValueType::Function(_, _, effects)
+                    if effects.borrowed_environment && effects.modes.written == InvocationMode::Shared)
+            });
+            if borrowed_shared_callable {
+                write!(captures, "let {name} = &*{source}; ")
+                    .expect("writing to a String cannot fail");
+                continue;
+            }
             let borrowed_mutable = borrowed
                 && matches!(
                     binding.map(|binding| &binding.value_type),

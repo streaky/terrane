@@ -248,9 +248,17 @@ pub(super) fn rust_element_type(package: &SemanticPackage, ty: ElementType) -> S
     rust_value_type(package, ty.value_type())
 }
 pub(super) fn rust_reference_element_type(package: &SemanticPackage, ty: &ElementType) -> String {
+    rust_reference_element_type_with_lifetime(package, ty, None)
+}
+
+fn rust_reference_element_type_with_lifetime(
+    package: &SemanticPackage,
+    ty: &ElementType,
+    lifetime: Option<&str>,
+) -> String {
     match ty.value_type() {
         ValueType::Scalar(ScalarType::Int) => "terrane_int_support::Int".to_owned(),
-        value_type => rust_value_type(package, value_type),
+        value_type => render_rust_value_type(package, value_type, lifetime),
     }
 }
 
@@ -322,11 +330,29 @@ fn rust_callable_arguments(
     }
 }
 
+pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> String {
+    render_rust_value_type(package, ty, None)
+}
+
+pub(super) fn rust_value_type_named_loans(
+    package: &SemanticPackage,
+    ty: ValueType,
+    lifetime: &str,
+) -> String {
+    render_rust_value_type(package, ty, Some(lifetime))
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the closed semantic value-type enum has one exhaustive Rust representation mapping"
 )]
-pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> String {
+fn render_rust_value_type(
+    package: &SemanticPackage,
+    ty: ValueType,
+    lifetime: Option<&str>,
+) -> String {
+    let loan_element =
+        |item: ElementType| render_rust_value_type(package, item.value_type(), lifetime);
     match ty {
         ValueType::Union(_) => {
             unreachable!("control-flow union storage is keyed by its canonical binding")
@@ -334,7 +360,10 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
         ValueType::TypeParameter(name) => rust_type_parameter_name(&name),
         ValueType::Scalar(scalar) => rust_type(scalar).to_owned(),
         ValueType::Optional(inner) => {
-            format!("Option<{}>", rust_value_type(package, *inner))
+            format!(
+                "Option<{}>",
+                render_rust_value_type(package, *inner, lifetime)
+            )
         }
         ValueType::OverflowResult(scalar) => {
             format!("terrane_int_support::OverflowResult<{}>", rust_type(scalar))
@@ -406,43 +435,34 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
         ),
         ValueType::DocumentDiagnostic => "TerraneDocumentDiagnostic".to_owned(),
         ValueType::List(item) => {
-            format!(
-                "terrane_collection_support::List<{}>",
-                rust_element_type(package, item)
-            )
+            format!("terrane_collection_support::List<{}>", loan_element(item))
         }
         ValueType::Map(key, value) => format!(
             "terrane_collection_support::Map<{}, {}>",
-            rust_element_type(package, key),
-            rust_element_type(package, value)
+            loan_element(key),
+            loan_element(value)
         ),
         ValueType::Set(item) => {
-            format!(
-                "terrane_collection_support::Set<{}>",
-                rust_element_type(package, item)
-            )
+            format!("terrane_collection_support::Set<{}>", loan_element(item))
         }
         ValueType::Tuple(item, _) => {
-            format!(
-                "terrane_collection_support::Tuple<{}>",
-                rust_element_type(package, item)
-            )
+            format!("terrane_collection_support::Tuple<{}>", loan_element(item))
         }
         ValueType::Range => "terrane_collection_support::Range".to_owned(),
         ValueType::Entry(key, value) => format!(
             "terrane_collection_support::Entry<{}, {}>",
-            rust_element_type(package, key),
-            rust_element_type(package, value)
+            loan_element(key),
+            loan_element(value)
         ),
         ValueType::UnorderedMap(key, value) => format!(
             "terrane_collection_support::UnorderedMap<{}, {}>",
-            rust_element_type(package, key),
-            rust_element_type(package, value)
+            loan_element(key),
+            loan_element(value)
         ),
         ValueType::UnorderedSet(item) => {
             format!(
                 "terrane_collection_support::UnorderedSet<{}>",
-                rust_element_type(package, item)
+                loan_element(item)
             )
         }
         ValueType::TextRangeList => "Vec<terrane_string_support::TextRange>".to_owned(),
@@ -617,7 +637,7 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
                     .then_some(item.rust_path.as_str())
             });
             native.map_or_else(
-                || rust_object_type_name(package, &identity),
+                || rust_object_type_name_with_lifetime(package, &identity, lifetime),
                 |native| {
                     package
                         .projection
@@ -626,15 +646,22 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
                 },
             )
         }
-        ValueType::SharedReference(item) => format!(
-            "std::sync::Arc<TerraneSharedCell<{}>>",
-            rust_element_type(package, item)
-        ),
+        ValueType::SharedReference(item) => {
+            format!("std::sync::Arc<TerraneSharedCell<{}>>", loan_element(item))
+        }
         ValueType::Reference(item) => {
-            format!("&{}", rust_reference_element_type(package, &item))
+            let reference = rust_reference_element_type_with_lifetime(package, &item, lifetime);
+            lifetime.map_or_else(
+                || format!("&{reference}"),
+                |name| format!("&{name} {reference}"),
+            )
         }
         ValueType::MutableReference(item) => {
-            format!("&mut {}", rust_reference_element_type(package, &item))
+            let reference = rust_reference_element_type_with_lifetime(package, &item, lifetime);
+            lifetime.map_or_else(
+                || format!("&mut {reference}"),
+                |name| format!("&{name} mut {reference}"),
+            )
         }
         ValueType::InvocationScopedNative {
             concrete: false, ..
@@ -900,6 +927,14 @@ pub(crate) fn rust_object_type_name(
     package: &SemanticPackage,
     identity: &ObjectIdentity,
 ) -> String {
+    rust_object_type_name_with_lifetime(package, identity, None)
+}
+
+fn rust_object_type_name_with_lifetime(
+    package: &SemanticPackage,
+    identity: &ObjectIdentity,
+    lifetime: Option<&str>,
+) -> String {
     let base = rust_object_type_base_name(package, identity);
     if let Some(native_projection) = &identity.native_projection
         && let Some((_, arguments)) = native_projection.split_once('<')
@@ -909,10 +944,14 @@ pub(crate) fn rust_object_type_name(
     let mut arguments = identity
         .type_arguments
         .iter()
-        .map(|argument| rust_value_type(package, argument.clone()))
+        .map(|argument| render_rust_value_type(package, argument.clone(), lifetime))
         .collect::<Vec<_>>();
     if let Some(application) = identity.application.as_deref() {
-        arguments.push(rust_value_type(package, application.clone()));
+        arguments.push(render_rust_value_type(
+            package,
+            application.clone(),
+            lifetime,
+        ));
     }
     if arguments.is_empty() {
         base
