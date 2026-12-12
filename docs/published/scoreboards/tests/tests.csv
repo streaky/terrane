@@ -3776,3 +3776,6 @@ id,target,kind,name,active
 3775,conformance cases [terrane_compiler],nested,run/aggregate-loan-mirror-flow,1
 3776,conformance cases [terrane_compiler],nested,run/aggregate-loan-nested-fields,1
 3777,conformance cases [terrane_compiler],nested,run/aggregate-loan-nested-transitive,1
+3778,conformance cases [terrane_compiler],nested,run/aggregate-loan-private-construct,1
+3779,conformance cases [terrane_compiler],nested,run/aggregate-loan-private-restored,1
+3780,conformance cases [terrane_compiler],nested,run/aggregate-loan-private-tagged,1
