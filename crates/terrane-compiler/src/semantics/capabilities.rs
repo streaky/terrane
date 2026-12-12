@@ -214,6 +214,9 @@ fn visit_unit_types<'a>(
             visit(value_type, span);
         }
     }
+    for (span, plan) in &unit.checked_native_awaits {
+        visit(&plan.value_type, *span);
+    }
 }
 
 fn quantified_native_type(rust_type: &str) -> (String, Vec<String>) {

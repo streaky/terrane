@@ -603,6 +603,8 @@ fn terminal_method(
 ) -> ProjectedFunction {
     ProjectedFunction {
         checked_native: false,
+        conditional_factory: None,
+        scoped_await: None,
         receiver_bounds: Vec::new(),
         name: name.to_owned(),
         native_owner: Some("std::option::Option".to_owned()),

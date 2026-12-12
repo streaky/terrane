@@ -235,6 +235,18 @@ impl Emitter<'_> {
             ordered_native_inputs.push_str(&native_input_setup);
             native_input_setup = ordered_native_inputs;
         }
+        if projected_function.is_some_and(|function| function.scoped_await.is_some())
+            && self.package.profile.panic != crate::package::PanicProfile::Abort
+        {
+            // The native invocation catcher owns the loan, not its lender.
+            let receiver = &mut values[0];
+            write!(
+                native_input_setup,
+                "let __terrane_scoped_await_receiver = {receiver}; "
+            )
+            .expect("String output");
+            "__terrane_scoped_await_receiver".clone_into(receiver);
+        }
         let callable_mode =
             self.value_type(callee)
                 .and_then(|value_type| match value_type {

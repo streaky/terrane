@@ -285,6 +285,19 @@ impl Emitter<'_> {
             } else {
                 function_name(self.package, contract)
             }
+        } else if let Some(projected) = projected_function
+            && projected.scoped_await.is_some()
+            && let [receiver, _] = callee.children.as_slice()
+        {
+            let (_, loan) = self.native_receiver_loan(
+                crate::semantics::ungrouped_expression(receiver),
+                false,
+                false,
+            );
+            native_member_receiver = Some(loan);
+            specialization
+                .and_then(|plan| plan.native_target.clone())
+                .expect("immediately awaited native method has a proven target")
         } else if let [receiver, _member] = callee.children.as_slice()
             && let Some(projected) = projected_function
             && let Some(identity) = self.projected_receiver_identity(receiver)
@@ -697,6 +710,11 @@ impl Emitter<'_> {
         native_path_generics: &BTreeSet<String>,
         source_method_application: Option<&SyntaxNode>,
     ) -> String {
+        if projected_function.is_some_and(|function| function.scoped_await.is_some()) {
+            // Method binders are inferred from the checked operands, including
+            // any binders that occur only in the method's Rust bounds.
+            return name;
+        }
         if let Some(specialization) =
             specialization.filter(|specialization| !specialization.generic_arguments.is_empty())
         {

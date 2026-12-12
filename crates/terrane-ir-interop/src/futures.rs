@@ -39,6 +39,7 @@ pub enum Awaitable<'a> {
 #[derive(Clone)]
 pub struct ConcreteFuture<'a> {
     pub output: &'a Type,
+    implementation: &'a rustdoc_types::Impl,
     path: &'a Path,
     bindings: applicability::Bindings<'a>,
     into_future: bool,
@@ -158,6 +159,12 @@ impl Awaitable<'_> {
 }
 
 impl<'a> ConcreteFuture<'a> {
+    /// The documented declaration behind this Output, not proof of applicability.
+    #[must_use]
+    pub fn implementation(&self) -> &'a rustdoc_types::Impl {
+        self.implementation
+    }
+
     /// Interpret `Output` in the selected impl's scope, not the owner's scope:
     /// an impl can rename, reorder, or nest the owner's parameter slots.
     pub fn type_bindings(&self) -> impl Iterator<Item = (&'a str, &'a Type)> + '_ {
@@ -273,6 +280,7 @@ fn concrete_future<'a>(
             {
                 candidate = bindings.map(|bindings| ConcreteFuture {
                     output,
+                    implementation,
                     path,
                     bindings,
                     into_future,

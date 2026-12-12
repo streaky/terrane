@@ -7,7 +7,8 @@ use crate::{
 
 use super::{
     async_tasks::{
-        AutoTraitObligation, value_type_is_owned_static, value_type_satisfies_capture_auto_trait,
+        AutoTraitObligation, reference_has_stable_lender, value_type_is_owned_static,
+        value_type_satisfies_capture_auto_trait,
     },
     span_key,
 };
@@ -330,6 +331,115 @@ fn validate_projected_borrowed_async_call(
             "borrowed projected async operation must be awaited immediately",
             node.span,
         ));
+    }
+    Ok(())
+}
+
+fn validate_scoped_await_loans(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    callee: &SyntaxNode,
+    arguments: &SyntaxNode,
+) -> Result<(), SemanticFailure> {
+    fn stable_lender(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        loan: &SyntaxNode,
+        suspension: Span,
+    ) -> bool {
+        let loan = super::super::ungrouped_expression(loan);
+        if loan.kind != SyntaxKind::Name {
+            return false;
+        }
+        let Some(declaration) = package
+            .resolve_name_at(unit, loan.span.start, node_text(&unit.source, loan))
+            .and_then(|symbol| symbol.declaration_span)
+        else {
+            return false;
+        };
+        let Some(binding) = unit
+            .typed_bindings
+            .iter()
+            .find(|binding| binding.span == declaration)
+        else {
+            return false;
+        };
+        if package.binding_uses_shared_storage(unit, binding) {
+            return false;
+        }
+        match binding.value_type {
+            ValueType::Reference(_) | ValueType::MutableReference(_) => {
+                let guarded = [loan.span, binding.span].into_iter().any(|span| {
+                    unit.reference_provenance
+                        .get(&(span.start, span.end))
+                        .is_some_and(|provenance| {
+                            package.reference_owner_uses_shared_storage(unit, provenance.owner)
+                        })
+                });
+                !guarded
+                    && unit
+                        .containing_function(suspension)
+                        .is_some_and(|contract| {
+                            reference_has_stable_lender(
+                                package, unit, contract, binding, suspension,
+                            )
+                        })
+            }
+            ValueType::SharedReference(_) | ValueType::InvocationScopedNative { .. } => false,
+            _ => true,
+        }
+    }
+
+    let specialization = &unit.projected_call_specializations[&span_key(node.span)];
+    let receiver = callee
+        .type_designator_head()
+        .and_then(|head| head.children.first())
+        .expect("checked scoped await has a receiver");
+    if !stable_lender(package, unit, receiver, node.span) {
+        return Err(failure(
+            &unit.source,
+            "T0106",
+            "borrowed projected async operation requires a stable, guard-free receiver across await",
+            receiver.span,
+        ));
+    }
+    if crate::syntax::contains_await(arguments, unit.source.text()) {
+        return Err(failure(
+            &unit.source,
+            "T0106",
+            "evaluate suspending arguments before starting a borrowed projected async operation",
+            arguments.span,
+        ));
+    }
+    for (index, parameter) in specialization.projected_parameters.iter().enumerate() {
+        let Some(value) = projected_argument_for_parameter(
+            unit,
+            &specialization.projected_parameters,
+            arguments,
+            index,
+        ) else {
+            continue;
+        };
+        if (parameter.borrows_argument()
+            || matches!(
+                infer_value_type(unit, value, &unit.typed_bindings)?,
+                Some(
+                    ValueType::Reference(_)
+                        | ValueType::MutableReference(_)
+                        | ValueType::SharedReference(_)
+                        | ValueType::InvocationScopedNative { .. }
+                )
+            ))
+            && !stable_lender(package, unit, value, node.span)
+        {
+            return Err(failure(
+                &unit.source,
+                "T0106",
+                "borrowed projected async operation requires a stable, guard-free argument across await",
+                value.span,
+            ));
+        }
     }
     Ok(())
 }
@@ -1882,6 +1992,9 @@ fn validate_projected_callback_node(
         && let Some(function) =
             projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))
     {
+        if function.scoped_await.is_some() {
+            validate_scoped_await_loans(package, unit, node, callee, arguments)?;
+        }
         for (index, parameter) in function.parameters.iter().enumerate() {
             let Some(value) =
                 projected_argument_for_parameter(unit, &function.parameters, arguments, index)

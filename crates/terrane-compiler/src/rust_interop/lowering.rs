@@ -209,6 +209,9 @@ pub(super) fn index_dependency_import_owners(
                 collect_value_type_objects(value_type, &mut source_objects);
             }
         }
+        for await_plan in unit.checked_native_awaits.values() {
+            collect_value_type_objects(&await_plan.value_type, &mut source_objects);
+        }
     }
     // Direct native calls do not retain support wrappers whose signatures used to
     // supply these root imports. Their selected type graph is declaration demand.

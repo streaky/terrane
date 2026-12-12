@@ -7,6 +7,12 @@ use crate::checked_program::stmt::{
 
 impl Emitter<'_> {
     fn awaited_statement(&mut self, node: &SyntaxNode, discarded_call: Option<crate::Span>) {
+        // A native await discards only its successful output, not the
+        // owner constructed by the operand or the await's error channel.
+        if let Some(expression) = self.lower_native_await(node, true) {
+            self.line(&format!("{expression};"));
+            return;
+        }
         self.discarded_call = discarded_call;
         let expression = self.expression(node);
         self.discarded_call = None;

@@ -102,6 +102,57 @@ impl CallQuestion {
         }
     }
 
+    /// Type-check a native factory on the selected operands without running it.
+    /// Its result can be checked independently with [`Self::future`].
+    #[must_use]
+    pub fn native_factory(path: &str, arguments: &[String], output: Option<&str>) -> Self {
+        let mut source = String::from("#![deny(elided_lifetimes_in_paths)]\nextern crate alloc;\n");
+        source.push_str("fn check(");
+        for (i, ty) in arguments.iter().enumerate() {
+            write!(source, "arg{i}: {ty},").unwrap();
+        }
+        write!(source, ") {{ let value = {path}(").unwrap();
+        for i in 0..arguments.len() {
+            write!(source, "arg{i},").unwrap();
+        }
+        source.push_str(");");
+        if let Some(expected) = output {
+            write!(source, " let _: &mut {expected} = &mut {{value}};").unwrap();
+        }
+        source.push_str(" }\nfn main() {}\n");
+        Self::new(format!("native factory {path}"), source)
+    }
+
+    /// Check the actual inherent call with an arbitrary receiver loan. Do not
+    /// replace its lifetime with `'static`, even when testing transferability.
+    #[must_use]
+    pub fn borrowed_method(
+        receiver: &str,
+        member: &str,
+        arguments: &[String],
+        output: &str,
+        require_send: bool,
+    ) -> Self {
+        let send = if require_send { " + Send" } else { "" };
+        let mut source = format!(
+            "#![deny(elided_lifetimes_in_paths)]\nextern crate alloc;\n\
+             fn completion<F: ::core::future::Future<Output = {output}>{send}>(_: F) {{}}\n\
+             fn check(receiver: &{receiver},"
+        );
+        for (i, ty) in arguments.iter().enumerate() {
+            write!(source, "arg{i}: {ty},").unwrap();
+        }
+        write!(source, ") {{ completion(<{receiver}>::{member}(receiver,").unwrap();
+        for i in 0..arguments.len() {
+            write!(source, "arg{i},").unwrap();
+        }
+        source.push_str(")); }\nfn main() {}\n");
+        Self::new(
+            format!("borrowed native method {receiver}::{member}"),
+            source,
+        )
+    }
+
     /// Asks whether a closed, rendered Rust type satisfies the future obligation.
     ///
     /// A failed assertion is inconclusive unless a separate target also proves
@@ -1442,6 +1493,118 @@ mod tests {
             ProbeAnswer::Yes
         );
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn construction_does_not_require_or_authorize_await() {
+        let dir = workspace("factory");
+        let oracle = ProjectionOracle::new(&dir, "factory", Containment::Unavailable);
+        fs::write(
+            dir.join("src/lib.rs"),
+            r"
+            pub struct Pending<T>(T);
+            pub fn start<T: Clone>(value: T) -> Pending<T> { Pending(value) }
+            impl<T: Copy> IntoFuture for Pending<T> {
+                type Output = Result<T, ()>;
+                type IntoFuture = std::future::Ready<Self::Output>;
+                fn into_future(self) -> Self::IntoFuture { std::future::ready(Ok(self.0)) }
+            }
+        ",
+        )
+        .unwrap();
+        let start = "terrane_dependency_projection::start";
+        let make = |ty: &str, output| CallQuestion::native_factory(start, &[ty.to_owned()], output);
+        let pending = |ty: &str| format!("terrane_dependency_projection::Pending<{ty}>");
+        let cases = [
+            (
+                make(
+                    "String",
+                    Some("terrane_dependency_projection::Pending<String>"),
+                ),
+                true,
+            ),
+            (
+                CallQuestion::future(&pending("String"), Some("Result<String, ()>")),
+                false,
+            ),
+            (
+                CallQuestion::future(&pending("bool"), Some("Result<bool, ()>")),
+                true,
+            ),
+            (CallQuestion::future(&pending("bool"), Some("bool")), false),
+            (make("std::sync::Mutex<bool>", None), false),
+        ];
+        let questions = cases.iter().map(|(q, _)| q.clone()).collect::<Vec<_>>();
+        for _ in 0..2 {
+            let report = oracle.prove_calls(&questions).unwrap();
+            for (question, allowed) in &cases {
+                let evidence = report
+                    .evidence
+                    .iter()
+                    .find(|e| e.question == *question)
+                    .unwrap();
+                assert_eq!(
+                    evidence.answer == ProbeAnswer::Yes,
+                    *allowed,
+                    "{evidence:?}"
+                );
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn borrowed_completion_does_not_require_a_static_receiver() {
+        let dir = workspace("borrowed-method");
+        fs::write(
+            dir.join("src/lib.rs"),
+            r"
+            pub struct Builder(pub u32);
+            impl Builder {
+                pub async fn serve(&self, arg: u32) -> u32 { self.0 + arg }
+                pub async fn static_only(&'static self, arg: u32) -> u32 { self.0 + arg }
+                pub async fn local(&self, arg: u32) -> u32 {
+                    let local = std::rc::Rc::new(self.0);
+                    std::future::ready(()).await;
+                    *local + arg
+                }
+            }
+        ",
+        )
+        .unwrap();
+        let question = |member, output, send| {
+            CallQuestion::borrowed_method(
+                "terrane_dependency_projection::Builder",
+                member,
+                &["u32".into()],
+                output,
+                send,
+            )
+        };
+        let cases = [
+            (question("serve", "u32", true), true),
+            (question("serve", "u16", false), false),
+            (question("static_only", "u32", false), false),
+            (question("local", "u32", false), true),
+            (question("local", "u32", true), false),
+        ];
+        let oracle = ProjectionOracle::new(&dir, "borrowed-method", Containment::Unavailable);
+        let questions = cases.iter().map(|(q, _)| q.clone()).collect::<Vec<_>>();
+        let report = oracle.prove_calls(&questions).unwrap();
+        for (question, allowed) in cases {
+            let answer = &report
+                .evidence
+                .iter()
+                .find(|e| e.question == question)
+                .unwrap()
+                .answer;
+            assert_eq!(
+                answer == &ProbeAnswer::Yes,
+                allowed,
+                "{question:?}: {answer:?}"
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

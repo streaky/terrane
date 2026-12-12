@@ -334,6 +334,80 @@ impl Emitter<'_> {
         )
     }
 
+    pub(in crate::lowering::emitter) fn lower_native_await(
+        &mut self,
+        node: &SyntaxNode,
+        discard_output: bool,
+    ) -> Option<String> {
+        let plan = self.unit.checked_native_await_at(node.span)?;
+        let operand = crate::semantics::ungrouped_expression(
+            node.children.last().expect("checked native await operand"),
+        );
+        let owner = if operand.kind == SyntaxKind::Name {
+            self.moved_name(operand)
+        } else {
+            self.expression(operand)
+        };
+        let failure = if plan.error_optional_depth == 1 {
+            NativeFailure::OptionalResult(plan.result_error.as_deref())
+        } else if plan.result_error.is_some() {
+            NativeFailure::Result(plan.result_error.as_deref())
+        } else {
+            NativeFailure::Infallible
+        };
+        let unwind = self.package.profile.panic != crate::package::PanicProfile::Abort;
+        let invocation = "std::future::IntoFuture::into_future(__terrane_await_owner).await";
+        let converted = (!discard_output).then(|| {
+            let projected = match (failure, &plan.projected_result) {
+                (NativeFailure::OptionalResult(_), ProjectedType::Optional(inner)) => {
+                    inner.as_ref()
+                }
+                _ => &plan.projected_result,
+            };
+            projected_result_expression("value", projected)
+        });
+        let result = if !unwind && matches!(failure, NativeFailure::Infallible) {
+            converted.map_or_else(
+                || format!("let _ = {invocation};"),
+                |converted| format!("let value = {invocation}; {converted}"),
+            )
+        } else {
+            let (crate_name, member) = crate::rust_ir::rust_callable_origin(&plan.rust_path)
+                .expect("checked await has a dependency-qualified Rust origin");
+            let dependency = self
+                .package
+                .projection
+                .package_for_rust_crate(&crate_name)
+                .unwrap_or(&crate_name);
+            let mapped = if unwind {
+                // Pass the owner itself so conversion and polling are both
+                // caught; constructing the owner stays in the caller.
+                let mapped = self.map_native_failure(
+                    failure,
+                    "output",
+                    converted.as_deref(),
+                    dependency,
+                    &member,
+                );
+                format!(
+                    "match crate::__terrane_dependency_into_future_unwind(__terrane_await_owner).await {{ Ok(output) => {mapped}, Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
+                )
+            } else {
+                self.map_native_failure(
+                    failure,
+                    invocation,
+                    converted.as_deref(),
+                    dependency,
+                    &member,
+                )
+            };
+            self.fallible(mapped, node)
+        };
+        Some(format!(
+            "{{ let __terrane_await_owner = {owner}; {result} }}"
+        ))
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the native failure ABI and panic boundary wrap the same invocation"
@@ -478,6 +552,52 @@ impl Emitter<'_> {
                 "match {caught} {{ Ok(result) => result?, Err(payload) => return Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
             )
         };
+        let mapped = self.map_native_failure(
+            failure,
+            &invocation,
+            (!discarded_unit).then_some(converted.as_str()),
+            &dependency,
+            &member,
+        );
+        // Keep future construction in the caller's loan region.
+        if method.scoped_await.is_some() {
+            return if self.package.profile.panic == crate::package::PanicProfile::Abort {
+                format!("{{ let __terrane_call = {call}; async move {{ {mapped} }} }}")
+            } else {
+                format!(
+                    "{{ let __terrane_constructed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {call})); async move {{ let __terrane_call = __terrane_constructed.map_err(|payload| crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?}))?; {mapped} }} }}"
+                )
+            };
+        }
+        match execution {
+            NativeExecution::Future | NativeExecution::IntoFuture { deferred: true } => {
+                format!("{{ let __terrane_call = {call}; Box::pin(async move {{ {mapped} }}) }}")
+            }
+            NativeExecution::IntoFuture { deferred: false } => {
+                format!("{{ let __terrane_call = {call}; async {{ {mapped} }}.await }}")
+            }
+            NativeExecution::Immediate => {
+                format!("(|| -> Result<_, crate::TerraneForeignError> {{ {mapped} }})()")
+            }
+        }
+    }
+
+    fn map_native_failure(
+        &self,
+        failure: NativeFailure<Option<&str>>,
+        invocation: &str,
+        converted: Option<&str>,
+        dependency: &str,
+        member: &str,
+    ) -> String {
+        if matches!(failure, NativeFailure::Infallible) {
+            return converted.map_or_else(
+                || format!("{{ let _ = {invocation}; Ok::<_, crate::TerraneForeignError>(()) }}"),
+                |converted| format!(
+                    "{{ let value = {invocation}; Ok::<_, crate::TerraneForeignError>({converted}) }}"
+                ),
+            );
+        }
         let projected_error_identity = failure.error_type().and_then(|rust_path| {
             self.package
                 .projection
@@ -501,31 +621,23 @@ impl Emitter<'_> {
                     )
                 },
             );
-        let mapped = match failure {
-            NativeFailure::OptionalResult(_) => format!(
-                "match {invocation} {{ None => Ok(None), Some(Ok(value)) => Ok(Some({converted})), Some(Err(error)) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))) }}"
+        let error = format!(
+            "Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE)))"
+        );
+        match (failure, converted) {
+            (NativeFailure::OptionalResult(_), Some(converted)) => format!(
+                "match {invocation} {{ None => Ok(None), Some(Ok(value)) => Ok(Some({converted})), Some(Err(error)) => {error} }}"
             ),
-            NativeFailure::Result(_) => format!(
-                "match {invocation} {{ Ok(value) => Ok({converted}), Err(error) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))) }}"
+            (NativeFailure::OptionalResult(_), None) => format!(
+                "match {invocation} {{ None | Some(Ok(_)) => Ok(()), Some(Err(error)) => {error} }}"
             ),
-            NativeFailure::Infallible if discarded_unit => {
-                format!("{{ let _ = {invocation}; Ok::<_, crate::TerraneForeignError>(()) }}")
+            (NativeFailure::Result(_), converted) => {
+                let (pattern, output) = converted.map_or(("_", "()"), |value| ("value", value));
+                format!(
+                    "match {invocation} {{ Ok({pattern}) => Ok({output}), Err(error) => {error} }}"
+                )
             }
-            NativeFailure::Infallible => format!(
-                "{{ let value = {invocation}; Ok::<_, crate::TerraneForeignError>({converted}) }}"
-            ),
-        };
-        // Keep future construction in the caller's loan region.
-        match execution {
-            NativeExecution::Future | NativeExecution::IntoFuture { deferred: true } => {
-                format!("{{ let __terrane_call = {call}; Box::pin(async move {{ {mapped} }}) }}")
-            }
-            NativeExecution::IntoFuture { deferred: false } => {
-                format!("{{ let __terrane_call = {call}; async {{ {mapped} }}.await }}")
-            }
-            NativeExecution::Immediate => {
-                format!("(|| -> Result<_, crate::TerraneForeignError> {{ {mapped} }})()")
-            }
+            (NativeFailure::Infallible, _) => unreachable!("infallible result handled above"),
         }
     }
 }

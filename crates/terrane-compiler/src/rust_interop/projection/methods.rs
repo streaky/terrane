@@ -17,6 +17,7 @@ use terrane_ir_interop::views::{
 };
 
 use super::borrowed_graph::{iterator_collect, iterator_find_map, iterator_fold};
+use super::scoped_await::InherentMethod;
 use super::{
     ChainRole, ProjectedBoundaryCapabilities, ProjectedConstant, ProjectedFunction,
     ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedType, Receiver,
@@ -207,17 +208,34 @@ fn project_method_function(
     generic_scope: super::functions::FunctionGenerics<'_>,
     allow_lifetime_output: bool,
     future_proofs: Option<&super::future_probes::DocumentProofs<'_>>,
+    inherent: Option<InherentMethod<'_>>,
 ) -> Result<ProjectedFunction, String> {
-    match project_function_with_generics(
-        function,
-        index,
-        paths,
-        public_paths,
-        name,
-        generic_scope,
-        allow_lifetime_output,
-        future_proofs,
-    ) {
+    let project = |allow_lifetime_output| {
+        if let Some(method) = inherent {
+            super::functions::project_inherent_method(
+                function,
+                index,
+                paths,
+                public_paths,
+                generic_scope,
+                allow_lifetime_output,
+                future_proofs,
+                method,
+            )
+        } else {
+            project_function_with_generics(
+                function,
+                index,
+                paths,
+                public_paths,
+                name,
+                generic_scope,
+                allow_lifetime_output,
+                future_proofs,
+            )
+        }
+    };
+    match project(allow_lifetime_output) {
         Ok(function) => Ok(function),
         Err(reason) => {
             let lifetime_bearing_output = function.sig.output.as_ref().is_some_and(|output| {
@@ -229,16 +247,7 @@ fn project_method_function(
             if allow_lifetime_output || !lifetime_bearing_output {
                 return Err(reason);
             }
-            let scoped = project_function_with_generics(
-                function,
-                index,
-                paths,
-                public_paths,
-                name,
-                generic_scope,
-                true,
-                future_proofs,
-            )?;
+            let scoped = project(true)?;
             if !matches!(scoped.result, ProjectedType::InvocationScoped { .. }) {
                 return Err(reason);
             }
@@ -1050,6 +1059,7 @@ pub(super) fn project_methods(
                     (&implementation_generics, Some(&implementation.generics)),
                     allow_lifetime_output,
                     future_proofs,
+                    None,
                 ) {
                     Ok(mut method) => {
                         substitute_projected_function_lifetimes(
@@ -1168,6 +1178,20 @@ pub(super) fn project_methods(
             } else {
                 native_owner.clone()
             };
+            let scoped_candidate = (!static_owner_generics
+                && matches!(
+                    method_generics.get("Self"),
+                    Some(ProjectedType::Foreign { .. })
+                )
+                && !item
+                    .attrs
+                    .iter()
+                    .any(|attr| matches!(attr, rustdoc_types::Attribute::TargetFeature { .. })))
+            .then_some(InherentMethod {
+                owner_path: owner_rust_path,
+                name,
+                implementation,
+            });
             match project_method_function(
                 function,
                 index,
@@ -1177,6 +1201,7 @@ pub(super) fn project_methods(
                 (&method_generics, Some(&implementation.generics)),
                 allow_lifetime_output,
                 future_proofs,
+                scoped_candidate,
             ) {
                 Ok(mut method) => {
                     substitute_projected_function_lifetimes(

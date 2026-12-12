@@ -45,6 +45,8 @@ fn checks_versions_keep_removed() {
                 copyable: false,
                 methods: vec![ProjectedFunction {
                     checked_native: false,
+                    conditional_factory: None,
+                    scoped_await: None,
                     receiver_bounds: Vec::new(),
                     native_owner: None,
                     native_path: None,
@@ -68,6 +70,8 @@ fn checks_versions_keep_removed() {
                 }],
                 static_methods: vec![ProjectedFunction {
                     checked_native: false,
+                    conditional_factory: None,
+                    scoped_await: None,
                     receiver_bounds: Vec::new(),
                     native_owner: None,
                     native_path: None,

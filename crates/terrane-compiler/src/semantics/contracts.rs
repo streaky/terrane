@@ -1487,6 +1487,21 @@ fn escaping_node_errors(
         return EscapingTraversal::Complete(direct_errors(package, unit, node));
     }
     let mut local_errors = local_builtin_errors(package, unit, node);
+    if let Some(plan) = unit.checked_native_await_at(node.span) {
+        if let Some(error) = &plan.result_error {
+            local_errors.insert(
+                package
+                    .projection
+                    .projected_error_identity(error)
+                    .map_or_else(
+                        || "/core/errors::dependency-error".to_owned(),
+                        |(namespace, name)| format!("{namespace}::{name}"),
+                    ),
+            );
+        }
+        // Construction and evaluation of the operand still run synchronously.
+        return EscapingTraversal::Children(local_errors, 0);
+    }
     if node.kind == SyntaxKind::PipelineExpression {
         for stage in node.children.iter().skip(1) {
             if stage.children.first().is_some_and(|operation| {

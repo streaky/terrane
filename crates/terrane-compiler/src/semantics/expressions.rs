@@ -448,7 +448,7 @@ fn infer_nonbinary_value_type(
         }));
     }
     if node.kind == SyntaxKind::UnaryExpression {
-        return infer_unary_type(unit, node, bindings).map(Some);
+        return infer_unary_type(unit, node, bindings);
     }
     if node.kind == SyntaxKind::TypeMembershipExpression {
         return Ok(Some(ValueType::Scalar(ScalarType::Bool)));
@@ -811,9 +811,12 @@ fn infer_nonbinary_value_type(
             .ok_or_else(|| missing_static_member_failure(unit, &identity, member));
     }
     if node.kind == SyntaxKind::CallExpression {
-        let cached_value_type = unit
-            .projected_call_specializations
-            .get(&(node.span.file, node.span.start, node.span.end))
+        let specialization = unit.projected_call_specializations.get(&(
+            node.span.file,
+            node.span.start,
+            node.span.end,
+        ));
+        let cached_value_type = specialization
             .map(|specialization| &specialization.value_type)
             .or_else(|| {
                 unit.selected_expression_types.get(&(
@@ -823,6 +826,18 @@ fn infer_nonbinary_value_type(
                 ))
             });
         if let Some(value_type) = cached_value_type {
+            if let Some(transferable) =
+                specialization.and_then(|specialization| specialization.scoped_await_transferable)
+            {
+                return Ok(Some(ValueType::Task(
+                    ElementType::new(value_type.clone()),
+                    if transferable {
+                        TaskTransferability::Transferable
+                    } else {
+                        TaskTransferability::Local
+                    },
+                )));
+            }
             let transferability = if let Some(contract) = call_base_contract(unit, node, bindings)?
             {
                 contract.is_async.then_some(contract.task_transferability)

@@ -318,10 +318,17 @@ fn lower_with_tests(
     let uses_errors = tests.is_some() || requirements.structured_errors || requirements.task_scope;
     let uses_typed_documents = requirements.typed_documents;
     let uses_log_error = requirements.log_error;
-    let has_dependency = package
+    let has_native_await = package
         .units
         .iter()
-        .any(|unit| unit.namespace.starts_with("/deps/") && !unit.functions.is_empty());
+        .any(|unit| !unit.checked_native_awaits.is_empty());
+    let has_dependency = has_native_await
+        || package
+            .units
+            .iter()
+            .any(|unit| unit.namespace.starts_with("/deps/") && !unit.functions.is_empty());
+    let native_await_unwind =
+        has_native_await && package.profile.panic != crate::package::PanicProfile::Abort;
     let has_async_dependency = package.units.iter().any(|unit| {
         unit.namespace.starts_with("/deps/")
             && unit.functions.iter().any(|function| function.is_async)
@@ -511,9 +518,15 @@ fn lower_with_tests(
                 }
             });
         }
-        if has_async_dependency {
+        if has_async_dependency || native_await_unwind {
             support.push_str(include_str!("../../runtime/async_dependency.rs"));
             source_files.push("async_dependency.rs");
+        }
+        if native_await_unwind {
+            support.push_str(include_str!(
+                "../../runtime/async_dependency_into_future.rs"
+            ));
+            source_files.push("async_dependency_into_future.rs");
         }
         if has_channels {
             support.push_str(include_str!("../../runtime/channels.rs"));

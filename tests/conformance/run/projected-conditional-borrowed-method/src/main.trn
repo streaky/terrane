@@ -1,0 +1,31 @@
+namespace app
+
+from /core/errors import dependency-error, dependency-panic
+from /deps/terrane-borrowed-method-witness import builder as new-builder, panicking_builder, socket, number_service, flag_service
+
+async function main;
+    builder = new-builder; 20
+    io = socket; 6
+    service = number_service; 11
+    value int64 = await builder.drive; move io, move service
+    print; value
+
+    other-io = socket; 8
+    other-service = flag_service; true
+    other-value int64 = await builder.drive; move other-io, move other-service
+    print; other-value
+
+    broken-io = socket; -1
+    error-service = number_service; 4
+    try
+        await builder.drive; move broken-io, move error-service
+    catch dependency-error as failure
+        print; (failure.message.contains; 'borrowed completion failed')
+
+    panicking = panicking_builder;
+    unused-io = socket; 3
+    unused-service = number_service; 9
+    try
+        await panicking.drive; move unused-io, move unused-service
+    catch dependency-panic as failure
+        print; (failure.message.contains; 'borrowed construction panicked')

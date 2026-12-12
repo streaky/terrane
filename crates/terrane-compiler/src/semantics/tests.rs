@@ -400,6 +400,8 @@ fn name_style_warnings_only_cover_authored_declarations() {
     if let ProjectedKind::ForeignType { methods, .. } = &mut parent.kind {
         methods.push(ProjectedFunction {
             checked_native: false,
+            conditional_factory: None,
+            scoped_await: None,
             receiver_bounds: Vec::new(),
             native_owner: None,
             native_path: None,
@@ -636,6 +638,8 @@ fn source_map_application_does_not_select_unrelated_native_map() {
         docs: None,
         kind: ProjectedKind::Function(ProjectedFunction {
             checked_native: false,
+            conditional_factory: None,
+            scoped_await: None,
             receiver_bounds: Vec::new(),
             native_owner: None,
             native_path: None,
@@ -721,6 +725,8 @@ fn checked_call_fixture() -> (Package, Projection) {
     };
     methods.push(ProjectedFunction {
         checked_native: true,
+        conditional_factory: None,
+        scoped_await: None,
         native_owner: Some(owner.rust_path.clone()),
         native_path: None,
         name: "reserve".to_owned(),
@@ -1129,6 +1135,8 @@ fn analyze_native_error_fixture(source: &str) -> Result<SemanticPackage, Semanti
                 docs: None,
                 kind: ProjectedKind::Function(ProjectedFunction {
                     checked_native: true,
+                    conditional_factory: None,
+                    scoped_await: None,
                     native_owner: None,
                     native_path: None,
                     name: name.to_owned(),

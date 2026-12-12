@@ -603,7 +603,10 @@ impl Emitter<'_> {
                 } else {
                     expression
                 };
-                let expression = if guarded_method_receiver.is_some() || shared_async_method {
+                let expression = if guarded_method_receiver.is_some()
+                    || shared_async_method
+                    || projected_function.is_some_and(|function| function.scoped_await.is_some())
+                {
                     let name = format!("__terrane_shared_argument_{shared_argument_index}");
                     shared_argument_index += 1;
                     write!(shared_argument_setup, "let {name} = {expression}; ").unwrap();

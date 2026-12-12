@@ -138,6 +138,8 @@ fn target_from_document(
 fn owner_clone(owner: &ProjectedType) -> ProjectedFunction {
     ProjectedFunction {
         checked_native: false,
+        conditional_factory: None,
+        scoped_await: None,
         native_owner: Some(owner.rust_type()),
         native_path: Some(format!(
             "<{} as core::clone::Clone>::clone",
@@ -379,7 +381,7 @@ fn forwarded_receiver_methods(
         Vec::new()
     };
     for method in target_methods {
-        if method.name == "clone" && clone_owner {
+        if method.scoped_await.is_some() || method.name == "clone" && clone_owner {
             continue;
         }
         let Some(receiver) = method

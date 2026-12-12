@@ -1797,9 +1797,22 @@ pub(crate) struct ProjectedCallSpecialization {
     pub projected_receiver_lifetime: Option<String>,
     pub native_target: Option<String>,
     pub direct_projected_call: bool,
+    /// Transferability of the concrete, immediately awaited native future.
+    pub scoped_await_transferable: Option<bool>,
     pub value_parameters: Vec<Option<ValueType>>,
     pub projected_result: crate::rust_interop::projection::ProjectedType,
     pub value_type: ValueType,
+}
+
+/// A conditional native carrier proven to complete at this unary await.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedNativeAwait {
+    pub projected_result: crate::rust_interop::projection::ProjectedType,
+    pub result_error: Option<String>,
+    pub error_optional_depth: usize,
+    pub rust_path: String,
+    pub value_type: ValueType,
+    pub transferable: bool,
 }
 
 /// Immutable compile-time data admitted as declaration annotation payload.
@@ -2079,6 +2092,8 @@ pub struct SemanticUnit {
     /// Completed checked native calls, keyed by the original call expression.
     pub(crate) checked_native_calls:
         std::sync::OnceLock<BTreeMap<(u32, usize, usize), CheckedNativeCall>>,
+    pub(crate) checked_native_awaits: BTreeMap<Span, CheckedNativeAwait>,
+    pub(super) pending_native_awaits: bool,
     pub(crate) checked_native_enum_arms: BTreeMap<Span, super::enums::CheckedEnumArm>,
     pub(crate) checked_native_enum_constructions:
         BTreeMap<Span, super::enums::CheckedEnumConstruction>,
@@ -2098,6 +2113,10 @@ impl SemanticUnit {
         self.checked_native_calls
             .get()?
             .get(&(span.file, span.start, span.end))
+    }
+
+    pub(crate) fn checked_native_await_at(&self, span: Span) -> Option<&CheckedNativeAwait> {
+        self.checked_native_awaits.get(&span)
     }
 
     /// Contracts whose bodies belong to this source unit, not its namespace siblings.

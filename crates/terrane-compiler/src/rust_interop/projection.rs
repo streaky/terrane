@@ -45,6 +45,9 @@ use rustdoc_types::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use terrane_interface_ir::native::ResolvedBuildId;
+use terrane_interface_ir::native::requirements::{
+    CallableCandidate, IntoFutureCandidate, NativeType,
+};
 
 use crate::{InvocationMode, RustDependency};
 
@@ -88,6 +91,7 @@ mod reexports;
 mod resolution;
 mod resolution_batch;
 mod rustdoc_support;
+mod scoped_await;
 mod source_rendering;
 #[cfg(test)]
 mod test_support;
@@ -102,6 +106,7 @@ pub(crate) use call_bindings::{BoundOperation, bound_operation};
 pub use resolution::resolve;
 pub(crate) use resolution::resolve_observing;
 pub(crate) use resolution_batch::ProjectionBatch;
+pub(crate) use scoped_await::ProjectedScopedAwait;
 
 use artifacts::{
     ProjectionCacheIdentity, PublishedProjection, fetch_remote_projection, projection_content_hash,
@@ -188,7 +193,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "411";
+const PROJECTION_SCHEMA: &str = "413";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -733,6 +738,10 @@ pub struct ProjectedFunction {
     #[serde(default)]
     pub into_future: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) conditional_factory: Option<std::sync::Arc<ProjectedConditionalFactory>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scoped_await: Option<std::sync::Arc<ProjectedScopedAwait>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_requirements: Option<ProjectedExecutionRequirements>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enum_operation: Option<ProjectedEnumOperation>,
@@ -743,6 +752,24 @@ pub struct ProjectedFunction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver_lifetime: Option<String>,
     pub receiver: Option<Receiver>,
+}
+
+/// A synchronous factory selected against its native declaration, with independent
+/// candidates for consuming await on the constructed value.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct ProjectedConditionalFactory {
+    pub(crate) construction: CallableCandidate,
+    pub(crate) awaitability: Vec<ProjectedAwaitCandidate>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct ProjectedAwaitCandidate {
+    pub(crate) candidate: IntoFutureCandidate,
+    /// The exact native completion type in the factory call's binder scope.
+    pub(crate) exact_output: NativeType,
+    pub(crate) result: ProjectedType,
+    pub(crate) error: Option<String>,
+    pub(crate) error_optional_depth: usize,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -2800,7 +2827,15 @@ impl Projection {
             .iter()
             .flat_map(|dependency| &dependency.items)
             .flat_map(projected_item_functions)
-            .filter_map(|function| function.error.as_deref())
+            .flat_map(|function| {
+                function.error.as_deref().into_iter().chain(
+                    function
+                        .conditional_factory
+                        .iter()
+                        .flat_map(|factory| &factory.awaitability)
+                        .filter_map(|candidate| candidate.error.as_deref()),
+                )
+            })
             .collect::<BTreeSet<_>>();
         self.dependencies
             .iter()

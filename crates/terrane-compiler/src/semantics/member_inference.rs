@@ -1180,7 +1180,7 @@ pub(super) fn infer_unary_type(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     bindings: &[TypedBinding],
-) -> Result<ValueType, SemanticFailure> {
+) -> Result<Option<ValueType>, SemanticFailure> {
     let Some(operand_node) = node.children.last() else {
         return Err(operator_failure(
             unit,
@@ -1190,8 +1190,12 @@ pub(super) fn infer_unary_type(
     };
     let operator = unary_operator_text(unit, node).unwrap_or_default();
     if operator == "await" {
+        if let Some(plan) = unit.checked_native_await_at(node.span) {
+            return Ok(Some(plan.value_type.clone()));
+        }
         return match infer_value_type(unit, operand_node, bindings)? {
-            Some(ValueType::Task(result, _)) => Ok(result.value_type()),
+            Some(ValueType::Task(result, _)) => Ok(Some(result.value_type())),
+            Some(ValueType::Object(_)) | None if unit.pending_native_awaits => Ok(None),
             _ => Err(operator_failure(
                 unit,
                 node,
@@ -1222,7 +1226,7 @@ pub(super) fn infer_unary_type(
                 "`shared ref` cannot promote a non-owning reference to shared ownership",
             ));
         }
-        return Ok(match operator.as_str() {
+        return Ok(Some(match operator.as_str() {
             "ref" => match operand {
                 ValueType::Reference(item)
                 | ValueType::MutableReference(item)
@@ -1239,7 +1243,7 @@ pub(super) fn infer_unary_type(
             },
             "move" => operand,
             _ => unreachable!(),
-        });
+        }));
     }
     let Some(ValueType::Scalar(operand)) = infer_receiver_value_type(unit, operand_node, bindings)?
     else {
@@ -1263,11 +1267,11 @@ pub(super) fn infer_unary_type(
             format!("operator `{operator}` is not defined for `{operand}`"),
         ));
     }
-    Ok(ValueType::Scalar(if operator == "not" {
+    Ok(Some(ValueType::Scalar(if operator == "not" {
         ScalarType::Bool
     } else {
         operand
-    }))
+    })))
 }
 #[expect(
     clippy::too_many_lines,

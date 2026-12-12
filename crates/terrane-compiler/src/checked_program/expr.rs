@@ -448,6 +448,7 @@ impl<'a> InterpolationPart<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct UnaryExpr<'a> {
+    pub(crate) node: &'a SyntaxNode,
     pub(crate) operator: UnaryOperator,
     pub(crate) operand: &'a SyntaxNode,
 }
@@ -478,6 +479,7 @@ impl<'a> UnaryExpr<'a> {
             _ => unreachable!("checked unary operator at {:?}", node.span),
         };
         Self {
+            node,
             operator,
             operand: node.children.last().expect("checked unary operand"),
         }

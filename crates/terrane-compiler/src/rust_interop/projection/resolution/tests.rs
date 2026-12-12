@@ -56,6 +56,8 @@ fn unproven_bounds_decline_functions() {
                 docs: None,
                 kind: ProjectedKind::Function(ProjectedFunction {
                     checked_native: false,
+                    conditional_factory: None,
+                    scoped_await: None,
                     receiver_bounds: Vec::new(),
                     native_owner: None,
                     native_path: None,

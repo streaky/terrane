@@ -980,15 +980,16 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
             return Ok(true);
         }
         if node.kind == SyntaxKind::UnaryExpression
-            && let Some(operand) = node.children.last()
+            && let Some(operand) = node.children.last().map(ungrouped_expression)
             && unary_operator_text(unit, node).as_deref() == Some("await")
             && operand.kind == SyntaxKind::Name
             && let Some(binding) =
                 binding_at(unit, node_text(&unit.source, operand), operand.span.start)
-            && matches!(
-                unit.typed_bindings[binding].value_type,
-                ValueType::Task(_, _)
-            )
+            && (unit.checked_native_await_at(node.span).is_some()
+                || matches!(
+                    unit.typed_bindings[binding].value_type,
+                    ValueType::Task(_, _)
+                ))
         {
             visit(
                 package,

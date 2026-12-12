@@ -1118,6 +1118,11 @@ pub(super) fn collect_foreign_function(
         }
     }
     collect_foreign_type(&function.result, foreign);
+    if let Some(factory) = &function.conditional_factory {
+        for candidate in &factory.awaitability {
+            collect_foreign_type(&candidate.result, foreign);
+        }
+    }
 }
 
 pub(super) fn collect_foreign_type(ty: &ProjectedType, foreign: &mut BTreeMap<String, String>) {

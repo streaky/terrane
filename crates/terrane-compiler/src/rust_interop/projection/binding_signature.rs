@@ -13,7 +13,10 @@ use crate::{InvocationMode, ScalarType};
 use super::{ProjectedFunction, ProjectedGenericParameter};
 
 /// Fingerprint the full checker declaration, excluding its synthetic spans.
-pub(super) fn compiler_fingerprint(contract: &FunctionContract) -> String {
+pub(super) fn compiler_fingerprint(
+    contract: &FunctionContract,
+    operation: &ProjectedFunction,
+) -> String {
     let generics = contract
         .generic_parameters
         .iter()
@@ -51,6 +54,8 @@ pub(super) fn compiler_fingerprint(contract: &FunctionContract) -> String {
         params,
         &contract.return_type,
         effects,
+        &operation.conditional_factory,
+        &operation.scoped_await,
     ))
     .expect("typed native declarations serialize");
     format!("{:x}", Sha256::digest(bytes))

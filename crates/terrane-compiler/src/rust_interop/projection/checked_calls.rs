@@ -235,8 +235,27 @@ impl NativePlan<DeclarationSignature> for CompilerPlan {
             }
             kind => kind == CallableKind::for_operation(&self.operation, associated),
         };
+        let valid_factory = self.operation.conditional_factory.as_ref().is_none_or(|_| {
+            self.kind.is_free()
+                && !self.operation.is_async
+                && !self.operation.into_future
+                && self.operation.error.is_none()
+                && matches!(public.signature, DeclarationSignature::Compiler(_))
+        });
+        let valid_scoped_await = self.operation.scoped_await.as_ref().is_none_or(|_| {
+            self.kind == CallableKind::Method
+                && self.operation.receiver == Some(Receiver::Borrow)
+                && self.operation.is_async
+                && !self.operation.into_future
+                && self.operation.conditional_factory.is_none()
+                && scoped_method_target(&self.operation).as_deref()
+                    == Some(self.target_path.as_ref())
+                && matches!(public.signature, DeclarationSignature::Compiler(_))
+        });
         !self.target_path.is_empty()
             && valid_kind
+            && valid_factory
+            && valid_scoped_await
             && match &public.signature {
                 // The complete portable shape is checked against `Callable::source`
                 // in `bind_operation`; a native operation alone cannot reconstruct it.
@@ -486,20 +505,23 @@ impl Handoff {
         let Ok(source) = declarations.contract(item, operation, kind) else {
             return CallSlot::new(operation, kind, None, false);
         };
-        let compiler_signature: Arc<str> = binding_signature::compiler_fingerprint(&source).into();
-        let signature = (!kind.is_protocol())
-            .then(|| {
-                binding_signature::signature(
-                    &source,
-                    &operation.generic_parameters,
-                    kind == CallableKind::Constructor,
-                )
-            })
-            .flatten()
-            .map_or_else(
-                || DeclarationSignature::Compiler(compiler_signature.clone()),
-                DeclarationSignature::Portable,
-            );
+        let compiler_signature: Arc<str> =
+            binding_signature::compiler_fingerprint(&source, operation).into();
+        let signature = (!kind.is_protocol()
+            && operation.conditional_factory.is_none()
+            && operation.scoped_await.is_none())
+        .then(|| {
+            binding_signature::signature(
+                &source,
+                &operation.generic_parameters,
+                kind == CallableKind::Constructor,
+            )
+        })
+        .flatten()
+        .map_or_else(
+            || DeclarationSignature::Compiler(compiler_signature.clone()),
+            DeclarationSignature::Portable,
+        );
         let (owner, name, id) = if free {
             (
                 "",
@@ -514,19 +536,21 @@ impl Handoff {
             )
         };
         let declaration = PublicCallable::from_signature(id, signature);
-        let target_path = operation.native_path.clone().unwrap_or_else(|| {
-            if free || kind == CallableKind::Constructor {
-                item.rust_path.clone()
-            } else {
-                let owner = protocol_owner
-                    .or(operation.native_owner.as_deref())
-                    .unwrap_or(&item.rust_path);
-                format!(
-                    "{owner}::{}",
-                    crate::rust_ir::native_member_name(&operation.name)
-                )
-            }
-        });
+        let target_path = scoped_method_target(operation)
+            .or_else(|| operation.native_path.clone())
+            .unwrap_or_else(|| {
+                if free || kind == CallableKind::Constructor {
+                    item.rust_path.clone()
+                } else {
+                    let owner = protocol_owner
+                        .or(operation.native_owner.as_deref())
+                        .unwrap_or(&item.rust_path);
+                    format!(
+                        "{owner}::{}",
+                        crate::rust_ir::native_member_name(&operation.name)
+                    )
+                }
+            });
         let slot_fingerprint: Arc<str> = binding_signature::slot_fingerprint(operation).into();
         let binding = NativeBinding::from_plan(
             &declaration,
@@ -596,10 +620,16 @@ impl Handoff {
                     target_path: None,
                 });
         }
-        self.candidates(namespace, owner, name, slot.kind)
+        let entry = self
+            .candidates(namespace, owner, name, slot.kind)
             .and_then(|entries| entries.get(index))
-            .ok_or(BindingError::Missing)?
-            .bind_operation(build, namespace, owner, name, slot.kind)
+            .ok_or(BindingError::Missing)?;
+        if entry.native_owner != slot.native_owner
+            || entry.native_path.is_some() != slot.has_explicit_path
+        {
+            return Err(BindingError::DeclarationMismatch);
+        }
+        entry.bind_operation(build, namespace, owner, name, slot.kind)
     }
 
     fn candidates(
@@ -810,9 +840,9 @@ impl Callable {
         if operation_fingerprint != &self.slot_fingerprint {
             return Err(BindingError::DeclarationMismatch);
         }
-        let source_fingerprint = self
-            .source_fingerprint
-            .get_or_init(|| binding_signature::compiler_fingerprint(&self.source).into());
+        let source_fingerprint = self.source_fingerprint.get_or_init(|| {
+            binding_signature::compiler_fingerprint(&self.source, &plan.operation).into()
+        });
         if source_fingerprint != &plan.compiler_signature {
             return Err(BindingError::SignatureMismatch);
         }
@@ -834,6 +864,16 @@ impl Callable {
             target_path: Some(&plan.target_path),
         })
     }
+}
+
+fn scoped_method_target(operation: &ProjectedFunction) -> Option<String> {
+    let evidence = operation.scoped_await.as_ref()?;
+    let name = evidence.method.method.path.last()?;
+    let owner = operation.native_owner.as_deref()?;
+    Some(format!(
+        "{owner}::{}",
+        crate::rust_ir::native_member_name(name)
+    ))
 }
 
 fn bridge_operation(declaration: &PublicCallable, binding: &NativeBinding) -> ProjectedFunction {
@@ -881,6 +921,8 @@ fn bridge_operation(declaration: &PublicCallable, binding: &NativeBinding) -> Pr
     };
     ProjectedFunction {
         checked_native: true,
+        conditional_factory: None,
+        scoped_await: None,
         native_owner: Some(owner.clone()),
         native_path: None,
         name: name.clone(),
@@ -1073,5 +1115,95 @@ mod tests {
                 .unwrap()
                 .throws
         );
+    }
+
+    #[test]
+    fn scoped_pairing() {
+        use terrane_interface_ir::native::requirements::{
+            AppliedPath, BorrowedFutureMethodCandidate, CallableCandidate, Execution,
+            FutureCandidate, NativeGenerics, NativeType,
+        };
+
+        let namespace = "/deps/witness";
+        let (mut projection, _) = qualified_fixture(namespace);
+        let wit = |segments: &[&str]| AppliedPath {
+            path: segments
+                .iter()
+                .map(|segment| (*segment).to_owned())
+                .collect(),
+            arguments: None,
+        };
+        let generics = NativeGenerics {
+            parameters: vec![],
+            predicates: vec![],
+        };
+        let output = NativeType::Primitive {
+            name: "bool".into(),
+        };
+        let owner = NativeType::Path {
+            path: wit(&["witness", "Owner"]),
+        };
+        let raw_future = NativeType::Path {
+            path: wit(&["witness", "FutureView"]),
+        };
+        let evidence = super::super::ProjectedScopedAwait {
+            method: BorrowedFutureMethodCandidate {
+                owner_generics: generics.clone(),
+                impl_generics: generics.clone(),
+                self_type: owner,
+                method: CallableCandidate {
+                    path: wit(&["witness", "Owner", "view"]).path,
+                    execution: Execution::Sync,
+                    generics: generics.clone(),
+                    inputs: vec![],
+                    output: Some(raw_future.clone()),
+                },
+                receiver_lifetime: None,
+                future: FutureCandidate {
+                    trait_: wit(&["core", "future", "Future"]),
+                    self_type: raw_future,
+                    generics,
+                    output: output.clone(),
+                },
+            },
+            exact_output: output,
+        };
+        let configure = |projection: &mut Projection, evidence| {
+            let ProjectedKind::ForeignType { methods, .. } =
+                &mut projection.dependencies[0].items[0].kind
+            else {
+                unreachable!()
+            };
+            let method = &mut methods[1];
+            method.native_path = None;
+            method.native_owner = Some("witness::Owner".into());
+            method.into_future = false;
+            method.error = None;
+            method.error_optional_depth = 0;
+            method.result = ProjectedType::Bool;
+            method.scoped_await = Some(Arc::new(evidence));
+        };
+        configure(&mut projection, evidence.clone());
+        let bytes = serde_json::to_vec(&Handoff::produce(&projection)).unwrap();
+        let mut decoded: Handoff = serde_json::from_slice(&bytes).unwrap();
+        let mut other = evidence;
+        other.exact_output = NativeType::Primitive { name: "u64".into() };
+        configure(&mut projection, other);
+        let mut incompatible = Handoff::produce(&projection);
+        let entry = candidate(&mut decoded, namespace);
+        let bind = |entry: &Callable| {
+            entry
+                .bind_operation(
+                    projection.resolved_build_id(),
+                    namespace,
+                    Some("Owner"),
+                    "view",
+                    CallableKind::Method,
+                )
+                .map(|bound| bound.target_path.unwrap().as_ref().to_owned())
+        };
+        assert_eq!(bind(entry), Ok("witness::Owner::view".into()));
+        entry.binding = candidate(&mut incompatible, namespace).binding.take();
+        assert_eq!(bind(entry), Err(BindingError::SignatureMismatch));
     }
 }

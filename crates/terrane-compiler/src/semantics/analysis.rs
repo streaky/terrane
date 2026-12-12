@@ -177,6 +177,8 @@ fn new_unit(
         projected_destination_functions: BTreeSet::new(),
         projected_call_specializations: BTreeMap::new(),
         checked_native_calls: std::sync::OnceLock::new(),
+        checked_native_awaits: BTreeMap::new(),
+        pending_native_awaits: false,
         checked_native_enum_arms: BTreeMap::new(),
         checked_native_enum_constructions: BTreeMap::new(),
         selected_expression_types: BTreeMap::new(),

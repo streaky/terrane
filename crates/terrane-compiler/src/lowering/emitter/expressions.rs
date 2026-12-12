@@ -227,10 +227,17 @@ impl<'facts> Emitter<'facts> {
         if node.kind == SyntaxKind::CallExpression
             && let Some(callee) = node.children.first()
         {
-            if self
-                .projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
-                .is_some_and(|function| !function.is_async && !function.into_future)
-                && !self.interface_call_dispatch(callee)
+            let projected = self
+                .unit
+                .checked_native_call_at(node.span)
+                .map(|checked| checked.operation.as_ref())
+                .or_else(|| {
+                    self.projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
+                });
+            if projected.is_some_and(|function| {
+                function.native_execution()
+                    == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
+            }) && !self.interface_call_dispatch(callee)
             {
                 return true;
             }
@@ -289,7 +296,10 @@ impl<'facts> Emitter<'facts> {
         }
     }
 
-    fn await_expression(&mut self, operand: &SyntaxNode) -> String {
+    fn await_expression(&mut self, node: &SyntaxNode, operand: &SyntaxNode) -> String {
+        if let Some(awaited) = self.lower_native_await(node, false) {
+            return awaited;
+        }
         let mut direct = operand;
         while direct.kind == SyntaxKind::GroupExpression
             && let [inner] = direct.children.as_slice()
@@ -357,7 +367,14 @@ impl<'facts> Emitter<'facts> {
         }
     }
 
-    fn unary_expression(&mut self, UnaryExpr { operator, operand }: UnaryExpr<'_>) -> String {
+    fn unary_expression(
+        &mut self,
+        UnaryExpr {
+            node,
+            operator,
+            operand,
+        }: UnaryExpr<'_>,
+    ) -> String {
         match operator {
             UnaryOperator::Borrow => match self.value_type(operand) {
                 Some(ValueType::Reference(_)) => self.expression(operand),
@@ -376,7 +393,7 @@ impl<'facts> Emitter<'facts> {
                 ),
                 _ => self.reference_storage_expression(operand),
             },
-            UnaryOperator::Await => self.await_expression(operand),
+            UnaryOperator::Await => self.await_expression(node, operand),
             UnaryOperator::Move => match operand.kind {
                 SyntaxKind::Name => self.moved_name(operand),
                 SyntaxKind::MemberExpression
@@ -1230,6 +1247,7 @@ impl<'facts> Emitter<'facts> {
             && let UnaryExpr {
                 operator: UnaryOperator::Negate,
                 operand,
+                ..
             } = UnaryExpr::new(node, self.unit)
         {
             return format!("-{}", self.expression(operand));
@@ -1975,8 +1993,12 @@ impl<'facts> Emitter<'facts> {
                 }
             }
             CheckedExpr::Group(operand) => format!("({})", self.adaptive_expression(operand)),
-            CheckedExpr::Unary(UnaryExpr { operator, operand }) => match operator {
-                UnaryOperator::Await => self.await_expression(operand),
+            CheckedExpr::Unary(UnaryExpr {
+                node,
+                operator,
+                operand,
+            }) => match operator {
+                UnaryOperator::Await => self.await_expression(node, operand),
                 UnaryOperator::Move if operand.kind == SyntaxKind::Name => {
                     let value = self.moved_name(operand);
                     if self.small_int_binding(operand).is_some() {

@@ -13,6 +13,7 @@ use terrane_ir_interop::public_bindings::ExpressionMacro;
 use terrane_ir_interop::variants::{self, Layout};
 use terrane_ir_interop::views::{implements_unconditionally_copy, type_contains_lifetime_argument};
 
+use super::functions::project_free_function;
 use super::types::project_type_template;
 
 use super::{
@@ -24,12 +25,12 @@ use super::{
     canonicalize_rust_path, data, dependency_namespace, enum_payload, extern_rust_path,
     implements_trait, macros, merge_projected_trait_operations, normalize_projected_items,
     owner_trait_namespace, partial_projection, partial_projection_references,
-    project_boundary_capabilities, project_chain_owner, project_enum_payload,
-    project_function_with_generics, project_methods, project_multi_enum_payload,
-    project_struct_fields, project_type, promote_async_endpoint_methods, render_generic_bound,
-    render_rust_type, resolved_nominal_id, resolved_path_name, resolved_path_type_arguments,
-    rewrite_projected_function_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
-    rust_lifetimes, trait_fallback_namespace, trait_operation_docs,
+    project_boundary_capabilities, project_chain_owner, project_enum_payload, project_methods,
+    project_multi_enum_payload, project_struct_fields, project_type,
+    promote_async_endpoint_methods, render_generic_bound, render_rust_type, resolved_nominal_id,
+    resolved_path_name, resolved_path_type_arguments, rewrite_projected_function_root,
+    rewrite_projected_rust_root, rewrite_rust_bound_root, rust_lifetimes, trait_fallback_namespace,
+    trait_operation_docs,
 };
 
 pub(super) fn projected_nominal_generic_parameters(
@@ -442,17 +443,19 @@ pub(super) fn project_rustdoc(
             )
         });
         let projected = match &item.inner {
-            ItemEnum::Function(function) => project_function_with_generics(
+            ItemEnum::Function(function) => project_free_function(
                 function,
                 index,
                 paths,
                 public_paths,
-                Some(&name),
-                (&BTreeMap::new(), None),
-                true,
+                &path,
+                &name,
                 future_proofs,
             )
             .and_then(|mut projected_function| {
+                if projected_function.conditional_factory.is_some() {
+                    return Ok(ProjectedKind::Function(projected_function));
+                }
                 // Open native producers without a declared input lender stay
                 // inside their existing joint-inference expression graph.
                 // They are not independently proven local native loans.
@@ -1115,6 +1118,8 @@ pub(super) fn project_rustdoc(
                         });
                         static_methods.push(ProjectedFunction {
                             checked_native: false,
+                            conditional_factory: None,
+                            scoped_await: None,
                             receiver_bounds: Vec::new(),
                             native_path: None,
                             native_owner: None,
@@ -1161,6 +1166,8 @@ pub(super) fn project_rustdoc(
                         {
                             methods.push(ProjectedFunction {
                                 checked_native: false,
+                                conditional_factory: None,
+                                scoped_await: None,
                                 receiver_bounds: Vec::new(),
                                 generic_parameters: Vec::new(),
                                 native_owner: None,
@@ -1192,6 +1199,8 @@ pub(super) fn project_rustdoc(
                     if data_carrying {
                         methods.push(ProjectedFunction {
                             checked_native: false,
+                            conditional_factory: None,
+                            scoped_await: None,
                             receiver_bounds: Vec::new(),
                             generic_parameters: Vec::new(),
                             native_owner: None,

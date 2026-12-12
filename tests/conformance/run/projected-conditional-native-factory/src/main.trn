@@ -1,0 +1,43 @@
+namespace app
+
+from /core/errors import dependency-error, dependency-panic
+from /deps/terrane-conditional-factory-witness import listener, local_maker, prepare, send_maker
+
+function construct-without-await uint32;
+    endpoint = listener; 20
+    maker = local_maker; 3
+    ticket = prepare; move endpoint, move maker
+    return ticket.number;
+
+async function main;
+    print; (construct-without-await;)
+
+    direct-endpoint = listener; 30
+    direct-maker = send_maker; 7
+    direct uint32 = await prepare; move direct-endpoint, move direct-maker
+    print; direct
+
+    stored-endpoint = listener; 40
+    stored-maker = send_maker; 9
+    ticket = prepare; move stored-endpoint, move stored-maker
+    print; (ticket.number;)
+    stored uint32 = await ticket
+    print; stored
+
+    panic-endpoint = listener; 51
+    panic-maker = send_maker; 9
+    try
+        await prepare; move panic-endpoint, move panic-maker
+    catch dependency-panic as failure
+        message = failure.message
+        print; (message.contains; 'factory IntoFuture witness')
+
+    error-endpoint = listener; 61
+    error-maker = send_maker; 9
+    error-ticket = prepare; move error-endpoint, move error-maker
+    print; (error-ticket.number;)
+    try
+        await error-ticket
+    catch dependency-error as failure
+        message = failure.message
+        print; (message.contains; 'factory completion witness')

@@ -471,7 +471,41 @@ fn async_boundary_transferability(
     if node.span.start < function_span.start || node.span.end > function_span.end {
         return TaskTransferability::Transferable;
     }
+    if unit
+        .checked_native_await_at(node.span)
+        .is_some_and(|plan| !plan.transferable)
+    {
+        return TaskTransferability::Local;
+    }
+    let scoped_await_transferable = (node.kind == SyntaxKind::CallExpression)
+        .then(|| {
+            unit.projected_call_specializations
+                .get(&span_key(node.span))
+        })
+        .flatten()
+        .and_then(|specialization| specialization.scoped_await_transferable);
+    if let Some(future_transferable) = scoped_await_transferable {
+        // A Send future can ignore the borrow at runtime. Its owned lender
+        // still lives in the enclosing future until this await completes.
+        let lender_transferable = node
+            .children
+            .first()
+            .and_then(SyntaxNode::type_designator_head)
+            .and_then(|head| head.children.first())
+            .and_then(|receiver| {
+                infer_value_type(unit, receiver, &unit.typed_bindings)
+                    .ok()
+                    .flatten()
+            })
+            .is_some_and(|value| {
+                value_type_satisfies_auto_trait(package, &value, AutoTraitObligation::Send)
+            });
+        if !future_transferable || !lender_transferable {
+            return TaskTransferability::Local;
+        }
+    }
     if node.kind == SyntaxKind::CallExpression
+        && scoped_await_transferable.is_none()
         && let Some(callee) = node.children.first()
         && call_base_contract(unit, node, &unit.typed_bindings)
             .ok()

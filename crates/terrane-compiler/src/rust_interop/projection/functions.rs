@@ -1,4 +1,7 @@
 //! Admits projected Rust function signatures and invocation-scoped results.
+use std::sync::Arc;
+
+use terrane_interface_ir::native::requirements::Converter;
 use terrane_ir_interop::binders::type_mentions_generic;
 use terrane_ir_interop::bounds::{anonymous_argument, receiver_predicates, render_native_bound};
 use terrane_ir_interop::errors::{
@@ -15,6 +18,7 @@ use super::borrowed_graph::{input_loan, shared_text_reference};
 use super::callable::render_generic_bound_with_proofs;
 use super::expand_output_alias;
 use super::future_probes::DocumentProofs;
+use super::scoped_await::InherentMethod;
 use super::type_rendering::render_path_with_proofs;
 use super::types::{
     invocation_scoped_sequence_impl_trait_input, project_type_with_proofs,
@@ -22,13 +26,14 @@ use super::types::{
 };
 use super::{
     BTreeMap, BTreeSet, ChainRole, Function, GenericBound, GenericMonomorphisations,
-    GenericParamDefKind, HashMap, Id, Item, ItemEnum, ItemSummary, ProjectedExecutionRequirements,
-    ProjectedFunction, ProjectedGenericParameter, ProjectedParameter, ProjectedType,
-    RequirementKnowledge, Type, default_generic_instantiation, generic_bounds,
-    generic_monomorphisations, instantiated_nominal_name, project_associated_binding,
-    project_borrowed_graph_type, project_callable_adapter_bounds, project_invocation_scoped_type,
-    project_struct_fields, project_type, projectable_interface_bound, receiver_kind,
-    render_generic_bounds, resolved_path_name,
+    GenericParamDefKind, HashMap, Id, Item, ItemEnum, ItemSummary, ProjectedAwaitCandidate,
+    ProjectedConditionalFactory, ProjectedExecutionRequirements, ProjectedFunction,
+    ProjectedGenericParameter, ProjectedParameter, ProjectedType, RequirementKnowledge, Type,
+    default_generic_instantiation, generic_bounds, generic_monomorphisations,
+    instantiated_nominal_name, project_associated_binding, project_borrowed_graph_type,
+    project_callable_adapter_bounds, project_invocation_scoped_type, project_struct_fields,
+    project_type, projectable_interface_bound, receiver_kind, render_generic_bounds,
+    resolved_path_name,
 };
 
 fn concrete_future_generics(
@@ -294,28 +299,196 @@ fn input_has_owned_borrowed_view(
     Ok(true)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    clippy::too_many_arguments,
-    reason = "function projection keeps generic selection and exact parameter contracts together"
-)]
+pub(super) fn project_free_function(
+    function: &Function,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    public_paths: &BTreeMap<Id, String>,
+    rust_path: &[String],
+    name: &str,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<ProjectedFunction, String> {
+    project_signature(
+        function,
+        index,
+        paths,
+        public_paths,
+        Some(name),
+        (&BTreeMap::new(), None),
+        true,
+        future_proofs,
+        Some(rust_path),
+        None,
+    )
+}
+
+#[expect(clippy::too_many_arguments, reason = "signature projection context")]
 pub(super) fn project_function_with_generics(
     function: &Function,
     index: &HashMap<Id, Item>,
     paths: &HashMap<Id, ItemSummary>,
     public_paths: &BTreeMap<Id, String>,
     method_name: Option<&str>,
-    (supplied_generics, enclosing_generics): FunctionGenerics<'_>,
+    generics: FunctionGenerics<'_>,
     allow_lifetime_output: bool,
     future_proofs: Option<&DocumentProofs<'_>>,
 ) -> Result<ProjectedFunction, String> {
+    project_signature(
+        function,
+        index,
+        paths,
+        public_paths,
+        method_name,
+        generics,
+        allow_lifetime_output,
+        future_proofs,
+        None,
+        None,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "method signature projection context"
+)]
+pub(super) fn project_inherent_method(
+    function: &Function,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    public_paths: &BTreeMap<Id, String>,
+    generics: FunctionGenerics<'_>,
+    allow_lifetime_output: bool,
+    future_proofs: Option<&DocumentProofs<'_>>,
+    method: InherentMethod<'_>,
+) -> Result<ProjectedFunction, String> {
+    project_signature(
+        function,
+        index,
+        paths,
+        public_paths,
+        Some(method.name),
+        generics,
+        allow_lifetime_output,
+        future_proofs,
+        None,
+        Some(method),
+    )
+}
+#[expect(
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    reason = "function projection keeps generic selection and exact parameter contracts together"
+)]
+fn project_signature<'a>(
+    function: &'a Function,
+    index: &'a HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    public_paths: &BTreeMap<Id, String>,
+    method_name: Option<&str>,
+    (supplied_generics, enclosing_generics): FunctionGenerics<'a>,
+    allow_lifetime_output: bool,
+    future_proofs: Option<&DocumentProofs<'_>>,
+    free_rust_path: Option<&[String]>,
+    inherent_method: Option<InherentMethod<'_>>,
+) -> Result<ProjectedFunction, String> {
     require_fixed_arity(&function.sig)?;
+    let (self_type, inputs) = split_self(&function.sig.inputs);
+    let inherent_method = inherent_method.filter(|_| {
+        Converter::new(paths)
+            .borrowed_future_return(function)
+            .is_ok()
+    });
+    let free_factory_path = free_rust_path.filter(|_| {
+        self_type.is_none()
+            && terrane_ir_interop::binders::type_parameters(&function.generics)
+                .any(|parameter| !parameter.is_synthetic)
+    });
+    let classify = |documented: &mut Vec<ConcreteFuture<'a>>| {
+        Boundary::classify_with(
+            function,
+            index,
+            paths,
+            enclosing_generics,
+            |path, expected| {
+                let application = if inherent_method.is_some() {
+                    // A closed-owner probe cannot prove a receiver-local loan.
+                    // Keep this candidate unproven until the exact native call.
+                    NativeApplication::Unknown
+                } else {
+                    future_proofs.map_or(NativeApplication::Unknown, |proofs| {
+                        proofs.prove(path, expected)
+                    })
+                };
+                if matches!(application, NativeApplication::Unknown)
+                    && (free_factory_path.is_some() || inherent_method.is_some())
+                    && let Some(future) = expected
+                {
+                    documented.push(future.clone());
+                }
+                application
+            },
+        )
+    };
+    let mut documented = Vec::new();
+    let boundary = (free_factory_path.is_some() || inherent_method.is_some())
+        .then(|| classify(&mut documented));
+    let scoped = if let Some(method) = inherent_method
+        && matches!(
+            boundary
+                .as_ref()
+                .and_then(|boundary| boundary.awaitable.as_ref()),
+            Some(Awaitable::Unproven(_))
+        )
+        && let [future] = documented.as_slice()
+    {
+        method
+            .evidence(function, future, index, paths, future_proofs)
+            .map(|evidence| (Arc::new(evidence), future.clone()))
+    } else {
+        None
+    };
+    let conditional_factory = match boundary
+        .as_ref()
+        .and_then(|boundary| boundary.awaitable.as_ref())
+    {
+        Some(Awaitable::Unproven(path)) if free_factory_path.is_some() => free_factory_path
+            .and_then(|rust_path| {
+                conditional_factory(
+                    function,
+                    rust_path,
+                    &documented,
+                    index,
+                    paths,
+                    future_proofs,
+                )
+            })
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "cannot prove Rust future implementation applies to return type `{}`",
+                    resolved_path_name(path, paths)
+                )
+            })?,
+        _ => None,
+    };
+    let conditional = conditional_factory.is_some();
+    let checked_open = conditional || scoped.is_some();
     let open_chain = open_chain_generics(function, index);
     let GenericMonomorphisations {
         types: generic_types,
         destination_result,
         adapter_result_bounds,
-    } = if let Some(types) = open_chain.clone() {
+    } = if checked_open {
+        // The checked call proves the typed predicates for these native arguments.
+        // Source-interface bounds cannot represent the binder/equality relationship.
+        let mut types = supplied_generics.clone();
+        types.extend(open_native_generics(function));
+        GenericMonomorphisations {
+            types,
+            destination_result: None,
+            adapter_result_bounds: BTreeMap::new(),
+        }
+    } else if let Some(types) = open_chain.clone() {
         GenericMonomorphisations {
             types,
             destination_result: None,
@@ -326,7 +499,6 @@ pub(super) fn project_function_with_generics(
             .map_err(|reason| format!("generic selection: {reason}"))?
     };
     require_projected_result_lender(&function.sig)?;
-    let (self_type, inputs) = split_self(&function.sig.inputs);
     let (receiver, receiver_lifetime) = if let Some(ty) = self_type {
         let (lifetime, _) = input_loan(
             ty,
@@ -346,6 +518,12 @@ pub(super) fn project_function_with_generics(
         let reference = Reference::direct(ty);
         let (borrow_lifetime, static_str_reference) =
             input_loan(ty, reference, index, paths, &generic_types, name)?;
+        if scoped.is_some()
+            && (borrow_lifetime.is_some()
+                || type_contains_borrowed_ref_after_aliases(ty, index, paths, &generic_types)?)
+        {
+            return Err("receiver-scoped native future has a non-receiver loan".to_owned());
+        }
         if reference.is_none() && contains_reference(ty) {
             return Err("nested borrowed parameter cannot cross a projected boundary".to_owned());
         }
@@ -504,7 +682,9 @@ pub(super) fn project_function_with_generics(
                     })
                 })
             });
-        let rendered_generic_bounds = if let Some((_, bounds)) = &callable_adapter {
+        let rendered_generic_bounds = if checked_open {
+            Vec::new()
+        } else if let Some((_, bounds)) = &callable_adapter {
             bounds.clone()
         } else if let Some((_, bounds)) = &boxed_adapter {
             bounds.clone()
@@ -547,18 +727,21 @@ pub(super) fn project_function_with_generics(
         } else {
             Vec::new()
         };
-        let generic_interface_bounds = generic_parameter.as_ref().and_then(|name| {
-            if name.starts_with("TerraneImpl") {
-                anonymous_argument(ty).map(<[_]>::to_vec)
-            } else {
-                function
-                    .generics
-                    .params
-                    .iter()
-                    .find(|parameter| parameter.name == *name)
-                    .map(|parameter| generic_bounds(parameter, function))
-            }
-        });
+        let generic_interface_bounds = generic_parameter
+            .as_ref()
+            .filter(|_| !checked_open)
+            .and_then(|name| {
+                if name.starts_with("TerraneImpl") {
+                    anonymous_argument(ty).map(<[_]>::to_vec)
+                } else {
+                    function
+                        .generics
+                        .params
+                        .iter()
+                        .find(|parameter| parameter.name == *name)
+                        .map(|parameter| generic_bounds(parameter, function))
+                }
+            });
         let generic_principal = generic_interface_bounds.as_deref().and_then(|bounds| {
             projectable_interface_bound(bounds, index, paths, future_proofs).ok()
         });
@@ -608,239 +791,55 @@ pub(super) fn project_function_with_generics(
             associated_type,
         });
     }
-    let boundary = Boundary::classify_with(
-        function,
-        index,
-        paths,
-        enclosing_generics,
-        |path, expected| {
-            future_proofs.map_or(NativeApplication::Unknown, |proofs| {
-                proofs.prove(path, expected)
-            })
-        },
-    );
-    let (effective_output, output_generic_types) = match &boundary.awaitable {
+    let boundary = boundary.unwrap_or_else(|| classify(&mut documented));
+    let (scoped_await, documented_completion) = match scoped {
+        Some((evidence, future)) => (
+            Some(evidence),
+            Some(Boundary {
+                declared_async: false,
+                awaitable: Some(Awaitable::Concrete(future)),
+            }),
+        ),
+        None => (None, None),
+    };
+    let completion = documented_completion.as_ref().unwrap_or(&boundary);
+    let (effective_output, output_generic_types) = match &completion.awaitable {
         Some(Awaitable::Boxed(output)) => (output.cloned(), generic_types.clone()),
         Some(Awaitable::Opaque(output)) => (Some((*output).clone()), generic_types.clone()),
-        Some(Awaitable::Unproven(path)) => {
-            return Err(format!(
-                "cannot prove Rust future implementation applies to return type `{}`",
-                resolved_path_name(path, paths)
-            ));
-        }
         Some(Awaitable::Concrete(future)) => {
             let generics = concrete_future_generics(future, index, paths, &generic_types)
                 .ok_or_else(|| "cannot project Rust future Output type arguments".to_owned())?;
             (Some(future.output.clone()), generics)
         }
-        None => (function.sig.output.clone(), generic_types.clone()),
-    };
-    let imported_alias_output = effective_output.as_ref().filter(|output| {
-        matches!(output, Type::ResolvedPath(path)
-            if index.get(&path.id).is_some_and(|item| item.crate_id != 0 && matches!(item.inner, ItemEnum::TypeAlias(_))))
-    }).map(|output| (output.clone(), output_generic_types.clone()));
-    let (effective_output, output_generic_types) = match effective_output {
-        Some(output) => {
-            let (output, generics) =
-                expand_output_alias(output, index, paths, output_generic_types)?;
-            (Some(output), generics)
+        Some(Awaitable::Unproven(path)) if !conditional => {
+            return Err(format!(
+                "cannot prove Rust future implementation applies to return type `{}`",
+                resolved_path_name(path, paths)
+            ));
         }
-        None => (None, output_generic_types),
+        None | Some(Awaitable::Unproven(_)) => (function.sig.output.clone(), generic_types.clone()),
     };
-    let output_contains_borrowed_ref = match effective_output.as_ref() {
-        Some(output) => {
-            type_contains_borrowed_ref_after_aliases(output, index, paths, &output_generic_types)?
-        }
-        None => false,
-    };
-    boundary.validate_completion(output_contains_borrowed_ref)?;
-    if function
-        .sig
-        .inputs
-        .iter()
-        .any(|(_, ty)| input_has_owned_borrowed_view(ty, index, paths).unwrap_or(false))
-        && effective_output
-            .as_ref()
-            .is_some_and(|ty| type_contains_lifetime_argument(ty) || output_contains_borrowed_ref)
-        && !effective_output
-            .as_ref()
-            .and_then(Reference::direct)
-            .is_some_and(|reference| shared_text_reference(reference, index))
+    let (result, error, error_optional_depth) = OutputProjection {
+        function,
+        index,
+        paths,
+        allow_lifetime_output: allow_lifetime_output && scoped_await.is_none(),
+        future_proofs,
+        open_chain: open_chain.is_some(),
+    }
+    .project(completion, effective_output, output_generic_types)?;
+    if conditional && !matches!(result, ProjectedType::Foreign { .. }) {
+        return Err("conditional native factory must return an owned nominal value".to_owned());
+    }
+    if scoped_await.is_some()
+        && function.generics.params.iter().any(|parameter| {
+            result.contains_generic(&parameter.name)
+                && !parameters
+                    .iter()
+                    .any(|input| input.ty.contains_generic(&parameter.name))
+        })
     {
-        return Err("a temporary descriptor native view cannot escape its call; return an independent owned result".to_owned());
-    }
-    let mut error = None;
-    let mut error_optional_depth = 0;
-    let project_output = |ty: &Type, generics: &BTreeMap<String, ProjectedType>| {
-        let original = (ty, generics);
-        let expanded = if matches!(ty, Type::ResolvedPath(path)
-            if index.get(&path.id).is_some_and(|item| matches!(item.inner, ItemEnum::TypeAlias(_))))
-        {
-            Some(expand_output_alias(
-                ty.clone(),
-                index,
-                paths,
-                generics.clone(),
-            )?)
-        } else {
-            None
-        };
-        let (ty, generics) = expanded
-            .as_ref()
-            .map_or(original, |(ty, generics)| (ty, generics));
-        if type_contains_borrowed_ref_after_aliases(ty, index, paths, generics)? {
-            return project_borrowed_graph_type(ty, index, paths, generics);
-        }
-        let lifetime = LifetimeOutput::classify(ty, paths);
-        if allow_lifetime_output && lifetime.needs_scope() {
-            project_invocation_scoped_type(ty, index, paths, generics, future_proofs)
-        } else {
-            let projected = project_type_with_proofs(ty, index, paths, generics, future_proofs)?;
-            if lifetime.needs_scope() {
-                return Err(
-                    "lifetime-bearing native output requires a scoped owner/lender representation"
-                        .to_owned(),
-                );
-            }
-            super::types::retain_imported_nominal_identity(
-                original.0, projected, index, paths, original.1,
-            )
-        }
-    };
-    let result = if let Some(output) = effective_output.as_ref() {
-        let container = compiler_container(output, paths);
-        if let Some((ReturnContainer::Result, arguments)) = container {
-            let parts = Placement::Direct.compiler_parts(arguments)?;
-            let projected = project_output(parts.success, &output_generic_types)
-                .map_err(|reason| format!("projected result value: {reason}"))?;
-            if projected.rust_type().contains('&')
-                && !matches!(
-                    projected,
-                    ProjectedType::InvocationScoped {
-                        expression_scoped: true,
-                        ..
-                    }
-                )
-                && !projected.needs_borrowed_leaf_conversion()
-            {
-                return Err("borrowed result values cannot cross a projected boundary".to_owned());
-            }
-            error = parts
-                .error
-                .and_then(|ty| {
-                    projected_error_identity(ty, output, index, paths, &output_generic_types)
-                })
-                .or_else(|| Some(OPAQUE_ERROR.to_owned()));
-            projected
-        } else if output_contains_borrowed_ref {
-            project_output(output, &output_generic_types)?
-        } else if let Some((ReturnContainer::Option, arguments)) = container {
-            let value = arguments
-                .optional_value()
-                .ok_or_else(|| "Option has no value type".to_owned())?;
-            let expansion = if matches!(value, Type::ResolvedPath(path)
-                if index.get(&path.id).is_some_and(|item| matches!(item.inner, ItemEnum::TypeAlias(_))))
-            {
-                Some(expand_output_alias(
-                    value.clone(),
-                    index,
-                    paths,
-                    output_generic_types.clone(),
-                )?)
-            } else {
-                None
-            };
-            let (value, optional_generics) = expansion
-                .as_ref()
-                .map_or((value, &output_generic_types), |(value, generics)| {
-                    (value, generics)
-                });
-            if let Some((ReturnContainer::Result, arguments)) = compiler_container(value, paths) {
-                let placement = Placement::InsideOption;
-                let parts = placement.compiler_parts(arguments)?;
-                let projected = project_output(parts.success, optional_generics)
-                    .map_err(|reason| format!("projected nested result value: {reason}"))?;
-                if projected.rust_type().contains('&') {
-                    return Err(
-                        "borrowed nested result values cannot cross a projected boundary"
-                            .to_owned(),
-                    );
-                }
-                error = parts
-                    .error
-                    .and_then(|ty| {
-                        projected_error_identity(ty, value, index, paths, optional_generics)
-                    })
-                    .or_else(|| Some(OPAQUE_ERROR.to_owned()));
-                error_optional_depth = placement.optional_depth();
-                ProjectedType::Optional(Box::new(projected))
-            } else {
-                ProjectedType::Optional(Box::new(
-                    project_output(value, optional_generics)
-                        .map_err(|reason| format!("projected optional value: {reason}"))?,
-                ))
-            }
-        } else {
-            let (source_output, source_generics) = imported_alias_output
-                .as_ref()
-                .map_or((output, &output_generic_types), |(output, generics)| {
-                    (output, generics)
-                });
-            project_output(source_output, source_generics).or_else(|reason| {
-                // An open nominal fallback must not erase a lifetime contract
-                // rejected by the scoped-output classifier above.
-                if type_contains_lifetime_argument(output) {
-                    return Err(reason);
-                }
-                open_chain_result(output, index, paths, &output_generic_types)
-                    .ok_or_else(|| format!("projected output: {reason}"))
-            })?
-        }
-    } else {
-        ProjectedType::None
-    };
-    if result.contains_opaque()
-        && !matches!(result, ProjectedType::Foreign { .. })
-        && !matches!(
-            result,
-            ProjectedType::Opaque {
-                anonymous_chain: true,
-                ..
-            }
-        )
-    {
-        return Err("producer-selected opaque result requires a named foreign owner".to_owned());
-    }
-    if open_chain.is_none()
-        && allow_lifetime_output
-        && let Some(Type::ResolvedPath(path)) = effective_output.as_ref()
-        && let Some(Item {
-            inner: ItemEnum::Struct(structure),
-            ..
-        }) = index.get(&path.id)
-        && structure
-            .generics
-            .params
-            .iter()
-            .any(|parameter| matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }))
-        && let ProjectedType::Foreign { arguments, .. } = &result
-        && arguments.len()
-            != structure
-                .generics
-                .params
-                .iter()
-                .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
-                .count()
-    {
-        return Err("lifetime-bearing chain result has unresolved generic state".to_owned());
-    }
-    if matches!(result, ProjectedType::OwnedInterface { .. }) {
-        return Err(
-            "owning trait-object carrier results cannot cross a projected boundary".to_owned(),
-        );
-    }
-    if contains_owned_callback(&result) {
-        return Err("owned callback results cannot cross a projected boundary".to_owned());
+        return Err("native method completion uses an unselected generic parameter".to_owned());
     }
     let mut generic_parameters = function
         .generics
@@ -852,20 +851,30 @@ pub(super) fn project_function_with_generics(
                 Some(ProjectedType::Generic(_))
             )
         })
+        .filter(|parameter| {
+            scoped_await.is_none()
+                || parameters
+                    .iter()
+                    .any(|input| input.ty.contains_generic(&parameter.name))
+        })
         .map(|parameter| {
             Ok(ProjectedGenericParameter {
                 name: parameter.name.clone(),
                 input_selected: parameters
                     .iter()
                     .any(|input| input.ty.contains_generic(&parameter.name)),
-                rust_bounds: render_generic_bounds(
-                    parameter,
-                    function,
-                    index,
-                    paths,
-                    &generic_types,
-                    future_proofs,
-                )?,
+                rust_bounds: if checked_open {
+                    Vec::new()
+                } else {
+                    render_generic_bounds(
+                        parameter,
+                        function,
+                        index,
+                        paths,
+                        &generic_types,
+                        future_proofs,
+                    )?
+                },
                 default: None,
             })
         })
@@ -922,7 +931,7 @@ pub(super) fn project_function_with_generics(
     )
     .then_some(ChainRole::Root);
     let mut receiver_bounds = Vec::new();
-    if receiver.is_some() {
+    if receiver.is_some() && scoped_await.is_none() {
         for (local, bound) in receiver_predicates(&function.generics) {
             let bound = render_native_bound(bound, &function.generics.params, local, |trait_| {
                 render_path_with_proofs(trait_, index, paths, &generic_types, future_proofs)
@@ -954,10 +963,12 @@ pub(super) fn project_function_with_generics(
         rust_generic_arguments,
         destination_result,
         error,
-        is_async: boundary.awaits_completion(),
+        is_async: completion.awaits_completion(),
         is_unsafe: function.header.is_unsafe,
         into_future: matches!(boundary.awaitable, Some(Awaitable::Concrete(_))),
-        execution_requirements: boundary.awaits_completion().then_some(
+        conditional_factory,
+        scoped_await,
+        execution_requirements: completion.awaits_completion().then_some(
             ProjectedExecutionRequirements {
                 runtime_context: RequirementKnowledge::Unknown,
                 wake_support: RequirementKnowledge::Required,
@@ -970,6 +981,339 @@ pub(super) fn project_function_with_generics(
         receiver_lifetime,
         receiver,
     })
+}
+
+fn open_native_generics(function: &Function) -> BTreeMap<String, ProjectedType> {
+    terrane_ir_interop::binders::type_parameters(&function.generics)
+        .map(|parameter| {
+            (
+                parameter.name.to_owned(),
+                ProjectedType::Generic(parameter.name.to_owned()),
+            )
+        })
+        .collect()
+}
+
+fn conditional_factory(
+    function: &Function,
+    rust_path: &[String],
+    documented: &[ConcreteFuture<'_>],
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Option<Arc<ProjectedConditionalFactory>> {
+    if documented.is_empty() {
+        return None;
+    }
+    let public_path = |path: &rustdoc_types::Path| {
+        let name = future_proofs?.name(path)?;
+        Some(
+            name.trim_start_matches("::")
+                .split("::")
+                .map(str::to_owned)
+                .collect(),
+        )
+    };
+    let converter = Converter::with_public_paths(paths, &public_path);
+    let construction = converter.callable(rust_path, function).ok()?;
+    let native_generics = open_native_generics(function);
+    let output = OutputProjection {
+        function,
+        index,
+        paths,
+        allow_lifetime_output: false,
+        future_proofs,
+        open_chain: false,
+    };
+    let mut awaitability = Vec::new();
+    for future in documented {
+        let Ok(candidate) = converter.await_candidate(future.implementation(), future.output)
+        else {
+            continue;
+        };
+        let Ok(exact_output) = converter.type_with_parameters(future.output, |name| {
+            future
+                .type_bindings()
+                .find_map(|(parameter, argument)| (parameter == name).then_some(argument))
+        }) else {
+            continue;
+        };
+        let Some(generics) = concrete_future_generics(future, index, paths, &native_generics)
+        else {
+            continue;
+        };
+        let completion = Boundary {
+            declared_async: false,
+            awaitable: Some(Awaitable::Concrete(future.clone())),
+        };
+        if let Ok((result, error, error_optional_depth)) =
+            output.project(&completion, Some(future.output.clone()), generics)
+        {
+            let projected = ProjectedAwaitCandidate {
+                candidate,
+                exact_output,
+                result,
+                error: error.as_deref().map(super::canonicalize_rust_path),
+                error_optional_depth,
+            };
+            if !awaitability.contains(&projected) {
+                awaitability.push(projected);
+            }
+        }
+    }
+    Some(Arc::new(ProjectedConditionalFactory {
+        construction,
+        awaitability,
+    }))
+}
+
+#[derive(Clone, Copy)]
+struct OutputProjection<'a, 'doc> {
+    function: &'a Function,
+    index: &'a HashMap<Id, Item>,
+    paths: &'a HashMap<Id, ItemSummary>,
+    allow_lifetime_output: bool,
+    future_proofs: Option<&'a DocumentProofs<'doc>>,
+    open_chain: bool,
+}
+
+impl OutputProjection<'_, '_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "native return container and ownership validation"
+    )]
+    fn project(
+        self,
+        boundary: &Boundary<'_>,
+        effective_output: Option<Type>,
+        output_generic_types: BTreeMap<String, ProjectedType>,
+    ) -> Result<(ProjectedType, Option<String>, usize), String> {
+        let Self {
+            function,
+            index,
+            paths,
+            allow_lifetime_output,
+            future_proofs,
+            open_chain,
+        } = self;
+        let imported_alias_output = effective_output.as_ref().filter(|output| {
+            matches!(output, Type::ResolvedPath(path)
+                if index.get(&path.id).is_some_and(|item| item.crate_id != 0 && matches!(item.inner, ItemEnum::TypeAlias(_))))
+        }).map(|output| (output.clone(), output_generic_types.clone()));
+        let (effective_output, output_generic_types) = match effective_output {
+            Some(output) => {
+                let (output, generics) =
+                    expand_output_alias(output, index, paths, output_generic_types)?;
+                (Some(output), generics)
+            }
+            None => (None, output_generic_types),
+        };
+        let output_contains_borrowed_ref = match effective_output.as_ref() {
+            Some(output) => type_contains_borrowed_ref_after_aliases(
+                output,
+                index,
+                paths,
+                &output_generic_types,
+            )?,
+            None => false,
+        };
+        boundary.validate_completion(output_contains_borrowed_ref)?;
+        if function
+            .sig
+            .inputs
+            .iter()
+            .any(|(_, ty)| input_has_owned_borrowed_view(ty, index, paths).unwrap_or(false))
+            && effective_output.as_ref().is_some_and(|ty| {
+                type_contains_lifetime_argument(ty) || output_contains_borrowed_ref
+            })
+            && !effective_output
+                .as_ref()
+                .and_then(Reference::direct)
+                .is_some_and(|reference| shared_text_reference(reference, index))
+        {
+            return Err("a temporary descriptor native view cannot escape its call; return an independent owned result".to_owned());
+        }
+        let mut error = None;
+        let mut error_optional_depth = 0;
+        let project_output = |ty: &Type, generics: &BTreeMap<String, ProjectedType>| {
+            let original = (ty, generics);
+            let expanded = if matches!(ty, Type::ResolvedPath(path)
+                if index.get(&path.id).is_some_and(|item| matches!(item.inner, ItemEnum::TypeAlias(_))))
+            {
+                Some(expand_output_alias(
+                    ty.clone(),
+                    index,
+                    paths,
+                    generics.clone(),
+                )?)
+            } else {
+                None
+            };
+            let (ty, generics) = expanded
+                .as_ref()
+                .map_or(original, |(ty, generics)| (ty, generics));
+            if type_contains_borrowed_ref_after_aliases(ty, index, paths, generics)? {
+                return project_borrowed_graph_type(ty, index, paths, generics);
+            }
+            let lifetime = LifetimeOutput::classify(ty, paths);
+            if allow_lifetime_output && lifetime.needs_scope() {
+                project_invocation_scoped_type(ty, index, paths, generics, future_proofs)
+            } else {
+                let projected =
+                    project_type_with_proofs(ty, index, paths, generics, future_proofs)?;
+                if lifetime.needs_scope() {
+                    return Err(
+                        "lifetime-bearing native output requires a scoped owner/lender representation"
+                            .to_owned(),
+                    );
+                }
+                super::types::retain_imported_nominal_identity(
+                    original.0, projected, index, paths, original.1,
+                )
+            }
+        };
+        let result = if let Some(output) = effective_output.as_ref() {
+            let container = compiler_container(output, paths);
+            if let Some((ReturnContainer::Result, arguments)) = container {
+                let parts = Placement::Direct.compiler_parts(arguments)?;
+                let projected = project_output(parts.success, &output_generic_types)
+                    .map_err(|reason| format!("projected result value: {reason}"))?;
+                if projected.rust_type().contains('&')
+                    && !matches!(
+                        projected,
+                        ProjectedType::InvocationScoped {
+                            expression_scoped: true,
+                            ..
+                        }
+                    )
+                    && !projected.needs_borrowed_leaf_conversion()
+                {
+                    return Err(
+                        "borrowed result values cannot cross a projected boundary".to_owned()
+                    );
+                }
+                error = parts
+                    .error
+                    .and_then(|ty| {
+                        projected_error_identity(ty, output, index, paths, &output_generic_types)
+                    })
+                    .or_else(|| Some(OPAQUE_ERROR.to_owned()));
+                projected
+            } else if output_contains_borrowed_ref {
+                project_output(output, &output_generic_types)?
+            } else if let Some((ReturnContainer::Option, arguments)) = container {
+                let value = arguments
+                    .optional_value()
+                    .ok_or_else(|| "Option has no value type".to_owned())?;
+                let expansion = if matches!(value, Type::ResolvedPath(path)
+                    if index.get(&path.id).is_some_and(|item| matches!(item.inner, ItemEnum::TypeAlias(_))))
+                {
+                    Some(expand_output_alias(
+                        value.clone(),
+                        index,
+                        paths,
+                        output_generic_types.clone(),
+                    )?)
+                } else {
+                    None
+                };
+                let (value, optional_generics) = expansion
+                    .as_ref()
+                    .map_or((value, &output_generic_types), |(value, generics)| {
+                        (value, generics)
+                    });
+                if let Some((ReturnContainer::Result, arguments)) = compiler_container(value, paths)
+                {
+                    let placement = Placement::InsideOption;
+                    let parts = placement.compiler_parts(arguments)?;
+                    let projected = project_output(parts.success, optional_generics)
+                        .map_err(|reason| format!("projected nested result value: {reason}"))?;
+                    if projected.rust_type().contains('&') {
+                        return Err(
+                            "borrowed nested result values cannot cross a projected boundary"
+                                .to_owned(),
+                        );
+                    }
+                    error = parts
+                        .error
+                        .and_then(|ty| {
+                            projected_error_identity(ty, value, index, paths, optional_generics)
+                        })
+                        .or_else(|| Some(OPAQUE_ERROR.to_owned()));
+                    error_optional_depth = placement.optional_depth();
+                    ProjectedType::Optional(Box::new(projected))
+                } else {
+                    ProjectedType::Optional(Box::new(
+                        project_output(value, optional_generics)
+                            .map_err(|reason| format!("projected optional value: {reason}"))?,
+                    ))
+                }
+            } else {
+                let (source_output, source_generics) = imported_alias_output
+                    .as_ref()
+                    .map_or((output, &output_generic_types), |(output, generics)| {
+                        (output, generics)
+                    });
+                project_output(source_output, source_generics).or_else(|reason| {
+                    // An open nominal fallback must not erase a lifetime contract
+                    // rejected by the scoped-output classifier above.
+                    if type_contains_lifetime_argument(output) {
+                        return Err(reason);
+                    }
+                    open_chain_result(output, index, paths, &output_generic_types)
+                        .ok_or_else(|| format!("projected output: {reason}"))
+                })?
+            }
+        } else {
+            ProjectedType::None
+        };
+        if result.contains_opaque()
+            && !matches!(result, ProjectedType::Foreign { .. })
+            && !matches!(
+                result,
+                ProjectedType::Opaque {
+                    anonymous_chain: true,
+                    ..
+                }
+            )
+        {
+            return Err(
+                "producer-selected opaque result requires a named foreign owner".to_owned(),
+            );
+        }
+        if !open_chain
+            && allow_lifetime_output
+            && let Some(Type::ResolvedPath(path)) = effective_output.as_ref()
+            && let Some(Item {
+                inner: ItemEnum::Struct(structure),
+                ..
+            }) = index.get(&path.id)
+            && structure
+                .generics
+                .params
+                .iter()
+                .any(|parameter| matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }))
+            && let ProjectedType::Foreign { arguments, .. } = &result
+            && arguments.len()
+                != structure
+                    .generics
+                    .params
+                    .iter()
+                    .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Type { .. }))
+                    .count()
+        {
+            return Err("lifetime-bearing chain result has unresolved generic state".to_owned());
+        }
+        if matches!(result, ProjectedType::OwnedInterface { .. }) {
+            return Err(
+                "owning trait-object carrier results cannot cross a projected boundary".to_owned(),
+            );
+        }
+        if contains_owned_callback(&result) {
+            return Err("owned callback results cannot cross a projected boundary".to_owned());
+        }
+        Ok((result, error, error_optional_depth))
+    }
 }
 
 pub(super) fn promote_async_endpoint_methods(methods: &mut [ProjectedFunction]) {
@@ -1166,8 +1510,7 @@ mod tests {
         )
     }
 
-    #[test]
-    fn unproven_future_reports_gap() {
+    fn unproven_future_fixture() -> (Function, HashMap<Id, Item>, HashMap<Id, ItemSummary>) {
         use rustdoc_types::{
             GenericArgs, GenericParamDef, Impl, ItemKind, Path, Struct, StructKind,
         };
@@ -1248,10 +1591,282 @@ mod tests {
             ),
             (Id(5), summary(ItemKind::Trait, "dependency::Condition")),
         ]);
+        (function, index, paths)
+    }
+
+    #[test]
+    fn unproven_future_reports_gap() {
+        let (function, index, paths) = unproven_future_fixture();
         assert_eq!(
             project_function(&function, &index, &paths, &BTreeMap::new(), None, false).unwrap_err(),
             "cannot prove Rust future implementation applies to return type `fixture::Value`"
         );
+    }
+
+    fn conditional_factory_fixture() -> (Function, HashMap<Id, Item>, HashMap<Id, ItemSummary>) {
+        use rustdoc_types::{
+            GenericParamDef, GenericParamDefKind, TraitBoundModifier, WherePredicate,
+        };
+
+        let (mut function, mut index, mut paths) = unproven_future_fixture();
+        let parameter = Type::Generic("Input".into());
+        function
+            .sig
+            .inputs
+            .push(("input".into(), parameter.clone()));
+        function.sig.output = Some(container("fixture::Value", 1, vec![parameter.clone()]));
+        function.generics.params.push(GenericParamDef {
+            name: "Input".into(),
+            kind: GenericParamDefKind::Type {
+                bounds: vec![],
+                default: None,
+                is_synthetic: false,
+            },
+        });
+        let mut other_trait = paths[&Id(5)].clone();
+        "Construct".clone_into(&mut other_trait.path[1]);
+        paths.insert(Id(6), other_trait);
+        function
+            .generics
+            .where_predicates
+            .push(WherePredicate::BoundPredicate {
+                type_: parameter,
+                bounds: vec![GenericBound::TraitBound {
+                    trait_: rustdoc_types::Path {
+                        id: Id(6),
+                        path: "Construct".into(),
+                        args: Some(Box::new(rustdoc_types::GenericArgs::AngleBracketed {
+                            args: vec![GenericArg::Lifetime("'borrow".into())],
+                            constraints: vec![],
+                        })),
+                    },
+                    generic_params: vec![GenericParamDef {
+                        name: "'borrow".into(),
+                        kind: GenericParamDefKind::Lifetime { outlives: vec![] },
+                    }],
+                    modifier: TraitBoundModifier::None,
+                }],
+                generic_params: vec![],
+            });
+        let ItemEnum::AssocType { type_, .. } = &mut index.get_mut(&Id(3)).unwrap().inner else {
+            unreachable!();
+        };
+        *type_ = Some(Type::Generic("T".into()));
+        (function, index, paths)
+    }
+
+    #[test]
+    fn conditional_factory_preserves_owner() {
+        use terrane_interface_ir::native::requirements::{Bound, Execution, NativeType, Predicate};
+
+        let (function, mut index, paths) = conditional_factory_fixture();
+        let rust_path = ["fixture".into(), "prepare".into()];
+        let project = |index: &HashMap<Id, Item>| {
+            project_free_function(
+                &function,
+                index,
+                &paths,
+                &BTreeMap::new(),
+                &rust_path,
+                "prepare",
+                None,
+            )
+        };
+        let projected = project(&index).unwrap();
+        let ProjectedType::Foreign { arguments, .. } = &projected.result else {
+            panic!("construction must return the owned native carrier");
+        };
+        assert_eq!(arguments, &[ProjectedType::Generic("Input".into())]);
+        assert_eq!(
+            projected.native_execution(),
+            super::super::native_binding::NativeExecution::Immediate
+        );
+        assert!(projected.error.is_none());
+        let factory = projected.conditional_factory.unwrap();
+        assert_eq!(factory.construction.execution, Execution::Sync);
+        let [Predicate::Bound { bounds, .. }] = factory.construction.generics.predicates.as_slice()
+        else {
+            panic!("construction must retain its independent quantified obligation");
+        };
+        assert!(
+            matches!(bounds.as_slice(), [Bound::Trait { for_lifetimes, trait_, .. }]
+            if for_lifetimes[0].name == "'borrow" && trait_.path[1] == "Construct")
+        );
+        let [candidate] = factory.awaitability.as_slice() else {
+            panic!("expected the documented conditional IntoFuture implementation");
+        };
+        assert_eq!(candidate.result, ProjectedType::Generic("Input".into()));
+        assert_eq!(
+            candidate.candidate.output,
+            NativeType::Parameter { name: "T".into() }
+        );
+        assert_eq!(
+            candidate.exact_output,
+            NativeType::Parameter {
+                name: "Input".into()
+            }
+        );
+        assert_ne!(candidate.candidate.generics, factory.construction.generics);
+
+        let ItemEnum::AssocType { type_, .. } = &mut index.get_mut(&Id(3)).unwrap().inner else {
+            unreachable!();
+        };
+        *type_ = Some(Type::BorrowedRef {
+            lifetime: Some("'static".into()),
+            is_mutable: false,
+            type_: Box::new(Type::Primitive("str".into())),
+        });
+        let construction_only = project(&index).unwrap();
+        assert_eq!(construction_only.result, projected.result);
+        assert!(matches!(
+            construction_only.conditional_factory.as_deref(),
+            Some(factory) if factory.awaitability.is_empty()
+        ));
+    }
+
+    fn scoped_method_fixture() -> (
+        Function,
+        HashMap<Id, Item>,
+        HashMap<Id, ItemSummary>,
+        rustdoc_types::Impl,
+    ) {
+        use rustdoc_types::{GenericParamDef, ItemKind, Struct, StructKind, TypeAlias};
+
+        let (mut function, mut index, mut paths) = conditional_factory_fixture();
+        let input = function.generics.params[0].clone();
+        function.generics.params.push(GenericParamDef {
+            name: "BoundSelected".into(),
+            ..input
+        });
+        function.sig.inputs.insert(
+            0,
+            (
+                "self".into(),
+                Type::BorrowedRef {
+                    lifetime: None,
+                    is_mutable: false,
+                    type_: Box::new(Type::Generic("Self".into())),
+                },
+            ),
+        );
+        let add_receiver_region = |ty: &mut Type| {
+            let Type::ResolvedPath(path) = ty else {
+                unreachable!()
+            };
+            let Some(rustdoc_types::GenericArgs::AngleBracketed { args, .. }) =
+                path.args.as_deref_mut()
+            else {
+                unreachable!()
+            };
+            args.insert(0, GenericArg::Lifetime("'_".into()));
+        };
+        add_receiver_region(function.sig.output.as_mut().unwrap());
+        let ItemEnum::Impl(future) = &mut index.get_mut(&Id(2)).unwrap().inner else {
+            unreachable!();
+        };
+        future.trait_.as_mut().unwrap().path = "Future".into();
+        add_receiver_region(&mut future.for_);
+        let mut inherent = future.clone();
+        inherent.trait_ = None;
+        inherent.generics.params.clear();
+        inherent.for_ = container("fixture::Lender", 7, vec![]);
+        paths.get_mut(&Id(4)).unwrap().path = ["core", "future", "future", "Future"]
+            .map(str::to_owned)
+            .to_vec();
+        let summary = |kind, path: &str| ItemSummary {
+            kind,
+            crate_id: 0,
+            path: path.split("::").map(str::to_owned).collect(),
+        };
+        paths.insert(Id(7), summary(ItemKind::Struct, "fixture::Lender"));
+        paths.insert(Id(8), summary(ItemKind::Enum, "core::result::Result"));
+        paths.insert(
+            Id(9),
+            summary(ItemKind::TypeAlias, "fixture::hidden::Error"),
+        );
+        paths.insert(Id(10), summary(ItemKind::Struct, "std::io::error::Error"));
+        let mut empty = function.generics.clone();
+        empty.params.clear();
+        empty.where_predicates.clear();
+        index.extend([
+            item(
+                7,
+                Some("Lender"),
+                ItemEnum::Struct(Struct {
+                    kind: StructKind::Unit,
+                    generics: empty.clone(),
+                    impls: vec![],
+                }),
+            ),
+            item(
+                9,
+                Some("Error"),
+                ItemEnum::TypeAlias(TypeAlias {
+                    type_: container("std::io::error::Error", 10, vec![]),
+                    generics: empty,
+                }),
+            ),
+        ]);
+        let ItemEnum::AssocType { type_, .. } = &mut index.get_mut(&Id(3)).unwrap().inner else {
+            unreachable!();
+        };
+        *type_ = Some(container(
+            "Result",
+            8,
+            vec![Type::Generic("T".into()), container("Error", 9, vec![])],
+        ));
+        (function, index, paths, inherent)
+    }
+
+    #[test]
+    fn scoped_method_keeps_lender() {
+        use terrane_interface_ir::native::requirements::{NativeType, TypeArgument, TypeArguments};
+
+        let (mut function, index, paths, inherent) = scoped_method_fixture();
+        let project = |function: &Function| {
+            project_inherent_method(
+                function,
+                &index,
+                &paths,
+                &BTreeMap::new(),
+                (&BTreeMap::new(), Some(&inherent.generics)),
+                false,
+                None,
+                InherentMethod {
+                    owner_path: "fixture::Lender",
+                    name: "process",
+                    implementation: &inherent,
+                },
+            )
+        };
+        let projected = project(&function).unwrap();
+        assert!(
+            projected.is_async && !projected.into_future && projected.conditional_factory.is_none()
+        );
+        assert_eq!(projected.receiver, Some(super::super::Receiver::Borrow));
+        assert_eq!(projected.result, ProjectedType::Generic("Input".into()));
+        assert!(projected.error.is_some());
+        assert!(projected.destination_result.is_none());
+        let [input] = projected.generic_parameters.as_slice() else {
+            panic!("only operand-selected binders belong to the source contract");
+        };
+        assert_eq!(input.name, "Input");
+        let scoped = projected.scoped_await.unwrap();
+        assert_eq!(scoped.method.method.path.last().unwrap(), "process");
+        let NativeType::Path { path } = &scoped.exact_output else {
+            panic!("proof must keep the complete native Result");
+        };
+        assert_eq!(path.path, ["core", "result", "Result"]);
+        let Some(TypeArguments::AngleBracketed { arguments, .. }) = &path.arguments else {
+            panic!("proof must retain exact completion arguments");
+        };
+        assert!(matches!(arguments.as_slice(), [
+            TypeArgument::Type { type_: NativeType::Parameter { name } },
+            TypeArgument::Type { type_: NativeType::Path { path } },
+        ] if name == "Input" && path.path == ["std", "io", "error", "Error"]));
+
+        function.sig.inputs.remove(0);
+        assert!(project(&function).is_err());
     }
 
     #[test]
