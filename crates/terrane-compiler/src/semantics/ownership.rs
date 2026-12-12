@@ -4414,25 +4414,67 @@ fn reference_read_reaches(
     }) && is_retarget(&unit.tree.root, node.span))
 }
 
-fn first_use_after(
+// A use later in source order need not follow this lifetime end. In
+// particular an `else` may use a loan moved only in the `if` body.
+fn conflicting_lifetime_end(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     declaration: Span,
-    position: usize,
+    provenance: &ReferenceProvenance,
+    mutation: Span,
 ) -> Option<Span> {
-    if node.kind == SyntaxKind::ForTarget {
+    if node.span.end <= mutation.end || node.kind == SyntaxKind::ForTarget {
         return None;
     }
     if node.kind == SyntaxKind::Name
-        && node.span.start >= position
+        && node.span.start >= mutation.end
         && reference_read_reaches(package, unit, node, declaration)
     {
-        return Some(node.span);
+        return Some(mutation);
     }
-    node.children
-        .iter()
-        .find_map(|child| first_use_after(package, unit, child, declaration, position))
+    let mut sibling = false;
+    for child in &node.children {
+        let end = if sibling {
+            // The original mutation cannot reach this clause. Check for
+            // an independent mutation here rather than exempting its reads.
+            let Some(end) = first_owner_lifetime_end(
+                package,
+                unit,
+                child,
+                provenance.owner,
+                child.span.start,
+                &unit.reference_provenance,
+                !has_exclusive_lineage(provenance, &unit.reference_provenance),
+            ) else {
+                continue;
+            };
+            end
+        } else {
+            mutation
+        };
+        if let Some(conflict) =
+            conflicting_lifetime_end(package, unit, child, declaration, provenance, end)
+        {
+            return Some(conflict);
+        }
+        if node.kind == SyntaxKind::IfStatement {
+            let body = if child.kind == SyntaxKind::Block {
+                Some(child)
+            } else if child.kind == SyntaxKind::ElseClause {
+                child
+                    .children
+                    .iter()
+                    .find(|node| node.kind == SyntaxKind::Block)
+            } else {
+                None
+            };
+            sibling |= body.is_some_and(|body| {
+                body.span.start <= mutation.start && mutation.end <= body.span.end
+            });
+        }
+    }
+    None
 }
 
 fn last_use_of_binding(
@@ -4867,13 +4909,13 @@ fn expired_reference_use_failure(
     observer: &TypedBinding,
     provenance: &ReferenceProvenance,
 ) -> Option<SemanticFailure> {
-    let lifetime_end = provenance.lifetime_end?;
-    first_use_after(
+    let lifetime_end = conflicting_lifetime_end(
         package,
         unit,
         &unit.tree.root,
         observer.span,
-        lifetime_end.end,
+        provenance,
+        provenance.lifetime_end?,
     )?;
     let owner_name = unit
         .typed_bindings
@@ -4925,17 +4967,16 @@ fn validate_reassigned_reference_versions(
         ) else {
             continue;
         };
-        if first_use_after(
+        let Some(mutation) = conflicting_lifetime_end(
             package,
             unit,
             &unit.tree.root,
             version.assignment,
-            mutation.end,
-        )
-        .is_none()
-        {
+            &version.provenance,
+            mutation,
+        ) else {
             continue;
-        }
+        };
         let owner_name = unit
             .typed_bindings
             .iter()

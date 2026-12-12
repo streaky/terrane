@@ -1,0 +1,39 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of ref string = list
+
+    mutable function remember; value ref string
+        this.items.append; value
+
+function trial; flag bool
+    source = 'direct'
+    loan = ref source
+    owned = instance holder;
+    if flag
+        owned = instance holder;
+        moved = move source
+        print; moved
+    else
+        owned.remember; loan
+    print; owned.items.length
+
+function field; flag bool
+    source = 'direct'
+    loan = ref source
+    owned = instance holder;
+    if flag
+        owned = instance holder;
+        moved = move source
+        print; moved
+    else
+        owned.items.append; loan
+    print; owned.items.length
+
+function main;
+    trial; true
+    trial; false
+    field; true
+    field; false

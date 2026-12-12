@@ -23,7 +23,9 @@ mod scopes;
 mod task_groups;
 
 pub(crate) use scope_flow::constant_boolean;
-pub(crate) use scoped_regions::HelperLoanInput;
+pub(crate) use scoped_regions::{
+    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans,
+};
 // Type contracts and expression-family inference.
 mod calls;
 mod capabilities;
@@ -124,7 +126,7 @@ pub(crate) use bindings::{
 };
 pub(crate) use calls::selected_callable_contract;
 pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
-pub(crate) use collections::collection_member_call;
+pub(crate) use collections::{collection_member_call, empty_collection_identity};
 pub(crate) use contracts::{
     descriptor_expression_category, descriptor_expression_type, task_expression_throwables,
     task_transfer_source,

@@ -246,7 +246,12 @@ impl Builder<'_> {
 
     fn carries_loan(&self, value: &SyntaxNode) -> bool {
         if self.ordinary {
-            return aggregate_loans::carries_loan(self.unit, value, self.symbolic_result.is_some());
+            return aggregate_loans::carries_loan(
+                self.package,
+                self.unit,
+                value,
+                self.symbolic_result.is_some(),
+            );
         }
         infer_value_type(self.unit, value, &self.unit.typed_bindings)
             .ok()
@@ -424,7 +429,7 @@ impl Builder<'_> {
         if !self.ordinary
             || !matches!(infer_value_type(self.unit, target, &self.unit.typed_bindings),
                 Ok(Some(ValueType::MutableReference(item)))
-                    if aggregate_loans::may_contain_loan(item.value_type_ref(), symbolic))
+                    if aggregate_loans::may_contain_loan(self.package, item.value_type_ref(), symbolic))
         {
             return false;
         }
@@ -788,7 +793,11 @@ impl Builder<'_> {
                 )
             {
                 if self.ordinary
-                    && aggregate_loans::stores_loan(&ty, self.symbolic_result.is_some())
+                    && aggregate_loans::stores_loan(
+                        self.package,
+                        &ty,
+                        self.symbolic_result.is_some(),
+                    )
                 {
                     event.partial_writes =
                         super::aggregate_loans::write_targets(self.package, self.unit, receiver);
@@ -839,6 +848,7 @@ impl Builder<'_> {
             if let Some(value) = node.children.last()
                 && (!self.ordinary
                     || aggregate_loans::destination_carries_loan(
+                        self.package,
                         self.unit,
                         node,
                         target,
@@ -1266,7 +1276,7 @@ impl Flow {
             if parameter
                 .value_type
                 .as_ref()
-                .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
+                .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
             {
                 parameters.insert(parameter.span, HelperLoanInput::Parameter(index));
             }

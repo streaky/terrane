@@ -63,6 +63,10 @@ impl HelperLoans {
                 HelperLoanWriter::Receiver => None,
             })
     }
+
+    pub(crate) fn receiver_stores(&self) -> Option<&BTreeSet<HelperLoanInput>> {
+        self.stored.get(&HelperLoanWriter::Receiver)
+    }
 }
 
 pub(crate) type HelperLoanSummaries = BTreeMap<Span, HelperLoans>;
@@ -82,6 +86,53 @@ fn nominal_key(identity: &ObjectIdentity) -> (&str, &str, bool) {
     (&identity.namespace, &identity.name, identity.is_unsafe)
 }
 
+/// A field's concrete references name a lifetime on the physical class
+/// carrier. References introduced by substituting a source type parameter
+/// instead travel in the corresponding Rust type argument.
+pub(crate) fn class_has_concrete_field_loans(
+    package: &SemanticPackage,
+    identity: &ObjectIdentity,
+) -> bool {
+    package
+        .find_nominal_descriptor(identity, |object| {
+            object.kind == ObjectKind::Class
+                && object.identity.type_arguments.is_empty()
+                && object.identity.application.is_none()
+                && object.fields.iter().any(|field| {
+                    !field.is_static && has_explicit_loans(&field.value_type, &|_| false)
+                })
+        })
+        .is_some()
+}
+
+/// Type positions for source loans supported by the Rust signature renderer.
+pub(crate) fn has_explicit_loans(
+    ty: &ValueType,
+    nominal_loans: &impl Fn(&ObjectIdentity) -> bool,
+) -> bool {
+    let contains = |ty: &ValueType| has_explicit_loans(ty, nominal_loans);
+    match ty {
+        ValueType::Reference(_) | ValueType::MutableReference(_) => true,
+        ValueType::Optional(inner) => contains(inner),
+        ValueType::List(item)
+        | ValueType::Tuple(item, _)
+        | ValueType::Set(item)
+        | ValueType::UnorderedSet(item)
+        | ValueType::SharedReference(item) => contains(item.value_type_ref()),
+        ValueType::Map(key, value)
+        | ValueType::Entry(key, value)
+        | ValueType::UnorderedMap(key, value) => {
+            contains(key.value_type_ref()) || contains(value.value_type_ref())
+        }
+        ValueType::Object(identity) => {
+            nominal_loans(identity)
+                || identity.type_arguments.iter().any(contains)
+                || identity.application.as_deref().is_some_and(contains)
+        }
+        _ => false,
+    }
+}
+
 fn direct_instance_classes(package: &SemanticPackage) -> DirectClasses<'_> {
     let descriptors = || package.units.iter().flat_map(|unit| &unit.descriptors);
     let dispatched: BTreeSet<_> = descriptors()
@@ -93,7 +144,8 @@ fn direct_instance_classes(package: &SemanticPackage) -> DirectClasses<'_> {
             let key = nominal_key(&object.identity);
             (!dispatched.contains(&key)).then(|| {
                 let loan_fields = object.fields.iter().any(|field| {
-                    !field.is_static && aggregate_loans::may_contain_loan(&field.value_type, true)
+                    !field.is_static
+                        && aggregate_loans::may_contain_loan(package, &field.value_type, true)
                 });
                 (key, loan_fields)
             })
@@ -173,10 +225,10 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
                     && (contract
                         .return_type
                         .as_ref()
-                        .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
+                        .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
                         || contract.parameters.iter().any(|parameter| {
                             writer_item(parameter)
-                                .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
+                                .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
                         })
                         || has_receiver_writer(contract, &direct_classes))
             })
@@ -197,7 +249,7 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
                     .enumerate()
                     .filter_map(|(index, parameter)| {
                         writer_item(parameter)
-                            .filter(|ty| aggregate_loans::may_contain_loan(ty, true))
+                            .filter(|ty| aggregate_loans::may_contain_loan(package, ty, true))
                             .map(|_| (HelperLoanWriter::Parameter(index), BTreeSet::new()))
                     })
                     .chain(
@@ -347,10 +399,10 @@ pub(super) fn resolve<'a>(
             })
             .or(parameter.value_type.as_ref());
         if ty.is_some_and(|ty| {
-            aggregate_loans::may_contain_loan(ty, symbolic)
+            aggregate_loans::may_contain_loan(package, ty, symbolic)
                 || (specialized.is_none()
                     && member.is_none()
-                    && aggregate_loans::may_contain_loan(ty, true))
+                    && aggregate_loans::may_contain_loan(package, ty, true))
         }) {
             actuals.push(HelperArgument {
                 input: HelperLoanInput::Parameter(index),

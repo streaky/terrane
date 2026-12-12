@@ -151,7 +151,7 @@ impl Emitter<'_> {
         self.line("}");
     }
 
-    fn emit_callable_drops_after(&mut self, node: &SyntaxNode) {
+    pub(super) fn emit_callable_drops_after(&mut self, node: &SyntaxNode) {
         let key = (node.span.file, node.span.start, node.span.end);
         let drops = self
             .unit

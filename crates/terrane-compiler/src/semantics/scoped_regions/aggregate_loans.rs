@@ -4,11 +4,15 @@ use super::helper_loans::{self, HelperLoanSummaries};
 use super::{binding_identity_at, liveness::Flow};
 
 pub(in crate::semantics) fn contains_loan(ty: &ValueType) -> bool {
-    may_contain_loan(ty, false)
+    contains_loan_in(None, ty, false)
 }
 
-pub(super) fn may_contain_loan(ty: &ValueType, symbolic: bool) -> bool {
-    let contains = |ty: &ValueType| may_contain_loan(ty, symbolic);
+pub(super) fn may_contain_loan(package: &SemanticPackage, ty: &ValueType, symbolic: bool) -> bool {
+    contains_loan_in(Some(package), ty, symbolic)
+}
+
+fn contains_loan_in(package: Option<&SemanticPackage>, ty: &ValueType, symbolic: bool) -> bool {
+    let contains = |ty: &ValueType| contains_loan_in(package, ty, symbolic);
     match ty {
         ValueType::TypeParameter(_) => symbolic,
         ValueType::Reference(_) | ValueType::MutableReference(_) => true,
@@ -30,19 +34,22 @@ pub(super) fn may_contain_loan(ty: &ValueType, symbolic: bool) -> bool {
         ValueType::Object(identity) => {
             identity.type_arguments.iter().any(contains)
                 || identity.application.as_deref().is_some_and(contains)
+                || package.is_some_and(|package| {
+                    crate::semantics::class_has_concrete_field_loans(package, identity)
+                })
         }
         _ => false,
     }
 }
 
 /// A reference passed to an owned slot is copied, not stored as a loan.
-pub(super) fn stores_loan(ty: &ValueType, symbolic: bool) -> bool {
+pub(super) fn stores_loan(package: &SemanticPackage, ty: &ValueType, symbolic: bool) -> bool {
     match ty {
         ValueType::List(item) | ValueType::Map(_, item) | ValueType::UnorderedMap(_, item) => {
-            may_contain_loan(item.value_type_ref(), symbolic)
+            may_contain_loan(package, item.value_type_ref(), symbolic)
         }
         ValueType::MutableReference(inner) | ValueType::SharedReference(inner) => {
-            stores_loan(inner.value_type_ref(), symbolic)
+            stores_loan(package, inner.value_type_ref(), symbolic)
         }
         _ => false,
     }
@@ -120,17 +127,25 @@ pub(super) fn writer_targets(
     targets
 }
 
-pub(super) fn carries_loan(unit: &SemanticUnit, value: &SyntaxNode, symbolic: bool) -> bool {
+pub(super) fn carries_loan(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+    symbolic: bool,
+) -> bool {
     let value = if value.kind == SyntaxKind::Argument {
         value.children.last().unwrap_or(value)
     } else {
         value
     };
-    infer_value_type(unit, value, &unit.typed_bindings)
-        .is_ok_and(|ty| ty.as_ref().is_some_and(|ty| may_contain_loan(ty, symbolic)))
+    infer_value_type(unit, value, &unit.typed_bindings).is_ok_and(|ty| {
+        ty.as_ref()
+            .is_some_and(|ty| may_contain_loan(package, ty, symbolic))
+    })
 }
 
 pub(super) fn destination_carries_loan(
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     target: &SyntaxNode,
@@ -139,8 +154,8 @@ pub(super) fn destination_carries_loan(
     super::super::bindings::declared_bindings_at_node(unit, node)
         .next()
         .map_or_else(
-            || carries_loan(unit, target, symbolic),
-            |binding| may_contain_loan(&binding.value_type, symbolic),
+            || carries_loan(package, unit, target, symbolic),
+            |binding| may_contain_loan(package, &binding.value_type, symbolic),
         )
 }
 
@@ -232,7 +247,7 @@ impl SourceCollector<'_> {
         }
         // An owned result (e.g. `bag.length`) uses the loan now, but does not
         // retain it in the destination. Do not traverse its operands as sources.
-        if !carries_loan(unit, value, symbolic) {
+        if !carries_loan(package, unit, value, symbolic) {
             return;
         }
         match value.kind {
@@ -402,7 +417,7 @@ pub(in crate::semantics) fn validate(
         !matches!(
             binding.value_type,
             ValueType::Reference(_) | ValueType::MutableReference(_)
-        ) && contains_loan(&binding.value_type)
+        ) && may_contain_loan(package, &binding.value_type, false)
     }) {
         return Ok(());
     }

@@ -637,7 +637,17 @@ fn render_rust_value_type(
                     .then_some(item.rust_path.as_str())
             });
             native.map_or_else(
-                || rust_object_type_name_with_lifetime(package, &identity, lifetime),
+                || {
+                    let field_lifetime =
+                        crate::semantics::class_has_concrete_field_loans(package, &identity)
+                            .then_some(lifetime.unwrap_or("'_"));
+                    rust_object_type_name_with_lifetime(
+                        package,
+                        &identity,
+                        lifetime,
+                        field_lifetime,
+                    )
+                },
                 |native| {
                     package
                         .projection
@@ -927,13 +937,14 @@ pub(crate) fn rust_object_type_name(
     package: &SemanticPackage,
     identity: &ObjectIdentity,
 ) -> String {
-    rust_object_type_name_with_lifetime(package, identity, None)
+    rust_object_type_name_with_lifetime(package, identity, None, None)
 }
 
 fn rust_object_type_name_with_lifetime(
     package: &SemanticPackage,
     identity: &ObjectIdentity,
     lifetime: Option<&str>,
+    field_lifetime: Option<&str>,
 ) -> String {
     let base = rust_object_type_base_name(package, identity);
     if let Some(native_projection) = &identity.native_projection
@@ -941,10 +952,15 @@ fn rust_object_type_name_with_lifetime(
     {
         return format!("{base}<{arguments}");
     }
-    let mut arguments = identity
-        .type_arguments
-        .iter()
-        .map(|argument| render_rust_value_type(package, argument.clone(), lifetime))
+    let mut arguments = field_lifetime
+        .map(str::to_owned)
+        .into_iter()
+        .chain(
+            identity
+                .type_arguments
+                .iter()
+                .map(|argument| render_rust_value_type(package, argument.clone(), lifetime)),
+        )
         .collect::<Vec<_>>();
     if let Some(application) = identity.application.as_deref() {
         arguments.push(render_rust_value_type(
@@ -1058,6 +1074,31 @@ pub(super) fn rust_generic_parameters(
     (
         format!("<{}>", declarations.join(", ")),
         format!("<{}>", use_arguments.join(", ")),
+    )
+}
+
+pub(super) const OBJECT_FIELD_LOAN_LIFETIME: &str = "'loan_fields";
+
+pub(super) fn rust_class_generic_parameters(
+    package: &SemanticPackage,
+    parameters: &[GenericParameterContract],
+    field_lifetime: Option<&str>,
+) -> (String, String) {
+    let Some(lifetime) = field_lifetime else {
+        return rust_generic_parameters(package, parameters);
+    };
+    let mut declarations = vec![lifetime.to_owned()];
+    declarations.extend(rust_generic_parameter_declarations(package, parameters));
+    let arguments = std::iter::once(lifetime.to_owned())
+        .chain(
+            parameters
+                .iter()
+                .map(|parameter| rust_type_parameter_name(&parameter.name)),
+        )
+        .collect::<Vec<_>>();
+    (
+        format!("<{}>", declarations.join(", ")),
+        format!("<{}>", arguments.join(", ")),
     )
 }
 

@@ -1,13 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    lowering::helpers::{rust_reference_element_type, rust_value_type_named_loans},
-    semantics::{FunctionContract, HelperLoanInput, SemanticPackage, ValueType},
+    lowering::helpers::{
+        OBJECT_FIELD_LOAN_LIFETIME, rust_reference_element_type, rust_value_type_named_loans,
+    },
+    semantics::{
+        FunctionContract, HelperLoanInput, SemanticPackage, ValueType,
+        class_has_concrete_field_loans, has_explicit_loans,
+    },
 };
 
 #[derive(Default)]
 pub(super) struct LoanSignature {
     borrows_receiver: bool,
+    receiver_has_field_lifetime: bool,
     parameters: BTreeMap<usize, String>,
     result: Option<String>,
     lifetimes: BTreeMap<String, BTreeSet<String>>,
@@ -20,6 +26,12 @@ impl LoanSignature {
         result: Option<&ValueType>,
         reference_lender: Option<usize>,
     ) -> Self {
+        let has_source_reference = |ty: &ValueType| has_source_reference(package, ty);
+        let receiver_has_field_lifetime = !contract.is_static
+            && contract
+                .owner_identity
+                .as_ref()
+                .is_some_and(|identity| class_has_concrete_field_loans(package, identity));
         let aggregate_result = result.is_some_and(|result| {
             !matches!(
                 result,
@@ -27,6 +39,7 @@ impl LoanSignature {
             ) && has_source_reference(result)
         });
         if !aggregate_result
+            && !receiver_has_field_lifetime
             && !contract.parameters.iter().any(|parameter| {
                 matches!(&parameter.value_type, Some(ValueType::MutableReference(item))
                 if has_source_reference(item.value_type_ref()))
@@ -37,18 +50,32 @@ impl LoanSignature {
         let Some(summary) = package.aggregate_helper_loan_summary(contract.span) else {
             return Self::default();
         };
-        let mut plan = Self::default();
+        let mut plan = Self {
+            receiver_has_field_lifetime,
+            ..Self::default()
+        };
         if aggregate_result {
             let lifetime = "'loan_result".to_owned();
             plan.result = Some(lifetime.clone());
             plan.lifetimes.entry(lifetime.clone()).or_default();
             for &source in &summary.result {
-                plan.link(contract, source, &lifetime, reference_lender);
+                plan.link(package, contract, source, &lifetime, reference_lender);
             }
         }
-        // A generic receiver carries its loans in Self's type arguments. The
-        // receiver borrow stays call-scoped; an explicit writer parameter, by
-        // contrast, must name the lifetimes of any borrowed leaves it stores.
+        // Generic receiver loans already travel in Self's type arguments. For
+        // concrete fields the class's lifetime is also part of Self, distinct
+        // from the call-scoped `&mut self` borrow.
+        if receiver_has_field_lifetime && let Some(sources) = summary.receiver_stores() {
+            for &source in sources {
+                plan.link(
+                    package,
+                    contract,
+                    source,
+                    OBJECT_FIELD_LOAN_LIFETIME,
+                    reference_lender,
+                );
+            }
+        }
         for (writer, sources) in summary.parameter_stores() {
             if !matches!(&contract.parameters[writer].value_type, Some(ValueType::MutableReference(item))
                 if has_source_reference(item.value_type_ref()))
@@ -58,9 +85,9 @@ impl LoanSignature {
             {
                 continue;
             }
-            let lifetime = plan.name_parameter(contract, writer, reference_lender);
+            let lifetime = plan.name_parameter(package, contract, writer, reference_lender);
             for &source in sources {
-                plan.link(contract, source, &lifetime, reference_lender);
+                plan.link(package, contract, source, &lifetime, reference_lender);
             }
         }
         plan
@@ -68,6 +95,7 @@ impl LoanSignature {
 
     fn name_parameter(
         &mut self,
+        package: &SemanticPackage,
         contract: &FunctionContract,
         index: usize,
         reference_lender: Option<usize>,
@@ -75,7 +103,7 @@ impl LoanSignature {
         self.parameters.entry(index).or_insert_with(|| {
             if reference_lender == Some(index)
                 && matches!(&contract.parameters[index].value_type, Some(ValueType::Reference(item) | ValueType::MutableReference(item))
-                    if !has_source_reference(item.value_type_ref()))
+                    if !has_source_reference(package, item.value_type_ref()))
             {
                 "'a".to_owned()
             } else {
@@ -86,6 +114,7 @@ impl LoanSignature {
 
     fn link(
         &mut self,
+        package: &SemanticPackage,
         contract: &FunctionContract,
         source: HelperLoanInput,
         destination: &str,
@@ -93,7 +122,15 @@ impl LoanSignature {
     ) {
         let source = match source {
             HelperLoanInput::Parameter(index) => index,
-            HelperLoanInput::ReceiverContents => return,
+            HelperLoanInput::ReceiverContents => {
+                if self.receiver_has_field_lifetime && destination != OBJECT_FIELD_LOAN_LIFETIME {
+                    self.lifetimes
+                        .entry(OBJECT_FIELD_LOAN_LIFETIME.to_owned())
+                        .or_default()
+                        .insert(destination.to_owned());
+                }
+                return;
+            }
             HelperLoanInput::ReceiverPlace => {
                 self.borrows_receiver = true;
                 self.lifetimes
@@ -106,12 +143,12 @@ impl LoanSignature {
         if !contract.parameters[source]
             .binding_value_type()
             .as_ref()
-            .is_some_and(has_source_reference)
+            .is_some_and(|ty| has_source_reference(package, ty))
         {
             // A generic value already carries its own lifetime in its type.
             return;
         }
-        let lender = self.name_parameter(contract, source, reference_lender);
+        let lender = self.name_parameter(package, contract, source, reference_lender);
         if lender != destination {
             self.lifetimes
                 .entry(lender)
@@ -140,6 +177,12 @@ impl LoanSignature {
                 .map(|name| self.lifetime_declaration(name)),
         );
         generics
+    }
+
+    pub(super) fn receiver_contents_bound(&self) -> Option<String> {
+        self.lifetimes
+            .contains_key(OBJECT_FIELD_LOAN_LIFETIME)
+            .then(|| self.lifetime_declaration(OBJECT_FIELD_LOAN_LIFETIME))
     }
 
     pub(super) fn receiver<'a>(&self, receiver: &'a str) -> &'a str {
@@ -182,11 +225,13 @@ impl LoanSignature {
     ) -> Option<String> {
         let lifetime = self.parameters.get(&index)?;
         let value = match parameter {
-            ValueType::MutableReference(item) if has_source_reference(item.value_type_ref()) => {
+            ValueType::MutableReference(item)
+                if has_source_reference(package, item.value_type_ref()) =>
+            {
                 let target = rust_value_type_named_loans(package, item.value_type(), lifetime);
                 format!("&{outer_lifetime}mut {target}")
             }
-            ValueType::Reference(item) if has_source_reference(item.value_type_ref()) => {
+            ValueType::Reference(item) if has_source_reference(package, item.value_type_ref()) => {
                 let target = rust_value_type_named_loans(package, item.value_type(), lifetime);
                 format!("&{outer_lifetime}{target}")
             }
@@ -215,28 +260,8 @@ impl LoanSignature {
     }
 }
 
-fn has_source_reference(ty: &ValueType) -> bool {
-    match ty {
-        ValueType::Reference(_) | ValueType::MutableReference(_) => true,
-        ValueType::Optional(inner) => has_source_reference(inner),
-        ValueType::List(item)
-        | ValueType::Tuple(item, _)
-        | ValueType::Set(item)
-        | ValueType::UnorderedSet(item)
-        | ValueType::SharedReference(item) => has_source_reference(item.value_type_ref()),
-        ValueType::Map(key, value)
-        | ValueType::Entry(key, value)
-        | ValueType::UnorderedMap(key, value) => {
-            has_source_reference(key.value_type_ref())
-                || has_source_reference(value.value_type_ref())
-        }
-        ValueType::Object(identity) => {
-            identity.type_arguments.iter().any(has_source_reference)
-                || identity
-                    .application
-                    .as_deref()
-                    .is_some_and(has_source_reference)
-        }
-        _ => false,
-    }
+fn has_source_reference(package: &SemanticPackage, ty: &ValueType) -> bool {
+    has_explicit_loans(ty, &|identity| {
+        class_has_concrete_field_loans(package, identity)
+    })
 }

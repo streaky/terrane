@@ -1,0 +1,18 @@
+namespace app
+
+from /core/collections import list
+
+function trial; flag bool
+    source = 'direct'
+    loan = ref source
+    owned list of ref string = list
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.append; loan
+    print; owned.length
+
+function main;
+    trial; true
+    trial; false

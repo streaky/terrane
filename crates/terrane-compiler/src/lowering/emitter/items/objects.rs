@@ -7,17 +7,18 @@ use crate::{
         dependencies::{projected_callback_input_expression, projected_callback_output_expression},
         emitter::Emitter,
         helpers::{
-            effective_object_methods, find_node, function_name, object_descendants,
-            object_destructor_chain, rust_empty_collection, rust_generic_parameters, rust_name,
-            rust_object_type_name, rust_source_type_application, rust_static_field_name,
-            rust_type_parameter_name, rust_value_type,
+            OBJECT_FIELD_LOAN_LIFETIME, effective_object_methods, find_node, function_name,
+            object_descendants, object_destructor_chain, rust_class_generic_parameters,
+            rust_empty_collection, rust_generic_parameters, rust_name, rust_object_type_name,
+            rust_source_type_application, rust_static_field_name, rust_type_parameter_name,
+            rust_value_type, rust_value_type_named_loans,
         },
         required_init::constructor_proves_fields,
     },
     semantics::{
         CanonicalDefault, DescriptorContract, EffectiveObjectField, FunctionContract,
         InvocationMode, ObjectKind, SemanticPackage, SemanticUnit, ValueType, canonical_default,
-        effective_object_fields,
+        class_has_concrete_field_loans, effective_object_fields,
     },
     syntax::SyntaxKind,
 };
@@ -738,8 +739,14 @@ impl<'a> Emitter<'a> {
                 let descendants = object_descendants(self.unit, object);
                 let generic_identity = object.identity.base();
                 let class_name = rust_object_type_name(self.package, &generic_identity);
-                let (generic_declaration, generic_use) =
-                    rust_generic_parameters(self.package, &object.generic_parameters);
+                let field_lifetime =
+                    class_has_concrete_field_loans(self.package, &generic_identity)
+                        .then_some(OBJECT_FIELD_LOAN_LIFETIME);
+                let (generic_declaration, generic_use) = rust_class_generic_parameters(
+                    self.package,
+                    &object.generic_parameters,
+                    field_lifetime,
+                );
                 let class_type = format!("{class_name}{generic_use}");
                 let storage_name = if descendants.is_empty() {
                     class_name.clone()
@@ -846,7 +853,15 @@ impl<'a> Emitter<'a> {
                     self.line(&format!("__terrane_phantom: {phantom_type},"));
                 }
                 for field in &instance_fields {
-                    let field_type = rust_value_type(self.package, field.field.value_type.clone());
+                    let field_type = if let Some(lifetime) = field_lifetime {
+                        rust_value_type_named_loans(
+                            self.package,
+                            field.field.value_type.clone(),
+                            lifetime,
+                        )
+                    } else {
+                        rust_value_type(self.package, field.field.value_type.clone())
+                    };
                     let field_type = if field.field.required {
                         format!("Option<{field_type}>")
                     } else {
@@ -1933,7 +1948,9 @@ impl<'a> Emitter<'a> {
                     .collect::<Vec<_>>();
                     let awaits_destruction =
                         destructors.iter().any(|destructor| destructor.is_async);
-                    self.line(&format!("impl Drop for {storage_type} {{"));
+                    self.line(&format!(
+                        "impl{generic_declaration} Drop for {storage_type} {{"
+                    ));
                     self.indent += 1;
                     self.line("fn drop(&mut self) {");
                     self.indent += 1;
