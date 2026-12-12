@@ -10,6 +10,7 @@ use terrane_ir_interop::receiver::{NativeReceiver, classify, split_self};
 use crate::{Function, Generic, Param, Receiver, Type};
 
 pub mod operations;
+pub mod requirements;
 
 /// Identity in the caller-visible graph, not a Rust path or an item-table index.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

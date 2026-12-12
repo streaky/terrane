@@ -350,6 +350,9 @@ pub enum CallableMode {
 pub struct Projection {
     pub interface: Interface,
     pub gaps: Vec<Gap>,
+    /// Native selection candidates; never declarations or executable bindings.
+    #[serde(skip_serializing_if = "native::requirements::NativeRequirements::is_empty")]
+    pub requirements: native::requirements::NativeRequirements,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -366,6 +369,43 @@ pub struct Gap {
 pub fn write_gap_report(gaps: &[Gap]) -> Result<String, String> {
     let records = serde_json::to_value(gaps).map_err(|err| err.to_string())?;
     yaml_emit::emit(&records)
+}
+
+/// Serialize native candidate requirements separately from admitted declarations.
+///
+/// # Errors
+/// Returns an error if the records exceed the supported YAML profile.
+pub fn write_native_requirements(
+    requirements: &native::requirements::NativeRequirements,
+) -> Result<String, String> {
+    yaml_emit::emit(&serde_json::json!({
+        "format": "terrane-native-requirements/1",
+        "requirements": requirements,
+    }))
+}
+
+/// Decode candidate evidence. A successful decode is not native selection.
+///
+/// # Errors
+/// Rejects unsupported versions and malformed records.
+pub fn read_native_requirements(
+    input: &str,
+) -> Result<native::requirements::NativeRequirements, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Artifact {
+        format: String,
+        requirements: native::requirements::NativeRequirements,
+    }
+    let record: Artifact =
+        serde_json::from_value(yaml_parse::parse(input)?).map_err(|error| error.to_string())?;
+    if record.format != "terrane-native-requirements/1" {
+        return Err(format!(
+            "unsupported native requirements format: {}",
+            record.format
+        ));
+    }
+    Ok(record.requirements)
 }
 
 /// Write the deterministic, human-readable Terrane interface YAML profile.

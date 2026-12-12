@@ -21,6 +21,7 @@ use terrane_ir_interop::{
     },
 };
 
+use crate::native::requirements::NativeRequirements;
 use crate::rust_types::{Converter, DEPENDENCY_ERROR, ExternalImports, native_type_label};
 use crate::terrane::{declaration_name, function_name, identifier, namespace_path, type_name};
 use crate::{
@@ -35,6 +36,7 @@ mod enumeration;
 mod rust_traits;
 use rust_traits::project_trait;
 pub(crate) mod protocols;
+mod requirements;
 
 /// Project the documented public paths of one crate into a Terrane interface.
 /// Names are resolved by Rustdoc identity, not by the spelling in a signature.
@@ -62,6 +64,7 @@ pub fn project_rustdoc_with_dependencies(
     }
     let mut projection = Projection::default();
     let mut surface = Surface::new(&documents, &mut projection.gaps);
+    surface.requirements = Some(&mut projection.requirements);
     surface.walk(0, documents.root(0), namespace, true, &mut BTreeSet::new());
     let Surface { items, modules, .. } = surface;
     let canonical = canonical_names(&items, None);
@@ -417,6 +420,7 @@ struct Surface<'a, 'g> {
     items: BTreeMap<String, Export<'a>>,
     collisions: BTreeSet<String>,
     gaps: &'g mut Vec<Gap>,
+    requirements: Option<&'g mut NativeRequirements>,
 }
 
 impl<'a> Surface<'a, '_> {
@@ -427,6 +431,7 @@ impl<'a> Surface<'a, '_> {
             items: BTreeMap::new(),
             collisions: BTreeSet::new(),
             gaps,
+            requirements: None,
         }
     }
 
@@ -529,6 +534,10 @@ impl<'a> Surface<'a, '_> {
                 && !native_collision
                 && let Some(export) = declaration
             {
+                if let Some(requirements) = &mut self.requirements {
+                    let document = self.documents.document(export.slot);
+                    requirements::collect(document, export.item, &path, requirements);
+                }
                 let accepted = match export.item.inner {
                     ItemEnum::Function(_) => function_name(&name),
                     ItemEnum::Struct(_) | ItemEnum::Trait(_) | ItemEnum::Enum(_) => {

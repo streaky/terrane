@@ -1,6 +1,8 @@
 # Terrane interface IR experiment
 
-This standalone crate tests whether a Rust public surface and an independently authored Terrane interface can produce the same Terrane declaration. It does not depend on the Terrane compiler, change member lookup, invoke Cargo on a user's package, or generate native call implementations. The library returns an `Interface` for Terrane input and a `Projection { interface, gaps }` for Rustdoc input. Native paths and reasons for rejected candidates belong to the gap report, not the interface type vocabulary.
+This standalone crate tests whether a Rust public surface and an independently authored Terrane interface can produce the same Terrane declaration. It does not depend on the Terrane compiler, change member lookup, invoke Cargo on a user's package, or generate native call implementations. The library returns an `Interface` for Terrane input and a `Projection { interface, gaps, requirements }` for Rustdoc input. Native candidate requirements and gap reasons are separate from the public declaration vocabulary.
+
+For a real ecosystem comparison, see the [maintained Axum reference](../../compatibility/projection-reference-interfaces/axum/README.md): the handwritten interface and the Terrane rendered from Rustdoc-derived IR live side by side. Neither is a compiler override.
 
 ## Try both producers
 
@@ -26,6 +28,8 @@ The first diff asks whether the projection is right; the second asks whether the
 ## The artifact readers see
 
 `terrane-interface/2` is a strict YAML profile, replacing the experiment's JSON envelope. Rustdoc input remains JSON. The separate gap report is a YAML sequence of `path` and `reason` records; redirect stderr to `package.gaps.yaml` to keep it beside `package.ir.yaml`. A complete projection emits no gap report. Namespaces and members are keyed by name; parameters and type arguments retain their order. This is an experimental schema, not a stable compiler interchange promise. Regenerate old artifacts from the Terrane or Rustdoc source.
+
+Use `from-rustdoc ... --requirements package.requirements.yaml` to retain the `terrane-native-requirements/1` companion. Its factory records describe calls returning owned values; separate `IntoFuture` candidates describe the owner pattern, native conditions and associated output of consuming await. Neither collection authorizes a native call. Read it with `read_native_requirements`, not `read_artifact`.
 
 ```yaml
 format: terrane-interface/2

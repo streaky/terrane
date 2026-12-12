@@ -1,0 +1,863 @@
+use rustdoc_types::{Attribute, Crate, Generics, Id, Impl, Item, ItemEnum, ItemKind, Type};
+use terrane_ir_interop::public_bindings::is_documented_public;
+
+use crate::native::requirements::{
+    BorrowedFutureMethodCandidate, CallableCandidate, Converter, IntoFutureCandidate,
+    NativeRequirements, has_requirements,
+};
+
+pub(super) fn collect(
+    document: &Crate,
+    item: &Item,
+    path: &str,
+    requirements: &mut NativeRequirements,
+) {
+    if matches!(item.inner, ItemEnum::Function(_)) {
+        if let Some(candidate) = constructor(document, item) {
+            requirements.constructors.insert(path.to_owned(), candidate);
+        }
+        return;
+    }
+    let Some((generics, implementations)) = nominal_parts(item) else {
+        return;
+    };
+    collect_owner(
+        document,
+        item.id,
+        generics,
+        implementations,
+        path,
+        requirements,
+    );
+}
+
+fn constructor(document: &Crate, item: &Item) -> Option<CallableCandidate> {
+    let ItemEnum::Function(function) = &item.inner else {
+        return None;
+    };
+    if function.header.is_async
+        || !has_requirements(&function.generics)
+        || item
+            .attrs
+            .iter()
+            .any(|attr| matches!(attr, Attribute::TargetFeature { .. }))
+    {
+        return None;
+    }
+    let Type::ResolvedPath(output) = function.sig.output.as_ref()? else {
+        return None;
+    };
+    // A named nominal return is an owned value, not a reference or an opaque future.
+    // An alias need not be owned; its spelling alone is not sufficient evidence.
+    let output = document.paths.get(&output.id)?;
+    if !matches!(
+        output.kind,
+        ItemKind::Struct | ItemKind::Enum | ItemKind::Union
+    ) {
+        return None;
+    }
+    let path = &document.paths.get(&item.id)?.path;
+    Converter::new(&document.paths)
+        .callable(path, function)
+        .ok()
+}
+
+fn nominal_parts(item: &Item) -> Option<(&Generics, &[Id])> {
+    match &item.inner {
+        ItemEnum::Struct(owner) => Some((&owner.generics, &owner.impls)),
+        ItemEnum::Enum(owner) => Some((&owner.generics, &owner.impls)),
+        ItemEnum::Union(owner) => Some((&owner.generics, &owner.impls)),
+        _ => None,
+    }
+}
+
+fn implementation(document: &Crate, id: Id) -> Option<&Impl> {
+    match &document.index.get(&id)?.inner {
+        ItemEnum::Impl(implementation) => Some(implementation),
+        _ => None,
+    }
+}
+
+fn collect_owner(
+    document: &Crate,
+    owner: Id,
+    generics: &Generics,
+    implementations: &[Id],
+    path: &str,
+    requirements: &mut NativeRequirements,
+) {
+    let converter = Converter::new(&document.paths);
+    let mut awaitable = Vec::new();
+    let mut methods = Vec::new();
+    for impl_ in implementations
+        .iter()
+        .filter_map(|id| implementation(document, *id))
+    {
+        if impl_.trait_.is_none() {
+            collect_methods(document, &converter, owner, generics, impl_, &mut methods);
+        } else if let Some(candidate) = await_candidate(document, &converter, owner, impl_) {
+            awaitable.push(candidate);
+        }
+    }
+    if !awaitable.is_empty() {
+        requirements.into_future.insert(path.to_owned(), awaitable);
+    }
+    if !methods.is_empty() {
+        requirements
+            .borrowed_future_methods
+            .insert(path.to_owned(), methods);
+    }
+}
+
+fn collect_methods(
+    document: &Crate,
+    converter: &Converter<'_>,
+    owner: Id,
+    owner_generics: &Generics,
+    inherent: &Impl,
+    candidates: &mut Vec<BorrowedFutureMethodCandidate>,
+) {
+    if !matches!(&inherent.for_, Type::ResolvedPath(target) if target.id == owner) {
+        return;
+    }
+    let Some(definition) = document.paths.get(&owner) else {
+        return;
+    };
+    for id in &inherent.items {
+        let Some(method) = document
+            .index
+            .get(id)
+            .filter(|item| is_documented_public(item))
+        else {
+            continue;
+        };
+        let (ItemEnum::Function(function), Some(name)) = (&method.inner, &method.name) else {
+            continue;
+        };
+        if method
+            .attrs
+            .iter()
+            .any(|attr| matches!(attr, Attribute::TargetFeature { .. }))
+        {
+            continue;
+        }
+        let Some(Type::ResolvedPath(returned)) = function.sig.output.as_ref() else {
+            continue;
+        };
+        let Some((_, future_impls)) = document.index.get(&returned.id).and_then(nominal_parts)
+        else {
+            continue;
+        };
+        let mut method_path = None;
+        for future in future_impls
+            .iter()
+            .filter_map(|id| implementation(document, *id))
+            .filter(|implementation| converter.is_future(implementation))
+        {
+            let Some(output) = associated_output(document, future) else {
+                continue;
+            };
+            let method_path = method_path.get_or_insert_with(|| {
+                let mut path = definition.path.clone();
+                path.push(name.clone());
+                path
+            });
+            if let Ok(candidate) = converter.borrowed_future_method(
+                method_path,
+                owner_generics,
+                inherent,
+                function,
+                future,
+                output,
+            ) {
+                candidates.push(candidate);
+            }
+        }
+    }
+}
+
+fn await_candidate(
+    document: &Crate,
+    converter: &Converter<'_>,
+    owner: Id,
+    implementation: &Impl,
+) -> Option<IntoFutureCandidate> {
+    if !converter.is_into_future(implementation) {
+        return None;
+    }
+    let Type::ResolvedPath(self_type) = &implementation.for_ else {
+        return None;
+    };
+    if self_type.id != owner {
+        return None;
+    }
+    let output = associated_output(document, implementation)?;
+    converter.await_candidate(implementation, output).ok()
+}
+
+fn associated_output<'d>(document: &'d Crate, implementation: &Impl) -> Option<&'d Type> {
+    implementation.items.iter().find_map(|id| {
+        let item = document.index.get(id)?;
+        match &item.inner {
+            ItemEnum::AssocType { type_, .. } if item.name.as_deref() == Some("Output") => {
+                type_.as_ref()
+            }
+            _ => None,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use rust::GenericParamDefKind;
+    use rustdoc_types as rust;
+
+    use super::*;
+    use crate::native::requirements::{
+        AssociatedRequirement, Bound, Execution, GenericParameter, NativeType, Predicate,
+        TypeArgument, TypeArguments,
+    };
+    use crate::project_rustdoc;
+
+    fn item(id: u32, name: Option<&str>, inner: ItemEnum) -> Item {
+        Item {
+            id: Id(id),
+            crate_id: 0,
+            name: name.map(str::to_owned),
+            span: None,
+            visibility: rust::Visibility::Public,
+            docs: None,
+            links: std::collections::HashMap::default(),
+            attrs: Vec::new(),
+            deprecation: None,
+            const_stability: None,
+            stability: None,
+            inner,
+        }
+    }
+
+    fn module(id: u32, name: &str, children: &[u32]) -> Item {
+        item(
+            id,
+            Some(name),
+            ItemEnum::Module(rust::Module {
+                is_crate: id == 0,
+                items: children.iter().copied().map(Id).collect(),
+                is_stripped: false,
+            }),
+        )
+    }
+
+    fn path(id: u32, argument: Option<Type>) -> rust::Path {
+        rust::Path {
+            path: "use_site_spelling".into(),
+            id: Id(id),
+            args: argument.map(|type_| {
+                Box::new(rust::GenericArgs::AngleBracketed {
+                    args: vec![rust::GenericArg::Type(type_)],
+                    constraints: Vec::new(),
+                })
+            }),
+        }
+    }
+
+    fn binder(name: &str, constrained: bool) -> Generics {
+        let type_ = Type::Generic(name.into());
+        Generics {
+            params: vec![rust::GenericParamDef {
+                name: name.into(),
+                kind: GenericParamDefKind::Type {
+                    bounds: Vec::new(),
+                    default: None,
+                    is_synthetic: false,
+                },
+            }],
+            where_predicates: if constrained {
+                vec![rust::WherePredicate::BoundPredicate {
+                    type_,
+                    bounds: vec![rust::GenericBound::TraitBound {
+                        trait_: path(100, None),
+                        generic_params: Vec::new(),
+                        modifier: rust::TraitBoundModifier::None,
+                    }],
+                    generic_params: Vec::new(),
+                }]
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    fn function(id: u32, name: &str, is_async: bool) -> Item {
+        let parameter = Type::Generic("T".into());
+        item(
+            id,
+            Some(name),
+            ItemEnum::Function(rust::Function {
+                sig: rust::FunctionSignature {
+                    inputs: vec![
+                        ("state".into(), parameter.clone()),
+                        ("option".into(), Type::Primitive("bool".into())),
+                    ],
+                    output: Some(Type::ResolvedPath(path(4, Some(parameter)))),
+                    is_c_variadic: false,
+                },
+                generics: binder("T", true),
+                header: rust::FunctionHeader {
+                    is_const: false,
+                    is_unsafe: false,
+                    is_async,
+                    abi: rust::Abi::Rust,
+                },
+                has_body: true,
+                default_unstable: None,
+            }),
+        )
+    }
+
+    fn owner(id: u32, name: &str, impls: &[u32]) -> Item {
+        item(
+            id,
+            Some(name),
+            ItemEnum::Struct(rust::Struct {
+                kind: rust::StructKind::Plain {
+                    fields: Vec::new(),
+                    has_stripped_fields: true,
+                },
+                generics: binder("State", false),
+                impls: impls.iter().copied().map(Id).collect(),
+            }),
+        )
+    }
+
+    fn implementation(id: u32, target: u32, trait_: u32, blanket: bool) -> Item {
+        let parameter = Type::Generic("I".into());
+        item(
+            id,
+            None,
+            ItemEnum::Impl(Impl {
+                is_unsafe: false,
+                generics: binder("I", true),
+                provided_trait_methods: Vec::new(),
+                trait_: Some(path(trait_, None)),
+                for_: Type::ResolvedPath(path(target, Some(parameter.clone()))),
+                items: vec![Id(10)],
+                is_negative: false,
+                is_synthetic: false,
+                blanket_impl: blanket.then_some(parameter),
+            }),
+        )
+    }
+
+    fn reexport(id: u32, name: &str) -> Item {
+        item(
+            id,
+            Some(name),
+            ItemEnum::Use(rust::Use {
+                source: "transport::construct".into(),
+                name: name.into(),
+                id: Some(Id(2)),
+                is_glob: false,
+            }),
+        )
+    }
+
+    fn document() -> Crate {
+        let output = item(
+            10,
+            Some("Output"),
+            ItemEnum::AssocType {
+                default_unstable: None,
+                generics: Generics {
+                    params: Vec::new(),
+                    where_predicates: Vec::new(),
+                },
+                bounds: Vec::new(),
+                type_: Some(Type::ResolvedPath(path(103, Some(Type::Tuple(Vec::new()))))),
+            },
+        );
+        let index = [
+            module(0, "native", &[1, 3, 12]),
+            module(1, "transport", &[2, 4, 5, 11]),
+            function(2, "construct", false),
+            reexport(3, "construct"),
+            owner(4, "Server", &[6, 7, 8, 9]),
+            owner(5, "Graceful", &[9]),
+            implementation(6, 4, 101, false),
+            implementation(7, 4, 102, false),
+            implementation(8, 4, 101, true),
+            implementation(9, 5, 101, false),
+            output,
+            function(11, "construct_async", true),
+            reexport(12, "from"),
+        ];
+        let paths = [
+            (2, ItemKind::Function, "native::transport::construct"),
+            (4, ItemKind::Struct, "native::transport::Server"),
+            (5, ItemKind::Struct, "native::transport::Graceful"),
+            (11, ItemKind::Function, "native::transport::construct_async"),
+            (100, ItemKind::Trait, "native::Allowed"),
+            (
+                101,
+                ItemKind::Trait,
+                "core::future::into_future::IntoFuture",
+            ),
+            (102, ItemKind::Trait, "native::IntoFuture"),
+            (103, ItemKind::TypeAlias, "std::io::error::Result"),
+        ];
+        Crate {
+            root: Id(0),
+            crate_version: None,
+            includes_private: false,
+            index: index.into_iter().map(|item| (item.id, item)).collect(),
+            paths: paths
+                .into_iter()
+                .map(|(id, kind, path)| {
+                    (
+                        Id(id),
+                        rust::ItemSummary {
+                            crate_id: u32::from(
+                                path.starts_with("core::") || path.starts_with("std::"),
+                            ),
+                            path: path.split("::").map(str::to_owned).collect(),
+                            kind,
+                        },
+                    )
+                })
+                .collect(),
+            external_crates: std::collections::HashMap::default(),
+            target: rust::Target {
+                triple: "x86_64-unknown-linux-gnu".into(),
+                target_features: Vec::new(),
+            },
+            format_version: rust::FORMAT_VERSION,
+        }
+    }
+
+    fn borrowed_method_document() -> Crate {
+        let mut document = document();
+        let ItemEnum::Struct(server) = &mut document.index.get_mut(&Id(4)).unwrap().inner else {
+            unreachable!();
+        };
+        server.impls.push(Id(13));
+        let ItemEnum::Module(module) = &mut document.index.get_mut(&Id(1)).unwrap().inner else {
+            unreachable!();
+        };
+        module.items.push(Id(15));
+
+        let mut inherent = implementation(13, 4, 100, false);
+        let ItemEnum::Impl(impl_) = &mut inherent.inner else {
+            unreachable!();
+        };
+        impl_.trait_ = None;
+        impl_.items = vec![Id(14)];
+
+        let mut method = function(14, "run", false);
+        let ItemEnum::Function(function) = &mut method.inner else {
+            unreachable!();
+        };
+        function.sig.inputs.insert(
+            0,
+            (
+                "self".into(),
+                Type::BorrowedRef {
+                    lifetime: None,
+                    is_mutable: false,
+                    type_: Box::new(Type::Generic("Self".into())),
+                },
+            ),
+        );
+        function.sig.output = Some(Type::ResolvedPath(borrowed_path("T")));
+        let rust::WherePredicate::BoundPredicate { bounds, .. } =
+            &mut function.generics.where_predicates[0]
+        else {
+            unreachable!();
+        };
+        let rust::GenericBound::TraitBound { trait_, .. } = &mut bounds[0] else {
+            unreachable!();
+        };
+        trait_.args = Some(Box::new(rust::GenericArgs::AngleBracketed {
+            args: Vec::new(),
+            constraints: vec![rust::AssocItemConstraint {
+                name: "Response".into(),
+                args: None,
+                binding: rust::AssocItemConstraintKind::Equality(rust::Term::Type(
+                    Type::Primitive("bool".into()),
+                )),
+            }],
+        }));
+        function
+            .generics
+            .where_predicates
+            .push(rust::WherePredicate::BoundPredicate {
+                type_: associated_response("T"),
+                bounds: vec![rust::GenericBound::Outlives("'static".into())],
+                generic_params: Vec::new(),
+            });
+
+        let mut carrier = owner(15, "Borrowed", &[16]);
+        let ItemEnum::Struct(carrier_data) = &mut carrier.inner else {
+            unreachable!();
+        };
+        carrier_data.generics.params.insert(0, lifetime("'loan"));
+        let mut future = implementation(16, 15, 104, false);
+        let ItemEnum::Impl(impl_) = &mut future.inner else {
+            unreachable!();
+        };
+        impl_.generics = binder("Task", true);
+        impl_.for_ = Type::ResolvedPath(borrowed_path("Task"));
+        impl_.items = vec![Id(17)];
+
+        let mut output = document.index[&Id(10)].clone();
+        output.id = Id(17);
+        let ItemEnum::AssocType { type_, .. } = &mut output.inner else {
+            unreachable!();
+        };
+        *type_ = Some(associated_response("Task"));
+
+        for item in [inherent, method, carrier, future, output] {
+            document.index.insert(item.id, item);
+        }
+        for (id, kind, path) in [
+            (15, ItemKind::Struct, "native::transport::Borrowed"),
+            (104, ItemKind::Trait, "core::future::future::Future"),
+            (105, ItemKind::Trait, "native::Future"),
+        ] {
+            document.paths.insert(
+                Id(id),
+                rust::ItemSummary {
+                    crate_id: u32::from(id == 104),
+                    path: path.split("::").map(str::to_owned).collect(),
+                    kind,
+                },
+            );
+        }
+        document
+    }
+
+    fn borrowed_path(parameter: &str) -> rust::Path {
+        rust::Path {
+            args: Some(Box::new(rust::GenericArgs::AngleBracketed {
+                args: vec![
+                    rust::GenericArg::Lifetime("'_".into()),
+                    rust::GenericArg::Type(Type::Generic(parameter.into())),
+                ],
+                constraints: Vec::new(),
+            })),
+            ..path(15, None)
+        }
+    }
+
+    fn associated_response(parameter: &str) -> Type {
+        Type::QualifiedPath {
+            name: "Response".into(),
+            args: None,
+            self_type: Box::new(Type::Generic(parameter.into())),
+            trait_: Some(path(100, None)),
+        }
+    }
+
+    fn lifetime(name: &str) -> rust::GenericParamDef {
+        rust::GenericParamDef {
+            name: name.into(),
+            kind: GenericParamDefKind::Lifetime {
+                outlives: Vec::new(),
+            },
+        }
+    }
+
+    fn borrowed_method(document: &mut Crate) -> &mut rust::Function {
+        let ItemEnum::Function(function) = &mut document.index.get_mut(&Id(14)).unwrap().inner
+        else {
+            unreachable!();
+        };
+        function
+    }
+
+    fn borrowed_return_region(function: &mut rust::Function) -> &mut String {
+        let Some(Type::ResolvedPath(path)) = &mut function.sig.output else {
+            unreachable!();
+        };
+        let Some(rust::GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref_mut() else {
+            unreachable!();
+        };
+        let rust::GenericArg::Lifetime(region) = &mut args[0] else {
+            unreachable!();
+        };
+        region
+    }
+
+    fn borrowed_method_impl(document: &mut Crate, id: u32) -> &mut Impl {
+        let ItemEnum::Impl(impl_) = &mut document.index.get_mut(&Id(id)).unwrap().inner else {
+            unreachable!();
+        };
+        impl_
+    }
+
+    #[test]
+    fn borrowed_method_retains_native_contract() {
+        let projection = project_rustdoc(&borrowed_method_document(), "api").unwrap();
+        let requirements = &projection.requirements;
+        let [candidate] = requirements.borrowed_future_methods["/api/transport/Server"].as_slice()
+        else {
+            panic!("expected a single borrowed Future method");
+        };
+        assert_eq!(
+            candidate.method.path,
+            ["native", "transport", "Server", "run"]
+        );
+        assert_eq!(candidate.method.execution, Execution::Sync);
+        assert_eq!(candidate.receiver_lifetime, None);
+        for (scope, binder) in [
+            (&candidate.owner_generics, "State"),
+            (&candidate.impl_generics, "I"),
+            (&candidate.method.generics, "T"),
+            (&candidate.future.generics, "Task"),
+        ] {
+            assert!(matches!(
+                scope.parameters.as_slice(),
+                [GenericParameter::Type { name, .. }] if name == binder
+            ));
+        }
+        let [
+            Predicate::Bound { bounds, .. },
+            Predicate::Bound {
+                subject: associated,
+                ..
+            },
+        ] = candidate.method.generics.predicates.as_slice()
+        else {
+            panic!("expected both method predicates");
+        };
+        let [Bound::Trait { trait_, .. }] = bounds.as_slice() else {
+            panic!("expected the method trait bound");
+        };
+        assert!(matches!(
+            &trait_.arguments,
+            Some(TypeArguments::AngleBracketed { bindings, .. })
+                if matches!(bindings.as_slice(), [binding] if binding.name == "Response"
+                    && matches!(&binding.requirement, AssociatedRequirement::Equality {
+                        type_: NativeType::Primitive { name }
+                    } if name == "bool"))
+        ));
+        assert!(matches!(
+            associated,
+            NativeType::Associated { name, self_type, trait_: Some(trait_), .. }
+                if name == "Response" && trait_.path == ["native", "Allowed"]
+                    && matches!(&**self_type, NativeType::Parameter { name } if name == "T")
+        ));
+        let NativeType::Path { path } = candidate.method.output.as_ref().unwrap() else {
+            panic!("expected a nominal physical return");
+        };
+        assert_eq!(path.path, ["native", "transport", "Borrowed"]);
+        assert_eq!(
+            candidate.future.trait_.path,
+            ["core", "future", "future", "Future"]
+        );
+        assert!(matches!(
+            &candidate.future.output,
+            NativeType::Associated { name, self_type, trait_: Some(trait_), .. }
+                if name == "Response" && trait_.path == ["native", "Allowed"]
+                    && matches!(&**self_type, NativeType::Parameter { name } if name == "Task")
+        ));
+        let yaml = crate::write_native_requirements(requirements).unwrap();
+        assert_eq!(
+            crate::read_native_requirements(&yaml).unwrap(),
+            *requirements
+        );
+    }
+
+    #[test]
+    fn named_receiver_region_must_match_output() {
+        let mut document = borrowed_method_document();
+        let function = borrowed_method(&mut document);
+        let Type::BorrowedRef {
+            lifetime: region, ..
+        } = &mut function.sig.inputs[0].1
+        else {
+            unreachable!();
+        };
+        *region = Some("'loan".into());
+        function.generics.params.insert(0, lifetime("'loan"));
+        function.generics.params.insert(1, lifetime("'other"));
+        for region in ["'loan", "'_"] {
+            *borrowed_return_region(borrowed_method(&mut document)) = region.into();
+            let projection = project_rustdoc(&document, "api").unwrap();
+            assert_eq!(
+                projection.requirements.borrowed_future_methods["/api/transport/Server"][0]
+                    .receiver_lifetime
+                    .as_deref(),
+                Some("'loan")
+            );
+        }
+        for region in ["'static", "'other"] {
+            *borrowed_return_region(borrowed_method(&mut document)) = region.into();
+            let projection = project_rustdoc(&document, "api").unwrap();
+            assert!(
+                projection.requirements.borrowed_future_methods.is_empty(),
+                "{region}"
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_method_evidence_is_not_published() {
+        type Case = (&'static str, fn(&mut Crate));
+        let cases: &[Case] = &[
+            ("native async", |doc| {
+                borrowed_method(doc).header.is_async = true;
+            }),
+            ("mutable self", |doc| {
+                let Type::BorrowedRef { is_mutable, .. } =
+                    &mut borrowed_method(doc).sig.inputs[0].1
+                else {
+                    unreachable!();
+                };
+                *is_mutable = true;
+            }),
+            ("non-public", |doc| {
+                doc.index.get_mut(&Id(14)).unwrap().visibility = rust::Visibility::Default;
+            }),
+            ("other loan", |doc| {
+                borrowed_method(doc).sig.inputs[1].1 = Type::BorrowedRef {
+                    lifetime: None,
+                    is_mutable: false,
+                    type_: Box::new(Type::Primitive("str".into())),
+                };
+            }),
+            ("nested return loan", |doc| {
+                let function = borrowed_method(doc);
+                function.generics.params.insert(0, lifetime("'other"));
+                let Some(Type::ResolvedPath(returned)) = &mut function.sig.output else {
+                    unreachable!();
+                };
+                let Some(rust::GenericArgs::AngleBracketed { args, .. }) =
+                    returned.args.as_deref_mut()
+                else {
+                    unreachable!();
+                };
+                args[1] = rust::GenericArg::Type(Type::ResolvedPath(path(
+                    4,
+                    Some(Type::BorrowedRef {
+                        lifetime: Some("'other".into()),
+                        is_mutable: false,
+                        type_: Box::new(Type::Primitive("str".into())),
+                    }),
+                )));
+            }),
+            ("trait method", |doc| {
+                borrowed_method_impl(doc, 13).trait_ = Some(path(100, None));
+            }),
+            ("IntoFuture only", |doc| {
+                borrowed_method_impl(doc, 16).trait_ = Some(path(101, None));
+            }),
+            ("same-named trait", |doc| {
+                borrowed_method_impl(doc, 16).trait_ = Some(path(105, None));
+            }),
+            ("different nominal owner", |doc| {
+                borrowed_method_impl(doc, 16).for_ = Type::ResolvedPath(path(5, None));
+            }),
+            ("no completion", |doc| {
+                borrowed_method_impl(doc, 16).items.clear();
+            }),
+            ("blanket impl", |doc| {
+                borrowed_method_impl(doc, 16).blanket_impl = Some(Type::Generic("Task".into()));
+            }),
+            ("unconditional impl", |doc| {
+                borrowed_method_impl(doc, 16)
+                    .generics
+                    .where_predicates
+                    .clear();
+            }),
+        ];
+        for (name, mutate) in cases {
+            let mut document = borrowed_method_document();
+            mutate(&mut document);
+            let projection = project_rustdoc(&document, "api").unwrap();
+            assert!(
+                projection.requirements.borrowed_future_methods.is_empty(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn sync_constructor_survives_admission_at_both_public_paths() {
+        let projection = project_rustdoc(&document(), "api").unwrap();
+        let constructors = &projection.requirements.constructors;
+        let candidate = &constructors["/api/construct"];
+        assert_eq!(constructors["/api/from"], *candidate);
+        assert_eq!(constructors["/api/transport/construct"], *candidate);
+        assert!(!constructors.contains_key("/api/transport/construct_async"));
+        assert_eq!(candidate.path, ["native", "transport", "construct"]);
+        assert_eq!(candidate.execution, Execution::Sync);
+        let [state, option] = candidate.inputs.as_slice() else {
+            panic!("expected both parameters");
+        };
+        assert_eq!(state.name, "state");
+        assert_eq!(state.type_, NativeType::Parameter { name: "T".into() });
+        assert_eq!(option.name, "option");
+        assert_eq!(
+            option.type_,
+            NativeType::Primitive {
+                name: "bool".into()
+            }
+        );
+        let Some(NativeType::Path { path }) = &candidate.output else {
+            panic!("expected a named return");
+        };
+        assert_eq!(path.path, ["native", "transport", "Server"]);
+        assert!(matches!(
+            candidate.generics.predicates.as_slice(),
+            [Predicate::Bound { subject: NativeType::Parameter { name },
+                bounds, .. }]
+                if name == "T" && matches!(bounds.as_slice(),
+                    [Bound::Trait { trait_, .. }]
+                        if trait_.path == ["native", "Allowed"])
+        ));
+        for namespace in ["api", "api/transport"] {
+            assert!(
+                !projection.interface.namespaces[namespace]
+                    .declarations
+                    .contains_key("construct")
+            );
+        }
+        assert!(
+            !projection.interface.namespaces["api"]
+                .declarations
+                .contains_key("from")
+        );
+    }
+
+    #[test]
+    fn only_the_explicit_standard_impl_is_retained_for_each_owner() {
+        let projection = project_rustdoc(&document(), "api").unwrap();
+        let into_future = &projection.requirements.into_future;
+        for owner in ["Server", "Graceful"] {
+            let [candidate] = into_future[&format!("/api/transport/{owner}")].as_slice() else {
+                panic!("expected exactly one explicit impl for {owner}");
+            };
+            let NativeType::Path { path } = &candidate.self_type else {
+                panic!("expected a nominal impl pattern");
+            };
+            assert_eq!(path.path, ["native", "transport", owner]);
+            let Some(TypeArguments::AngleBracketed { arguments, .. }) = &path.arguments else {
+                panic!("expected the impl's owner argument");
+            };
+            assert_eq!(
+                arguments,
+                &[TypeArgument::Type {
+                    type_: NativeType::Parameter { name: "I".into() },
+                }],
+            );
+            assert!(matches!(
+                candidate.generics.parameters.as_slice(),
+                [GenericParameter::Type { name, .. }] if name == "I"
+            ));
+            let NativeType::Path { path } = &candidate.output else {
+                panic!("expected the await's fallible output");
+            };
+            assert_eq!(path.path, ["std", "io", "error", "Result"]);
+        }
+    }
+}
