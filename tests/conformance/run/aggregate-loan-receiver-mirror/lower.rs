@@ -34,7 +34,7 @@ fn trial(flag: bool) {
     let handle: std::sync::Arc<
         TerraneSharedCell<terrane_collection_support::List<&String>>,
     >;
-    let owned: Holder<terrane_collection_support::List<&String>>;
+    let mut owned: Holder<terrane_collection_support::List<&String>>;
     let moved: String;
     source = String::from("direct");
     loan = &source;
@@ -44,21 +44,19 @@ fn trial(flag: bool) {
         ),
     );
     handle = bag.clone();
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
-        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
     } else {
         owned = {
+            let __terrane_empty = owned;
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
             owned.remember(handle.clone());
-            let __terrane_replacement = Holder::<
-                terrane_collection_support::List<&String>,
-            >::terrane_construct();
             drop(owned);
-            __terrane_replacement
+            __terrane_empty
         };
     }
     println!(
@@ -101,8 +99,10 @@ fn reversed(flag: bool) {
         ),
     );
     next_handle = next_bag.clone();
+    owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
         owned = {
+            let __terrane_empty = owned;
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
@@ -112,14 +112,10 @@ fn reversed(flag: bool) {
                 terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
                 .items.length()))
             );
-            let __terrane_replacement = Holder::<
-                terrane_collection_support::List<&String>,
-            >::terrane_construct();
             drop(owned);
-            __terrane_replacement
+            __terrane_empty
         };
     } else {
-        owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
     }

@@ -1,0 +1,12 @@
+namespace app
+from /core/collections import list
+class holder
+    items list of ref string = list
+class outer
+    inner holder = instance holder;
+function main;
+    source = 'hello'
+    loan = ref source
+    item = instance outer;
+    item.inner.items.append; loan
+    print; item.inner.items.length

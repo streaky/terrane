@@ -1,0 +1,31 @@
+7
+intervening statement
+0
+7
+0
+helper construction
+0
+0
+three-way
+0
+three-way alternate
+0
+0
+call condition
+0
+0
+read after replacement
+0
+0
+0
+nested replacement
+0
+0
+1
+loop replacement
+0
+loop replacement
+0
+2
+0
+1

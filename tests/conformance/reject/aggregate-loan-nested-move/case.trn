@@ -1,0 +1,24 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of ref string = list
+
+class outer
+    inner holder = instance holder;
+
+    mutable function remember; value ref string
+        this.inner.items.append; value
+
+function relay outer; value outer
+    return move value
+
+function main;
+    source = 'retained'
+    loan = ref source
+    item = instance outer;
+    item.remember; loan
+    relayed = relay; move item
+    moved = move source
+    print; relayed.inner.items[0], moved

@@ -4,7 +4,7 @@ use crate::{
     ScalarType,
     checked_program::CheckedFunction,
     lowering::{
-        emitter::{Emitter, branch_storage::BranchStorage},
+        emitter::Emitter,
         helpers::{
             function_name, rust_generic_parameter_declarations, rust_name,
             rust_reference_element_type, rust_value_type, union_type_name_for_span,
@@ -828,12 +828,11 @@ impl Emitter<'_> {
             self.local_function(function);
         }
         self.emit_parameter_carriers(contract);
-        let split_storage = block.map_or_else(Vec::new, |block| self.branch_storage_plans(block));
-        self.emit_function_storage(contract, &split_storage);
+        self.emit_function_storage(contract);
         self.emit_unused_parameters(contract);
         self.emit_select_cursors(contract.span);
         if let Some(block) = block {
-            self.block_with_branch_storage(block, &split_storage);
+            self.block(block);
         }
         if function_errors
             && contract
@@ -864,11 +863,7 @@ impl Emitter<'_> {
         self.line("}");
     }
 
-    fn emit_function_storage(
-        &mut self,
-        contract: &FunctionContract,
-        split_storage: &[BranchStorage<'_>],
-    ) {
+    fn emit_function_storage(&mut self, contract: &FunctionContract) {
         let unit = self.unit;
         for binding in &unit.typed_bindings {
             let key = (binding.span.file, binding.span.start, binding.span.end);
@@ -909,12 +904,7 @@ impl Emitter<'_> {
                     self.line(&format!("let mut {name} = None;"));
                 }
             } else {
-                let requires_mutable = if let Some(split) = split_storage
-                    .iter()
-                    .find(|split| split.binding == binding.span)
-                {
-                    split.continuation_mutable
-                } else if crate::semantics::binding_stores_are_independent(
+                let requires_mutable = if crate::semantics::binding_stores_are_independent(
                     self.package,
                     unit,
                     binding,
@@ -1099,10 +1089,9 @@ impl Emitter<'_> {
                 self.local_function(function);
             }
             self.emit_parameter_carriers(contract);
-            let split_storage = self.branch_storage_plans(block);
-            self.emit_function_storage(contract, &split_storage);
+            self.emit_function_storage(contract);
             self.emit_unused_parameters(contract);
-            self.block_with_branch_storage(block, &split_storage);
+            self.block(block);
             if result == ValueType::Scalar(ScalarType::None) && block.may_fall_through() {
                 self.line(if contract.throws { "Ok(())" } else { "()" });
             }
@@ -1342,8 +1331,14 @@ impl Emitter<'_> {
         &mut self,
         block: crate::checked_program::CheckedBlock<'_>,
     ) {
-        for statement in block.statements() {
-            self.statement(statement);
+        let mut statements = block.statements().enumerate();
+        while let Some((index, statement)) = statements.next() {
+            let rest = &block.syntax().children[index + 1..];
+            if let Some(consumed) = self.emit_discarded_loan(statement, rest) {
+                statements.nth(consumed - 1);
+            } else {
+                self.statement(statement);
+            }
         }
     }
 }

@@ -11,8 +11,8 @@ use crate::{
         generics::select_unit_callable_contract,
         member_inference::infer_member_call_type,
         model::{
-            FunctionContract, ObjectIdentity, ObjectKind, ParameterContract, SemanticPackage,
-            SemanticUnit, ValueType,
+            DescriptorContract, FunctionContract, ObjectIdentity, ObjectKind, ParameterContract,
+            SemanticPackage, SemanticUnit, ValueType,
         },
         namespaces::function_contract_for_call_with_safety,
     },
@@ -82,8 +82,53 @@ impl SemanticPackage {
     }
 }
 
-fn nominal_key(identity: &ObjectIdentity) -> (&str, &str, bool) {
-    (&identity.namespace, &identity.name, identity.is_unsafe)
+fn class_declaration(object: &DescriptorContract) -> bool {
+    object.kind == ObjectKind::Class
+        && object.identity.type_arguments.is_empty()
+        && object.identity.application.is_none()
+}
+
+fn concrete_field_loan_classes(package: &SemanticPackage) -> BTreeSet<Span> {
+    let declarations = || {
+        package
+            .units
+            .iter()
+            .flat_map(|unit| &unit.descriptors)
+            .filter(|object| class_declaration(object))
+    };
+    let mut containers = BTreeMap::<_, Vec<_>>::new();
+    let mut pending = Vec::new();
+    for object in declarations() {
+        let owner = object.identity.nominal_key();
+        // Once this owner is a seed, no other field can affect its membership.
+        if object.fields.iter().any(|field| {
+            !field.is_static
+                && walk_explicit_loans(&field.value_type, &mut |nested| {
+                    containers
+                        .entry(nested.nominal_key())
+                        .or_default()
+                        .push(owner);
+                    false
+                })
+        }) {
+            pending.push(owner);
+        }
+    }
+    // Propagate from actual loans to their enclosing declarations. Recursion
+    // through collections is legal: a cycle needs a binder only if it can
+    // reach a concrete loan, and every marked declaration is processed once.
+    let mut marked = BTreeSet::new();
+    while let Some(class) = pending.pop() {
+        if marked.insert(class)
+            && let Some(parents) = containers.remove(&class)
+        {
+            pending.extend(parents);
+        }
+    }
+    declarations()
+        .filter(|object| marked.contains(&object.identity.nominal_key()))
+        .map(|object| object.span)
+        .collect()
 }
 
 /// A field's concrete references name a lifetime on the physical class
@@ -93,41 +138,62 @@ pub(crate) fn class_has_concrete_field_loans(
     package: &SemanticPackage,
     identity: &ObjectIdentity,
 ) -> bool {
-    package
-        .find_nominal_descriptor(identity, |object| {
-            object.kind == ObjectKind::Class
-                && object.identity.type_arguments.is_empty()
-                && object.identity.application.is_none()
-                && object.fields.iter().any(|field| {
-                    !field.is_static && has_explicit_loans(&field.value_type, &|_| false)
-                })
-        })
-        .is_some()
+    let contains = |classes: &BTreeSet<Span>| {
+        package
+            .find_nominal_descriptor(identity, |object| {
+                class_declaration(object) && classes.contains(&object.span)
+            })
+            .is_some()
+    };
+    let Some(index) = &package.descriptor_index else {
+        // Partial declaration inventories have no index to cache against.
+        return contains(&concrete_field_loan_classes(package));
+    };
+    contains(
+        index
+            .concrete_field_loan_classes
+            .get_or_init(|| concrete_field_loan_classes(package).into()),
+    )
 }
 
 /// Type positions for source loans supported by the Rust signature renderer.
 pub(crate) fn has_explicit_loans(
     ty: &ValueType,
-    nominal_loans: &impl Fn(&ObjectIdentity) -> bool,
+    mut nominal_loans: &impl Fn(&ObjectIdentity) -> bool,
 ) -> bool {
-    let contains = |ty: &ValueType| has_explicit_loans(ty, nominal_loans);
+    walk_explicit_loans(ty, &mut nominal_loans)
+}
+
+fn walk_explicit_loans<'a>(
+    ty: &'a ValueType,
+    nominal_loans: &mut impl FnMut(&'a ObjectIdentity) -> bool,
+) -> bool {
     match ty {
         ValueType::Reference(_) | ValueType::MutableReference(_) => true,
-        ValueType::Optional(inner) => contains(inner),
+        ValueType::Optional(inner) => walk_explicit_loans(inner, nominal_loans),
         ValueType::List(item)
         | ValueType::Tuple(item, _)
         | ValueType::Set(item)
         | ValueType::UnorderedSet(item)
-        | ValueType::SharedReference(item) => contains(item.value_type_ref()),
+        | ValueType::SharedReference(item) => {
+            walk_explicit_loans(item.value_type_ref(), nominal_loans)
+        }
         ValueType::Map(key, value)
         | ValueType::Entry(key, value)
         | ValueType::UnorderedMap(key, value) => {
-            contains(key.value_type_ref()) || contains(value.value_type_ref())
+            walk_explicit_loans(key.value_type_ref(), nominal_loans)
+                || walk_explicit_loans(value.value_type_ref(), nominal_loans)
         }
         ValueType::Object(identity) => {
             nominal_loans(identity)
-                || identity.type_arguments.iter().any(contains)
-                || identity.application.as_deref().is_some_and(contains)
+                || identity
+                    .type_arguments
+                    .iter()
+                    .any(|argument| walk_explicit_loans(argument, nominal_loans))
+                || identity
+                    .application
+                    .as_deref()
+                    .is_some_and(|argument| walk_explicit_loans(argument, nominal_loans))
         }
         _ => false,
     }
@@ -136,12 +202,12 @@ pub(crate) fn has_explicit_loans(
 fn direct_instance_classes(package: &SemanticPackage) -> DirectClasses<'_> {
     let descriptors = || package.units.iter().flat_map(|unit| &unit.descriptors);
     let dispatched: BTreeSet<_> = descriptors()
-        .filter_map(|object| object.base.as_ref().map(nominal_key))
+        .filter_map(|object| object.base.as_ref().map(ObjectIdentity::nominal_key))
         .collect();
     descriptors()
         .filter(|object| object.kind == ObjectKind::Class)
         .filter_map(|object| {
-            let key = nominal_key(&object.identity);
+            let key = object.identity.nominal_key();
             (!dispatched.contains(&key)).then(|| {
                 let loan_fields = object.fields.iter().any(|field| {
                     !field.is_static
@@ -168,7 +234,7 @@ fn has_receiver_writer(contract: &FunctionContract, direct_classes: &DirectClass
         && contract
             .owner_identity
             .as_ref()
-            .is_some_and(|owner| direct_classes.get(&nominal_key(owner)) == Some(&true))
+            .is_some_and(|owner| direct_classes.get(&owner.nominal_key()) == Some(&true))
 }
 
 fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
@@ -220,7 +286,7 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
                         || contract.is_static
                         || (!matches!(contract.name.as_str(), "construct" | "destruct")
                             && contract.owner_identity.as_ref().is_some_and(|owner| {
-                                direct_classes.contains_key(&nominal_key(owner))
+                                direct_classes.contains_key(&owner.nominal_key())
                             })))
                     && (contract
                         .return_type

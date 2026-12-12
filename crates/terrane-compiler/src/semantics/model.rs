@@ -76,6 +76,7 @@ type DescriptorPositions = BTreeMap<String, BTreeMap<String, Vec<(usize, usize)>
 pub(super) struct DescriptorIndex {
     positions: DescriptorPositions,
     rust_names: std::sync::OnceLock<crate::lowering::helpers::ObjectNames>,
+    pub(super) concrete_field_loan_classes: std::sync::OnceLock<std::sync::Arc<BTreeSet<Span>>>,
 }
 
 /// Observations from instantiating projected calls and checking native nominal bounds.
@@ -149,10 +150,12 @@ impl SemanticPackage {
         if let Some(index) = &mut self.descriptor_index {
             index.positions = positions;
             index.rust_names.take();
+            index.concrete_field_loan_classes.take();
         } else {
             self.descriptor_index = Some(Box::new(DescriptorIndex {
                 positions,
                 rust_names: std::sync::OnceLock::new(),
+                concrete_field_loan_classes: std::sync::OnceLock::new(),
             }));
         }
     }

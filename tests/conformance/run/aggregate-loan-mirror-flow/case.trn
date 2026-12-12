@@ -1,0 +1,153 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function intervening-statement; flag bool
+    source = 'intervening statement'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    print; 7
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+    print; owned.items.length
+
+function make holder of (list of ref string);
+    return instance holder of (list of ref string);
+
+function helper-construction; flag bool
+    source = 'helper construction'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = make;
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+    print; owned.items.length
+
+function three-way; flag bool, alternate bool
+    source = 'three-way'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    if flag
+        moved = move source
+        print; moved
+    else if false
+        print; 'unreachable'
+    else if alternate
+        print; 'three-way alternate'
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+    print; owned.items.length
+
+function identity bool; value bool
+    return value
+
+function call-condition; flag bool
+    source = 'call condition'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    if (identity; flag)
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+    print; owned.items.length
+
+function read-after-replacement; flag bool
+    source = 'read after replacement'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        print; owned.items.length
+    print; owned.items.length
+
+function nested-replacement; flag bool
+    source = 'nested replacement'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        if true
+            owned = instance holder of (list of ref string);
+    print; owned.items.length
+
+function loop-replacement; flag bool
+    source = 'loop replacement'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    while flag
+        owned.remember; handle
+        print; owned.items.length
+        owned = instance holder of (list of ref string);
+        break
+    moved = move source
+    print; moved
+    print; owned.items.length
+
+function populated; flag bool
+    source = 'keep'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = make;
+    owned.remember; handle
+    if flag
+        owned.remember; handle
+        print; owned.items.length
+        owned = instance holder of (list of ref string);
+    print; owned.items.length
+
+function main;
+    intervening-statement; true
+    intervening-statement; false
+    helper-construction; true
+    helper-construction; false
+    three-way; true, false
+    three-way; false, true
+    three-way; false, false
+    call-condition; true
+    call-condition; false
+    read-after-replacement; true
+    read-after-replacement; false
+    nested-replacement; true
+    nested-replacement; false
+    loop-replacement; true
+    loop-replacement; false
+    populated; true
+    populated; false

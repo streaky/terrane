@@ -9,9 +9,9 @@ use crate::{
         helpers::{
             OBJECT_FIELD_LOAN_LIFETIME, effective_object_methods, find_node, function_name,
             object_descendants, object_destructor_chain, rust_class_generic_parameters,
-            rust_empty_collection, rust_generic_parameters, rust_name, rust_object_type_name,
-            rust_source_type_application, rust_static_field_name, rust_type_parameter_name,
-            rust_value_type, rust_value_type_named_loans,
+            rust_empty_collection, rust_generic_parameters, rust_name, rust_object_type_base_name,
+            rust_object_type_name, rust_source_type_application, rust_static_field_name,
+            rust_type_parameter_name, rust_value_type, rust_value_type_named_loans,
         },
         required_init::constructor_proves_fields,
     },
@@ -737,11 +737,9 @@ impl<'a> Emitter<'a> {
                     )
                 });
                 let descendants = object_descendants(self.unit, object);
-                let generic_identity = object.identity.base();
-                let class_name = rust_object_type_name(self.package, &generic_identity);
-                let field_lifetime =
-                    class_has_concrete_field_loans(self.package, &generic_identity)
-                        .then_some(OBJECT_FIELD_LOAN_LIFETIME);
+                let class_name = rust_object_type_base_name(self.package, &object.identity);
+                let field_lifetime = class_has_concrete_field_loans(self.package, &object.identity)
+                    .then_some(OBJECT_FIELD_LOAN_LIFETIME);
                 let (generic_declaration, generic_use) = rust_class_generic_parameters(
                     self.package,
                     &object.generic_parameters,

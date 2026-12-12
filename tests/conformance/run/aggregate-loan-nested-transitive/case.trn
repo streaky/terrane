@@ -1,0 +1,32 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of ref string = list
+
+class middle of (T)
+    inner holder = instance holder;
+    marker T|none = none
+
+class outer
+    middle-value middle of (int) = instance middle of (int);
+    children list of outer = list
+
+    mutable function remember; value ref string
+        this.middle-value.inner.items.append; value
+
+function relay outer; value outer
+    return move value
+
+function borrow-outer ref outer; value ref outer
+    return value
+
+function main;
+    source = 'through several fields'
+    loan = ref source
+    item = instance outer;
+    item.remember; loan
+    relayed = relay; move item
+    borrowed = borrow-outer; relayed
+    print; borrowed.middle-value.inner.items[0], ' ', borrowed.children.length

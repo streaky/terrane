@@ -16,6 +16,7 @@ pub(super) struct LoanSignature {
     receiver_has_field_lifetime: bool,
     parameters: BTreeMap<usize, String>,
     result: Option<String>,
+    reference_result_lender: Option<usize>,
     lifetimes: BTreeMap<String, BTreeSet<String>>,
 }
 
@@ -27,6 +28,15 @@ impl LoanSignature {
         reference_lender: Option<usize>,
     ) -> Self {
         let has_source_reference = |ty: &ValueType| has_source_reference(package, ty);
+        let reference_result_lender = reference_lender.filter(|&index| {
+            // The outer borrow names the selected lender; its contents
+            // lifetime is independent and must be reproduced in the result.
+            matches!(result, Some(ValueType::Reference(item) | ValueType::MutableReference(item))
+                if has_source_reference(item.value_type_ref()))
+                && matches!(&contract.parameters[index].value_type,
+                    Some(ValueType::Reference(item) | ValueType::MutableReference(item))
+                    if has_source_reference(item.value_type_ref()))
+        });
         let receiver_has_field_lifetime = !contract.is_static
             && contract
                 .owner_identity
@@ -38,6 +48,14 @@ impl LoanSignature {
                 ValueType::Reference(_) | ValueType::MutableReference(_)
             ) && has_source_reference(result)
         });
+        let mut plan = Self {
+            receiver_has_field_lifetime,
+            reference_result_lender,
+            ..Self::default()
+        };
+        if let Some(index) = reference_result_lender {
+            plan.name_parameter(package, contract, index, reference_lender);
+        }
         if !aggregate_result
             && !receiver_has_field_lifetime
             && !contract.parameters.iter().any(|parameter| {
@@ -45,14 +63,10 @@ impl LoanSignature {
                 if has_source_reference(item.value_type_ref()))
             })
         {
-            return Self::default();
+            return plan;
         }
         let Some(summary) = package.aggregate_helper_loan_summary(contract.span) else {
-            return Self::default();
-        };
-        let mut plan = Self {
-            receiver_has_field_lifetime,
-            ..Self::default()
+            return plan;
         };
         if aggregate_result {
             let lifetime = "'loan_result".to_owned();
@@ -254,6 +268,16 @@ impl LoanSignature {
         package: &SemanticPackage,
         result: &ValueType,
     ) -> Option<String> {
+        if let Some(index) = self.reference_result_lender {
+            let (item, mutable) = match result {
+                ValueType::Reference(item) => (item, ""),
+                ValueType::MutableReference(item) => (item, "mut "),
+                _ => unreachable!("only reference results have an outer lender"),
+            };
+            let target =
+                rust_value_type_named_loans(package, item.value_type(), &self.parameters[&index]);
+            return Some(format!("&'a {mutable}{target}"));
+        }
         self.result
             .as_ref()
             .map(|lifetime| rust_value_type_named_loans(package, result.clone(), lifetime))
