@@ -4,14 +4,8 @@
   ],
   "contract": "Construction selects the payload type of Frame<T> by position, substitutes both Pair binders in order, injects present or absent Maybe<T>.payload and checks Printable<T> against its Display bound.",
   "model": "unrepresented",
-  "gap": "No generic field/constructor interface (named and ordinal) supplies those substituted places or the applicable construction bounds.",
+  "gap": "The Rust Display trait bound for Printable is not projected; its constrained constructor cannot be published.",
   "omissions": {
-    "Envelope::payload": "native name `payload` of owner type parameter `T`",
-    "Frame::n0": "native tuple index 0 of owner type parameter `T`",
-    "Pair::first": "native name `first` of owner type parameter `T`",
-    "Pair::second": "native name `second` of owner type parameter `U`",
-    "Maybe::payload": "optional owner type parameter `T` payload",
-    "Maybe::label": "native type `String`",
     "Printable": "has no projected declaration",
     "Printable::payload": "owner type parameter `T`"
   }

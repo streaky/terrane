@@ -1,0 +1,7 @@
+namespace surface
+
+public enum Event clone
+    Ping
+    Text(string)
+    public consuming function into-Text string|none;
+    public function variant-name string;

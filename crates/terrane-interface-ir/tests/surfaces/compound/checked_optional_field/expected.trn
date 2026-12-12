@@ -1,0 +1,4 @@
+namespace surface
+
+class NumericFields
+    quality uint32|none

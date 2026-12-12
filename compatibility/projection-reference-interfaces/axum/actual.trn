@@ -1,0 +1,1962 @@
+namespace projection/actual/axum
+
+@[doc;
+    Extractor and response for extensions.
+
+    # As extractor
+
+    This is commonly used to share state across handlers.
+
+    ```rust,no_run
+    use axum::{
+        Router,
+        Extension,
+        routing::get,
+    };
+    use std::sync::Arc;
+
+    // Some shared state used throughout our application
+    struct State {
+        // ...
+    }
+
+    async fn handler(state: Extension<Arc<State>>) {
+        // ...
+    }
+
+    let state = Arc::new(State { /* ... */ });
+
+    let app = Router::new().route("/", get(handler))
+        // Add middleware that inserts the state into all incoming request's
+        // extensions.
+        .layer(Extension(state));
+    # let _: Router = app;
+    ```
+
+    If the extension is missing it will reject the request with a `500 Internal
+    Server Error` response. Alternatively, you can use `Option<Extension<T>>` to
+    make the extension extractor optional.
+
+    # As response
+
+    Response extensions can be used to share state with middleware.
+
+    ```rust
+    use axum::{
+        Extension,
+        response::IntoResponse,
+    };
+
+    async fn handler() -> (Extension<Foo>, &'static str) {
+        (
+            Extension(Foo("foo")),
+            "Hello, World!"
+        )
+    }
+
+    #[derive(Clone)]
+    struct Foo(&'static str);
+    ```
+]
+public class Extension of (T)
+    public n0 T
+    public function construct; n0 T
+
+@[doc;
+    URL encoded extractor and response.
+
+    # As extractor
+
+    If used as an extractor, `Form` will deserialize form data from the request,
+    specifically:
+
+    - If the request has a method of `GET` or `HEAD`, the form data will be read
+      from the query string (same as with [`Query`])
+    - If the request has a different method, the form will be read from the body
+      of the request. It must have a `content-type` of
+      `application/x-www-form-urlencoded` for this to work. If you want to parse
+      `multipart/form-data` request bodies, use [`Multipart`] instead.
+
+    This matches how HTML forms are sent by browsers by default.
+    In both cases, the inner type `T` must implement [`serde::Deserialize`].
+
+    ⚠️ Since parsing form data might require consuming the request body, the `Form` extractor must be
+    *last* if there are multiple extractors in a handler. See ["the order of
+    extractors"][order-of-extractors]
+
+    [order-of-extractors]: crate::extract#the-order-of-extractors
+
+    ```rust
+    use axum::Form;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct SignUp {
+        username: String,
+        password: String,
+    }
+
+    async fn accept_form(Form(sign_up): Form<SignUp>) {
+        // ...
+    }
+    ```
+
+    # As response
+
+    `Form` can also be used to encode any type that implements
+    [`serde::Serialize`] as `application/x-www-form-urlencoded`
+
+    ```rust
+    use axum::Form;
+    use serde::Serialize;
+
+    #[derive(Serialize)]
+    struct Payload {
+        value: String,
+    }
+
+    async fn handler() -> Form<Payload> {
+        Form(Payload { value: "foo".to_owned() })
+    }
+    ```
+
+    [`Query`]: crate::extract::Query
+    [`Multipart`]: crate::extract::Multipart
+]
+public class Form of (T)
+    public n0 T
+    public function construct; n0 T
+
+@[doc;
+    JSON Extractor / Response.
+
+    When used as an extractor, it can deserialize request bodies into some type that
+    implements [`serde::de::DeserializeOwned`]. The request will be rejected (and a [`JsonRejection`] will
+    be returned) if:
+
+    - The request doesn't have a `Content-Type: application/json` (or similar) header.
+    - The body doesn't contain syntactically valid JSON.
+    - The body contains syntactically valid JSON, but it couldn't be deserialized into the target type.
+    - Buffering the request body fails.
+
+    ⚠️ Since parsing JSON requires consuming the request body, the `Json` extractor must be
+    *last* if there are multiple extractors in a handler.
+    See ["the order of extractors"][order-of-extractors]
+
+    [order-of-extractors]: crate::extract#the-order-of-extractors
+
+    See [`JsonRejection`] for more details.
+
+    # Extractor example
+
+    ```rust,no_run
+    use axum::{
+        extract,
+        routing::post,
+        Router,
+    };
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct CreateUser {
+        email: String,
+        password: String,
+    }
+
+    async fn create_user(extract::Json(payload): extract::Json<CreateUser>) {
+        // payload is a `CreateUser`
+    }
+
+    let app = Router::new().route("/users", post(create_user));
+    # let _: Router = app;
+    ```
+
+    When used as a response, it can serialize any type that implements [`serde::Serialize`] to
+    `JSON`, and will automatically set `Content-Type: application/json` header.
+
+    If the [`Serialize`] implementation decides to fail
+    or if a map with non-string keys is used,
+    a 500 response will be issued
+    whose body is the error message in UTF-8.
+
+    # Response example
+
+    ```
+    use axum::{
+        extract::Path,
+        routing::get,
+        Router,
+        Json,
+    };
+    use serde::Serialize;
+    use uuid::Uuid;
+
+    #[derive(Serialize)]
+    struct User {
+        id: Uuid,
+        username: String,
+    }
+
+    async fn get_user(Path(user_id) : Path<Uuid>) -> Json<User> {
+        let user = find_user(user_id).await;
+        Json(user)
+    }
+
+    async fn find_user(user_id: Uuid) -> User {
+        // ...
+        # unimplemented!()
+    }
+
+    let app = Router::new().route("/users/{id}", get(get_user));
+    # let _: Router = app;
+    ```
+]
+public class Json of (T)
+    public n0 T
+    public function construct; n0 T
+
+namespace projection/actual/axum/body
+
+namespace projection/actual/axum/error_handling
+
+@[doc;
+    A [`Service`] adapter that handles errors by converting them into responses.
+
+    See [module docs](self) for more details on axum's error handling model.
+]
+public class HandleError of (S, F, T)
+    @[doc; Create a new `HandleError`.]
+    public static function new Self; inner S, f F
+
+@[doc;
+    [`Layer`] that applies [`HandleError`] which is a [`Service`] adapter
+    that handles errors by converting them into responses.
+
+    See [module docs](self) for more details on axum's error handling model.
+]
+public class HandleErrorLayer of (F, T)
+    @[doc; Create a new `HandleErrorLayer`.]
+    public static function new Self; f F
+
+namespace projection/actual/axum/error_handling/future
+
+@[doc; Response future for [`HandleError`].]
+public class HandleErrorFuture
+
+namespace projection/actual/axum/extract
+
+@[doc;
+    Access the path in the router that matches the request.
+
+    ```
+    use axum::{
+        Router,
+        extract::MatchedPath,
+        routing::get,
+    };
+
+    let app = Router::new().route(
+        "/users/{id}",
+        get(|path: MatchedPath| async move {
+            let path = path.as_str();
+            // `path` will be "/users/{id}"
+        })
+    );
+    # let _: Router = app;
+    ```
+
+    # Accessing `MatchedPath` via extensions
+
+    `MatchedPath` can also be accessed from middleware via request extensions.
+
+    This is useful for example with [`Trace`](tower_http::trace::Trace) to
+    create a span that contains the matched path:
+
+    ```
+    use axum::{
+        Router,
+        extract::{Request, MatchedPath},
+        routing::get,
+    };
+    use tower_http::trace::TraceLayer;
+
+    let app = Router::new()
+        .route("/users/{id}", get(|| async { /* ... */ }))
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|req: &Request<_>| {
+                let path = if let Some(path) = req.extensions().get::<MatchedPath>() {
+                    path.as_str()
+                } else {
+                    req.uri().path()
+                };
+                tracing::info_span!("http-request", %path)
+            }),
+        );
+    # let _: Router = app;
+    ```
+]
+public class MatchedPath
+    @[doc; Returns a `str` representation of the path.]
+    public function as_str ref string;
+
+@[doc;
+    Access the path the matched the route is nested at.
+
+    This can for example be used when doing redirects.
+
+    # Example
+
+    ```
+    use axum::{
+        Router,
+        extract::NestedPath,
+        routing::get,
+    };
+
+    let api = Router::new().route(
+        "/users",
+        get(|path: NestedPath| async move {
+            // `path` will be "/api" because that's what this
+            // router is nested at when we build `app`
+            let path = path.as_str();
+        })
+    );
+
+    let app = Router::new().nest("/api", api);
+    # let _: Router = app;
+    ```
+]
+public class NestedPath
+    @[doc; Returns a `str` representation of the path.]
+    public function as_str ref string;
+
+@[doc;
+    Extractor that gets the original request URI regardless of nesting.
+
+    This is necessary since [`Uri`](http::Uri), when used as an extractor, will
+    have the prefix stripped if used in a nested service.
+
+    # Example
+
+    ```
+    use axum::{
+        routing::get,
+        Router,
+        extract::OriginalUri,
+        http::Uri
+    };
+
+    let api_routes = Router::new()
+        .route(
+            "/users",
+            get(|uri: Uri, OriginalUri(original_uri): OriginalUri| async {
+                // `uri` is `/users`
+                // `original_uri` is `/api/users`
+            }),
+        );
+
+    let app = Router::new().nest("/api", api_routes);
+    # let _: Router = app;
+    ```
+
+    # Extracting via request extensions
+
+    `OriginalUri` can also be accessed from middleware via request extensions.
+    This is useful for example with [`Trace`](tower_http::trace::Trace) to
+    create a span that contains the full path, if your service might be nested:
+
+    ```
+    use axum::{
+        Router,
+        extract::OriginalUri,
+        http::Request,
+        routing::get,
+    };
+    use tower_http::trace::TraceLayer;
+
+    let api_routes = Router::new()
+        .route("/users/{id}", get(|| async { /* ... */ }))
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|req: &Request<_>| {
+                let path = if let Some(path) = req.extensions().get::<OriginalUri>() {
+                    // This will include `/api`
+                    path.0.path().to_owned()
+                } else {
+                    // The `OriginalUri` extension will always be present if using
+                    // `Router` unless another extractor or middleware has removed it
+                    req.uri().path().to_owned()
+                };
+                tracing::info_span!("http-request", %path)
+            }),
+        );
+
+    let app = Router::new().nest("/api", api_routes);
+    # let _: Router = app;
+    ```
+]
+public class OriginalUri
+
+@[doc;
+    Extractor that deserializes query strings into some type.
+
+    `T` is expected to implement [`serde::Deserialize`].
+
+    # Examples
+
+    ```rust,no_run
+    use axum::{
+        extract::Query,
+        routing::get,
+        Router,
+    };
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Pagination {
+        page: usize,
+        per_page: usize,
+    }
+
+    // This will parse query strings like `?page=2&per_page=30` into `Pagination`
+    // structs.
+    async fn list_things(pagination: Query<Pagination>) {
+        let pagination: Pagination = pagination.0;
+
+        // ...
+    }
+
+    let app = Router::new().route("/list_things", get(list_things));
+    # let _: Router = app;
+    ```
+
+    If the query string cannot be parsed it will reject the request with a `400
+    Bad Request` response.
+
+    For handling values being empty vs missing see the [query-params-with-empty-strings][example]
+    example.
+
+    [example]: https://github.com/tokio-rs/axum/blob/v0.8.x/examples/query-params-with-empty-strings/src/main.rs
+
+    For handling multiple values for the same query parameter, in a `?foo=1&foo=2&foo=3`
+    fashion, use [`axum_extra::extract::Query`] instead.
+
+    [`axum_extra::extract::Query`]: https://docs.rs/axum-extra/latest/axum_extra/extract/struct.Query.html
+]
+public class Query of (T)
+    public n0 T
+    public function construct; n0 T
+
+@[doc;
+    Extractor that extracts raw form requests.
+
+    For `GET` requests it will extract the raw query. For other methods it extracts the raw
+    `application/x-www-form-urlencoded` encoded request body.
+
+    # Example
+
+    ```rust,no_run
+    use axum::{
+        extract::RawForm,
+        routing::get,
+        Router
+    };
+
+    async fn handler(RawForm(form): RawForm) {}
+
+    let app = Router::new().route("/", get(handler));
+    # let _: Router = app;
+    ```
+]
+public class RawForm
+
+@[doc;
+    Extractor that extracts the raw query string, without parsing it.
+
+    # Example
+
+    ```rust,no_run
+    use axum::{
+        extract::RawQuery,
+        routing::get,
+        Router,
+    };
+    use futures_util::StreamExt;
+
+    async fn handler(RawQuery(query): RawQuery) {
+        // ...
+    }
+
+    let app = Router::new().route("/users", get(handler));
+    # let _: Router = app;
+    ```
+]
+public class RawQuery
+    public n0 string|none
+
+@[doc;
+    Extractor for state.
+
+    See ["Sharing state with handlers"][sharing-state] for an overview of all approaches to
+    sharing state, including when to use `Arc`, how `FromRef` substates work, and what the
+    `Router<S>` type parameter means.
+
+    See ["Accessing state in middleware"][state-from-middleware] for how to
+    access state in middleware.
+
+    State is global and used in every request a router with state receives.
+    For accessing data derived from requests, such as authorization data, see [`Extension`].
+
+    [sharing-state]: crate#sharing-state-with-handlers
+    [state-from-middleware]: crate::middleware#accessing-state-in-middleware
+    [`Extension`]: crate::Extension
+
+    # With `Router`
+
+    ```
+    use axum::{Router, routing::get, extract::State};
+
+    // the application state
+    //
+    // here you can put configuration, database connection pools, or whatever
+    // state you need
+    #[derive(Clone)]
+    struct AppState {}
+
+    let state = AppState {};
+
+    // create a `Router` that holds our state
+    let app = Router::new()
+        .route("/", get(handler))
+        // provide the state so the router can access it
+        .with_state(state);
+
+    async fn handler(
+        // access the state via the `State` extractor
+        // extracting a state of the wrong type results in a compile error
+        State(state): State<AppState>,
+    ) {
+        // use `state`...
+    }
+    # let _: axum::Router = app;
+    ```
+
+    Note that `State` is an extractor, so be sure to put it before any body
+    extractors, see ["the order of extractors"][order-of-extractors].
+
+    [order-of-extractors]: crate::extract#the-order-of-extractors
+
+    ## Combining stateful routers
+
+    Multiple [`Router`]s can be combined with [`Router::nest`] or [`Router::merge`]
+    When combining [`Router`]s with one of these methods, the [`Router`]s must have
+    the same state type. Generally, this can be inferred automatically:
+
+    ```
+    use axum::{Router, routing::get, extract::State};
+
+    #[derive(Clone)]
+    struct AppState {}
+
+    let state = AppState {};
+
+    // create a `Router` that will be nested within another
+    let api = Router::new()
+        .route("/posts", get(posts_handler));
+
+    let app = Router::new()
+        .nest("/api", api)
+        .with_state(state);
+
+    async fn posts_handler(State(state): State<AppState>) {
+        // use `state`...
+    }
+    # let _: axum::Router = app;
+    ```
+
+    However, if you are composing [`Router`]s that are defined in separate scopes,
+    you may need to annotate the [`State`] type explicitly:
+
+    ```
+    use axum::{Router, routing::get, extract::State};
+
+    #[derive(Clone)]
+    struct AppState {}
+
+    fn make_app() -> Router {
+        let state = AppState {};
+
+        Router::new()
+            .nest("/api", make_api())
+            .with_state(state) // the outer Router's state is inferred
+    }
+
+    // the inner Router must specify its state type to compose with the
+    // outer router
+    fn make_api() -> Router<AppState> {
+        Router::new()
+            .route("/posts", get(posts_handler))
+    }
+
+    async fn posts_handler(State(state): State<AppState>) {
+        // use `state`...
+    }
+    # let _: axum::Router = make_app();
+    ```
+
+    In short, a [`Router`]'s generic state type defaults to `()`
+    (no state) unless [`Router::with_state`] is called or the value
+    of the generic type is given explicitly.
+
+    [`Router`]: crate::Router
+    [`Router::merge`]: crate::Router::merge
+    [`Router::nest`]: crate::Router::nest
+    [`Router::with_state`]: crate::Router::with_state
+
+    # With `MethodRouter`
+
+    ```
+    use axum::{routing::get, extract::State};
+
+    #[derive(Clone)]
+    struct AppState {}
+
+    let state = AppState {};
+
+    let method_router_with_state = get(handler)
+        // provide the state so the handler can access it
+        .with_state(state);
+    # let _: axum::routing::MethodRouter = method_router_with_state;
+
+    async fn handler(State(state): State<AppState>) {
+        // use `state`...
+    }
+    ```
+
+    # With `Handler`
+
+    ```
+    use axum::{routing::get, handler::Handler, extract::State};
+
+    #[derive(Clone)]
+    struct AppState {}
+
+    let state = AppState {};
+
+    async fn handler(State(state): State<AppState>) {
+        // use `state`...
+    }
+
+    // provide the state so the handler can access it
+    let handler_with_state = handler.with_state(state);
+
+    # async {
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
+    axum::serve(listener, handler_with_state.into_make_service()).await.unwrap();
+    # };
+    ```
+
+    # Substates
+
+    [`State`] only allows a single state type but you can use [`FromRef`] to extract "substates":
+
+    ```
+    use axum::{Router, routing::get, extract::{State, FromRef}};
+
+    // the application state
+    #[derive(Clone)]
+    struct AppState {
+        // that holds some api specific state
+        api_state: ApiState,
+    }
+
+    // the api specific state
+    #[derive(Clone)]
+    struct ApiState {}
+
+    // support converting an `AppState` in an `ApiState`
+    impl FromRef<AppState> for ApiState {
+        fn from_ref(app_state: &AppState) -> ApiState {
+            app_state.api_state.clone()
+        }
+    }
+
+    let state = AppState {
+        api_state: ApiState {},
+    };
+
+    let app = Router::new()
+        .route("/", get(handler))
+        .route("/api/users", get(api_users))
+        .with_state(state);
+
+    async fn api_users(
+        // access the api specific state
+        State(api_state): State<ApiState>,
+    ) {
+    }
+
+    async fn handler(
+        // we can still access to top level state
+        State(state): State<AppState>,
+    ) {
+    }
+    # let _: axum::Router = app;
+    ```
+
+    For convenience `FromRef` can also be derived using `#[derive(FromRef)]`.
+
+    # For library authors
+
+    If you're writing a library that has an extractor that needs state, this is the recommended way
+    to do it:
+
+    ```rust
+    use axum_core::extract::{FromRequestParts, FromRef};
+    use http::request::Parts;
+    use std::convert::Infallible;
+
+    // the extractor your library provides
+    struct MyLibraryExtractor;
+
+    impl<S> FromRequestParts<S> for MyLibraryExtractor
+    where
+        // keep `S` generic but require that it can produce a `MyLibraryState`
+        // this means users will have to implement `FromRef<UserState> for MyLibraryState`
+        MyLibraryState: FromRef<S>,
+        S: Send + Sync,
+    {
+        type Rejection = Infallible;
+
+        async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+            // get a `MyLibraryState` from a reference to the state
+            let state = MyLibraryState::from_ref(state);
+
+            // ...
+            # todo!()
+        }
+    }
+
+    // the state your library needs
+    struct MyLibraryState {
+        // ...
+    }
+    ```
+
+    # Shared mutable state
+
+    [As state is global within a `Router`][global] you can't directly get a mutable reference to
+    the state.
+
+    The most basic solution is to use an `Arc<Mutex<_>>`. Which kind of mutex you need depends on
+    your use case. See [the tokio docs] for more details.
+
+    Note that holding a locked `std::sync::Mutex` across `.await` points will result in `!Send`
+    futures which are incompatible with axum. If you need to hold a mutex across `.await` points,
+    consider using a `tokio::sync::Mutex` instead.
+
+    ## Example
+
+    ```
+    use axum::{Router, routing::get, extract::State};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct AppState {
+        data: Arc<Mutex<String>>,
+    }
+
+    async fn handler(State(state): State<AppState>) {
+        {
+            let mut data = state.data.lock().expect("mutex was poisoned");
+            *data = "updated foo".to_owned();
+        }
+
+        // ...
+    }
+
+    let state = AppState {
+        data: Arc::new(Mutex::new("foo".to_owned())),
+    };
+
+    let app = Router::new()
+        .route("/", get(handler))
+        .with_state(state);
+    # let _: Router = app;
+    ```
+
+    [global]: crate::Router::with_state
+    [the tokio docs]: https://docs.rs/tokio/1.25.0/tokio/sync/struct.Mutex.html#which-kind-of-mutex-should-you-use
+]
+public class State of (S)
+    public n0 S
+    public function construct; n0 S
+
+namespace projection/actual/axum/extract/connect_info
+
+@[doc;
+    Extractor for getting connection information produced by a [`Connected`].
+
+    Note this extractor requires you to use
+    [`Router::into_make_service_with_connect_info`] to run your app
+    otherwise it will fail at runtime.
+
+    See [`Router::into_make_service_with_connect_info`] for more details.
+
+    [`Router::into_make_service_with_connect_info`]: crate::routing::Router::into_make_service_with_connect_info
+]
+public class ConnectInfo of (T)
+    public n0 T
+    public function construct; n0 T
+
+@[doc;
+    A [`MakeService`] created from a router.
+
+    See [`Router::into_make_service_with_connect_info`] for more details.
+
+    [`MakeService`]: tower::make::MakeService
+    [`Router::into_make_service_with_connect_info`]: crate::routing::Router::into_make_service_with_connect_info
+]
+public class IntoMakeServiceWithConnectInfo of (S, C)
+
+@[doc;
+    Middleware used to mock [`ConnectInfo`] during tests.
+
+    If you're accidentally using [`MockConnectInfo`] and
+    [`Router::into_make_service_with_connect_info`] at the same time then
+    [`Router::into_make_service_with_connect_info`] takes precedence.
+
+    # Example
+
+    ```
+    use axum::{
+        Router,
+        extract::connect_info::{MockConnectInfo, ConnectInfo},
+        body::Body,
+        routing::get,
+        http::{Request, StatusCode},
+    };
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
+    async fn handler(ConnectInfo(addr): ConnectInfo<SocketAddr>) {}
+
+    // this router you can run with `app.into_make_service_with_connect_info::<SocketAddr>()`
+    fn app() -> Router {
+        Router::new().route("/", get(handler))
+    }
+
+    // use this router for tests
+    fn test_app() -> Router {
+        app().layer(MockConnectInfo(SocketAddr::from(([0, 0, 0, 0], 1337))))
+    }
+
+    // #[tokio::test]
+    async fn some_test() {
+        let app = test_app();
+
+        let request = Request::new(Body::empty());
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    #
+    # #[tokio::main]
+    # async fn main() {
+    #     some_test().await;
+    # }
+    ```
+
+    [`Router::into_make_service_with_connect_info`]: crate::Router::into_make_service_with_connect_info
+]
+public class MockConnectInfo of (T)
+    public n0 T
+    public function construct; n0 T
+
+@[doc; Response future for [`IntoMakeServiceWithConnectInfo`].]
+public class ResponseFuture of (S, C)
+
+namespace projection/actual/axum/extract/path
+
+@[doc;
+    The kinds of errors that can happen we deserializing into a [`Path`].
+
+    This type is obtained through [`FailedToDeserializePathParams::kind`] or
+    [`FailedToDeserializePathParams::into_kind`] and is useful for building
+    more precise error messages.
+]
+public enum ErrorKind open comparable display
+    @[doc; The URI contained the wrong number of parameters.]
+    WrongNumberOfParameters; got int, expected int as ErrorKind-WrongNumberOfParameters
+    @[doc; A parameter contained text that, once percent decoded, wasn't valid UTF-8.]
+    InvalidUtf8InPathParam; key string as ErrorKind-InvalidUtf8InPathParam
+    @[doc; Failed to deserialize the value with a custom deserialization error.]
+    DeserializeError; key string, value string, message string as ErrorKind-DeserializeError
+    @[doc; Catch-all variant for errors that don't fit any other variant.]
+    Message(string)
+    public consuming function into-DeserializeError ErrorKind-DeserializeError|none;
+    public consuming function into-InvalidUtf8InPathParam ErrorKind-InvalidUtf8InPathParam|none;
+    public consuming function into-Message string|none;
+    public consuming function into-WrongNumberOfParameters ErrorKind-WrongNumberOfParameters|none;
+    public function variant-name string;
+
+@[doc; Failed to deserialize the value with a custom deserialization error.]
+public class ErrorKind-DeserializeError
+    public key string
+    public value string
+    public message string
+
+@[doc; A parameter contained text that, once percent decoded, wasn't valid UTF-8.]
+public class ErrorKind-InvalidUtf8InPathParam
+    public key string
+
+@[doc; The URI contained the wrong number of parameters.]
+public class ErrorKind-WrongNumberOfParameters
+    public got int
+    public expected int
+
+@[doc;
+    Rejection type for [`Path`] if the captured routes params couldn't be deserialized
+    into the expected type.
+]
+public class FailedToDeserializePathParams
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    @[doc; Convert this error into the underlying error kind.]
+    public consuming function into_kind ErrorKind;
+    @[doc; Get a reference to the underlying error kind.]
+    public function kind ref ErrorKind;
+
+@[doc;
+    Rejection used by [`RawPathParams`] if a parameter contained text that, once percent decoded,
+    wasn't valid UTF-8.
+]
+public class InvalidUtf8InPathParam
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Extractor that will get captures from the URL and parse them using
+    [`serde`].
+
+    Any percent encoded parameters will be automatically decoded. The decoded
+    parameters must be valid UTF-8, otherwise `Path` will fail and return a `400
+    Bad Request` response.
+
+    # `Option<Path<T>>` behavior
+
+    You can use `Option<Path<T>>` as an extractor to allow the same handler to
+    be used in a route with parameters that deserialize to `T`, and another
+    route with no parameters at all.
+
+    # Example
+
+    These examples assume the `serde` feature of the [`uuid`] crate is enabled.
+
+    One `Path` can extract multiple captures. It is not necessary (and does
+    not work) to give a handler more than one `Path` argument.
+
+    [`uuid`]: https://crates.io/crates/uuid
+
+    ```rust,no_run
+    use axum::{
+        extract::Path,
+        routing::get,
+        Router,
+    };
+    use uuid::Uuid;
+
+    async fn users_teams_show(
+        Path((user_id, team_id)): Path<(Uuid, Uuid)>,
+    ) {
+        // ...
+    }
+
+    let app = Router::new().route("/users/{user_id}/team/{team_id}", get(users_teams_show));
+    # let _: Router = app;
+    ```
+
+    If the path contains only one parameter, then you can omit the tuple.
+
+    ```rust,no_run
+    use axum::{
+        extract::Path,
+        routing::get,
+        Router,
+    };
+    use uuid::Uuid;
+
+    async fn user_info(Path(user_id): Path<Uuid>) {
+        // ...
+    }
+
+    let app = Router::new().route("/users/{user_id}", get(user_info));
+    # let _: Router = app;
+    ```
+
+    Path segments also can be deserialized into any type that implements
+    [`serde::Deserialize`]. This includes tuples and structs:
+
+    ```rust,no_run
+    use axum::{
+        extract::Path,
+        routing::get,
+        Router,
+    };
+    use serde::Deserialize;
+    use uuid::Uuid;
+
+    // Path segment labels will be matched with struct field names
+    #[derive(Deserialize)]
+    struct Params {
+        user_id: Uuid,
+        team_id: Uuid,
+    }
+
+    async fn users_teams_show(
+        Path(Params { user_id, team_id }): Path<Params>,
+    ) {
+        // ...
+    }
+
+    // When using tuples the path segments will be matched by their position in the route
+    async fn users_teams_create(
+        Path((user_id, team_id)): Path<(String, String)>,
+    ) {
+        // ...
+    }
+
+    let app = Router::new().route(
+        "/users/{user_id}/team/{team_id}",
+        get(users_teams_show).post(users_teams_create),
+    );
+    # let _: Router = app;
+    ```
+
+    If you wish to capture all path parameters you can use `HashMap` or `Vec`:
+
+    ```rust,no_run
+    use axum::{
+        extract::Path,
+        routing::get,
+        Router,
+    };
+    use std::collections::HashMap;
+
+    async fn params_map(
+        Path(params): Path<HashMap<String, String>>,
+    ) {
+        // ...
+    }
+
+    async fn params_vec(
+        Path(params): Path<Vec<(String, String)>>,
+    ) {
+        // ...
+    }
+
+    let app = Router::new()
+        .route("/users/{user_id}/team/{team_id}", get(params_map).post(params_vec));
+    # let _: Router = app;
+    ```
+
+    # Providing detailed rejection output
+
+    If the URI cannot be deserialized into the target type the request will be rejected and an
+    error response will be returned. See [`customize-path-rejection`] for an example of how to customize that error.
+
+    [`serde`]: https://crates.io/crates/serde
+    [`serde::Deserialize`]: https://docs.rs/serde/1.0.127/serde/trait.Deserialize.html
+    [`customize-path-rejection`]: https://github.com/tokio-rs/axum/blob/main/examples/customize-path-rejection/src/main.rs
+]
+public class Path of (T)
+    public n0 T
+    public function construct; n0 T
+
+@[doc;
+    Extractor that will get captures from the URL without deserializing them.
+
+    In general you should prefer to use [`Path`] as it is higher level, however `RawPathParams` is
+    suitable if just want the raw params without deserializing them and thus saving some
+    allocations.
+
+    Any percent encoded parameters will be automatically decoded. The decoded parameters must be
+    valid UTF-8, otherwise `RawPathParams` will fail and return a `400 Bad Request` response.
+
+    # Example
+
+    ```rust,no_run
+    use axum::{
+        extract::RawPathParams,
+        routing::get,
+        Router,
+    };
+
+    async fn users_teams_show(params: RawPathParams) {
+        for (key, value) in &params {
+            println!("{key:?} = {value:?}");
+        }
+    }
+
+    let app = Router::new().route("/users/{user_id}/team/{team_id}", get(users_teams_show));
+    # let _: Router = app;
+    ```
+]
+public class RawPathParams
+
+namespace projection/actual/axum/extract/rejection
+
+@[doc;
+    Rejection used for [`Extension`](super::Extension).
+
+    Contains one variant for each way the [`Extension`](super::Extension) extractor
+    can fail.
+]
+public enum ExtensionRejection open display
+    MissingExtension(MissingExtension)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-MissingExtension MissingExtension|none;
+    public function variant-name string;
+
+@[doc;
+    Rejection type used if the [`Form`](super::Form) extractor is unable to
+    deserialize the form into the target type.
+]
+public class FailedToDeserializeForm
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection type used if the [`Form`](super::Form) extractor is unable to
+    deserialize the form body into the target type.
+]
+public class FailedToDeserializeFormBody
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection type used if the [`Query`](super::Query) extractor is unable to
+    deserialize the query string into the target type.
+]
+public class FailedToDeserializeQueryString
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection used for [`Form`](super::Form).
+
+    Contains one variant for each way the [`Form`](super::Form) extractor
+    can fail.
+]
+public enum FormRejection open display
+    InvalidFormContentType(InvalidFormContentType)
+    FailedToDeserializeForm(FailedToDeserializeForm)
+    FailedToDeserializeFormBody(FailedToDeserializeFormBody)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-FailedToDeserializeForm FailedToDeserializeForm|none;
+    public consuming function into-FailedToDeserializeFormBody FailedToDeserializeFormBody|none;
+    public consuming function into-InvalidFormContentType InvalidFormContentType|none;
+    public function variant-name string;
+
+@[doc;
+    Rejection type for [`Form`](super::Form) or [`RawForm`](super::RawForm)
+    used if the `Content-Type` header is missing
+    or its value is not `application/x-www-form-urlencoded`.
+]
+public class InvalidFormContentType
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection type for [`Json`](super::Json).
+
+    This rejection is used if the request body is syntactically valid JSON but couldn't be
+    deserialized into the target type.
+]
+public class JsonDataError
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection used for [`Json`](super::Json).
+
+    Contains one variant for each way the [`Json`](super::Json) extractor
+    can fail.
+]
+public enum JsonRejection open display
+    JsonDataError(JsonDataError)
+    JsonSyntaxError(JsonSyntaxError)
+    MissingJsonContentType(MissingJsonContentType)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-JsonDataError JsonDataError|none;
+    public consuming function into-JsonSyntaxError JsonSyntaxError|none;
+    public consuming function into-MissingJsonContentType MissingJsonContentType|none;
+    public function variant-name string;
+
+@[doc;
+    Rejection type for [`Json`](super::Json).
+
+    This rejection is used if the request body didn't contain syntactically valid JSON.
+]
+public class JsonSyntaxError
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection if no matched path could be found.
+
+    See [`MatchedPath`](super::MatchedPath) for more details.
+]
+public class MatchedPathMissing
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection used for [`MatchedPath`](super::MatchedPath).]
+public enum MatchedPathRejection open display
+    MatchedPathMissing(MatchedPathMissing)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-MatchedPathMissing MatchedPathMissing|none;
+    public function variant-name string;
+
+@[doc;
+    Rejection type for [`Extension`](super::Extension) if an expected
+    request extension was not found.
+]
+public class MissingExtension
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection type for [`Json`](super::Json) used if the `Content-Type`
+    header is missing.
+]
+public class MissingJsonContentType
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection type used if axum's internal representation of path parameters
+    is missing. This is commonly caused by extracting `Request<_>`. `Path`
+    must be extracted first.
+]
+public class MissingPathParams
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection type for [`NestedPath`](super::NestedPath).
+
+    This rejection is used if the matched route wasn't nested.
+]
+public class NestedPathRejection
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection used for [`Path`](super::Path).
+
+    Contains one variant for each way the [`Path`](super::Path) extractor
+    can fail.
+]
+public enum PathRejection open display
+    FailedToDeserializePathParams(/projection/actual/axum/extract/path/FailedToDeserializePathParams)
+    MissingPathParams(MissingPathParams)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-FailedToDeserializePathParams /projection/actual/axum/extract/path/FailedToDeserializePathParams|none;
+    public consuming function into-MissingPathParams MissingPathParams|none;
+    public function variant-name string;
+
+@[doc;
+    Rejection used for [`Query`](super::Query).
+
+    Contains one variant for each way the [`Query`](super::Query) extractor
+    can fail.
+]
+public enum QueryRejection open display
+    FailedToDeserializeQueryString(FailedToDeserializeQueryString)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-FailedToDeserializeQueryString FailedToDeserializeQueryString|none;
+    public function variant-name string;
+
+@[doc;
+    Rejection used for [`RawForm`](super::RawForm).
+
+    Contains one variant for each way the [`RawForm`](super::RawForm) extractor
+    can fail.
+]
+public enum RawFormRejection open display
+    InvalidFormContentType(InvalidFormContentType)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-InvalidFormContentType InvalidFormContentType|none;
+    public function variant-name string;
+
+@[doc;
+    Rejection used for [`RawPathParams`](super::RawPathParams).
+
+    Contains one variant for each way the [`RawPathParams`](super::RawPathParams) extractor
+    can fail.
+]
+public enum RawPathParamsRejection open display
+    InvalidUtf8InPathParam(/projection/actual/axum/extract/path/InvalidUtf8InPathParam)
+    MissingPathParams(MissingPathParams)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-InvalidUtf8InPathParam /projection/actual/axum/extract/path/InvalidUtf8InPathParam|none;
+    public consuming function into-MissingPathParams MissingPathParams|none;
+    public function variant-name string;
+
+namespace projection/actual/axum/extract/ws
+
+@[doc; A struct representing the close command.]
+public class CloseFrame
+
+@[doc;
+    The default `OnFailedUpgrade` used by `WebSocketUpgrade`.
+
+    It simply ignores the error.
+]
+public class DefaultOnFailedUpgrade
+
+@[doc; A WebSocket message.]
+public enum Message open comparable clone
+    @[doc; A text WebSocket message]
+    Text(Utf8Bytes) from string into string
+    @[doc;
+        A close message with the optional close frame.
+
+        You may "uncleanly" close a WebSocket connection at any time
+        by simply dropping the [`WebSocket`].
+        However, you may also use the graceful closing protocol, in which
+        1. peer A sends a close frame, and does not send any further messages;
+        2. peer B responds with a close frame, and does not send any further messages;
+        3. peer A processes the remaining messages sent by peer B, before finally
+        4. both peers close the connection.
+
+        After sending a close frame,
+        you may still read messages,
+        but attempts to send another message will error.
+        After receiving a close frame,
+        axum will automatically respond with a close frame if necessary
+        (you do not have to deal with this yourself).
+        Since no further messages will be received,
+        you may either do nothing
+        or explicitly drop the connection.
+    ]
+    Close(CloseFrame|none)
+    public consuming function into-Text string|none;
+    public function variant-name string;
+
+@[doc;
+    UTF-8 wrapper for [Bytes].
+
+    An [Utf8Bytes] is always guaranteed to contain valid UTF-8.
+]
+public class Utf8Bytes
+    @[doc; Returns as a string slice.]
+    public function as_str ref string;
+
+@[doc;
+    A stream of WebSocket messages.
+
+    See [the module level documentation](self) for more details.
+]
+public class WebSocket
+
+namespace projection/actual/axum/extract/ws/close_code
+
+namespace projection/actual/axum/extract/ws/rejection
+
+@[doc;
+    Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).
+
+    This rejection is returned if the connection cannot be upgraded for example if the
+    request is HTTP/1.0.
+
+    See [MDN] for more details about connection upgrades.
+
+    [MDN]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Upgrade
+]
+public class ConnectionNotUpgradable
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).]
+public class InvalidConnectionHeader
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).]
+public class InvalidProtocolPseudoheader
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).]
+public class InvalidUpgradeHeader
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).]
+public class InvalidWebSocketVersionHeader
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).]
+public class MethodNotConnect
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).]
+public class MethodNotGet
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc; Rejection type for [`WebSocketUpgrade`](super::WebSocketUpgrade).]
+public class WebSocketKeyHeaderMissing
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+
+@[doc;
+    Rejection used for [`WebSocketUpgrade`](super::WebSocketUpgrade).
+
+    Contains one variant for each way the [`WebSocketUpgrade`](super::WebSocketUpgrade)
+    extractor can fail.
+]
+public enum WebSocketUpgradeRejection open display
+    MethodNotGet(MethodNotGet)
+    MethodNotConnect(MethodNotConnect)
+    InvalidConnectionHeader(InvalidConnectionHeader)
+    InvalidUpgradeHeader(InvalidUpgradeHeader)
+    InvalidProtocolPseudoheader(InvalidProtocolPseudoheader)
+    InvalidWebSocketVersionHeader(InvalidWebSocketVersionHeader)
+    WebSocketKeyHeaderMissing(WebSocketKeyHeaderMissing)
+    ConnectionNotUpgradable(ConnectionNotUpgradable)
+    @[doc; Get the response body text used for this rejection.]
+    public function body_text string;
+    public consuming function into-ConnectionNotUpgradable ConnectionNotUpgradable|none;
+    public consuming function into-InvalidConnectionHeader InvalidConnectionHeader|none;
+    public consuming function into-InvalidProtocolPseudoheader InvalidProtocolPseudoheader|none;
+    public consuming function into-InvalidUpgradeHeader InvalidUpgradeHeader|none;
+    public consuming function into-InvalidWebSocketVersionHeader InvalidWebSocketVersionHeader|none;
+    public consuming function into-MethodNotConnect MethodNotConnect|none;
+    public consuming function into-MethodNotGet MethodNotGet|none;
+    public consuming function into-WebSocketKeyHeaderMissing WebSocketKeyHeaderMissing|none;
+    public function variant-name string;
+
+namespace projection/actual/axum/handler
+
+@[doc;
+    An adapter that makes a [`Handler`] into a [`Service`].
+
+    Created with [`Handler::with_state`] or [`HandlerWithoutStateExt::into_service`].
+
+    [`HandlerWithoutStateExt::into_service`]: super::HandlerWithoutStateExt::into_service
+]
+public class HandlerService of (H, T, S)
+    @[doc;
+        Convert the handler into a [`MakeService`].
+
+        This allows you to serve a single handler if you don't need any routing:
+
+        ```rust
+        use axum::{
+            handler::Handler,
+            extract::State,
+            http::{Uri, Method},
+            response::IntoResponse,
+        };
+        use std::net::SocketAddr;
+
+        #[derive(Clone)]
+        struct AppState {}
+
+        async fn handler(State(state): State<AppState>) {
+            // ...
+        }
+
+        let app = handler.with_state(AppState {});
+
+        # async {
+        let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
+        axum::serve(listener, app.into_make_service()).await.unwrap();
+        # };
+        ```
+
+        [`MakeService`]: tower::make::MakeService
+    ]
+    public consuming function into_make_service /projection/actual/axum/routing/IntoMakeService of (HandlerService of (H, T, S));
+    @[doc;
+        Convert the handler into a [`MakeService`] which stores information
+        about the incoming connection.
+
+        See [`Router::into_make_service_with_connect_info`] for more details.
+
+        ```rust
+        use axum::{
+            handler::Handler,
+            response::IntoResponse,
+            extract::{ConnectInfo, State},
+        };
+        use std::net::SocketAddr;
+
+        #[derive(Clone)]
+        struct AppState {};
+
+        async fn handler(
+            ConnectInfo(addr): ConnectInfo<SocketAddr>,
+            State(state): State<AppState>,
+        ) -> String {
+            format!("Hello {addr}")
+        }
+
+        let app = handler.with_state(AppState {});
+
+        # async {
+        let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        ).await.unwrap();
+        # };
+        ```
+
+        [`MakeService`]: tower::make::MakeService
+        [`Router::into_make_service_with_connect_info`]: crate::routing::Router::into_make_service_with_connect_info
+    ]
+    public consuming function into_make_service_with_connect_info of (C) /projection/actual/axum/extract/connect_info/IntoMakeServiceWithConnectInfo of (HandlerService of (H, T, S), C);
+    @[doc; Get a reference to the state.]
+    public function state ref S;
+
+@[doc;
+    A [`Service`] created from a [`Handler`] by applying a Tower middleware.
+
+    Created with [`Handler::layer`]. See that method for more details.
+]
+public class Layered of (L, H, T, S)
+
+namespace projection/actual/axum/handler/future
+
+@[doc; The response future for [`IntoService`](super::IntoService).]
+public class IntoServiceFuture of (F)
+
+namespace projection/actual/axum/middleware
+
+@[doc;
+    Middleware for adding some shareable value to [request extensions].
+
+    See [Passing state from middleware to handlers](index.html#passing-state-from-middleware-to-handlers)
+    for more details.
+
+    [request extensions]: https://docs.rs/http/latest/http/struct.Extensions.html
+
+    If you need a layer to add an extension to every request,
+    use the [Layer](tower::Layer) implementation of [Extension].
+]
+public class AddExtension of (S, T)
+
+@[doc;
+    Middleware that runs an extractor and discards the value.
+
+    See [`from_extractor`] for more details.
+]
+public class FromExtractor of (T, E, S)
+
+@[doc;
+    [`Layer`] that applies [`FromExtractor`] that runs an extractor and
+    discards the value.
+
+    See [`from_extractor`] for more details.
+
+    [`Layer`]: tower::Layer
+]
+public class FromExtractorLayer of (E, S)
+
+@[doc;
+    A middleware created from an async function.
+
+    Created with [`from_fn`] or [`from_fn_with_state`]. See those functions for more details.
+]
+public class FromFn of (F, S, I, T)
+
+@[doc;
+    A [`tower::Layer`] from an async function.
+
+    [`tower::Layer`] is used to apply middleware to [`Router`](crate::Router)'s.
+
+    Created with [`from_fn`] or [`from_fn_with_state`]. See those functions for more details.
+]
+public class FromFnLayer of (F, S, T)
+
+@[doc;
+    A middleware created from an async function that transforms a request.
+
+    Created with [`map_request`]. See that function for more details.
+]
+public class MapRequest of (F, S, I, T)
+
+@[doc;
+    A [`tower::Layer`] from an async function that transforms a request.
+
+    Created with [`map_request`]. See that function for more details.
+]
+public class MapRequestLayer of (F, S, T)
+
+@[doc;
+    A middleware created from an async function that transforms a response.
+
+    Created with [`map_response`]. See that function for more details.
+]
+public class MapResponse of (F, S, I, T)
+
+@[doc;
+    A [`tower::Layer`] from an async function that transforms a response.
+
+    Created with [`map_response`]. See that function for more details.
+]
+public class MapResponseLayer of (F, S, T)
+
+@[doc; The remainder of a middleware stack, including the handler.]
+public class Next
+
+@[doc; Service generated by [`ResponseAxumBodyLayer`].]
+public class ResponseAxumBody of (S)
+
+@[doc; Response future for [`ResponseAxumBody`].]
+public class ResponseAxumBodyFuture of (Fut)
+
+@[doc;
+    Layer that transforms the Response body to [`crate::body::Body`].
+
+    This is useful when another layer maps the body to some other type to convert it back.
+]
+public class ResponseAxumBodyLayer
+
+@[doc;
+    Create a middleware from an extractor with the given state.
+
+    See [`State`](crate::extract::State) for more details about accessing state.
+]
+public function from_extractor_with_state of (E, S) FromExtractorLayer of (E, S); state S
+
+@[doc;
+    Create a middleware from an async function with the given state.
+
+    For the requirements for the function supplied see [`from_fn`].
+
+    See [`State`](crate::extract::State) for more details about accessing state.
+
+    # Example
+
+    ```rust
+    use axum::{
+        Router,
+        http::StatusCode,
+        routing::get,
+        response::{IntoResponse, Response},
+        middleware::{self, Next},
+        extract::{Request, State},
+    };
+
+    #[derive(Clone)]
+    struct AppState { /* ... */ }
+
+    async fn my_middleware(
+        State(state): State<AppState>,
+        // you can add more extractors here but the last
+        // extractor must implement `FromRequest` which
+        // `Request` does
+        request: Request,
+        next: Next,
+    ) -> Response {
+        // do something with `request`...
+
+        let response = next.run(request).await;
+
+        // do something with `response`...
+
+        response
+    }
+
+    let state = AppState { /* ... */ };
+
+    let app = Router::new()
+        .route("/", get(|| async { /* ... */ }))
+        .route_layer(middleware::from_fn_with_state(state.clone(), my_middleware))
+        .with_state(state);
+    # let _: axum::Router = app;
+    ```
+]
+public function from_fn_with_state of (F, S, T) FromFnLayer of (F, S, T); state S, f F
+
+@[doc;
+    Create a middleware from an async function that transforms a request, with the given state.
+
+    See [`State`](crate::extract::State) for more details about accessing state.
+
+    # Example
+
+    ```rust
+    use axum::{
+        Router,
+        http::{Request, StatusCode},
+        routing::get,
+        response::IntoResponse,
+        middleware::map_request_with_state,
+        extract::State,
+    };
+
+    #[derive(Clone)]
+    struct AppState { /* ... */ }
+
+    async fn my_middleware<B>(
+        State(state): State<AppState>,
+        // you can add more extractors here but the last
+        // extractor must implement `FromRequest` which
+        // `Request` does
+        request: Request<B>,
+    ) -> Request<B> {
+        // do something with `state` and `request`...
+        request
+    }
+
+    let state = AppState { /* ... */ };
+
+    let app = Router::new()
+        .route("/", get(|| async { /* ... */ }))
+        .route_layer(map_request_with_state(state.clone(), my_middleware))
+        .with_state(state);
+    # let _: axum::Router = app;
+    ```
+]
+public function map_request_with_state of (F, S, T) MapRequestLayer of (F, S, T); state S, f F
+
+@[doc;
+    Create a middleware from an async function that transforms a response, with the given state.
+
+    See [`State`](crate::extract::State) for more details about accessing state.
+
+    # Example
+
+    ```rust
+    use axum::{
+        Router,
+        http::StatusCode,
+        routing::get,
+        response::Response,
+        middleware::map_response_with_state,
+        extract::State,
+    };
+
+    #[derive(Clone)]
+    struct AppState { /* ... */ }
+
+    async fn my_middleware<B>(
+        State(state): State<AppState>,
+        // you can add more extractors here but they must
+        // all implement `FromRequestParts`
+        // `FromRequest` is not allowed
+        response: Response<B>,
+    ) -> Response<B> {
+        // do something with `state` and `response`...
+        response
+    }
+
+    let state = AppState { /* ... */ };
+
+    let app = Router::new()
+        .route("/", get(|| async { /* ... */ }))
+        .route_layer(map_response_with_state(state.clone(), my_middleware))
+        .with_state(state);
+    # let _: axum::Router = app;
+    ```
+]
+public function map_response_with_state of (F, S, T) MapResponseLayer of (F, S, T); state S, f F
+
+namespace projection/actual/axum/middleware/future
+
+@[doc; Response future for [`FromFn`].]
+public class FromFnResponseFuture
+
+@[doc; Response future for [`MapRequest`].]
+public class MapRequestResponseFuture
+
+@[doc; Response future for [`MapResponse`].]
+public class MapResponseResponseFuture
+
+namespace projection/actual/axum/response
+
+@[doc;
+    An HTML response.
+
+    Will automatically get `Content-Type: text/html`.
+]
+public class Html of (T)
+    public n0 T
+    public function construct; n0 T
+
+@[doc;
+    An empty response with 204 No Content status.
+
+    Due to historical and implementation reasons, the `IntoResponse` implementation of `()`
+    (unit type) returns an empty response with 200 [`StatusCode::OK`] status.
+    If you specifically want a 204 [`StatusCode::NO_CONTENT`] status, you can use either `StatusCode` type
+    directly, or this shortcut struct for self-documentation.
+
+    ```
+    use axum::{extract::Path, response::NoContent};
+
+    async fn delete_user(Path(user): Path<String>) -> Result<NoContent, String> {
+        // ...access database...
+    # drop(user);
+        Ok(NoContent)
+    }
+    ```
+]
+public class NoContent
+
+@[doc;
+    Response that redirects the request to another location.
+
+    # Example
+
+    ```rust
+    use axum::{
+        routing::get,
+        response::Redirect,
+        Router,
+    };
+
+    let app = Router::new()
+        .route("/old", get(|| async { Redirect::permanent("/new") }))
+        .route("/new", get(|| async { "Hello!" }));
+    # let _: Router = app;
+    ```
+]
+public class Redirect
+    @[doc; Returns the `Redirect`'s URI.]
+    public function location ref string;
+    @[doc;
+        Create a new [`Redirect`] that uses a [`308 Permanent Redirect`][mdn] status code.
+
+        [mdn]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/308
+    ]
+    public static function permanent Self; uri ref string
+    @[doc;
+        Create a new [`Redirect`] that uses a [`307 Temporary Redirect`][mdn] status code.
+
+        This has the same behavior as [`Redirect::to`], except it will preserve the original HTTP
+        method and body.
+
+        [mdn]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/307
+    ]
+    public static function temporary Self; uri ref string
+
+namespace projection/actual/axum/response/sse
+
+@[doc; Server-sent event]
+public class Event
+    @[doc;
+        Use this [`Event`] as a [`EventDataWriter`] to write custom data.
+
+        - [`Self::data`] can be used as a shortcut to write `str` data
+        - [`Self::json_data`] can be used as a shortcut to write `json` data
+
+        Turn it into an [`Event`] again using [`EventDataWriter::into_event`].
+    ]
+    public consuming function into_data_writer EventDataWriter;
+
+@[doc;
+    Expose [`Event`] as a [`std::fmt::Write`]
+    such that any form of data can be written as data safely.
+
+    This also ensures that newline characters `\r` and `\n`
+    correctly trigger a split with a new `data: ` prefix.
+
+    # Panics
+
+    Panics if any `data` has already been written prior to the first write
+    of this [`EventDataWriter`] instance.
+]
+public class EventDataWriter
+    @[doc;
+        Consume the [`EventDataWriter`] and return the [`Event`] once again.
+
+        In case any data was written by this instance
+        it will also write the trailing `\n` character.
+    ]
+    public consuming function into_event Event;
+
+@[doc;
+    Configure the interval between keep-alive messages, the content
+    of each message, and the associated stream.
+]
+public class KeepAlive
+    @[doc;
+        Customize the event of the keep-alive message.
+
+        Default is an empty comment.
+
+        # Panics
+
+        Panics if `event` contains any newline or carriage returns, as they are not allowed in SSE
+        comments.
+    ]
+    public consuming function event Self; event Event
+    @[doc; Create a new `KeepAlive`.]
+    public static function new Self;
+
+@[doc; A wrapper around a stream that produces keep-alive events]
+public class KeepAliveStream of (S)
+
+@[doc; An SSE response]
+public class Sse of (S)
+    @[doc;
+        Configure the interval between keep-alive messages.
+
+        Defaults to no keep-alive messages.
+    ]
+    public consuming function keep_alive Sse of (KeepAliveStream of (S)); keep_alive KeepAlive
+
+namespace projection/actual/axum/routing
+
+@[doc;
+    A [`MakeService`] that produces axum router services.
+
+    [`MakeService`]: tower::make::MakeService
+]
+public class IntoMakeService of (S)
+
+@[doc; A filter that matches one or more HTTP methods.]
+public class MethodFilter
+
+namespace projection/actual/axum/routing/future
+
+@[doc; A [`RouteFuture`] that always yields a [`Response`].]
+public class InfallibleRouteFuture
+
+@[doc; Response future for [`IntoMakeService`].]
+public class IntoMakeServiceFuture of (S)
+
+@[doc; Response future for [`Route`].]
+public class RouteFuture of (E)
+
+namespace projection/actual/axum/routing/method_routing
+
+namespace projection/actual/axum/serve
+
+@[doc; Future returned by [`serve`].]
+public class Serve of (L, M, S)
+
+@[doc;
+    Return type of [`ListenerExt::tap_io`].
+
+    See that method for details.
+]
+public class TapIo of (L, F)
+
+@[doc; Serve future with graceful shutdown enabled.]
+public class WithGracefulShutdown of (L, M, S, F)

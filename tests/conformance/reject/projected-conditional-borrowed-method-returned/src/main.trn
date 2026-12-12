@@ -1,0 +1,11 @@
+namespace app
+from /deps/terrane-borrowed-method-witness import builder as new-builder, socket, number_service
+
+function escape host-invocation-scoped-native;
+    builder = new-builder; 20
+    io = socket; 6
+    service = number_service; 11
+    return builder.drive; move io, move service
+
+function main;
+    print; 0

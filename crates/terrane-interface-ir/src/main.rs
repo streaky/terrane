@@ -5,7 +5,7 @@ use terrane_interface_ir::{
     render_terrane, write_artifact,
 };
 
-const USAGE: &str = "usage:\n  terrane-interface-ir from-terrane <interface.trn>\n  terrane-interface-ir to-terrane <interface.ir.yaml>\n  terrane-interface-ir from-rustdoc <rustdoc.json> <namespace> [--dependency <crate-id> <rustdoc.json> <absolute-namespace|->]... [--allow-gaps]\n\nUse - for a dependency that callers cannot name directly. Rustdoc input is JSON. Interface artifacts and native gap reports are YAML. Gap reports go to stderr; partial projection requires --allow-gaps.";
+const USAGE: &str = "usage:\n  terrane-interface-ir from-terrane <interface.trn>\n  terrane-interface-ir to-terrane <interface.ir.yaml>\n  terrane-interface-ir from-rustdoc <rustdoc.json> <namespace> [--dependency <crate-id> <rustdoc.json> <absolute-namespace|->]... [--allow-gaps] [--requirements <requirements.yaml>]\n\nUse - for a dependency that callers cannot name directly. Rustdoc input is JSON. Interface artifacts, native requirements and gap reports are YAML. Gap reports go to stderr; partial projection requires --allow-gaps.";
 
 fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
     match args {
@@ -26,10 +26,17 @@ fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
             let mut options = mut_options;
             let mut dependencies = Vec::new();
             let mut allow_gaps = false;
+            let mut requirements_path = None;
             while !options.is_empty() {
                 match options {
                     [flag, rest @ ..] if flag == "--allow-gaps" && !allow_gaps => {
                         allow_gaps = true;
+                        options = rest;
+                    }
+                    [flag, path, rest @ ..]
+                        if flag == "--requirements" && requirements_path.is_none() =>
+                    {
+                        requirements_path = Some(path);
                         options = rest;
                     }
                     [flag, id, path, ns, rest @ ..] if flag == "--dependency" => {
@@ -57,7 +64,14 @@ fn convert(args: &[String]) -> Result<String, Box<dyn Error>> {
                     return Err("# surface is partial; no interface written".into());
                 }
             }
-            Ok(write_artifact(&projection.interface)?)
+            let interface = write_artifact(&projection.interface)?;
+            if let Some(path) = requirements_path {
+                std::fs::write(
+                    path,
+                    terrane_interface_ir::write_native_requirements(&projection.requirements)?,
+                )?;
+            }
+            Ok(interface)
         }
         _ => Err(USAGE.into()),
     }

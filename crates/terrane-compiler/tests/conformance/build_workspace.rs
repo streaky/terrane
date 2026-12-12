@@ -98,6 +98,27 @@ impl ConformanceBuild {
         }
     }
 
+    /// A fresh harness cannot select a subsequently yanked projected version.
+    /// Keep Cargo's expanded support graph while the projection is unchanged.
+    pub(super) fn seed_projection_lock(&self, projection: Option<&str>) {
+        let seed = self.root.join("projection.lock");
+        let Some(projection) = projection else {
+            // A build without projected dependencies can prune them from Cargo.lock.
+            if let Err(error) = fs::remove_file(seed)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                panic!("cannot invalidate conformance dependency seed: {error}");
+            }
+            return;
+        };
+        let lock = self.root.join("Cargo.lock");
+        if lock.is_file() && fs::read(&seed).is_ok_and(|bytes| bytes == projection.as_bytes()) {
+            return;
+        }
+        write_if_changed(lock, projection).expect("seed conformance dependencies");
+        write_if_changed(seed, projection).expect("record conformance dependency seed");
+    }
+
     pub(super) fn write_manifest(
         &self,
         binary_names: &[&str],
@@ -205,6 +226,23 @@ impl Drop for ConformanceBuild {
         }
         let _ = self.lock.take();
     }
+}
+
+#[test]
+fn returning_projection_reseeds_pruned_lock() {
+    let build = ConformanceBuild::new();
+    let lock = build.root.join("Cargo.lock");
+    let projection = Some("projected");
+    build.seed_projection_lock(projection);
+    fs::write(&lock, "expanded").unwrap();
+    build.seed_projection_lock(projection);
+    assert_eq!(fs::read_to_string(&lock).unwrap(), "expanded");
+
+    build.seed_projection_lock(None);
+    fs::write(&lock, "support only").unwrap();
+    build.seed_projection_lock(None);
+    build.seed_projection_lock(projection);
+    assert_eq!(fs::read_to_string(lock).unwrap(), "projected");
 }
 
 fn target_directory() -> PathBuf {

@@ -48,6 +48,7 @@ fn main() {
             && !matches!(
                 name,
                 "terrane-compiler"
+                    | "terrane-interface-ir"
                     | "terrane-ir-interop"
                     | "terrane-lexer"
                     | "terrane-rust-analysis"

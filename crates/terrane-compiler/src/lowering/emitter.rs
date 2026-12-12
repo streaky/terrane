@@ -50,12 +50,14 @@ type CallbackParameterKey = ((u32, usize, usize), usize);
 #[derive(Default)]
 pub(super) struct LoweringRegistry {
     pub(super) simple_standard_streams: bool,
+    pub(super) typed_documents: crate::checked_program::walk::TypedDocumentOperations,
     pub(super) files: RefCell<Vec<String>>,
     pub(super) functions: RefCell<Vec<String>>,
     pub(super) sites: RefCell<Vec<LoweringSite>>,
     pub(super) descriptors: RefCell<Vec<(String, String)>>,
     pub(super) descriptor_ids: RefCell<BTreeMap<String, u32>>,
     pub(super) uses_float_coercion_error: Cell<bool>,
+    pub(super) uses_macro_operand_errors: Cell<bool>,
     pub(super) uses_mutable_callable: Cell<bool>,
     pub(super) uses_async_mutable_state: Cell<bool>,
     pub(super) uses_consuming_callable: Cell<bool>,
@@ -184,15 +186,15 @@ pub(super) struct ListAppendBorrow {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct IteratorListBuilder {
+pub(super) struct IteratorListBuilder<'a> {
     pub(super) binding: crate::Span,
     pub(super) index: String,
     pub(super) index_read: String,
     pub(super) index_optional: bool,
     pub(super) end: String,
-    pub(super) prefix: Vec<crate::syntax::SyntaxNode>,
-    pub(super) append: crate::syntax::SyntaxNode,
-    pub(super) value: crate::syntax::SyntaxNode,
+    pub(super) prefix: &'a [crate::syntax::SyntaxNode],
+    pub(super) append: &'a crate::syntax::SyntaxNode,
+    pub(super) value: &'a crate::syntax::SyntaxNode,
 }
 
 #[expect(

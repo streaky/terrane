@@ -24,14 +24,14 @@ pub(super) fn seed_dependency_lock(root: &Path, workspace: &Path) -> Result<(), 
 pub(super) fn persist_dependency_lock(
     root: &Path,
     workspace: &Path,
-) -> Result<(), ProjectionError> {
-    let bytes = fs::read(workspace.join("Cargo.lock"))
+) -> Result<String, ProjectionError> {
+    let text = fs::read_to_string(workspace.join("Cargo.lock"))
         .map_err(io_error("read complete resolved dependency lock"))?;
     let path = root.join(DEPENDENCY_LOCK_FILE);
-    if fs::read(&path).is_ok_and(|existing| existing == bytes) {
-        return Ok(());
+    if !fs::read(&path).is_ok_and(|existing| existing == text.as_bytes()) {
+        write_cache_atomically(&path, &[text.as_bytes()])?;
     }
-    write_cache_atomically(&path, &[&bytes])
+    Ok(text)
 }
 
 pub(super) fn write_workspace_with_bound_dependencies(

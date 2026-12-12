@@ -54,3 +54,14 @@ macro_rules! disable {
         packet.value
     }};
 }
+
+#[macro_export]
+macro_rules! checked_value {
+    ($fail:expr) => {{
+        if $fail {
+            // Exercise unwinding without printing a process-specific panic-hook log.
+            ::std::panic::resume_unwind(::std::boxed::Box::new("macro panic witness"));
+        }
+        7_i64
+    }};
+}

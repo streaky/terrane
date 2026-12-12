@@ -250,6 +250,35 @@ fn real_rustdoc_and_an_independent_terrane_surface_agree() {
 }
 
 #[test]
+fn callable_projection_retains_native_identity_constraints() {
+    let fixture = Fixture::build("callable_identity");
+    let doc = serde_json::from_slice(&fs::read(fixture.0.join("callable_identity.json")).unwrap())
+        .unwrap();
+    let projected = project_rustdoc(&doc, "callable_identity").unwrap();
+    let expected = read_terrane(concat!(
+        "namespace callable_identity\n",
+        "public function separate int64; left (function from int64 to int64), ",
+        "right (function from int64 to int64)\n",
+    ))
+    .unwrap();
+    assert_eq!(projected.interface, expected);
+    for (name, reason) in [
+        ("correlated", "Rust `Fn` callback bound"),
+        ("correlated_future", "Rust `FnOnce` callback bound"),
+        ("dependent_trait_object", "Rust `Fn` callback bound"),
+        ("shared_once", "requires an exclusive owning carrier"),
+    ] {
+        assert!(
+            projected.gaps.iter().any(|gap| {
+                gap.path == format!("/callable_identity/{name}") && gap.reason.contains(reason)
+            }),
+            "{name}: {:#?}",
+            projected.gaps
+        );
+    }
+}
+
+#[test]
 fn external_glob_requires_its_defining_document() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/surfaces/bindings/external_glob");
     let fixture = Fixture::with_dependencies(
@@ -427,5 +456,53 @@ fn handwritten_source_bodies_survive_both_codecs() {
     assert_eq!(
         read_artifact(&write_artifact(&recovered).unwrap()).unwrap(),
         ir
+    );
+}
+
+#[test]
+fn nested_callable_authority_and_errors_round_trip() {
+    let ir = read_terrane("namespace example\npublic function install; handler mutable async function from string, int to consuming function to none throws Inner throws Outer\n").unwrap();
+    let yaml = write_artifact(&ir).unwrap();
+    let restored = read_artifact(&yaml).unwrap();
+    let text = render_terrane(&restored).unwrap();
+    assert!(
+        text.contains("to (consuming function to none throws Inner) throws Outer"),
+        "{text}"
+    );
+    assert_eq!(ir, read_terrane(&text).unwrap());
+}
+
+#[test]
+fn native_macro_binding_keeps_the_reexport_spelling() {
+    use terrane_interface_ir::{
+        NativeMacroBinding, PublicMacro, native::ResolvedBuildId, project_rustdoc_macro_bindings,
+    };
+
+    let fixture = Fixture::build("macro_alias");
+    let doc = terrane_rust_analysis::parse_rustdoc(
+        "macro_alias",
+        &fs::read(fixture.0.join("macro_alias.json")).unwrap(),
+        terrane_rust_analysis::RUSTDOC_TOOLCHAIN,
+    )
+    .unwrap();
+    let projected = project_rustdoc(&doc, "api").unwrap();
+    let namespace = "api/layout/macros";
+    let Kind::Macro(signature) =
+        projected.interface.namespaces[namespace].declarations["combine"].kind
+    else {
+        panic!("the alias must be an invocation-only macro");
+    };
+    let public = PublicMacro::new(namespace, "combine", signature);
+    let build = ResolvedBuildId::new("resolved-build");
+    let bindings =
+        project_rustdoc_macro_bindings(&doc, "api", &[], "native_alias", &build).unwrap();
+    let wire = serde_json::to_vec(&bindings["/api/layout/macros/combine"]).unwrap();
+    let restored: NativeMacroBinding = serde_json::from_slice(&wire).unwrap();
+    let paired = public.bind(&build, Some(&restored)).unwrap();
+    assert_eq!(paired.path(), "native_alias::layout::combine");
+    let operands = ["false".to_owned(), "next()".to_owned(), "17".to_owned()];
+    assert_eq!(
+        paired.invoke(&operands).to_string(),
+        "native_alias::layout::combine!(false, next(), 17)"
     );
 }

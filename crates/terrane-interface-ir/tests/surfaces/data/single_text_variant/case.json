@@ -3,10 +3,5 @@
     "run/projected-payload-enum"
   ],
   "contract": "Event::Text builds the Rust positional String payload; into-Text extracts a string on the matching case and none on another case.",
-  "model": "unrepresented",
-  "gap": "No enum variant schema describes single positional payload placement and case-specific extraction.",
-  "omissions": {
-    "Event": "closed Rust enum",
-    "Event::Text": "single positional string payload and its consuming extraction"
-  }
+  "model": "represented"
 }

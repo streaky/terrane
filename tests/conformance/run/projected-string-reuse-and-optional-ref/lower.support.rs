@@ -539,6 +539,8 @@ mod __terrane_trace {
         )
     }
 }
+// Source: <terrane>/projected/deps/http/header.trn
+// Namespace: deps/http/header
 // Source: <terrane>/projected/deps/http.trn
 // Namespace: deps/http
 pub use http::HeaderValue;
@@ -565,5 +567,3 @@ pub fn terrane_static_trn_48656164657256616c7565_from_str(
         }
     }
 }
-// Source: <terrane>/projected/deps/http/header.trn
-// Namespace: deps/http/header

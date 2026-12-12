@@ -3,10 +3,5 @@
     "run/projected-payload-enum"
   ],
   "contract": "Moving OwnedEvent into into-Payload transfers NonClonePayload exactly once; the caller can move the extracted optional payload to consume_payload without a Clone implementation.",
-  "model": "unrepresented",
-  "gap": "The model lacks a case-specific consuming payload extraction and its transfer of non-clone data.",
-  "omissions": {
-    "OwnedEvent": "closed Rust enum",
-    "OwnedEvent::Payload": "single positional payload and its consuming extraction"
-  }
+  "model": "represented"
 }

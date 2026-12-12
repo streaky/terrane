@@ -50,27 +50,39 @@ pub(crate) fn descriptor_expression_category(
 }
 
 pub(super) fn collect_type_declarations(
+    package: &str,
+    unit: &SemanticUnit,
+    aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
+    functions: &mut Vec<FunctionContract>,
+) -> Result<(), SemanticFailure> {
+    for node in &unit.tree.root.children {
+        collect_type_node(unit, node, aliases, functions, None, Some(package))?;
+    }
+    Ok(())
+}
+
+fn collect_type_node(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
     functions: &mut Vec<FunctionContract>,
     scope: Option<Span>,
+    top_level_package: Option<&str>,
 ) -> Result<(), SemanticFailure> {
     if let Some((name, alias)) = descriptor_alias(unit, node, aliases, scope) {
         aliases.entry(name).or_default().push(alias);
     }
     if is_function_node(node) {
         let visible = visible_descriptor_aliases(aliases, unit.source.id(), node.span.start);
-        functions.push(analyze_function_contract(
-            unit,
-            node,
-            &visible,
-            scope.is_some(),
-        )?);
+        functions.push(if let Some(package) = top_level_package {
+            super::source_call_interface::check_top_level(package, unit, node, &visible)?
+        } else {
+            analyze_function_contract(unit, node, &visible, scope.is_some())?
+        });
     }
     let child_scope = is_function_node(node).then_some(node.span).or(scope);
     for child in &node.children {
-        collect_type_declarations(unit, child, aliases, functions, child_scope)?;
+        collect_type_node(unit, child, aliases, functions, child_scope, None)?;
     }
     Ok(())
 }
@@ -1475,6 +1487,21 @@ fn escaping_node_errors(
         return EscapingTraversal::Complete(direct_errors(package, unit, node));
     }
     let mut local_errors = local_builtin_errors(package, unit, node);
+    if let Some(plan) = unit.checked_native_await_at(node.span) {
+        if let Some(error) = &plan.result_error {
+            local_errors.insert(
+                package
+                    .projection
+                    .projected_error_identity(error)
+                    .map_or_else(
+                        || "/core/errors::dependency-error".to_owned(),
+                        |(namespace, name)| format!("{namespace}::{name}"),
+                    ),
+            );
+        }
+        // Construction and evaluation of the operand still run synchronously.
+        return EscapingTraversal::Children(local_errors, 0);
+    }
     if node.kind == SyntaxKind::PipelineExpression {
         for stage in node.children.iter().skip(1) {
             if stage.children.first().is_some_and(|operation| {
@@ -1656,67 +1683,6 @@ fn escaping_node_errors(
     }
     EscapingTraversal::Children(local_errors, 0)
 }
-fn projected_contract_errors(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    contract: &FunctionContract,
-) -> Option<BTreeSet<String>> {
-    if !unit.namespace.starts_with("/deps/") {
-        return None;
-    }
-    let projection = &package.projection;
-    let function = if let Some(owner) = contract.owner.as_deref() {
-        let name = unit
-            .descriptors
-            .iter()
-            .find(|object| object.identity.name == owner)
-            .map_or(owner, |object| object.name.as_str());
-        projection
-            .method(&unit.namespace, name, &contract.name, contract.is_static)
-            .or_else(|| {
-                projection
-                    .interface_method(&unit.namespace, name, &contract.name)
-                    .map(|method| &method.function)
-            })
-    } else {
-        projection
-            .item(&unit.namespace, &contract.name)
-            .and_then(|item| match &item.kind {
-                crate::rust_interop::projection::ProjectedKind::Function(function) => {
-                    Some(function)
-                }
-                _ => None,
-            })
-    };
-    Some(function.map_or_else(
-        || {
-            contract
-                .thrown_types
-                .iter()
-                .filter_map(|value| match value {
-                    ValueType::Object(identity) => Some(identity.qualified_base()),
-                    _ => None,
-                })
-                .collect()
-        },
-        |function| {
-            function
-                .error
-                .as_deref()
-                .map(|error| {
-                    projection
-                        .projected_identity_for_rust_path(error)
-                        .map_or_else(
-                            || "/core/errors::dependency-error".to_owned(),
-                            |(namespace, name)| format!("{namespace}::{name}"),
-                        )
-                })
-                .into_iter()
-                .collect()
-        },
-    ))
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "the fixed-point call graph and its local traversals form one auditable effect analysis"
@@ -1730,19 +1696,15 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
             .iter()
             .filter(|contract| contract.span.file == unit.source.id())
         {
-            // Native declarations are opaque boundaries, not empty source bodies.
-            // Keep their errors fixed while propagating through source callers.
-            if let Some(errors) = projected_contract_errors(package, unit, contract) {
-                inferred_throwables.insert(key(contract.span), errors);
-                continue;
-            }
-            if contract.owner_identity.as_ref().is_some_and(|owner| {
-                unit.descriptors.iter().any(|descriptor| {
-                    descriptor.identity == *owner && descriptor.kind == ObjectKind::Interface
+            // Opaque native and interface calls carry the producer's declared bound;
+            // neither has an authored body whose effects can be inferred here.
+            if unit.namespace.starts_with("/deps/")
+                || contract.owner_identity.as_ref().is_some_and(|owner| {
+                    unit.descriptors.iter().any(|descriptor| {
+                        descriptor.identity == *owner && descriptor.kind == ObjectKind::Interface
+                    })
                 })
-            }) {
-                // An interface signature has no implementation to infer. Its written
-                // throwable bound is the dispatch ABI and the caller's possible set.
+            {
                 inferred_throwables.insert(
                     key(contract.span),
                     contract
@@ -1835,7 +1797,15 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
                 .get(&key(contract.span))
                 .cloned()
                 .unwrap_or_default();
-            contract.throws = !contract.escaping_throwables.is_empty();
+            // A native member's paired ABI can be infallible even when its caller-side
+            // argument conversions are not. Its declared `throws` is produced separately.
+            if !contract
+                .owner_identity
+                .as_ref()
+                .is_some_and(|owner| owner.namespace.starts_with("/deps/"))
+            {
+                contract.throws = !contract.escaping_throwables.is_empty();
+            }
         }
     }
     Ok(())

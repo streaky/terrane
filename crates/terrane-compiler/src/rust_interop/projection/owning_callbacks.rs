@@ -132,9 +132,8 @@ pub(super) fn canonicalize_parameters(projection: &mut super::Projection) {
     for (dependency, item, function, parameter, canonical) in replacements {
         let kind = &mut projection.dependencies[dependency].items[item].kind;
         let function = match kind {
-            super::ProjectedKind::Function(function) | super::ProjectedKind::Macro(function) => {
-                function
-            }
+            super::ProjectedKind::Function(function) => function,
+            super::ProjectedKind::Macro(_) => unreachable!("macro is not a native function"),
             super::ProjectedKind::ForeignType {
                 methods,
                 static_methods,

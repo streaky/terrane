@@ -117,8 +117,7 @@ fn cache_removes_only_legacy_records() {
     );
     fs::remove_dir_all(directory).unwrap();
 }
-#[test]
-fn remote_requires_exact_inputs() {
+fn remote_fixture() -> (ProjectionArtifact, RustDependency) {
     let dependency = RustDependency {
         name: "witness".to_owned(),
         package: "witness-package".to_owned(),
@@ -131,6 +130,10 @@ fn remote_requires_exact_inputs() {
     let mut payload = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "exact".to_owned(),
+        dependency_snapshot: None,
+        native_build_identity: super::super::binding_build_identity("native", &[]),
+        checked_calls: super::super::checked_calls::Handoff::default(),
+        interface_inventory: super::super::NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: Vec::new(),
         bound_dependencies: Vec::new(),
@@ -154,10 +157,17 @@ fn remote_requires_exact_inputs() {
         dependencies: vec![ArtifactDependency::from(&dependency)],
         projection: payload,
     };
+    (artifact, dependency)
+}
+
+#[test]
+fn remote_requires_exact_inputs() {
+    let (artifact, dependency) = remote_fixture();
 
     let projection = validate_projection_artifact(
         artifact.clone(),
         "exact",
+        "native",
         "x86_64-unknown-linux-gnu",
         std::slice::from_ref(&dependency),
         Containment::Unavailable,
@@ -170,12 +180,26 @@ fn remote_requires_exact_inputs() {
         validate_projection_artifact(
             candidate,
             "exact",
+            "native",
             "x86_64-unknown-linux-gnu",
             std::slice::from_ref(&dependency),
             Containment::Unavailable,
         )
         .unwrap_err()
     };
+
+    let mut mismatched = artifact.clone();
+    mismatched.projection.native_build_identity =
+        terrane_interface_ir::native::ResolvedBuildId::new("other-build");
+    mismatched.content_hash = projection_content_hash(&mismatched.projection).unwrap();
+    mismatched
+        .projection
+        .content_hash
+        .clone_from(&mismatched.content_hash);
+    assert_eq!(
+        reject(mismatched),
+        "projection payload native build mismatch"
+    );
 
     let mut mismatched = artifact.clone();
     mismatched.dependencies[0].version = "=9.9.9".to_owned();
@@ -217,6 +241,7 @@ fn remote_requires_exact_inputs() {
     let reason = validate_projection_artifact(
         corrupt,
         "exact",
+        "native",
         "x86_64-unknown-linux-gnu",
         &[dependency],
         Containment::Unavailable,

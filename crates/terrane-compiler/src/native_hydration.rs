@@ -41,7 +41,7 @@ pub(crate) fn hydrate_locked_crates(root: &Path) -> Result<(), String> {
     // Preserve Cargo's directory-based configuration (including path patches and source
     // replacements) without writing into an existing projection workspace or its lock.
     let scratch = Scratch::create(&root.join(".trn/dependencies"))?;
-    let directory = &scratch.0;
+    let directory = scratch.path();
     let mut manifest = format!(
         "[package]\nname = {PROJECTION_ROOT:?}\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"hydrate.rs\"\n\n[workspace]\n\n[dependencies]\n"
     );
@@ -114,6 +114,91 @@ struct LockedPackage {
     version: String,
     source: Option<String>,
     checksum: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<String>,
+}
+
+/// Cargo may qualify an edge with a version or source only after runtime
+/// packages are added. Compare resolved identities, not lockfile spellings.
+pub(crate) fn verify_generated_lock(
+    seed: &str,
+    generated: &str,
+    generated_root: &str,
+) -> Result<(), String> {
+    let expected = parse_lock(seed)?;
+    validate_projection_root(&expected)?;
+    let actual = parse_lock(generated)?;
+    let before = LockIndex::new(&expected);
+    let after = LockIndex::new(&actual);
+    for package in &expected.package {
+        let current = if package.id() == (PROJECTION_ROOT, "0.0.0", None) {
+            after
+                .packages
+                .get(&(generated_root, "0.0.0", None))
+                .copied()
+        } else {
+            after.packages.get(&package.id()).copied()
+        };
+        if let Some(current) = current
+            && package.checksum == current.checksum
+        {
+            let edges = after.edges(current)?;
+            if before.edges(package)?.is_subset(&edges) {
+                continue;
+            }
+        }
+        return Err(format!(
+            "generated Cargo workspace changed projected dependency `{} {}`",
+            package.name, package.version
+        ));
+    }
+    Ok(())
+}
+
+type PackageId<'a> = (&'a str, &'a str, Option<&'a str>);
+
+impl LockedPackage {
+    fn id(&self) -> PackageId<'_> {
+        (&self.name, &self.version, self.source.as_deref())
+    }
+}
+
+struct LockIndex<'a> {
+    packages: std::collections::BTreeMap<PackageId<'a>, &'a LockedPackage>,
+}
+
+impl<'a> LockIndex<'a> {
+    fn new(lock: &'a Lock) -> Self {
+        Self {
+            packages: lock.package.iter().map(|p| (p.id(), p)).collect(),
+        }
+    }
+
+    fn edges(
+        &self,
+        package: &LockedPackage,
+    ) -> Result<std::collections::BTreeSet<PackageId<'a>>, String> {
+        package
+            .dependencies
+            .iter()
+            .map(|edge| {
+                let mut parts = edge.splitn(3, ' ');
+                let name = parts.next().unwrap_or_default();
+                let version = parts.next();
+                let source = parts.next().map(|s| s.trim_matches(['(', ')']));
+                self.packages
+                    .range((name, version.unwrap_or_default(), source)..)
+                    .next()
+                    .map(|(_, p)| p.id())
+                    .filter(|id| {
+                        id.0 == name
+                            && version.is_none_or(|v| id.1 == v)
+                            && source.is_none_or(|s| id.2 == Some(s))
+                    })
+                    .ok_or_else(|| format!("cannot resolve Cargo lock dependency `{edge}`"))
+            })
+            .collect()
+    }
 }
 
 fn parse_lock(text: &str) -> Result<Lock, String> {
@@ -212,12 +297,12 @@ fn offline_first(mut execute: impl FnMut(bool) -> Result<Output, String>) -> Res
     }
 }
 
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn create(parent: &Path) -> Result<Self, String> {
+    pub(crate) fn create(parent: &Path) -> Result<Self, String> {
         fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create Cargo hydration parent: {error}"))?;
+            .map_err(|error| format!("cannot create Cargo staging parent: {error}"))?;
         loop {
             let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let path = parent.join(format!("fetch-{}-{sequence}", std::process::id()));
@@ -225,10 +310,14 @@ impl Scratch {
                 Ok(()) => return Ok(Self(path)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
                 Err(error) => {
-                    return Err(format!("cannot create Cargo hydration workspace: {error}"));
+                    return Err(format!("cannot create Cargo staging workspace: {error}"));
                 }
             }
         }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
     }
 }
 
@@ -249,6 +338,58 @@ mod tests {
             stdout: Vec::new(),
             stderr: stderr.as_bytes().to_vec(),
         }
+    }
+
+    #[test]
+    fn generated_lock_cannot_redirect_a_projected_edge() {
+        let seed = r#"version = 4
+[[package]]
+name = "terrane_dependency_projection"
+version = "0.0.0"
+dependencies = ["client"]
+[[package]]
+name = "client"
+version = "1.0.0"
+dependencies = ["wire"]
+[[package]]
+name = "wire"
+version = "1.0.0"
+"#;
+        let expanded = seed
+            .replace("[\"wire\"]", "[\"wire 1.0.0\"]")
+            .replace(PROJECTION_ROOT, "terrane_program_application")
+            + "[[package]]\nname = \"wire\"\nversion = \"2.0.0\"\n";
+        super::verify_generated_lock(seed, &expanded, "terrane_program_application").unwrap();
+        let redirected = expanded.replace("wire 1.0.0", "wire 2.0.0");
+        assert!(
+            super::verify_generated_lock(seed, &redirected, "terrane_program_application")
+                .unwrap_err()
+                .contains("client")
+        );
+    }
+
+    #[test]
+    fn generated_lock_uses_exact_role_root() {
+        let seed = r#"version = 4
+[[package]]
+name = "terrane_dependency_projection"
+version = "0.0.0"
+dependencies = ["terrane_program_aaa"]
+[[package]]
+name = "terrane_program_aaa"
+version = "0.0.0"
+"#;
+        let generated = r#"version = 4
+[[package]]
+name = "terrane_program_aaa"
+version = "0.0.0"
+[[package]]
+name = "terrane_program_application"
+version = "0.0.0"
+dependencies = ["terrane_program_aaa"]
+"#;
+        verify_generated_lock(seed, generated, "terrane_program_application").unwrap();
+        assert!(verify_generated_lock(seed, generated, "terrane_program_test_unit").is_err());
     }
 
     #[test]

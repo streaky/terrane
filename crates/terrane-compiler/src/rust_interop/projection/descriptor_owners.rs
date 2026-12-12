@@ -84,7 +84,8 @@ pub(super) fn add_backing_owners(items: &mut Vec<ProjectedItem>, namespace: &str
 fn collect_signature_types(kind: &ProjectedKind, foreign: &mut BTreeMap<String, String>) {
     use super::source_rendering::{collect_foreign_function, collect_foreign_type};
     match kind {
-        ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+        ProjectedKind::Macro(_) => {}
+        ProjectedKind::Function(function) => {
             collect_foreign_function(function, foreign);
         }
         ProjectedKind::ForeignType {

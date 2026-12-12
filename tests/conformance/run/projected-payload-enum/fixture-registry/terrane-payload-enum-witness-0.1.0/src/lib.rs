@@ -3,6 +3,8 @@ pub enum Event {
     Text(String),
     Binary(Vec<u8>),
     Ping,
+    EmptyTuple(),
+    EmptyNamed {},
     Pair(i64, i64),
     Named { value: i64 },
     Optional {

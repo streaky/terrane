@@ -3,9 +3,7 @@
     "run/projected-expression-macros"
   ],
   "contract": "disable! accepts the mutable Packet place, changes enabled and yields its previous value field by read; accepting a copy of Packet would hide the mutation.",
-  "model": "unrepresented",
-  "gap": "Expression macro parameters have no mutable-place argument or typed result contract.",
-  "omissions": {
-    "macros/disable": "native expression macro expands expression tokens"
-  }
+  "model": "native",
+  "native_macro": "disable",
+  "render_error": "/surface/macros/disable: native expression macros have no authored Terrane declaration"
 }

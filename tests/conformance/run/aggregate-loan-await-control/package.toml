@@ -1,0 +1,9 @@
+package = "aggregate-loan-await-control"
+executor = "threaded"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-conditional-factory-witness]
+version = "=0.1.0"
+effects = ["build"]

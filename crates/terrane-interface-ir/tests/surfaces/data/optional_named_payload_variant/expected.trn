@@ -1,0 +1,11 @@
+namespace surface
+
+public enum Event clone
+    Optional; value uint32|none, label-value string|none as Event-Optional
+    Ping
+    public consuming function into-Optional Event-Optional|none;
+    public function variant-name string;
+
+public class Event-Optional
+    public value uint32|none
+    public label-value string|none

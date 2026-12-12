@@ -1,0 +1,6 @@
+namespace surface
+
+class Plain
+    size tuple of uint32
+
+function plain_sum uint32; value Plain

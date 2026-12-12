@@ -18,6 +18,18 @@ fn main() {
         );
         {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(37_i128);
+            let __terrane_checked_native_input_0 = __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }(),
+                2 /* terrane-site: src/main.trn:8:19-8:21 */,
+            );
+            let __terrane_native_input_0 = &mut &mut arguments;
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
                     {
@@ -27,15 +39,8 @@ fn main() {
                                 crate::TerraneForeignError,
                             > {
                                 Ok({
-                                    let _ = arguments
-                                        .push(
-                                            terrane_int_support::coerce::<
-                                                i64,
-                                            >(&__terrane_conversion_input_0)
-                                                .map_err(|error| crate::TerraneForeignError(
-                                                    crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                                ))?,
-                                        );
+                                    let _ = __terrane_native_input_0
+                                        .push(__terrane_checked_native_input_0);
                                 })
                             }),
                         ) {
@@ -53,14 +58,14 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(())
                     }
                 }(),
-                2 /* terrane-site: src/main.trn:8:3-8:21 */,
+                3 /* terrane-site: src/main.trn:8:3-8:21 */,
             )
         };
         sql = {
             let __terrane_conversion_input_0 = String::from("insert");
             __terrane_raised(
                 terrane_static_trn_53716c546f6b656e_new(__terrane_conversion_input_0),
-                3 /* terrane-site: src/main.trn:9:18-9:41 */,
+                4 /* terrane-site: src/main.trn:9:18-9:41 */,
             )
         };
         result = __terrane_traced(
@@ -94,7 +99,7 @@ fn main() {
                                         Ok::<_, crate::TerraneForeignError>(value)
                                     }
                                 }(),
-                                4 /* terrane-site: src/main.trn:10:31-10:82 */,
+                                5 /* terrane-site: src/main.trn:10:31-10:82 */,
                             )
                             .execute(&mut connection);
                         Box::pin(async move {
@@ -115,12 +120,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            5 /* terrane-site: src/main.trn:10:30-10:103 */,
+                            6 /* terrane-site: src/main.trn:10:30-10:103 */,
                         )
                     }
                 })
                 .await,
-            5 /* terrane-site: src/main.trn:10:30-10:103 */,
+            6 /* terrane-site: src/main.trn:10:30-10:103 */,
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
@@ -131,7 +136,7 @@ fn main() {
             ::__terrane_dependency_panic(payload, "native-query-witness",
             "native_query_witness::StoreResult::rows_affected")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 6 /* terrane-site: src/main.trn:11:11-11:32 */))
+            } } (), 7 /* terrane-site: src/main.trn:11:11-11:32 */))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
@@ -141,7 +146,7 @@ fn main() {
             => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "native-query-witness",
             "native_query_witness::StoreResult::persistent")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 7 /* terrane-site: src/main.trn:12:11-12:29 */))
+            ::TerraneForeignError > (value) } } (), 8 /* terrane-site: src/main.trn:12:11-12:29 */))
         );
     });
 }

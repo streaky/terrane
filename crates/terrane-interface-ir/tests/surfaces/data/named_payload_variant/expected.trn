@@ -1,0 +1,10 @@
+namespace surface
+
+public enum Event clone
+    Named; value int64 as Event-Named
+    Ping
+    public consuming function into-Named Event-Named|none;
+    public function variant-name string;
+
+public class Event-Named
+    public value int64

@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+work-observation = []
+
 [dependencies]
 rustdoc-types.workspace = true
 public-api = "=0.52.2"

@@ -1,5 +1,8 @@
 use super::super::prelude::*;
 use super::native_bridge::{InvocationSite, NativeBridgeCall};
+use crate::checked_program::expr::{
+    CheckedCall, CheckedCallTarget, NamedOperation, TemporalOperation,
+};
 
 #[cfg(test)]
 mod tests;
@@ -178,12 +181,8 @@ impl Emitter<'_> {
         format!("emit_at({})", values.join(", "))
     }
 
-    pub(super) fn call(&mut self, node: &SyntaxNode) -> String {
-        self.lower_bridge_call(node, false)
-    }
-
     pub(super) fn interpolation_renderer_call(&mut self, node: &SyntaxNode) -> String {
-        self.lower_bridge_call(node, true)
+        self.lower_bridge_call(CheckedCall::new(node, self.unit), true)
     }
 
     #[expect(
@@ -192,103 +191,40 @@ impl Emitter<'_> {
     )]
     pub(super) fn call_with_order(
         &mut self,
-        node: &SyntaxNode,
+        call: CheckedCall<'_, '_>,
         argument_first: bool,
         bridge: &NativeBridgeCall<'_>,
     ) -> String {
+        let CheckedCall {
+            node,
+            source_callee,
+            arguments,
+            ..
+        } = call;
         #[cfg(test)]
         tests::count_call(node.span.file);
-        let [source_callee, arguments] = node.children.as_slice() else {
-            return String::new();
-        };
-        let projected_application = bridge.operation.is_some();
-        let mut callee = source_callee;
-        let mut application = source_callee;
-        while matches!(
-            application.kind,
-            SyntaxKind::GroupExpression | SyntaxKind::TypeExpression
-        ) {
-            let Some(inner) = application.children.first() else {
-                break;
-            };
-            application = inner;
-        }
-        let source_method_application = (!projected_application
-            && application.kind == SyntaxKind::AppliedType
-            && application
-                .children
-                .first()
-                .is_some_and(|base| base.kind == SyntaxKind::MemberExpression))
-        .then_some(application);
-        if projected_application || source_method_application.is_some() {
-            while matches!(
-                callee.kind,
-                SyntaxKind::GroupExpression | SyntaxKind::TypeExpression | SyntaxKind::AppliedType
-            ) {
-                let Some(inner) = callee.children.first() else {
-                    break;
-                };
-                callee = inner;
-            }
-        }
+        let CheckedCallTarget {
+            callee,
+            source_method_application,
+            named,
+            temporal,
+        } = call.target(bridge.operation.is_some(), self.unit, self.package);
         if callee.kind == SyntaxKind::ConstructionExpression
             && let Some(designator) = callee.children.first()
             && let Some(value) = self.source_enum_construction(designator, arguments, node)
         {
             return value;
         }
-        if callee.kind == SyntaxKind::Name
-            && let Some(identity) = self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .map(|symbol| symbol.identity.clone())
-            && matches!(
-                identity.as_str(),
-                "/core/documents/json::decode-typed-json"
-                    | "/core/documents/yaml::decode-typed-yaml"
-            )
-        {
-            return self.typed_document_decode_call(node, &identity, arguments);
+        if let Some(NamedOperation::DecodeDocument(identity)) = named {
+            return self.typed_document_decode_call(node, identity, arguments);
         }
-        if callee.kind == SyntaxKind::Name
-            && let Some(identity) = self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .map(|symbol| symbol.identity.clone())
-            && matches!(
-                identity.as_str(),
-                "/core/documents/json::encode-typed-json"
-                    | "/core/documents/yaml::encode-typed-yaml"
-            )
-        {
+        if named == Some(NamedOperation::EncodeDocument) {
             return self.typed_document_encode_call(node, arguments);
         }
-        if callee.kind == SyntaxKind::Name
-            && let Some(identity) = self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .map(|symbol| symbol.identity.clone())
-            && matches!(
-                identity.as_str(),
-                "/core/logging::emit"
-                    | "/core/logging::debug"
-                    | "/core/logging::info"
-                    | "/core/logging::warning"
-                    | "/core/logging::error"
-            )
-        {
-            return self.structured_log_emit_call(node, &identity, arguments);
+        if let Some(NamedOperation::EmitLog(identity)) = named {
+            return self.structured_log_emit_call(node, identity, arguments);
         }
-        if callee.kind == SyntaxKind::Name
-            && let Some(identity) = self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .map(|symbol| symbol.identity.clone())
-            && matches!(
-                identity.as_str(),
-                "/core/logging::field" | "/core/logging::secret-field"
-            )
-        {
+        if let Some(NamedOperation::LogField { secret }) = named {
             let values = arguments
                 .children
                 .iter()
@@ -299,17 +235,11 @@ impl Emitter<'_> {
                 values[1],
                 ValueType::Object(ObjectIdentity::new("/core/logging", "log-value")),
             );
-            let secret = identity.ends_with("::secret-field");
             let (line, column) = self.source.line_column(node.span.start);
             let source = format!("{}:{line}:{column}", self.unit.source_path);
             return format!("field_at({name}, {value}, {secret}, {source:?}.to_owned())");
         }
-        if callee.kind == SyntaxKind::Name
-            && self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .is_some_and(|symbol| symbol.identity == "/core/logging::make-event")
-        {
+        if named == Some(NamedOperation::LogEvent) {
             let values = arguments
                 .children
                 .iter()
@@ -328,12 +258,7 @@ impl Emitter<'_> {
                 values[0], values[1], values[2]
             );
         }
-        if callee.kind == SyntaxKind::Name
-            && self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .is_some_and(|symbol| symbol.identity == "/core/logging::log-error")
-        {
+        if named == Some(NamedOperation::LogError) {
             let argument = arguments
                 .children
                 .first()
@@ -345,11 +270,7 @@ impl Emitter<'_> {
             let value = self.expression_as(argument, value_type);
             return format!("terrane_log_error({value})");
         }
-        if callee.kind == SyntaxKind::Name
-            && self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .is_some_and(|symbol| symbol.identity == "/core/async::task-group")
+        if named == Some(NamedOperation::TaskGroup)
             && let Some(ValueType::TaskGroup(item)) = self.value_type(node)
         {
             return format!(
@@ -357,7 +278,7 @@ impl Emitter<'_> {
                 rust_element_type(self.package, item)
             );
         }
-        if callee.kind == SyntaxKind::Name && self.text(callee) == "task-scope" {
+        if temporal == Some(TemporalOperation::TaskScope) {
             let deadline = arguments.children.first().map_or_else(
                 || "None".to_owned(),
                 |argument| {
@@ -370,12 +291,7 @@ impl Emitter<'_> {
             );
             return format!("TerraneTaskScope::new({deadline})");
         }
-        if callee.kind == SyntaxKind::Name
-            && self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .is_some_and(|symbol| symbol.identity == "/core/concurrency::channel")
-        {
+        if named == Some(NamedOperation::Channel) {
             let values = arguments
                 .children
                 .iter()
@@ -1284,14 +1200,7 @@ impl Emitter<'_> {
                 self.expression(argument_values[0])
             );
         }
-        if callee.kind == SyntaxKind::StaticMemberExpression
-            && let [receiver, member] = callee.children.as_slice()
-            && self.text(member) == "sleep"
-            && self
-                .package
-                .resolve_name_at(self.unit, receiver.span.start, self.text(receiver))
-                .is_some_and(|symbol| symbol.compiler_identity() == "/core/time::clock")
-        {
+        if temporal == Some(TemporalOperation::ClockSleep) {
             let elapsed = argument_values
                 .first()
                 .expect("time sleep arity is checked semantically");
@@ -1312,37 +1221,29 @@ impl Emitter<'_> {
                 )
             );
         }
-        let time_call = [
-            ("time-wall", "platform_time_wall"),
-            ("time-wall-seconds", "platform_time_wall_seconds"),
-            ("time-wall-nanoseconds", "platform_time_wall_nanoseconds"),
-            ("time-domain", "platform_time_domain"),
-            ("time-monotonic", "platform_time_monotonic"),
-            ("time-sleep-until", "platform_time_sleep_until"),
-            ("time-div", "platform_time_div"),
-            ("time-mod", "platform_time_mod"),
-        ]
-        .into_iter()
-        .find_map(|(terrane, rust)| {
-            self.is_builtin(callee, &format!("intrinsic:time::{terrane}"))
-                .then_some(rust)
-        });
-        if let Some(function) = time_call {
+        if let Some(operation) = temporal {
+            use TemporalOperation as Op;
+            let function = match operation {
+                Op::Wall => "platform_time_wall",
+                Op::WallSeconds => "platform_time_wall_seconds",
+                Op::WallNanoseconds => "platform_time_wall_nanoseconds",
+                Op::Domain => "platform_time_domain",
+                Op::Monotonic => "platform_time_monotonic",
+                Op::SleepUntil => "platform_time_sleep_until",
+                Op::Divide => "platform_time_div",
+                Op::Remainder => "platform_time_mod",
+                Op::TaskScope | Op::ClockSleep => unreachable!("temporal shortcut returned above"),
+            };
             let values = argument_values
                 .iter()
                 .enumerate()
                 .map(|(index, value)| {
                     let value = self.expression(value);
-                    if matches!(
-                        function,
-                        "platform_time_wall_seconds" | "platform_time_wall_nanoseconds"
-                    ) || index == 0
-                        && matches!(function, "platform_time_div" | "platform_time_mod")
+                    if matches!(operation, Op::WallSeconds | Op::WallNanoseconds)
+                        || index == 0 && matches!(operation, Op::Divide | Op::Remainder)
                     {
                         format!("&({value})")
-                    } else if index == 1
-                        && matches!(function, "platform_time_div" | "platform_time_mod")
-                    {
+                    } else if index == 1 && matches!(operation, Op::Divide | Op::Remainder) {
                         format!("({value}).clone()")
                     } else {
                         value

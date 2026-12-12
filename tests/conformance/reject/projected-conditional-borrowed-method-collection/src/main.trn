@@ -1,0 +1,10 @@
+namespace app
+from /deps/terrane-borrowed-method-witness import builder as new-builder, socket, number_service
+from /core/collections import list
+
+async function main;
+    builder = new-builder; 20
+    io = socket; 6
+    service = number_service; 11
+    pending = list; (builder.drive; move io, move service)
+    print; pending.length

@@ -676,6 +676,13 @@ mod tests {
         let projection = Projection {
             native_owner_aliases: BTreeMap::default(),
             cache_identity: "witness".to_owned(),
+            dependency_snapshot: None,
+            native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(
+                "witness-build",
+            ),
+            checked_calls: crate::rust_interop::projection::checked_calls::Handoff::default(),
+            interface_inventory: crate::rust_interop::projection::NativeInterfaceInventory::default(
+            ),
             content_hash: "content".to_owned(),
             dependencies: Vec::new(),
             bound_dependencies: Vec::new(),

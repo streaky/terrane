@@ -299,6 +299,27 @@ fn moved_binding_failure(
     )
 }
 
+pub(super) fn native_await_consumed_name<'a>(
+    unit: &SemanticUnit,
+    await_node: &SyntaxNode,
+    mut operand: &'a SyntaxNode,
+) -> Option<&'a SyntaxNode> {
+    unit.checked_native_await_at(await_node.span)?;
+    // A grouped or explicitly moved name still consumes the same storage.
+    loop {
+        operand = ungrouped_expression(operand);
+        match operand.kind {
+            SyntaxKind::Name => return Some(operand),
+            SyntaxKind::UnaryExpression
+                if unary_operator_text(unit, operand).as_deref() == Some("move") =>
+            {
+                operand = operand.children.last()?;
+            }
+            _ => return None,
+        }
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "move provenance and its control-flow join remain one auditable analysis"
@@ -447,21 +468,20 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         object_identity: &ObjectIdentity,
         method_name: &str,
     ) -> bool {
-        package
-            .projection
-            .method(
-                &object_identity.namespace,
-                &object_identity.name,
-                method_name,
-                false,
-            )
-            .is_some_and(|method| {
-                method
-                    .receiver
-                    .is_some_and(crate::rust_interop::projection::Receiver::consumes)
-            })
-            || method_contract(package, object_identity, method_name, false)
-                .is_some_and(|method| method.written_invocation_mode == InvocationMode::Consuming)
+        crate::rust_interop::projection::bound_operation(package.projection.bind_native_method(
+            &object_identity.namespace,
+            &object_identity.name,
+            object_identity.native_projection.as_deref(),
+            method_name,
+            false,
+            false,
+        ))
+        .is_some_and(|method| {
+            method
+                .receiver
+                .is_some_and(crate::rust_interop::projection::Receiver::consumes)
+        }) || method_contract(package, object_identity, method_name, false)
+            .is_some_and(|method| method.written_invocation_mode == InvocationMode::Consuming)
     }
 
     #[derive(Default)]
@@ -968,7 +988,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         loop_exits: &mut LoopMoveExits,
     ) -> Result<bool, SemanticFailure> {
         if node.kind == SyntaxKind::UnaryExpression
-            && let Some(operand) = node.children.last()
+            && let Some(operand) = node.children.last().map(ungrouped_expression)
             && unary_operator_text(unit, node).as_deref() == Some("move")
             && operand.kind == SyntaxKind::Name
         {
@@ -983,14 +1003,30 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         if node.kind == SyntaxKind::UnaryExpression
             && let Some(operand) = node.children.last()
             && unary_operator_text(unit, node).as_deref() == Some("await")
+            && let native_name = native_await_consumed_name(unit, node, operand)
+            && let operand = native_name.unwrap_or_else(|| ungrouped_expression(operand))
             && operand.kind == SyntaxKind::Name
             && let Some(binding) =
                 binding_at(unit, node_text(&unit.source, operand), operand.span.start)
-            && matches!(
-                unit.typed_bindings[binding].value_type,
-                ValueType::Task(_, _)
-            )
+            && (native_name.is_some()
+                || matches!(
+                    unit.typed_bindings[binding].value_type,
+                    ValueType::Task(_, _)
+                ))
         {
+            if native_name.is_some()
+                && package.binding_uses_shared_storage(unit, &unit.typed_bindings[binding])
+            {
+                return Err(failure(
+                    &unit.source,
+                    "T0058",
+                    format!(
+                        "cannot await `{}` because it is stored in shared storage",
+                        unit.typed_bindings[binding].name
+                    ),
+                    operand.span,
+                ));
+            }
             visit(
                 package,
                 unit,
@@ -1144,15 +1180,17 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 ..
             } = &receiver_type
             && method_consumes_receiver(package, object_name, node_text(&unit.source, member))
-            && package
-                .projection
-                .method(
+            && crate::rust_interop::projection::bound_operation(
+                package.projection.bind_native_method(
                     &object_name.namespace,
                     &object_name.name,
+                    object_name.native_projection.as_deref(),
                     node_text(&unit.source, member),
                     false,
-                )
-                .is_none_or(|method| method.chain_role.is_none())
+                    false,
+                ),
+            )
+            .is_none_or(|method| method.chain_role.is_none())
             && match &receiver_type {
                 ValueType::InvocationScopedNative { .. } => {
                     matches!(
@@ -2683,11 +2721,14 @@ fn first_owner_lifetime_end(
         SyntaxKind::Binding | SyntaxKind::Assignment | SyntaxKind::PostfixExpression => {
             node.children.first()
         }
-        SyntaxKind::UnaryExpression
-            if unary_operator_text(unit, node).as_deref() == Some("move") =>
-        {
-            node.children.last()
-        }
+        SyntaxKind::UnaryExpression => match unary_operator_text(unit, node).as_deref() {
+            Some("move") => node.children.last(),
+            Some("await") => node
+                .children
+                .last()
+                .and_then(|operand| native_await_consumed_name(unit, node, operand)),
+            _ => None,
+        },
         SyntaxKind::CallExpression if mutations_end_lifetime => {
             let lender_reference = unit.typed_bindings.iter().any(|binding| {
                 binding.span == owner
@@ -3623,7 +3664,7 @@ fn reference_return_lender_failure(
     ))
 }
 
-fn reaching_reference_provenances(
+pub(super) fn reaching_reference_provenances(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,
@@ -4725,6 +4766,7 @@ pub(super) fn validate_referenced_replacements(
             }
         }
         validate_reassigned_reference_versions(package, unit)?;
+        super::scoped_regions::validate_aggregate_loan_consumptions(package, unit)?;
     }
     Ok(())
 }

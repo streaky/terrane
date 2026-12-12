@@ -6,7 +6,10 @@ function render host-invocation-scoped-native; state ref State
     children list of host-invocation-scoped-native = list;
     for child in ref state.children
         children.append; (render; child)
-    return native-container; (macro-column; (macro-text; 'macro {}', 7), (macro-row; (macro-text; 'nested {}', 11), (borrowed-text; (state.get_label;))), (borrowed-row; children))
+    try
+        return native-container; (macro-column; (macro-text; 'macro {}', 7), (macro-row; (macro-text; 'nested {}', 11), (borrowed-text; (state.get_label;))), (borrowed-row; children))
+    finally
+        print; 'render finally'
 function main;
     children list of State = list;
     children.append; (State::new; 'first borrowed leaf')

@@ -230,7 +230,8 @@ pub(super) fn decline_unrepresentable_error_types(projected: &mut [ProjectedDepe
         for mut item in std::mem::take(&mut dependency.items) {
             let item_path = item.rust_path.clone();
             match &mut item.kind {
-                ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+                ProjectedKind::Macro(_) => {}
+                ProjectedKind::Function(function) => {
                     if let Some(error) =
                         unsupported_projected_error(function, &projected_error_types, &displayable)
                     {
@@ -318,11 +319,24 @@ fn unsupported_projected_error<'a>(
     projected_error_types: &BTreeSet<String>,
     displayable: &BTreeSet<String>,
 ) -> Option<&'a str> {
-    function.error.as_deref().filter(|error| {
-        let generic_fallback = error == &OPAQUE_ERROR || is_standard_error_owner(error);
-        !generic_fallback
-            && (!projected_error_types.contains(*error) || !displayable.contains(*error))
-    })
+    // Scoped completion is selected at the await site. Prove Display on the
+    // actual error there, not on a nominal facet of the open projected signature.
+    if function.scoped_await.is_some() {
+        return None;
+    }
+    function
+        .error
+        .as_deref()
+        .filter(|error| unsupported_error_path(error, projected_error_types, displayable))
+}
+
+fn unsupported_error_path(
+    error: &str,
+    projected_error_types: &BTreeSet<String>,
+    displayable: &BTreeSet<String>,
+) -> bool {
+    let generic_fallback = error == OPAQUE_ERROR || is_standard_error_owner(error);
+    !generic_fallback && (!projected_error_types.contains(error) || !displayable.contains(error))
 }
 fn projected_type_aliases(
     projected: &[ProjectedDependency],
@@ -429,6 +443,22 @@ pub(super) fn canonicalize_projected_type_names(
     let error_paths = projected_type_aliases(projected)
         .map(|(alias, path)| (alias, path.to_owned()))
         .collect::<BTreeMap<_, _>>();
+    let canonicalize_error = |error: &mut String| {
+        if has_unresolved_owner(error) {
+            // Opaque error transport never names the native failure type.
+            OPAQUE_ERROR.clone_into(error);
+        } else if let Some(identity) = public_error_override(
+            error,
+            error_paths.get(error).map(String::as_str),
+            names.contains_key(error),
+            |identity| public_error_types.contains(identity),
+            |identity| {
+                rust_path_owner(identity).is_some_and(|owner| !owner_is_reachable(owner, &declared))
+            },
+        ) {
+            identity.clone_into(error);
+        }
+    };
     let canonicalize_function = |function: &mut ProjectedFunction| {
         if let Some(path) = &mut function.native_path {
             canonicalize_qualified_call_owner(path, &error_paths);
@@ -449,20 +479,14 @@ pub(super) fn canonicalize_projected_type_names(
             canonicalize_projected_type_name(ty, &names);
         }
         if let Some(error) = &mut function.error {
-            if has_unresolved_owner(error) {
-                // Opaque error transport never names the native failure type.
-                OPAQUE_ERROR.clone_into(error);
-            } else if let Some(identity) = public_error_override(
-                error,
-                error_paths.get(error).map(String::as_str),
-                names.contains_key(error),
-                |identity| public_error_types.contains(identity),
-                |identity| {
-                    rust_path_owner(identity)
-                        .is_some_and(|owner| !owner_is_reachable(owner, &declared))
-                },
-            ) {
-                identity.clone_into(error);
+            canonicalize_error(error);
+        }
+        if let Some(factory) = &mut function.conditional_factory {
+            for candidate in &mut std::sync::Arc::make_mut(factory).awaitability {
+                canonicalize_projected_type_name(&mut candidate.result, &names);
+                if let Some(error) = &mut candidate.error {
+                    canonicalize_error(error);
+                }
             }
         }
     };
@@ -471,7 +495,8 @@ pub(super) fn canonicalize_projected_type_names(
         .flat_map(|dependency| &mut dependency.items)
     {
         match &mut item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Macro(_) => {}
+            ProjectedKind::Function(function) => {
                 canonicalize_function(function);
             }
             ProjectedKind::ForeignType {
@@ -648,7 +673,8 @@ pub(super) fn decline_unnameable_bound_owners(
         let mut retained = Vec::new();
         for mut item in std::mem::take(&mut dependency.items) {
             match &mut item.kind {
-                ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+                ProjectedKind::Macro(_) => {}
+                ProjectedKind::Function(function) => {
                     if let Some(reason) = reason(function) {
                         dependency.declined.push(DeclinedItem {
                             rust_path: item.rust_path,
@@ -723,7 +749,8 @@ pub(super) fn projected_bound_dependencies(
         .iter()
         .flat_map(|dependency| &dependency.items)
         .flat_map(|item| match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => vec![function],
+            ProjectedKind::Function(function) => vec![function],
+            ProjectedKind::Macro(_) => Vec::new(),
             ProjectedKind::ForeignType {
                 methods,
                 static_methods,
@@ -994,27 +1021,31 @@ fn item_undeclared_owner<'a>(
 ) -> Option<&'a str> {
     if error_owners_only {
         return match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Function(function) => {
                 function_error_undeclared_owner(function, declared)
             }
             ProjectedKind::Interface(interface) => interface
                 .methods
                 .iter()
                 .find_map(|method| function_error_undeclared_owner(&method.function, declared)),
-            ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. } => None,
+            ProjectedKind::ForeignType { .. }
+            | ProjectedKind::Enum { .. }
+            | ProjectedKind::Macro(_) => None,
         };
     }
     rust_path_owner(&item.rust_path)
         .filter(|owner| !owner_is_reachable(owner, declared))
         .or_else(|| match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Function(function) => {
                 function_undeclared_owner(function, declared, false)
             }
             ProjectedKind::Interface(interface) => interface
                 .methods
                 .iter()
                 .find_map(|method| function_undeclared_owner(&method.function, declared, false)),
-            ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. } => None,
+            ProjectedKind::ForeignType { .. }
+            | ProjectedKind::Enum { .. }
+            | ProjectedKind::Macro(_) => None,
         })
 }
 
@@ -1148,7 +1179,8 @@ fn item_foreign_owners(item: &ProjectedItem) -> BTreeSet<String> {
         owners.insert(owner.to_owned());
     }
     let functions = match &item.kind {
-        ProjectedKind::Function(function) | ProjectedKind::Macro(function) => vec![function],
+        ProjectedKind::Function(function) => vec![function],
+        ProjectedKind::Macro(_) => Vec::new(),
         ProjectedKind::ForeignType {
             methods,
             static_methods,
@@ -1176,6 +1208,14 @@ fn item_foreign_owners(item: &ProjectedItem) -> BTreeSet<String> {
         }
         if let Some(error) = function.error.as_deref().and_then(rust_path_owner) {
             owners.insert(error.to_owned());
+        }
+        if let Some(factory) = &function.conditional_factory {
+            for candidate in &factory.awaitability {
+                collect_type_owners(&candidate.result, &mut owners);
+                if let Some(error) = candidate.error.as_deref().and_then(rust_path_owner) {
+                    owners.insert(error.to_owned());
+                }
+            }
         }
     }
     owners
@@ -1498,6 +1538,14 @@ pub(super) fn rewrite_projected_function_root(
     if let Some(error) = &mut function.error {
         rewrite_rust_bound_root_in_place(error, package_root, dependency_root);
     }
+    if let Some(factory) = &mut function.conditional_factory {
+        for candidate in &mut std::sync::Arc::make_mut(factory).awaitability {
+            rewrite_projected_rust_root(&mut candidate.result, package_root, dependency_root);
+            if let Some(error) = &mut candidate.error {
+                rewrite_rust_bound_root_in_place(error, package_root, dependency_root);
+            }
+        }
+    }
     if let Some(destination) = &mut function.destination_result {
         for parameter in &mut destination.parameters {
             for bound in &mut parameter.rust_bounds {
@@ -1534,7 +1582,8 @@ pub(super) fn rewrite_projected_owner_root(
     {
         rewrite_rust_bound_root_in_place(&mut item.rust_path, package_root, dependency_root);
         match &mut item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
+            ProjectedKind::Macro(_) => {}
+            ProjectedKind::Function(function) => {
                 rewrite_projected_function_root(function, package_root, dependency_root);
             }
             ProjectedKind::ForeignType {

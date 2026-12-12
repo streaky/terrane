@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0058"
+contains = "moved and is unavailable until rebound"
+line = "10"

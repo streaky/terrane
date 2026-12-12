@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0059"
+contains = "reference to owner `ticket` remains in use"
+line = "11"

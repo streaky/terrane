@@ -4,7 +4,7 @@
   ],
   "contract": "Descriptor includes nested optional tuples, owned path and duration, a vector of borrowed OsStr imported under another name, borrowed strings, and a borrowed string slice. borrow_name takes its result from the receiver loan. UniqueDescriptor has a non-Clone ticket even though its text is borrowed. Lookalikes must not inherit standard native backing rules.",
   "model": "unrepresented",
-  "gap": "The record cannot carry recursive native ownership/lender facts for individual fields. The compiler, not the interface, proves evaluation order and drop timing.",
+  "gap": "PathBuf and Duration are not caller-nameable in this standalone document; Lookalikes has no supported owned OsStr backing. Call-site borrowing and native drop behavior require separate bindings.",
   "omissions": {
     "Descriptor": "unrepresentable lifetime parameter `'a`",
     "Descriptor::nested": "optional Rust tuple of arity 2 (optional native type `u32` (uint32) payload, optional native type `u32` (uint32) payload) payload",
@@ -13,9 +13,6 @@
     "Descriptor::labels": "optional unordered HashMap from native type `String` to native type `String` payload",
     "Descriptor::args": "Vec list of `'a` native `OsStr` loan",
     "Descriptor::names": "Vec list of `'a` native `str` loan",
-    "UniqueDescriptor": "unrepresentable lifetime parameter `'a`",
-    "UniqueDescriptor::ticket": "native type `Ticket` without Clone or Copy backing",
-    "UniqueDescriptor::text": "`'a` native `str` loan",
     "Lookalikes": "unrepresentable lifetime parameter `'a`",
     "Lookalikes::os": "borrowed field has no stable owned backing conversion",
     "Lookalikes::sequence": "native type `Vec<i64>` without Clone or Copy backing",

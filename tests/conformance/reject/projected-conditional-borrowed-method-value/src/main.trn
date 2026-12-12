@@ -1,0 +1,7 @@
+namespace app
+from /deps/terrane-borrowed-method-witness import builder as new-builder
+
+function main;
+    builder = new-builder; 20
+    drive = builder.drive
+    drive;

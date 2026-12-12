@@ -1,6 +1,10 @@
 use super::modifiers::ModifierOperation;
 use super::prelude::*;
 
+#[path = "scoped_regions/aggregate_loans.rs"]
+mod aggregate_loans;
+pub(super) use aggregate_loans::{contains_loan, validate as validate_aggregate_loan_consumptions};
+
 #[path = "scoped_regions/liveness.rs"]
 mod liveness;
 #[path = "scoped_regions/native_loans.rs"]

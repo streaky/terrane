@@ -599,43 +599,52 @@ fn shared_snapshot_serves_navigation_formatting_and_utf8_positions() {
     assert!(child.wait().unwrap().success());
 }
 
-fn assert_generated_native_bridge(stdin: &mut ChildStdin, stdout: &mut BufReader<ChildStdout>) {
-    use std::{fs, path::Path};
+struct NativeFixture(std::path::PathBuf);
 
-    struct FixtureCopy(std::path::PathBuf);
-    impl Drop for FixtureCopy {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+impl Drop for NativeFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+fn stage_native_fixture(source: &str, files: &[&str]) -> NativeFixture {
+    use std::{fs, path::Path};
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
     fs::create_dir_all(root).unwrap();
     let pid = std::process::id();
     let fixture = (0..)
         .find_map(|attempt| {
-            let path = root.join(format!("terrane-lsp-native-bridge-{pid}-{attempt}"));
+            let path = root.join(format!("terrane-lsp-native-{pid}-{attempt}"));
             match fs::create_dir(&path) {
-                Ok(()) => Some(FixtureCopy(path)),
+                Ok(()) => Some(NativeFixture(path)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
-                Err(error) => panic!(
-                    "cannot stage native bridge fixture at {}: {error}",
-                    path.display()
-                ),
+                Err(error) => panic!("cannot stage native fixture at {}: {error}", path.display()),
             }
         })
         .unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/conformance/reject/native-guarded-iterator-escape");
-    for relative in [
-        "package.toml",
-        ".cargo/config.toml",
-        "fixture-registry/terrane-query-witness-0.1.0/Cargo.toml",
-        "fixture-registry/terrane-query-witness-0.1.0/src/lib.rs",
-    ] {
+        .join("../../tests/conformance")
+        .join(source);
+    for relative in ["package.toml", ".cargo/config.toml"]
+        .into_iter()
+        .chain(files.iter().copied())
+    {
         let destination = fixture.0.join(relative);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(source.join(relative), destination).unwrap();
     }
+    fixture
+}
+
+fn assert_generated_native_bridge(stdin: &mut ChildStdin, stdout: &mut BufReader<ChildStdout>) {
+    use std::{fs, path::Path};
+    let fixture = stage_native_fixture(
+        "reject/native-guarded-iterator-escape",
+        &[
+            "fixture-registry/terrane-query-witness-0.1.0/Cargo.toml",
+            "fixture-registry/terrane-query-witness-0.1.0/src/lib.rs",
+        ],
+    );
     let text = "namespace app\nfrom /deps/terrane-query-witness import TypedRecord, MetadataText, FromText\n\nfunction own-text string; value ref MetadataText\n    return value.contents;\n\nfunction main;\n    record = shared ref (TypedRecord::new; 'label')\n    key = 'label'\n    text string|none = (record.find; key).map; own-text\n    print; text != none\n    converted = convert-text; key\n    print; (converted.text;)\n\nfunction convert-text FromText; text ref string\n    return FromText::from; text\n";
     let path = fixture.0.join("src/main.trn");
     fs::create_dir(path.parent().unwrap()).unwrap();
@@ -969,16 +978,188 @@ function main;
     }
 }
 
+#[test]
+fn projected_completion_preserves_native_contracts_after_check_failure() {
+    let cases = [
+        (
+            "run/rust-dependency-chain-only",
+            "fixture-registry/terrane-chain-witness-0.1.0",
+            ".bind; 42",
+            ".bind; unfinished",
+            &[(
+                "memory_database",
+                "async Terrane task; runtime context unknown; wake support required; transfer unknown",
+            )],
+        ),
+        (
+            "run/native-query-with-arguments",
+            "fixture-registry/native-query-witness-0.1.0",
+            ".persistent; false",
+            ".persistent; unfinished",
+            &[(
+                "query_with",
+                "chain-only; must terminate within one expression",
+            )],
+        ),
+        (
+            "run/projected-unsafe-rust-contracts",
+            "fixture-registry/terrane-unsafe-contract-witness-0.1.0",
+            "unchecked_add; 20, 22",
+            "unchecked_add; 20, unfinished",
+            &[(
+                "unchecked_add",
+                "unsafe contract; explicit acknowledgement required",
+            )],
+        ),
+    ];
+    let mut child = Command::new(env!("CARGO_BIN_EXE_terrane-language-server"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    send(
+        &mut stdin,
+        &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+    );
+    let _ = receive_response(&mut stdout, 1);
+    send(
+        &mut stdin,
+        &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+    );
+    // Keep staged paths distinct while the server still has their documents open.
+    let mut fixtures = Vec::with_capacity(cases.len());
+    for (case, witness, valid, invalid, expected) in cases {
+        let fixture = stage_native_fixture(
+            case,
+            &[
+                "src/main.trn",
+                "terrane-dependencies.lock",
+                &format!("{witness}/Cargo.toml"),
+                &format!("{witness}/src/lib.rs"),
+            ],
+        );
+        assert_projected_completion_checks(
+            &mut stdin,
+            &mut stdout,
+            &fixture,
+            valid,
+            invalid,
+            expected,
+        );
+        fixtures.push(fixture);
+    }
+    send(
+        &mut stdin,
+        &json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+    );
+    let _ = receive_response(&mut stdout, 3);
+    send(
+        &mut stdin,
+        &json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    );
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+fn assert_projected_completion_checks(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    fixture: &NativeFixture,
+    valid: &str,
+    invalid: &str,
+    expected: &[(&str, &str)],
+) {
+    let source = fixture.0.join("src/main.trn");
+    let uri = format!("file://{}", source.display());
+    let text = std::fs::read_to_string(source).unwrap();
+    assert_eq!(text.matches(valid).count(), 1, "{uri}");
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","method":"textDocument/didOpen",
+            "params":{"textDocument":{"uri":uri,"languageId":"terrane","version":1,"text":text}}
+        }),
+    );
+    let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
+    assert_eq!(
+        diagnostics["params"]["diagnostics"],
+        json!([]),
+        "{diagnostics}"
+    );
+    assert_projected_completion_contracts(stdin, stdout, &uri, &text, expected);
+
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","method":"textDocument/didChange",
+            "params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text.replace(valid, invalid)}]}
+        }),
+    );
+    let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
+    assert!(
+        diagnostics["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["severity"] == 1)),
+        "{diagnostics}"
+    );
+    assert_projected_completion_contracts(stdin, stdout, &uri, &text, expected);
+}
+
+fn assert_projected_completion_contracts(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    uri: &str,
+    text: &str,
+    expected: &[(&str, &str)],
+) {
+    let (line, import) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.starts_with("from /deps/"))
+        .unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":2,"method":"textDocument/completion",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":import.find(" import ").unwrap()+" import ".len()}}
+        }),
+    );
+    let completion = receive_response(stdout, 2);
+    let items = completion["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{completion}"));
+    for &(name, detail) in expected {
+        assert!(
+            items.iter().any(|item| {
+                item["label"] == name
+                    && item["kind"] == 3
+                    && item["detail"]
+                        .as_str()
+                        .is_some_and(|value| value.contains(detail))
+            }),
+            "missing completion contract for {name}: {completion}"
+        );
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one server session verifies projected constructor navigation, signature help and parameter hints"
 )]
 #[test]
 fn projected_constructor_selection_serves_semantic_hover() {
-    let source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/conformance/run/projected-constructor-selected-native/src/main.trn")
-        .canonicalize()
-        .unwrap();
+    let fixture = stage_native_fixture(
+        "run/projected-constructor-selected-native",
+        &[
+            "terrane-dependencies.lock",
+            "src/main.trn",
+            "fixture-registry/terrane-constructor-selected-witness-0.1.1/Cargo.toml",
+            "fixture-registry/terrane-constructor-selected-witness-0.1.1/src/lib.rs",
+        ],
+    );
+    let source_path = fixture.0.join("src/main.trn");
     let uri = format!("file://{}", source_path.display());
     let text = std::fs::read_to_string(&source_path)
         .unwrap()
@@ -1110,7 +1291,9 @@ fn projected_constructor_selection_serves_semantic_hover() {
         }),
         "{hints}"
     );
+    assert_implicit_record_signature(&mut stdin, &mut stdout, &uri, &text, "port: int");
     assert_projected_documentation_protocol(&mut stdin, &mut stdout, &uri, &text);
+    assert_incomplete_native_interface(&mut stdin, &mut stdout, &uri, &text);
     send(
         &mut stdin,
         &json!({"jsonrpc":"2.0","id":5,"method":"shutdown","params":null}),
@@ -1122,6 +1305,100 @@ fn projected_constructor_selection_serves_semantic_hover() {
     );
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+fn assert_incomplete_native_interface(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    uri: &str,
+    text: &str,
+) {
+    // An unresolved argument prevents caller checking, but does not erase the
+    // declaration imported under Packet, or make its Rust ABI an editor input.
+    let text = text
+        .replace(
+            "envelope Packet = instance Packet; payload = address",
+            "envelope Packet = instance Packet; payload = unfinished",
+        )
+        .replace(
+            "instance Address; port = 8080",
+            "instance Address; port = unfinished",
+        );
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","method":"textDocument/didChange",
+            "params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text}]}
+        }),
+    );
+    let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
+    assert_ne!(
+        diagnostics["params"]["diagnostics"],
+        json!([]),
+        "{diagnostics}"
+    );
+    assert_implicit_record_signature(stdin, stdout, uri, &text, "port int");
+    let (line, call) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("payload = unfinished"))
+        .unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":25,"method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":call.find("unfinished").unwrap()+1}}
+        }),
+    );
+    let signature = receive_response(stdout, 25);
+    assert_eq!(signature["result"]["activeParameter"], 0, "{signature}");
+    assert_eq!(
+        signature["result"]["signatures"][0]["parameters"],
+        json!([{"label":"payload inferred"}]),
+        "{signature}"
+    );
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":26,"method":"textDocument/hover",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":call.find("instance Packet").unwrap()+"instance ".len()+1}}
+        }),
+    );
+    let hover = receive_response(stdout, 26);
+    assert!(
+        hover["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("witness::Envelope")),
+        "{hover}"
+    );
+}
+
+fn assert_implicit_record_signature(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    uri: &str,
+    text: &str,
+    parameter_label: &str,
+) {
+    let (line, call) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("address = instance Address; port = "))
+        .unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":27,"method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":call.find("port = ").unwrap()+"port = ".len()+1}}
+        }),
+    );
+    let signature = receive_response(stdout, 27);
+    assert_eq!(signature["result"]["activeParameter"], 0, "{signature}");
+    assert_eq!(
+        signature["result"]["signatures"][0]["parameters"],
+        json!([{"label":parameter_label}]),
+        "{signature}"
+    );
 }
 
 #[expect(

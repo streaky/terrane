@@ -312,11 +312,6 @@ impl ExpressionMacro {
         format!("{parent}/macros")
     }
 
-    #[must_use]
-    pub fn interface_gap(self) -> &'static str {
-        "native expression macro expands expression tokens; its operands and result are not an ordinary callable signature"
-    }
-
     /// Keep operand expressions inside the invocation so Rust expansion controls
     /// whether, when, and how often each expression is evaluated.
     #[must_use]
@@ -338,18 +333,6 @@ impl ExpressionMacro {
     pub fn borrowed_operand(self, place: impl Display, mutable: bool) -> String {
         let qualifier = if mutable { "mut " } else { "" };
         format!("&{qualifier}{place}")
-    }
-
-    /// Nested expansions and intermediate native producers in a jointly proven
-    /// graph must stay in that graph instead of requiring detached concrete types.
-    #[must_use]
-    pub fn forwards_native_tokens(
-        self,
-        nested_macro: bool,
-        joint_graph: bool,
-        native_producer: impl FnOnce() -> bool,
-    ) -> bool {
-        nested_macro || (joint_graph && native_producer())
     }
 }
 

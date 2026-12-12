@@ -1,16 +1,31 @@
 //! Complete the raw invocation inside its planned loan, panic and error boundaries.
 use super::InvocationSite;
 use crate::{
-    lowering::prelude::*, rust_interop::projection::ProjectedFunction,
+    lowering::prelude::*,
+    rust_interop::projection::{
+        ProjectedFunction, ProjectedType, Receiver,
+        native_binding::{NativeExecution, OutputConversion, native_failure},
+    },
     semantics::ProjectedCallSpecialization,
 };
+use terrane_interface_ir::{BoundMacro, native::operations::NativeFailure};
+
+#[derive(Clone, Copy)]
+pub(super) enum MacroCompletion<'a> {
+    Inline,
+    ForeignResult {
+        binding: BoundMacro<'a>,
+        propagate_operands: bool,
+    },
+}
 
 pub(super) struct Completion<'a> {
     pub(super) contract: Option<&'a FunctionContract>,
     pub(super) projected_function: Option<&'a ProjectedFunction>,
+    pub(super) binding_target: Option<&'a str>,
     pub(super) specialization: Option<&'a ProjectedCallSpecialization>,
     pub(super) native_struct_view: Option<bool>,
-    pub(super) macro_graph: Option<bool>,
+    pub(super) native_macro: Option<MacroCompletion<'a>>,
     pub(super) callable_field: Option<super::target::CallableField>,
     pub(super) projected_interface_dispatch: bool,
     pub(super) uses_direct_native_receiver: bool,
@@ -55,9 +70,10 @@ impl Emitter<'_> {
         let Completion {
             contract,
             projected_function,
+            binding_target,
             specialization,
             native_struct_view,
-            macro_graph,
+            native_macro,
             callable_field,
             projected_interface_dispatch,
             uses_direct_native_receiver,
@@ -86,11 +102,6 @@ impl Emitter<'_> {
                     .filter(|method| !contract.is_static || method.enum_operation.is_some())
             })
         };
-        let call = if macro_graph == Some(false) && foreign_method.is_none() {
-            format!("(|| -> Result<_, crate::TerraneForeignError> {{ Ok({call}) }})()")
-        } else {
-            call
-        };
         let enum_operation = foreign_method
             .and_then(|method| method.enum_operation.as_ref())
             .filter(|operation| !matches!(operation, crate::rust_interop::projection::ProjectedEnumOperation::SelectOptionalVariant { .. }));
@@ -99,27 +110,28 @@ impl Emitter<'_> {
                 let [receiver, _member] = callee.children.as_slice() else {
                     return None;
                 };
-                let identity = self
+                let applied = self
                     .class_designator(receiver)
-                    .map(|object| object.identity.clone())
-                    .or_else(|| {
-                        let ValueType::Object(identity) = self.value_type(receiver)? else {
-                            return None;
-                        };
-                        Some(identity)
-                    })?;
-                let owner = identity.native_projection.clone().or_else(|| {
-                    self.package
-                        .projection
-                        .foreign_rust_path(&identity.namespace, &identity.name)
-                        .map(str::to_owned)
-                })?;
-                let owner = owner.replacen('<', "::<", 1);
-                let receiver = if contract.as_ref().is_some_and(|contract| contract.is_static) {
+                    .and_then(|object| object.identity.native_projection.clone())
+                    .or_else(|| match self.value_type(receiver)? {
+                        ValueType::Object(identity) => identity.into_native_projection(),
+                        _ => None,
+                    });
+                let (bound_owner, _) = binding_target
+                    .and_then(|path| path.rsplit_once("::"))
+                    .expect("checked enum operation has a native owner target");
+                let owner = applied
+                    .as_deref()
+                    .unwrap_or(bound_owner)
+                    .replacen('<', "::<", 1);
+                let receiver = if matches!(
+                    operation,
+                    crate::rust_interop::projection::ProjectedEnumOperation::Construct { .. }
+                ) {
                     None
-                } else if foreign_method.is_some_and(|method| {
-                    method.receiver == Some(crate::rust_interop::projection::Receiver::Move)
-                }) {
+                } else if foreign_method
+                    .is_some_and(|method| method.native_receiver() == Some(Receiver::Move))
+                {
                     Some(self.consuming_native_receiver_expression(receiver))
                 } else {
                     Some(self.receiver_expression(receiver))
@@ -171,9 +183,16 @@ impl Emitter<'_> {
         }
         let direct_projected_call =
             specialization.is_some_and(|specialization| specialization.direct_projected_call);
+        let macro_binding = match native_macro {
+            Some(MacroCompletion::ForeignResult {
+                binding,
+                propagate_operands,
+            }) => Some((binding, propagate_operands)),
+            Some(MacroCompletion::Inline) | None => None,
+        };
         let foreign_error = native_struct_view.is_some()
-            || (macro_graph == Some(false))
-            || direct_projected_call
+            || macro_binding.is_some()
+            || (direct_projected_call && native_macro.is_none())
             || foreign_method.is_some()
             || (callee.kind == SyntaxKind::Name
                 && self
@@ -187,7 +206,9 @@ impl Emitter<'_> {
                             crate::rust_interop::projection::ProjectedKind::Function(_)
                         )
                     }));
-        let call = if let Some(method) = foreign_method {
+        let call = if let Some((binding, propagate_operands)) = macro_binding {
+            self.wrap_native_macro(binding, &call, propagate_operands)
+        } else if let Some(method) = foreign_method {
             self.wrap_foreign_method(node, callee, method, specialization, name, call)
         } else {
             call
@@ -283,6 +304,119 @@ impl Emitter<'_> {
         }
     }
 
+    fn wrap_native_macro(
+        &self,
+        binding: BoundMacro<'_>,
+        call: &str,
+        propagate_operands: bool,
+    ) -> String {
+        // Operand conversions use `?` inside this Result, but the macro still
+        // controls if and how often each operand is evaluated.
+        let (error, panic_conversion) = if propagate_operands {
+            self.registry.uses_macro_operand_errors.set(true);
+            ("crate::TerraneMacroError", ".into()")
+        } else {
+            ("crate::TerraneForeignError", "")
+        };
+        if self.package.profile.panic == crate::package::PanicProfile::Abort {
+            return format!("(|| -> Result<_, {error}> {{ Ok({call}) }})()");
+        }
+        let path = binding.path();
+        let (crate_name, member) = crate::rust_ir::rust_callable_origin(path)
+            .expect("bound expression macro has a dependency-qualified Rust path");
+        let dependency = self
+            .package
+            .projection
+            .package_for_rust_crate(&crate_name)
+            .unwrap_or(&crate_name);
+        format!(
+            "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_, {error}> {{ Ok({call}) }})).unwrap_or_else(|payload| Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?}){panic_conversion}))"
+        )
+    }
+
+    pub(in crate::lowering::emitter) fn lower_native_await(
+        &mut self,
+        node: &SyntaxNode,
+        discard_output: bool,
+    ) -> Option<String> {
+        let plan = self.unit.checked_native_await_at(node.span)?;
+        let operand = crate::semantics::ungrouped_expression(
+            node.children.last().expect("checked native await operand"),
+        );
+        let owner = if operand.kind == SyntaxKind::Name {
+            self.moved_name(operand)
+        } else {
+            self.expression(operand)
+        };
+        let failure = native_failure(plan.result_error.as_deref(), plan.error_optional_depth);
+        let unwind = self.package.profile.panic != crate::package::PanicProfile::Abort;
+        let pin = if plan.future_is_pinned_box {
+            "std::convert::identity"
+        } else {
+            "Box::pin"
+        };
+        let invocation = || {
+            let future = "std::future::IntoFuture::into_future(__terrane_await_owner)";
+            if plan.future_is_pinned_box {
+                format!("__terrane_await({future}).await")
+            } else {
+                format!("__terrane_await(Box::pin({future})).await")
+            }
+        };
+        let converted = (!discard_output).then(|| {
+            let projected = match (failure, &plan.projected_result) {
+                (NativeFailure::OptionalResult(_), ProjectedType::Optional(inner)) => {
+                    inner.as_ref()
+                }
+                _ => &plan.projected_result,
+            };
+            projected_result_expression("value", projected)
+        });
+        let result = if !unwind && matches!(failure, NativeFailure::Infallible) {
+            let invocation = invocation();
+            converted.map_or_else(
+                || format!("let _ = {invocation};"),
+                |converted| format!("let value = {invocation}; {converted}"),
+            )
+        } else {
+            let (crate_name, member) = crate::rust_ir::rust_callable_origin(&plan.rust_path)
+                .expect("checked await has a dependency-qualified Rust origin");
+            let dependency = self
+                .package
+                .projection
+                .package_for_rust_crate(&crate_name)
+                .unwrap_or(&crate_name);
+            let mapped = if unwind {
+                // Pass the owner itself so conversion and polling are both
+                // caught; constructing the owner stays in the caller.
+                let mapped = self.map_native_failure(
+                    failure,
+                    "output",
+                    converted.as_deref(),
+                    dependency,
+                    &member,
+                    true,
+                );
+                format!(
+                    "match __terrane_await(crate::__terrane_dependency_into_future_unwind(__terrane_await_owner, {pin})).await {{ Ok(output) => {mapped}, Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
+                )
+            } else {
+                self.map_native_failure(
+                    failure,
+                    &invocation(),
+                    converted.as_deref(),
+                    dependency,
+                    &member,
+                    true,
+                )
+            };
+            self.fallible(mapped, node)
+        };
+        Some(format!(
+            "{{ let __terrane_await_owner = {owner}; {result} }}"
+        ))
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the native failure ABI and panic boundary wrap the same invocation"
@@ -297,13 +431,20 @@ impl Emitter<'_> {
         call: String,
     ) -> String {
         let callable_head = callee.type_designator_head().unwrap_or(callee);
+        let verified_path = self
+            .unit
+            .checked_native_call_at(node.span)
+            .and_then(|checked| checked.target_path.as_deref());
         let (dependency, member) = if callable_head.kind == SyntaxKind::Name {
-            let member = method.native_path.clone().unwrap_or_else(|| {
-                method
-                    .native_owner
-                    .as_deref()
-                    .map_or_else(|| name, |owner| format!("{owner}::{}", method.name))
-            });
+            let member = verified_path.or(method.native_path.as_deref()).map_or_else(
+                || {
+                    method
+                        .native_owner
+                        .as_deref()
+                        .map_or_else(|| name, |owner| format!("{owner}::{}", method.name))
+                },
+                str::to_owned,
+            );
             let (crate_name, member) = crate::rust_ir::rust_callable_origin(&member)
                 .unwrap_or_else(|| ("dependency".to_owned(), member));
             let dependency = self
@@ -323,22 +464,25 @@ impl Emitter<'_> {
                 .map_or(crate_name, str::to_owned);
             (dependency, member)
         } else {
-            let native_path = method.native_path.clone().unwrap_or_else(|| {
-                let owner = method
-                    .native_owner
-                    .clone()
-                    .or_else(|| {
-                        self.projected_receiver_identity(&callable_head.children[0])
-                            .and_then(|identity| {
-                                self.package
-                                    .projection
-                                    .foreign_rust_path(&identity.namespace, &identity.name)
-                                    .map(str::to_owned)
-                            })
-                    })
-                    .unwrap_or_else(|| "dependency::ForeignType".to_owned());
-                format!("{owner}::{}", method.name)
-            });
+            let native_path = verified_path.or(method.native_path.as_deref()).map_or_else(
+                || {
+                    let owner = method
+                        .native_owner
+                        .clone()
+                        .or_else(|| {
+                            self.projected_receiver_identity(&callable_head.children[0])
+                                .and_then(|identity| {
+                                    self.package
+                                        .projection
+                                        .foreign_rust_path(&identity.namespace, &identity.name)
+                                        .map(str::to_owned)
+                                })
+                        })
+                        .unwrap_or_else(|| "dependency::ForeignType".to_owned());
+                    format!("{owner}::{}", method.name)
+                },
+                str::to_owned,
+            );
             let (crate_name, member) = crate::rust_ir::rust_callable_origin(&native_path)
                 .unwrap_or_else(|| {
                     (
@@ -363,58 +507,52 @@ impl Emitter<'_> {
         } else {
             call
         };
-        let invocation = if method.into_future {
-            "std::future::IntoFuture::into_future(__terrane_call).await".to_owned()
-        } else if method.is_async {
-            "__terrane_call.await".to_owned()
-        } else {
-            call.clone()
+        let execution = method.native_execution();
+        let failure = method.native_failure();
+        let invocation = match execution {
+            NativeExecution::IntoFuture { .. } => {
+                "std::future::IntoFuture::into_future(__terrane_call).await".to_owned()
+            }
+            NativeExecution::Future => "__terrane_call.await".to_owned(),
+            NativeExecution::Immediate => call.clone(),
         };
-        let discarded_unit = !method.is_async
-            && !method.into_future
-            && method.error.is_none()
+        let discarded_unit = execution == NativeExecution::Immediate
+            && matches!(failure, NativeFailure::Infallible)
             && self.discarded_call == Some(node.span);
         let unwind_call = if discarded_unit {
             format!("{{ let _ = {call}; }}")
         } else {
             call.clone()
         };
-        let caught = if method.into_future {
-            "crate::__terrane_dependency_await_unwind(std::future::IntoFuture::into_future(__terrane_call)).await".to_owned()
-        } else if method.is_async {
-            "crate::__terrane_dependency_await_unwind(__terrane_call).await".to_owned()
-        } else {
-            format!(
+        let caught = match execution {
+            NativeExecution::IntoFuture { .. } => "crate::__terrane_dependency_await_unwind(std::future::IntoFuture::into_future(__terrane_call)).await".to_owned(),
+            NativeExecution::Future => "crate::__terrane_dependency_await_unwind(__terrane_call).await".to_owned(),
+            NativeExecution::Immediate => format!(
                 "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_, crate::TerraneForeignError> {{ Ok({unwind_call}) }}))"
-            )
+            ),
         };
         let projected_result = specialization.map_or(&method.result, |specialization| {
             &specialization.projected_result
         });
-        let converted = if discarded_unit {
+        let converted = if let (NativeFailure::OptionalResult(_), ProjectedType::Optional(inner)) =
+            (failure, projected_result)
+        {
+            projected_result_expression("value", inner)
+        } else if discarded_unit {
             "()".to_owned()
         } else if self.borrowed_native_leaf_exit == Some(node.span)
             && matches!(
-                projected_result,
-                crate::rust_interop::projection::ProjectedType::BorrowedBytes
-                    | crate::rust_interop::projection::ProjectedType::BorrowedString
+                projected_result.native_output(),
+                OutputConversion::CopyBorrowedLeaf
             )
         {
             "value".to_owned()
         } else {
             projected_result_expression("value", projected_result)
         };
-        let nested_converted = match projected_result {
-            crate::rust_interop::projection::ProjectedType::Optional(inner)
-                if method.error_optional_depth == 1 =>
-            {
-                projected_result_expression("value", inner)
-            }
-            _ => converted.clone(),
-        };
         let invocation = if self.package.profile.panic == crate::package::PanicProfile::Abort {
             invocation
-        } else if method.is_async || method.into_future {
+        } else if execution != NativeExecution::Immediate {
             format!(
                 "{caught}.map_err(|payload| crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?}))?"
             )
@@ -423,10 +561,59 @@ impl Emitter<'_> {
                 "match {caught} {{ Ok(result) => result?, Err(payload) => return Err(crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?})) }}"
             )
         };
-        let projected_error_identity = method.error.as_deref().and_then(|rust_path| {
+        let mapped = self.map_native_failure(
+            failure,
+            &invocation,
+            (!discarded_unit).then_some(converted.as_str()),
+            &dependency,
+            &member,
+            method.scoped_await.is_some(),
+        );
+        // Keep future construction in the caller's loan region, but pin the
+        // native Future before capturing it in the completion wrapper.
+        if method.scoped_await.is_some() {
+            return if self.package.profile.panic == crate::package::PanicProfile::Abort {
+                format!("{{ let __terrane_call = Box::pin({call}); async move {{ {mapped} }} }}")
+            } else {
+                format!(
+                    "{{ let __terrane_constructed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {call})).map(Box::pin); async move {{ let __terrane_call = __terrane_constructed.map_err(|payload| crate::__terrane_dependency_panic(payload, {dependency:?}, {member:?}))?; {mapped} }} }}"
+                )
+            };
+        }
+        match execution {
+            NativeExecution::Future | NativeExecution::IntoFuture { deferred: true } => {
+                format!("{{ let __terrane_call = {call}; Box::pin(async move {{ {mapped} }}) }}")
+            }
+            NativeExecution::IntoFuture { deferred: false } => {
+                format!("{{ let __terrane_call = {call}; async {{ {mapped} }}.await }}")
+            }
+            NativeExecution::Immediate => {
+                format!("(|| -> Result<_, crate::TerraneForeignError> {{ {mapped} }})()")
+            }
+        }
+    }
+
+    fn map_native_failure(
+        &self,
+        failure: NativeFailure<Option<&str>>,
+        invocation: &str,
+        converted: Option<&str>,
+        dependency: &str,
+        member: &str,
+        display_proven: bool,
+    ) -> String {
+        if matches!(failure, NativeFailure::Infallible) {
+            return converted.map_or_else(
+                || format!("{{ let _ = {invocation}; Ok::<_, crate::TerraneForeignError>(()) }}"),
+                |converted| format!(
+                    "{{ let value = {invocation}; Ok::<_, crate::TerraneForeignError>({converted}) }}"
+                ),
+            );
+        }
+        let projected_error_identity = failure.error_type().and_then(|rust_path| {
             self.package
                 .projection
-                .projected_identity_for_rust_path(rust_path)
+                .projected_error_identity(rust_path)
                 .map(|(namespace, name)| (format!("{namespace}::{name}"), name.to_owned()))
         });
         let (error_kind, error_message) = projected_error_identity.map_or_else(
@@ -442,34 +629,32 @@ impl Emitter<'_> {
                     let descriptor = self.registry.register_descriptor(&identity, &name);
                     (
                         format!("DescriptorId({descriptor})"),
-                        "error.to_string()".to_owned(),
+                        if display_proven {
+                            "::std::string::ToString::to_string(&error)"
+                        } else {
+                            "error.to_string()"
+                        }
+                        .to_owned(),
                     )
                 },
             );
-        let mapped = if method.error_optional_depth == 1 {
-            format!(
-                "match {invocation} {{ None => Ok(None), Some(Ok(value)) => Ok(Some({nested_converted})), Some(Err(error)) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))) }}"
-            )
-        } else if method.error.is_some() {
-            format!(
-                "match {invocation} {{ Ok(value) => Ok({converted}), Err(error) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))) }}"
-            )
-        } else if discarded_unit {
-            format!("{{ let _ = {invocation}; Ok::<_, crate::TerraneForeignError>(()) }}")
-        } else {
-            format!(
-                "{{ let value = {invocation}; Ok::<_, crate::TerraneForeignError>({converted}) }}"
-            )
-        };
-        if method.is_async || method.into_future {
-            // Keep future construction in the caller's loan region.
-            if method.is_async {
-                format!("{{ let __terrane_call = {call}; Box::pin(async move {{ {mapped} }}) }}")
-            } else {
-                format!("{{ let __terrane_call = {call}; async {{ {mapped} }}.await }}")
+        let error = format!(
+            "Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE)))"
+        );
+        match (failure, converted) {
+            (NativeFailure::OptionalResult(_), Some(converted)) => format!(
+                "match {invocation} {{ None => Ok(None), Some(Ok(value)) => Ok(Some({converted})), Some(Err(error)) => {error} }}"
+            ),
+            (NativeFailure::OptionalResult(_), None) => format!(
+                "match {invocation} {{ None | Some(Ok(_)) => Ok(()), Some(Err(error)) => {error} }}"
+            ),
+            (NativeFailure::Result(_), converted) => {
+                let (pattern, output) = converted.map_or(("_", "()"), |value| ("value", value));
+                format!(
+                    "match {invocation} {{ Ok({pattern}) => Ok({output}), Err(error) => {error} }}"
+                )
             }
-        } else {
-            format!("(|| -> Result<_, crate::TerraneForeignError> {{ {mapped} }})()")
+            (NativeFailure::Infallible, _) => unreachable!("infallible result handled above"),
         }
     }
 }
@@ -518,9 +703,13 @@ fn projected_enum_call(
                         format!("{owner}::{variant} {{ {fields} }}")
                     }
                 };
+                let binding = if bindings.is_empty() {
+                    "()".to_owned()
+                } else {
+                    format!("({},)", bindings.join(", "))
+                };
                 return format!(
-                    "{{ let ({},) = ({}).terrane_into_fields(); {body} }}",
-                    bindings.join(", "),
+                    "{{ let {binding} = ({}).terrane_into_fields(); {body} }}",
                     values[0]
                 );
             }

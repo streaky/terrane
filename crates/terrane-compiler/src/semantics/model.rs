@@ -12,6 +12,7 @@ pub enum Visibility {
 pub enum SymbolKind {
     Binding,
     Function,
+    Macro,
     TypeDescriptor,
     Interface,
     Class,
@@ -77,6 +78,28 @@ pub(super) struct DescriptorIndex {
     rust_names: std::sync::OnceLock<crate::lowering::helpers::ObjectNames>,
 }
 
+/// Observations from instantiating projected calls and checking native nominal bounds.
+#[derive(Clone, Debug, Default)]
+pub struct NativeProbeTelemetry {
+    pub bound_evidence: Vec<crate::rust_interop::ProbeEvidence>,
+    pub compiled_probe_count: usize,
+    pub wall_time_ms: u128,
+}
+
+impl NativeProbeTelemetry {
+    pub(super) fn record_bounds(&mut self, report: crate::rust_interop::ProbeReport) {
+        self.record_execution(report.compiled_probe_count, report.wall_time_ms);
+        self.bound_evidence.extend(report.evidence);
+    }
+
+    pub(super) fn record_execution(&mut self, compiled_probe_count: usize, wall_time_ms: u128) {
+        self.compiled_probe_count = self
+            .compiled_probe_count
+            .saturating_add(compiled_probe_count);
+        self.wall_time_ms = self.wall_time_ms.saturating_add(wall_time_ms);
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SemanticPackage {
     pub identity: String,
@@ -88,7 +111,8 @@ pub struct SemanticPackage {
     pub(crate) execution_requirements: crate::execution::ExecutionRequirements,
     pub profile: crate::package::CapabilityProfile,
     pub(crate) root: std::path::PathBuf,
-    pub projection: crate::rust_interop::projection::Projection,
+    pub projection: std::sync::Arc<crate::rust_interop::projection::Projection>,
+    pub native_probe_telemetry: NativeProbeTelemetry,
     pub(super) native_capabilities: BTreeMap<String, NativeTypeCapabilities>,
     pub namespaces: BTreeMap<String, Namespace>,
     pub globals: BTreeMap<String, Symbol>,
@@ -1565,7 +1589,7 @@ pub struct SourceEnumContract {
     pub variants: Vec<SourceEnumVariant>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct GenericParameterContract {
     pub name: String,
     pub span: Span,
@@ -1611,7 +1635,7 @@ pub struct DescriptorContract {
     clippy::struct_excessive_bools,
     reason = "callable contracts retain independent semantic properties"
 )]
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct FunctionContract {
     pub name: String,
     pub span: Span,
@@ -1638,7 +1662,7 @@ pub struct FunctionContract {
     pub(crate) execution_requirements: crate::execution::ExecutionRequirements,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct ParameterContract {
     pub name: String,
     pub span: Span,
@@ -1769,12 +1793,28 @@ pub(crate) struct ProjectedCallSpecialization {
     pub generic_arguments: Vec<crate::rust_interop::projection::ProjectedType>,
     pub projected_parameters: Vec<crate::rust_interop::projection::ProjectedParameter>,
     pub projected_receiver: Option<crate::rust_interop::projection::Receiver>,
+    pub nested_macro_inputs: Option<Box<super::macros::NestedMacroInputs>>,
     pub projected_receiver_lifetime: Option<String>,
     pub native_target: Option<String>,
     pub direct_projected_call: bool,
+    /// Transferability of the concrete, immediately awaited native future.
+    pub scoped_await_transferable: Option<bool>,
     pub value_parameters: Vec<Option<ValueType>>,
     pub projected_result: crate::rust_interop::projection::ProjectedType,
     pub value_type: ValueType,
+}
+
+/// A conditional native carrier proven to complete at this unary await.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedNativeAwait {
+    pub projected_result: crate::rust_interop::projection::ProjectedType,
+    pub result_error: Option<String>,
+    pub error_optional_depth: usize,
+    pub rust_path: String,
+    pub value_type: ValueType,
+    pub transferable: bool,
+    /// The concrete `IntoFuture::IntoFuture` already has pinned box storage.
+    pub future_is_pinned_box: bool,
 }
 
 /// Immutable compile-time data admitted as declaration annotation payload.
@@ -1987,6 +2027,14 @@ impl DeclarationInterface {
 type CallableApplications = BTreeMap<(u32, usize, usize), BTreeMap<(u32, usize, usize), ValueType>>;
 
 #[derive(Clone, Debug)]
+pub(crate) struct CheckedNativeCall {
+    pub(crate) operation: std::sync::Arc<crate::rust_interop::projection::ProjectedFunction>,
+    pub(crate) target_path: Option<std::sync::Arc<str>>,
+    /// Scalar crossings use the independently typed interface contract directly.
+    pub(crate) scalar_contract: Option<FunctionContract>,
+}
+
+#[derive(Clone, Debug)]
 pub struct SemanticUnit {
     pub source: SourceFile,
     pub source_path: String,
@@ -2043,6 +2091,14 @@ pub struct SemanticUnit {
     pub(super) projected_destination_functions: BTreeSet<String>,
     pub(crate) projected_call_specializations:
         BTreeMap<(u32, usize, usize), ProjectedCallSpecialization>,
+    /// Completed checked native calls, keyed by the original call expression.
+    pub(crate) checked_native_calls:
+        std::sync::OnceLock<BTreeMap<(u32, usize, usize), CheckedNativeCall>>,
+    pub(crate) checked_native_awaits: BTreeMap<Span, CheckedNativeAwait>,
+    pub(super) pending_native_awaits: bool,
+    pub(crate) checked_native_enum_arms: BTreeMap<Span, super::enums::CheckedEnumArm>,
+    pub(crate) checked_native_enum_constructions:
+        BTreeMap<Span, super::enums::CheckedEnumConstruction>,
     pub(crate) selected_expression_types: BTreeMap<(u32, usize, usize), ValueType>,
     /// Selected physical callable shapes, indexed by application and exact declaration.
     pub(super) projected_callable_applications: CallableApplications,
@@ -2055,6 +2111,16 @@ pub struct SemanticUnit {
 }
 
 impl SemanticUnit {
+    pub(crate) fn checked_native_call_at(&self, span: Span) -> Option<&CheckedNativeCall> {
+        self.checked_native_calls
+            .get()?
+            .get(&(span.file, span.start, span.end))
+    }
+
+    pub(crate) fn checked_native_await_at(&self, span: Span) -> Option<&CheckedNativeAwait> {
+        self.checked_native_awaits.get(&span)
+    }
+
     /// Contracts whose bodies belong to this source unit, not its namespace siblings.
     pub(crate) fn local_functions(&self) -> impl Iterator<Item = &FunctionContract> {
         self.functions

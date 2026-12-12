@@ -1,0 +1,15 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source string = 'alpha'
+    loan = ref source
+    other = list; loan
+    print; other.length
+    bag list of string = list; 'seed'
+    bag.append; loan
+    destination = move source
+    print; destination
+    print; bag.length
+    print; bag[1]

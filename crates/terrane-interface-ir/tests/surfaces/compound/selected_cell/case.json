@@ -4,12 +4,9 @@
   ],
   "contract": "make<T:Default> constructs the selected Cell<T>, and consume<T:Display> accepts that Cell<T> by value; selecting the factory does not erase the separate consumer bound.",
   "model": "unrepresented",
-  "gap": "The independent Rust Default and Display constraints are not projected public trait contracts, and the native cell also has an ordinal field.",
+  "gap": "The independent Rust Default and Display constraints are not projected public trait contracts.",
   "omissions": {
     "consume": "Rust type `std::fmt::Display` has no projected declaration",
     "make": "Rust type `Default` has no projected declaration"
-  },
-  "opaque_fields": {
-    "Cell": ["n0"]
   }
 }

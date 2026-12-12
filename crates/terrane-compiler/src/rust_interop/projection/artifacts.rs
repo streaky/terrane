@@ -18,6 +18,7 @@ pub(super) const ARTIFACT_URL_ENV: &str = "TERRANE_PROJECTION_ARTIFACT_URL";
 
 pub(super) fn fetch_remote_projection(
     identity: &str,
+    native_inputs: &str,
     target: &str,
     dependencies: &[RustDependency],
     containment: Containment,
@@ -79,8 +80,15 @@ pub(super) fn fetch_remote_projection(
             }));
         }
     };
-    match validate_projection_artifact(artifact, identity, target, dependencies, containment) {
-        Ok(projection) => Ok(PublishedProjection::Hit(projection)),
+    match validate_projection_artifact(
+        artifact,
+        identity,
+        native_inputs,
+        target,
+        dependencies,
+        containment,
+    ) {
+        Ok(projection) => Ok(PublishedProjection::Hit(Box::new(projection))),
         Err(reason) => Ok(PublishedProjection::Event(ResolutionEvent {
             source: ResolutionSource::PublishedArtifact,
             status: ResolutionStatus::Rejected,
@@ -131,6 +139,7 @@ fn artifact_dependency_mismatch(
 fn validate_projection_artifact(
     artifact: ProjectionArtifact,
     identity: &str,
+    native_inputs: &str,
     target: &str,
     dependencies: &[RustDependency],
     containment: Containment,
@@ -165,6 +174,10 @@ fn validate_projection_artifact(
         Some(reason)
     } else if artifact.projection.cache_identity != identity {
         Some("projection payload identity mismatch".to_owned())
+    } else if artifact.projection.native_build_identity
+        != super::binding_build_identity(native_inputs, &artifact.projection.bound_dependencies)
+    {
+        Some("projection payload native build mismatch".to_owned())
     } else {
         None
     };
@@ -192,7 +205,11 @@ pub(super) fn projection_content_hash(projection: &Projection) -> Result<String,
     // Rustdoc/probe evidence hash differently across cold and warm resolution paths.
     let payload = serde_json::to_vec(&(
         &projection.cache_identity,
+        &projection.native_build_identity,
+        &projection.checked_calls,
+        &projection.interface_inventory,
         &projection.dependencies,
+        &projection.bound_dependencies,
         &projection.native_owner_aliases,
         &projection.probes,
     ))
@@ -325,7 +342,7 @@ impl From<&RustDependency> for ArtifactDependency {
 }
 
 pub(super) enum PublishedProjection {
-    Hit(Projection),
+    Hit(Box<Projection>),
     Event(super::ResolutionEvent),
 }
 pub(super) fn write_cache_atomically(

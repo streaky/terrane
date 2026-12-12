@@ -1,0 +1,6 @@
+namespace surface
+
+public class MutableEvent
+    public active bool
+
+public function invoke_send_mut; callback (mutable function from mutable ref MutableEvent to none), event mutable ref MutableEvent

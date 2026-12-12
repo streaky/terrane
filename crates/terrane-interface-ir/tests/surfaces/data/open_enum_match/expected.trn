@@ -1,0 +1,14 @@
+namespace surface
+
+public enum OpenEvent open clone
+    Known(string)
+    public consuming function into-Known string|none;
+    public function variant-name string;
+
+public enum VariantEvent open
+    Known
+    public function variant-name string;
+
+public function changed_event VariantEvent;
+
+public function future_event OpenEvent;

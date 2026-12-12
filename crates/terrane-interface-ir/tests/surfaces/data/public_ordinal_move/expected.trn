@@ -1,0 +1,9 @@
+namespace surface
+
+class NonClone
+
+class Payload
+    n0 list of NonClone
+    n1 list of NonClone
+
+function make_value Payload;

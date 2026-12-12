@@ -1,0 +1,10 @@
+package = "projected-conditional-native-factory"
+executor = "threaded"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.factory-witness]
+package = "terrane-conditional-factory-witness"
+version = "=0.1.0"
+effects = ["build"]

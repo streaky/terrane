@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0106"
+contains = "borrowed projected async operation must be awaited immediately"
+line = "8"

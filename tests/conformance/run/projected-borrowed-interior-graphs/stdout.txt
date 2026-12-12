@@ -10,6 +10,8 @@
 1
 41
 18
+narrowing rejected before producer
+borrowed producer panic caught: true
 43
 2
 41

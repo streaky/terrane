@@ -182,7 +182,7 @@ struct Registry {
 }
 
 impl Registry {
-    fn new() -> Self {
+    fn new(yanked: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -197,7 +197,7 @@ impl Registry {
             let checksum = format!("{:x}", Sha256::digest(&archive));
             let entry = serde_json::json!({
                 "name": name, "vers": VERSION, "deps": [], "cksum": checksum,
-                "features": {}, "yanked": false,
+                "features": {}, "yanked": yanked,
             });
             routes.insert(format!("/te/rr/{name}"), format!("{entry}\n").into_bytes());
             routes.insert(format!("/crates/{name}/{VERSION}"), archive);
@@ -363,12 +363,16 @@ pub fn write() {
 #[test]
 fn fetch_warms_locked_application_and_consumer_crates_without_running_the_consumer() {
     let fixture = Fixture::new();
-    let registry = Registry::new();
-    registry.configure(&fixture, "seed-home");
-    registry.configure(&fixture, "test-home");
+    let original = Registry::new(false);
+    original.configure(&fixture, "seed-home");
     write_application_and_consumer(&fixture);
     let app_lock = fixture.seed_lock("app", APP_CRATE);
     let tool_lock = fixture.seed_lock("provider/generator", TOOL_CRATE);
+    // New resolutions can no longer select either version. Both the application
+    // and its consumer must carry their own projection lock into the native build.
+    drop(original);
+    let registry = Registry::new(true);
+    registry.configure(&fixture, "test-home");
     let check_locks = || {
         assert_eq!(
             fs::read(fixture.0.join("app").join(LOCK)).unwrap(),
@@ -426,6 +430,70 @@ fn fetch_warms_locked_application_and_consumer_crates_without_running_the_consum
     assert_eq!(success(Command::new(executable).output().unwrap()), "42\n");
     assert!(fixture.0.join("app/.trn/generated/generator").is_dir());
     check_locks();
+}
+
+#[test]
+fn generated_build_rejects_same_version_path_patch() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "package.toml",
+        format!(
+            "package = 'patched-fetch'\n[namespaces]\napp = 'src'\n\n\
+             [rust-dependencies.{APP_CRATE}]\nversion = '={VERSION}'\n"
+        ),
+    );
+    fixture.write(
+        "src/main.trn",
+        format!(
+            "namespace app\nfrom /deps/{APP_CRATE} import value\n\n\
+             function main;\n    print; (value;)\n"
+        ),
+    );
+    for (name, value) in [("projected", 41), ("redirected", 99)] {
+        fixture.write(
+            &format!("{name}/Cargo.toml"),
+            format!("[package]\nname = '{APP_CRATE}'\nversion = '{VERSION}'\nedition = '2024'\n"),
+        );
+        fixture.write(
+            &format!("{name}/src/lib.rs"),
+            format!("pub fn value() -> i64 {{ {value} }}\n"),
+        );
+    }
+    let patch = |name| {
+        let path = toml::Value::String(fixture.0.join(name).to_string_lossy().into_owned());
+        format!("[patch.crates-io]\n{APP_CRATE} = {{ path = {path} }}\n")
+    };
+    fixture.write(".cargo/config.toml", patch("projected"));
+    let build = || {
+        Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .current_dir(&fixture.0)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env_remove("TERRANE_PROJECTION_ARTIFACT_URL")
+            .args(["build", "."])
+            .output()
+            .unwrap()
+    };
+    let artifact = success(build());
+    assert_eq!(
+        success(
+            Command::new(fixture.0.join(artifact.trim()))
+                .output()
+                .unwrap()
+        ),
+        "41\n"
+    );
+
+    // The generated workspace must not trust same-version lock entries absent
+    // a source/checksum. Its nearer config overrides only the native-build patch.
+    fixture.write(
+        ".trn/build/application/.cargo/config.toml",
+        patch("redirected"),
+    );
+    let error = failure(build());
+    assert!(
+        error.contains("S9002") && error.contains("manifest") && error.contains(APP_CRATE),
+        "{error}"
+    );
 }
 
 #[test]

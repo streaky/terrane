@@ -405,7 +405,7 @@ fn run_package_command(
     } else {
         GeneratedCrateRole::Application
     };
-    let crate_dir = generated_crate_path(&package.root, role)?;
+    let (crate_dir, build_lock) = generated_crate_path(&package.root, role)?;
     let artifact_profile = match command {
         CliCommand::Debug => Some(profile_with_panic(
             terrane_compiler::debugging::DEBUG_ARTIFACT_PROFILE,
@@ -454,8 +454,7 @@ fn run_package_command(
         &target_dir,
         &rust_files,
         &package.units,
-        !compilation.rust_dependencies.is_empty(),
-        compilation.dependency_containment,
+        &compilation,
         package.artifact,
         match command {
             CliCommand::Profile => CargoProfile::Profiling,
@@ -463,7 +462,6 @@ fn run_package_command(
             _ if release => CargoProfile::Release,
             _ => CargoProfile::Debug,
         },
-        compilation.native_dependency_identity(),
     )?;
     if command == CliCommand::Check {
         return Ok(ExitCode::SUCCESS);
@@ -489,6 +487,7 @@ fn run_package_command(
             artifact_profile.expect("profile build has an artifact profile"),
             "profiling",
         )?;
+        drop(build_lock);
         return profile_command::record(
             options,
             &package,
@@ -517,6 +516,7 @@ fn run_package_command(
         )
         .map_err(CliFailure::backend)?;
         let sidecar = debug_command::write_provenance(&crate_dir, &executable, &provenance)?;
+        drop(build_lock);
         if debug_build_only {
             let artifacts = debug_command::artifact_json_paths(&executable, &sidecar)?;
             println!("{artifacts}");
@@ -526,6 +526,7 @@ fn run_package_command(
         let program_arguments = separator.map_or(&[][..], |index| &arguments[index + 1..]);
         return debug_command::run_cli(&executable, &sidecar, program_arguments);
     }
+    drop(build_lock);
     let separator = arguments.iter().position(|argument| argument == "--");
     let program_arguments = separator.map_or(&[][..], |index| &arguments[index + 1..]);
     let error = Command::new(executable).args(program_arguments).exec();
@@ -796,7 +797,7 @@ fn artifact_identity(
         Ok(())
     }
     let mut hash = Sha256::new();
-    hash.update(b"terrane-native-artifact-v5\0");
+    hash.update(b"terrane-native-artifact-v7\0");
     hash.update(terrane_compiler::VERSION.as_bytes());
     if let Some(identity) = dependency_identity {
         hash.update(b"native-dependency-inputs\0");
@@ -871,12 +872,12 @@ fn prepare_artifact(
     target_dir: &Path,
     rust_files: &[terrane_compiler::rust_ir::RenderedFile],
     units: &[terrane_compiler::SourceUnit],
-    has_rust_dependencies: bool,
-    containment: terrane_compiler::rust_interop::projection::Containment,
+    compilation: &terrane_compiler::Compilation,
     artifact_kind: terrane_compiler::ArtifactKind,
     profile: CargoProfile,
-    dependency_identity: Option<&str>,
 ) -> Result<Option<PathBuf>, CliFailure> {
+    let containment = compilation.dependency_containment;
+    let dependency_identity = compilation.native_dependency_identity();
     let identity = artifact_identity(crate_dir, containment, artifact_kind, dependency_identity)?;
     if fs::read_to_string(crate_dir.join(".artifact-identity"))
         .ok()
@@ -896,12 +897,11 @@ fn prepare_artifact(
         if !stamp.is_file() {
             run_cargo(
                 "check",
-                crate_dir,
+                (crate_dir, role),
                 target_dir,
                 rust_files,
                 units,
-                has_rust_dependencies,
-                containment,
+                compilation,
                 CargoProfile::Debug,
             )?;
             record_artifact_identity(
@@ -934,12 +934,11 @@ fn prepare_artifact(
             } else {
                 "build"
             },
-            crate_dir,
+            (crate_dir, role),
             target_dir,
             rust_files,
             units,
-            has_rust_dependencies,
-            containment,
+            compilation,
             profile,
         )?;
         let built = artifact_path(
@@ -1123,26 +1122,21 @@ fn write_rust(
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Cargo process policy, containment, diagnostics, and artifact caching form one operation"
-)]
 fn run_cargo(
     command: &str,
-    crate_dir: &Path,
+    (crate_dir, role): (&Path, GeneratedCrateRole),
     target_dir: &Path,
     rust_files: &[terrane_compiler::rust_ir::RenderedFile],
     units: &[terrane_compiler::SourceUnit],
-    has_rust_dependencies: bool,
-    containment: terrane_compiler::rust_interop::projection::Containment,
+    compilation: &terrane_compiler::Compilation,
     profile: CargoProfile,
 ) -> Result<(), CliFailure> {
     let rustflags = std::env::var_os("RUSTFLAGS").unwrap_or_default();
     let mut cargo = terrane_compiler::native_build::prepare_cargo_command(
         crate_dir,
         target_dir,
-        has_rust_dependencies,
-        containment,
+        compilation,
+        role,
     )?;
     cargo.args([
         command,
@@ -1152,7 +1146,7 @@ fn run_cargo(
     ]);
     cargo.arg(crate_dir.join("Cargo.toml"));
     profile.configure(&mut cargo);
-    if has_rust_dependencies {
+    if !compilation.rust_dependencies.is_empty() {
         cargo.args(["--offline", "--frozen"]);
     }
     if command == "rustc" {
@@ -1231,13 +1225,14 @@ fn native_diagnostic_origin<'a>(
 fn generated_crate_path(
     package_root: &Path,
     role: GeneratedCrateRole,
-) -> Result<PathBuf, CliFailure> {
+) -> Result<(PathBuf, fs::File), CliFailure> {
     let root = package_root.canonicalize().map_err(|error| {
         CliFailure::backend(format!(
             "cannot locate package root {}: {error}",
             package_root.display()
         ))
     })?;
+    let lock = role.lock_workspace(&root).map_err(CliFailure::backend)?;
     let build = root.join(".trn/build");
     if build.is_dir() {
         for entry in fs::read_dir(&build).map_err(|error| {
@@ -1259,7 +1254,7 @@ fn generated_crate_path(
             }
         }
     }
-    Ok(build.join(role.directory()))
+    Ok((build.join(role.directory()), lock))
 }
 
 fn profile_with_panic(
@@ -2025,6 +2020,37 @@ mod tests {
     };
     use toml::Value as TomlValue;
 
+    #[test]
+    fn generated_workspaces_exclude_only_same_role_writers() {
+        use GeneratedCrateRole::{Application, Inspection, UnitTest};
+        let root = std::env::temp_dir().join(format!("terrane-role-locks-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        for role in [Application, Inspection, UnitTest] {
+            let (_, guard) = generated_crate_path(&root, role).unwrap();
+            for candidate in [Application, Inspection, UnitTest] {
+                let other = fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(
+                        root.join(".trn/locks")
+                            .join(format!("{}.lock", candidate.directory())),
+                    )
+                    .unwrap();
+                if candidate.directory() == role.directory() {
+                    assert!(matches!(
+                        other.try_lock(),
+                        Err(std::fs::TryLockError::WouldBlock)
+                    ));
+                } else {
+                    other.try_lock().unwrap();
+                }
+            }
+            drop(guard);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     fn toml_table<'a>(value: &'a TomlValue, path: &[&str]) -> &'a toml::Table {
         path.iter()
             .fold(value, |value, key| &value[*key])
@@ -2367,12 +2393,15 @@ mod tests {
 
         let failure = run_cargo(
             "check",
-            &directory,
+            (&directory, GeneratedCrateRole::Application),
             &directory.join("target"),
             &rust_files,
             &units,
-            false,
-            terrane_compiler::rust_interop::projection::Containment::Unavailable,
+            &terrane_compiler::compile(
+                "case.trn",
+                include_str!("../../../tests/conformance/run/hello/case.trn").to_owned(),
+            )
+            .unwrap(),
             CargoProfile::Debug,
         )
         .unwrap_err();

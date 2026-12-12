@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    Declaration, Function, Generic, Interface, Kind, Method, Namespace, Owner, Param, Receiver,
-    Type,
+    Declaration, Enum, EnumVariant, EnumVariantShape, Function, Generic, Interface, Kind, Method,
+    Namespace, Owner, Param, Receiver, Type,
 };
 
 use super::lex::{Kind as TokenKind, Lexer, Location, Token};
@@ -10,6 +10,8 @@ use super::{
     MAX_TYPE_DEPTH, absolute_name, declaration_name, function_name, identifier, namespace_path,
     type_name,
 };
+
+mod descriptor;
 
 pub(super) fn parse(input: &str) -> Result<Interface, String> {
     let mut parser = Parser {
@@ -98,7 +100,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn name(&mut self, valid: fn(&str) -> bool, context: &str) -> Result<&'a str, String> {
+    fn name(&mut self, valid: impl FnOnce(&str) -> bool, context: &str) -> Result<&'a str, String> {
         let word = self
             .text()
             .filter(|word| valid(word))
@@ -205,6 +207,9 @@ impl<'a> Parser<'a> {
                     } else if self.eat("interface") {
                         let (name, owner) = self.owner(false)?;
                         (name, Kind::Interface(owner))
+                    } else if self.eat("enum") {
+                        let (name, enumeration) = self.enumeration()?;
+                        (name, Kind::Enum(enumeration))
                     } else {
                         let (name, function) = self.function(FunctionScope::Free)?;
                         (name, Kind::Function(function))
@@ -307,6 +312,121 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn at_method(&self, pos: usize) -> bool {
+        let mut words = self.tokens[pos..].iter().map(|token| &token.kind);
+        let mut head = words.next();
+        // Recognize unsafe method headers too, so we reject them as unsupported
+        // instead of treating `unsafe` as a field with an ungrouped callable type.
+        if matches!(head, Some(TokenKind::Text("unsafe"))) {
+            head = words.next();
+        }
+        if matches!(
+            head,
+            Some(TokenKind::Text("static" | "mutable" | "consuming"))
+        ) {
+            head = words.next();
+        }
+        if matches!(head, Some(TokenKind::Text("async"))) {
+            head = words.next();
+        }
+        matches!(head, Some(TokenKind::Text("function")))
+    }
+
+    fn enumeration(&mut self) -> Result<(&'a str, Enum), String> {
+        let at = self.at();
+        let name = self.name(declaration_name, "an enum name")?;
+        let mut enumeration = Enum {
+            generics: self.generics()?,
+            open: self.eat("open"),
+            comparable: self.eat("comparable"),
+            copyable: self.eat("copy"),
+            cloneable: self.eat("clone"),
+            displayable: self.eat("display"),
+            ..Enum::default()
+        };
+        self.end_line("enum header")?;
+        self.skip_lines()?;
+        let indent = self.token().indent;
+        while !self.eof() && !self.token().indent.is_empty() {
+            let at = self.at();
+            if self.token().indent != indent {
+                return Err(at.error("unexpected indentation: enum members must align"));
+            }
+            let docs = self.docs()?;
+            if self.at_method(self.pos + usize::from(self.text() == Some("public"))) {
+                self.visibility()?;
+                let (name, function) = self.function(FunctionScope::Class)?;
+                if enumeration
+                    .methods
+                    .insert(name.to_owned(), Method { docs, function })
+                    .is_some()
+                {
+                    return Err(at.error(format_args!("duplicate enum method `{name}`")));
+                }
+            } else {
+                let name = self
+                    .name(declaration_name, "an enum variant name")?
+                    .to_owned();
+                let shape = if self.eat("(") {
+                    let mut fields = Vec::new();
+                    if !self.eat(")") {
+                        loop {
+                            fields.push(self.ty(0)?.node);
+                            if !self.eat(",") {
+                                break;
+                            }
+                        }
+                        self.expect(")")?;
+                    }
+                    let construct_from = self
+                        .eat("from")
+                        .then(|| self.ty(0).map(|ty| ty.node))
+                        .transpose()?;
+                    let extract_as = self
+                        .eat("into")
+                        .then(|| self.ty(0).map(|ty| ty.node))
+                        .transpose()?;
+                    EnumVariantShape::Tuple {
+                        fields,
+                        construct_from,
+                        extract_as,
+                    }
+                } else if self.eat(";") {
+                    let mut fields = Vec::new();
+                    if !self.newline() && self.text() != Some("as") {
+                        loop {
+                            let name = self
+                                .name(declaration_name, "an enum payload field name")?
+                                .to_owned();
+                            let ty = self.ty(0)?.node;
+                            fields.push(Param { name, ty });
+                            if !self.eat(",") {
+                                break;
+                            }
+                        }
+                    }
+                    EnumVariantShape::Named(fields)
+                } else {
+                    EnumVariantShape::Unit
+                };
+                let payload_record = self
+                    .eat("as")
+                    .then(|| self.ty(0).map(|ty| ty.node))
+                    .transpose()?;
+                self.end_line("enum variant")?;
+                enumeration.variants.push(EnumVariant {
+                    name,
+                    docs,
+                    shape,
+                    payload_record,
+                });
+            }
+            self.skip_lines()?;
+        }
+        enumeration.validate().map_err(|reason| at.error(reason))?;
+        Ok((name, enumeration))
+    }
+
     fn owner(&mut self, class: bool) -> Result<(&'a str, Owner), String> {
         let name = self.name(declaration_name, "a class or interface name")?;
         let mut owner = Owner {
@@ -334,9 +454,16 @@ impl<'a> Parser<'a> {
             if self.token().indent != indent {
                 return Err(at.error("unexpected indentation: members must align"));
             }
-            let docs = self.docs()?;
+            let mut docs = self.docs()?;
             self.visibility()?;
-            if self.eat("associated") {
+            if self.text() == Some("associated")
+                && (!class
+                    || matches!(
+                        self.tokens.get(self.pos + 1).map(|token| &token.kind),
+                        Some(TokenKind::Text("type"))
+                    ))
+            {
+                self.pos += 1;
                 self.expect("type")?;
                 let name = self.name(declaration_name, "an associated type name")?;
                 if docs.is_some() {
@@ -348,8 +475,13 @@ impl<'a> Parser<'a> {
                 if !owner.associated.insert(name.to_owned()) {
                     return Err(at.error(format_args!("duplicate associated type `{name}`")));
                 }
+            } else if class && self.descriptor_member(&mut owner, &mut docs)? {
+                // The descriptor parser consumed the complete member.
             } else {
                 let (name, function) = self.function(scope)?;
+                if name == "construct" {
+                    return Err(at.error("constructors are unqualified class members"));
+                }
                 if owner
                     .methods
                     .insert(name.to_owned(), Method { docs, function })
@@ -509,6 +641,54 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn callable_type(&mut self, depth: usize) -> Result<ParsedType, String> {
+        let at = self.at();
+        let mode = if self.eat("mutable") {
+            crate::CallableMode::Mutable
+        } else if self.eat("consuming") {
+            crate::CallableMode::Once
+        } else {
+            crate::CallableMode::Shared
+        };
+        let is_async = self.eat("async");
+        self.expect("function")?;
+        let mut parameters = Vec::new();
+        let mut max_depth = 0;
+        if self.eat("from") {
+            loop {
+                let param = self.ty(depth + 1)?;
+                max_depth = max_depth.max(param.depth);
+                parameters.push(param.node);
+                if !self.eat(",") {
+                    break;
+                }
+            }
+        }
+        self.expect("to")?;
+        let result = self.ty(depth + 1)?;
+        max_depth = max_depth.max(result.depth);
+        let result =
+            (!matches!(&result.node, Type::Named(name) if name == "none")).then_some(result.node);
+        let throws = if self.eat("throws") {
+            let error = self.ty(depth + 1)?;
+            max_depth = max_depth.max(error.depth);
+            Some(error.node)
+        } else {
+            None
+        };
+        ParsedType::nested(
+            Type::Callable(Box::new(crate::CallableType {
+                parameters,
+                result,
+                throws,
+                mode,
+                is_async,
+            })),
+            max_depth,
+            at,
+        )
+    }
+
     fn prefix_type(&mut self, depth: usize) -> Result<ParsedType, String> {
         self.wrap()?;
         let at = self.at();
@@ -519,6 +699,15 @@ impl<'a> Parser<'a> {
         }
         if self.eat("ref") {
             return self.prefix_type(depth + 1)?.wrap(at, Type::Ref);
+        }
+        if matches!(self.text(), Some("function" | "consuming" | "async"))
+            || self.text() == Some("mutable")
+                && matches!(
+                    self.tokens[self.pos + 1].kind,
+                    TokenKind::Text("async" | "function")
+                )
+        {
+            return self.callable_type(depth);
         }
         if self.eat("mutable") {
             self.expect("ref")?;

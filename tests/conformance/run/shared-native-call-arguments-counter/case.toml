@@ -1,0 +1,6 @@
+# A private native counter distinguishes a rejected conversion from entry into the mutable method, without sharing state with other witnesses.
+phase = "run"
+status = "accept"
+entrypoint = "package.toml"
+canonical-rust = true
+bounded-runtime = true

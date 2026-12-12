@@ -69,7 +69,13 @@ pub struct Host { canvas: Canvas }
 
 impl Host {
     pub fn new() -> Self { Self { canvas: Canvas { total: 0 } } }
-    pub fn base_mut(&mut self) -> &mut Canvas { &mut self.canvas }
+    pub fn base_mut(&mut self) -> &mut Canvas {
+        if self.canvas.total == 18 {
+            // Exercise unwinding without printing a process-specific panic-hook log.
+            std::panic::resume_unwind(Box::new("base_mut panic witness"));
+        }
+        &mut self.canvas
+    }
     pub fn total(&self) -> i64 { self.canvas.total }
 }
 

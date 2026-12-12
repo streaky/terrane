@@ -17,6 +17,7 @@ ra_ap_parser = "=0.0.369"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 rustdoc-types.workspace = true
+terrane-interface-ir = { path = "../terrane-interface-ir" }
 terrane-ir-interop = { path = "../terrane-ir-interop" }
 terrane-lexer = { path = "../terrane-lexer" }
 terrane-rust-analysis = { path = "../terrane-rust-analysis" }
@@ -39,5 +40,6 @@ workspace = true
 parking_lot = "0.12"
 terrane-collection-support = { path = "../terrane-collection-support" }
 terrane-int-support = { path = "../terrane-int-support" }
+terrane-rust-analysis = { path = "../terrane-rust-analysis", features = ["work-observation"] }
 terrane-string-support = { path = "../terrane-string-support" }
 tokio = { version = "1.48", features = ["rt-multi-thread", "time", "sync", "macros"] }

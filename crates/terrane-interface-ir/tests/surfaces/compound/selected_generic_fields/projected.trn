@@ -1,0 +1,30 @@
+namespace surface
+
+class Address
+    port int
+
+class Envelope of (T)
+    payload T
+    function construct; payload T
+    consuming function into_payload T;
+
+class Frame of (T)
+    n0 T
+    function construct; n0 T
+
+class Pair of (T, U)
+    first T
+    second U
+    function construct; first T, second U
+
+class Maybe of (T)
+    native-label string
+    payload T|none
+    function construct; native-label string, payload T|none
+
+function address_port int64; envelope ref Envelope of Address
+function text_length int64; envelope ref Envelope of string
+function frame_port int64; frame ref Frame of Address
+function into_address Address; envelope Envelope of Address
+function pair_summary string; pair ref Pair of (string, Address)
+function maybe_port int64; value ref Maybe of Address

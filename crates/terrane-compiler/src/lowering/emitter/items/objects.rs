@@ -2,25 +2,24 @@ use std::{collections::BTreeSet, fmt::Write as _};
 
 use crate::{
     ScalarType,
+    checked_program::{CheckedFunction, walk::find_node_by_span},
     lowering::{
         dependencies::{projected_callback_input_expression, projected_callback_output_expression},
         emitter::Emitter,
         helpers::{
-            effective_object_methods, find_node, find_node_by_span, function_name,
-            object_descendants, object_destructor_chain, rust_empty_collection,
-            rust_generic_parameters, rust_name, rust_object_type_name,
-            rust_source_type_application, rust_static_field_name, rust_type_parameter_name,
-            rust_value_type,
+            effective_object_methods, find_node, function_name, object_descendants,
+            object_destructor_chain, rust_empty_collection, rust_generic_parameters, rust_name,
+            rust_object_type_name, rust_source_type_application, rust_static_field_name,
+            rust_type_parameter_name, rust_value_type,
         },
         required_init::constructor_proves_fields,
-        runtime_support::package_typed_document_operations,
     },
     semantics::{
         CanonicalDefault, DescriptorContract, EffectiveObjectField, FunctionContract,
-        InvocationMode, ObjectKind, SemanticPackage, ValueType, canonical_default,
+        InvocationMode, ObjectKind, SemanticPackage, SemanticUnit, ValueType, canonical_default,
         effective_object_fields,
     },
-    syntax::{SyntaxKind, SyntaxNode},
+    syntax::SyntaxKind,
 };
 
 fn protocol_transfer_bounds(
@@ -159,6 +158,43 @@ fn forwarded_method_return_type(
             .filter(|result| *result != ValueType::Scalar(ScalarType::None))
             .map(|result| rust_value_type(package, result))
     }
+}
+
+fn source_method_declaration<'a>(
+    package: &'a SemanticPackage,
+    object: &DescriptorContract,
+    method: &FunctionContract,
+) -> (&'a SemanticUnit, CheckedFunction<'a>) {
+    let source_owner = method.owner_identity.as_ref().unwrap_or(&object.identity);
+    let same_owner = |identity: &crate::semantics::ObjectIdentity| {
+        identity.namespace == source_owner.namespace
+            && identity.name == source_owner.name
+            && identity.is_unsafe == source_owner.is_unsafe
+    };
+    package
+        .units
+        .iter()
+        .find_map(|unit| {
+            if !unit
+                .descriptors
+                .iter()
+                .any(|descriptor| same_owner(&descriptor.identity))
+            {
+                return None;
+            }
+            let contract = unit.functions.iter().find(|contract| {
+                contract.span == method.span
+                    && contract.is_static == method.is_static
+                    && contract.owner_identity.as_ref().is_some_and(same_owner)
+            })?;
+            let node = find_node(
+                &unit.tree.root,
+                SyntaxKind::FunctionDeclaration,
+                method.span,
+            )?;
+            Some((unit, CheckedFunction::with_contract(node, contract, unit)))
+        })
+        .expect("object method contract must retain syntax in its canonical owner unit")
 }
 
 impl<'a> Emitter<'a> {
@@ -372,13 +408,7 @@ impl<'a> Emitter<'a> {
         clippy::too_many_lines,
         reason = "object lowering emits one complete, ordered Rust object contract"
     )]
-    pub(in crate::lowering::emitter) fn object(&mut self, node: &SyntaxNode) {
-        let object = self
-            .unit
-            .descriptors
-            .iter()
-            .find(|object| object.span == node.span)
-            .expect("analyzed object declaration must have a semantic contract");
+    pub(in crate::lowering::emitter) fn object_contract(&mut self, object: &'a DescriptorContract) {
         if let Some(native) = crate::rust_interop::projection::core_native::rust_type(
             &object.identity.namespace,
             &object.identity.name,
@@ -674,7 +704,7 @@ impl<'a> Emitter<'a> {
                     }
                 }
             }
-            ObjectKind::Enum => self.enum_declaration(node),
+            ObjectKind::Enum => unreachable!("source enums use their own checked contract"),
             ObjectKind::Trait => {}
             ObjectKind::Type => {
                 unreachable!("compiler-owned descriptor templates have no source declaration")
@@ -944,84 +974,33 @@ impl<'a> Emitter<'a> {
                 }
                 let previous_object = self.current_object.replace(object.identity.clone());
                 for method in &methods {
-                    let package = self.package;
-                    let source_owner = method
-                        .owner_identity
-                        .as_ref()
-                        .unwrap_or(&object.identity)
-                        .base();
-                    let (method_unit, method_node) = package
-                        .units
-                        .iter()
-                        .find_map(|unit| {
-                            let owner_is_declared_here = unit
-                                .descriptors
-                                .iter()
-                                .any(|descriptor| descriptor.identity.base() == source_owner);
-                            let contract_is_declared_here = unit.functions.iter().any(|contract| {
-                                contract.span == method.span
-                                    && contract
-                                        .owner_identity
-                                        .as_ref()
-                                        .is_some_and(|owner| owner.base() == source_owner)
-                            });
-                            (owner_is_declared_here && contract_is_declared_here)
-                                .then(|| {
-                                    find_node(
-                                        &unit.tree.root,
-                                        SyntaxKind::FunctionDeclaration,
-                                        method.span,
-                                    )
-                                })
-                                .flatten()
-                                .map(|node| (unit, node))
-                        })
-                        .expect(
-                            "object method contract must retain syntax in its canonical owner unit",
-                        );
+                    let (method_unit, function) =
+                        source_method_declaration(self.package, object, method);
                     let previous_unit = self.unit;
                     let previous_source = self.source;
                     self.unit = method_unit;
                     self.source = &method_unit.source;
-                    self.object_method(method_node);
+                    self.object_method(function, None);
                     if method.is_async
                         && matches!(
                             method.written_invocation_mode,
                             InvocationMode::Shared | InvocationMode::Mutable
                         )
                     {
-                        self.object_shared_async_method(method_node);
+                        self.object_shared_async_method(function);
                     }
                     self.unit = previous_unit;
                     self.source = previous_source;
                 }
                 if descendants.is_empty() {
                     for method in &static_methods {
-                        let package = self.package;
-                        let source_owner = method
-                            .owner_identity
-                            .as_ref()
-                            .unwrap_or(&object.identity)
-                            .base();
-                        let (method_unit, method_node) = package.units.iter().find_map(|unit| {
-                            let owner_is_declared_here = unit.descriptors.iter().any(|descriptor| {
-                                descriptor.identity.base() == source_owner
-                            });
-                            let contract_is_declared_here = unit.functions.iter().any(|contract| {
-                                contract.span == method.span
-                                    && contract.is_static
-                                    && contract.owner_identity.as_ref().is_some_and(|owner| owner.base() == source_owner)
-                            });
-                            (owner_is_declared_here && contract_is_declared_here)
-                                .then(|| find_node(&unit.tree.root, SyntaxKind::FunctionDeclaration, method.span))
-                                .flatten()
-                                .map(|node| (unit, node))
-                        }).expect("static method contract must retain syntax in its canonical owner unit");
+                        let (method_unit, function) =
+                            source_method_declaration(self.package, object, method);
                         let previous_unit = self.unit;
                         let previous_source = self.source;
                         self.unit = method_unit;
                         self.source = &method_unit.source;
-                        self.object_static_method(method_node);
+                        self.object_static_method(function);
                         self.unit = previous_unit;
                         self.source = previous_source;
                     }
@@ -1038,12 +1017,15 @@ impl<'a> Emitter<'a> {
                         destructor.span,
                     )
                     .expect("destructor contract must retain its syntax");
-                    self.object_method_as(method_node, &format!("terrane_destruct_{index}"));
+                    self.object_method(
+                        CheckedFunction::with_contract(method_node, destructor, self.unit),
+                        Some(&format!("terrane_destruct_{index}")),
+                    );
                 }
                 self.current_object = previous_object;
                 self.indent -= 1;
                 self.line("}");
-                if package_typed_document_operations(self.package).decode
+                if self.registry.typed_documents.decode
                     && object.interfaces.iter().any(|interface| {
                         interface.namespace == "/core/documents"
                             && interface.name == "document-decodable"
@@ -1073,7 +1055,7 @@ impl<'a> Emitter<'a> {
                         &instance_fields,
                     );
                 }
-                if package_typed_document_operations(self.package).encode
+                if self.registry.typed_documents.encode
                     && object.interfaces.iter().any(|interface| {
                         interface.namespace == "/core/documents"
                             && matches!(
@@ -1182,7 +1164,11 @@ impl<'a> Emitter<'a> {
                             method.span,
                         )
                         .expect("static object method must have a syntax node");
-                        self.object_static_method(method_node);
+                        self.object_static_method(CheckedFunction::with_contract(
+                            method_node,
+                            method,
+                            self.unit,
+                        ));
                     }
                     self.current_object = previous_object;
                     let hierarchy_has_destructor = has_destructor
@@ -1767,21 +1753,24 @@ impl<'a> Emitter<'a> {
                             };
                             write!(self.output, "{call}").unwrap();
                         } else {
-                            let projected_item = self
+                            let binding = self
                                 .package
                                 .projection
-                                .item(&interface.identity.namespace, &interface.identity.name)
-                                .expect("projected default interface");
-                            let mut projected_method = self
-                                .package
-                                .projection
-                                .interface_method(
+                                .bind_native_method(
                                     &interface.identity.namespace,
                                     &interface.identity.name,
+                                    None,
                                     &method.name,
+                                    method.is_static,
+                                    method.is_unsafe,
                                 )
-                                .cloned()
+                                .expect("validated default binding")
                                 .expect("projected default method");
+                            let (owner_rust_path, native_name) = binding
+                                .target_path
+                                .and_then(|path| path.rsplit_once("::"))
+                                .expect("qualified default method target");
+                            let mut projected_method = binding.operation.as_ref().clone();
                             if let (Some(application), Some(projected_item)) = (
                                 interface_identity.application.as_deref(),
                                 self.package
@@ -1809,22 +1798,20 @@ impl<'a> Emitter<'a> {
                                         trait_arguments: Vec::new(),
                                         member: associated.name.clone(),
                                     };
-                                for parameter in &mut projected_method.function.parameters {
+                                for parameter in &mut projected_method.parameters {
                                     parameter.ty.bind_associated(&reference, &application);
                                 }
                                 projected_method
-                                    .function
                                     .result
                                     .bind_associated(&reference, &application);
                             }
                             let rust_arguments = projected_method
-                                .function
                                 .parameters
                                 .iter()
                                 .zip(&method.parameters)
                                 .map(|(projected, parameter)| {
                                     if projected.preserves_borrowed_storage()
-                                        && !projected_method.function.is_async
+                                        && !projected_method.is_async
                                     {
                                         let name = self
                                             .parameter_source_name(&parameter.name, parameter.span);
@@ -1852,15 +1839,10 @@ impl<'a> Emitter<'a> {
                                 InvocationMode::Mutable => "&mut *self",
                                 InvocationMode::Consuming => "*self",
                             };
-                            let owner_rust_path = projected_method
-                                .owner_rust_path
-                                .as_deref()
-                                .unwrap_or(&projected_item.rust_path);
                             let call = format!(
-                                "<{class_type} as {owner_rust_path}>::{}({receiver}, {rust_arguments})",
-                                rust_name(&method.name)
+                                "<{class_type} as {owner_rust_path}>::{native_name}({receiver}, {rust_arguments})",
                             );
-                            let call = if projected_method.function.is_unsafe {
+                            let call = if projected_method.is_unsafe {
                                 format!("unsafe {{ {call} }}")
                             } else {
                                 call
@@ -1870,18 +1852,18 @@ impl<'a> Emitter<'a> {
                             } else {
                                 call
                             };
-                            let call = if projected_method.function.error.is_some() {
+                            let call = if projected_method.error.is_some() {
                                 format!(
                                     "match {call} {{ Ok(value) => value, Err(error) => return Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::TERRANE_DEPENDENCY_ERROR, format!(\"Rust dependency `{}` member `{}` failed: {{error}}\"), crate::TERRANE_NO_SITE))) }}",
-                                    projected_item.rust_path, projected_method.function.name
+                                    owner_rust_path, projected_method.name
                                 )
                             } else {
                                 call
                             };
                             let converted = projected_callback_input_expression(
                                 "__terrane_default",
-                                &projected_method.function.result,
-                                &projected_method.function.result.rust_type(),
+                                &projected_method.result,
+                                &projected_method.result.rust_type(),
                             );
                             let result_type = method.return_type.clone().map_or_else(
                                 || "()".to_owned(),

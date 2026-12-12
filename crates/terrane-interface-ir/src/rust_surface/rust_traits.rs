@@ -11,7 +11,7 @@ use super::{
     BTreeMap, BTreeSet, Converter, Crate, Gap, Id, ItemEnum, Kind, MethodScope, Owner, Projection,
     RustType, Type, Visibility,
     documents::{Documents, ItemKey},
-    gap, insert_method, item_kind, member_path, project_methods, valid_member_name,
+    gap, insert_method, item_kind, member_path, project_methods, valid_descriptor_member_name,
 };
 use crate::rust_types::{native_path_label, native_type_label};
 use crate::terrane::function_name;
@@ -49,7 +49,7 @@ pub(super) fn project_trait(
             {
                 continue;
             }
-            let Some(name) = valid_member_name(member, path, gaps) else {
+            let Some(name) = valid_descriptor_member_name(member, path, gaps) else {
                 continue;
             };
             match Member::of(member) {
@@ -228,6 +228,7 @@ fn ordinary_impl_name(
         if !matches!(member.visibility, Visibility::Default | Visibility::Public)
             || is_doc_hidden(member)
             || !member.name.as_deref().is_some_and(function_name)
+            || member.name.as_deref() == Some("construct")
             || InterfaceMethod::of(method) != InterfaceMethod::Required
             || foreign_converter
                 .as_ref()
