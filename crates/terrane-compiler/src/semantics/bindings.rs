@@ -1451,10 +1451,13 @@ pub(crate) fn binding_stores_are_independent(
             .reference_owner_spans
             .contains(&(binding.span.start, binding.span.end))
         || unit.completion_capture_slots.contains(&binding.span)
-        || unit
-            .functions
-            .iter()
-            .any(|function| function.captures.contains(&binding.name))
+        || unit.functions.iter().any(|function| {
+            function.captures.contains(&binding.name)
+                && package
+                    .resolve_name_at(unit, function.span.start, &binding.name)
+                    .and_then(|symbol| symbol.declaration_span)
+                    == Some(binding.span)
+        })
         || binding_span_has_interior_mutation(package, unit, binding.span, ClosureWrites::Include)
     {
         return false;

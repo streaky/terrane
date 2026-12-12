@@ -1,0 +1,26 @@
+namespace app
+
+from /core/collections import list
+
+function take-list of (T) list of T; items mutable ref list of T
+    return rust
+        std::mem::replace(items, terrane_collection_support::List::new(vec![]))
+
+class holder of (T)
+    items list of T = list
+
+    function construct; items list of T
+        this.items = move items
+
+    mutable function take list of T;
+        return take-list; this.items
+
+function main;
+    source string = 'source'
+    loan = ref source
+    bag = list; loan
+    holder-value = instance holder of (ref string); move bag
+    observer = mutable ref holder-value
+    result = observer.take;
+    moved = move holder-value
+    print; moved.items.length, result[0]

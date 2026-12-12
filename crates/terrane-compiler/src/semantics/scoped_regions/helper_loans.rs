@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     Span,
+    invocation::InvocationMode,
     semantics::{
         calls::resolve_call_parameter,
         expressions::call_base_designator,
@@ -25,15 +26,43 @@ pub(crate) enum HelperLoanInput {
     ReceiverPlace,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum HelperLoanWriter {
+    Parameter(usize),
+    Receiver,
+}
+
+impl HelperLoanWriter {
+    pub(super) fn previous_contents(self) -> HelperLoanInput {
+        match self {
+            Self::Parameter(index) => HelperLoanInput::Parameter(index),
+            Self::Receiver => HelperLoanInput::ReceiverContents,
+        }
+    }
+}
+
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct HelperLoans {
     pub(crate) result: BTreeSet<HelperLoanInput>,
-    // Which parameter contents each writer may contain after completion. The
-    // writer's own index denotes preservation of its previous contents.
-    pub(super) writes: BTreeMap<usize, BTreeSet<HelperLoanInput>>,
+    // Which input contents each writer may contain after completion. A
+    // destination's own input denotes preservation of its previous contents.
+    pub(super) writes: BTreeMap<HelperLoanWriter, BTreeSet<HelperLoanInput>>,
     // Include intermediate stores as well: their lifetimes must typecheck even
     // when a later replacement removes them from the caller-visible effect.
-    pub(crate) stored: BTreeMap<usize, BTreeSet<HelperLoanInput>>,
+    pub(super) stored: BTreeMap<HelperLoanWriter, BTreeSet<HelperLoanInput>>,
+}
+
+impl HelperLoans {
+    pub(crate) fn parameter_stores(
+        &self,
+    ) -> impl Iterator<Item = (usize, &BTreeSet<HelperLoanInput>)> {
+        self.stored
+            .iter()
+            .filter_map(|(&destination, sources)| match destination {
+                HelperLoanWriter::Parameter(index) => Some((index, sources)),
+                HelperLoanWriter::Receiver => None,
+            })
+    }
 }
 
 pub(crate) type HelperLoanSummaries = BTreeMap<Span, HelperLoans>;
@@ -53,15 +82,22 @@ fn nominal_key(identity: &ObjectIdentity) -> (&str, &str, bool) {
     (&identity.namespace, &identity.name, identity.is_unsafe)
 }
 
-fn direct_instance_classes(package: &SemanticPackage) -> BTreeSet<(&str, &str, bool)> {
+fn direct_instance_classes(package: &SemanticPackage) -> DirectClasses<'_> {
     let descriptors = || package.units.iter().flat_map(|unit| &unit.descriptors);
     let dispatched: BTreeSet<_> = descriptors()
         .filter_map(|object| object.base.as_ref().map(nominal_key))
         .collect();
     descriptors()
         .filter(|object| object.kind == ObjectKind::Class)
-        .map(|object| nominal_key(&object.identity))
-        .filter(|key| !dispatched.contains(key))
+        .filter_map(|object| {
+            let key = nominal_key(&object.identity);
+            (!dispatched.contains(&key)).then(|| {
+                let loan_fields = object.fields.iter().any(|field| {
+                    !field.is_static && aggregate_loans::may_contain_loan(&field.value_type, true)
+                });
+                (key, loan_fields)
+            })
+        })
         .collect()
 }
 
@@ -70,6 +106,17 @@ pub(super) fn writer_item(parameter: &ParameterContract) -> Option<&ValueType> {
         ValueType::MutableReference(item) => Some(item.value_type_ref()),
         _ => None,
     }
+}
+
+type DirectClasses<'a> = BTreeMap<(&'a str, &'a str, bool), bool>;
+
+fn has_receiver_writer(contract: &FunctionContract, direct_classes: &DirectClasses<'_>) -> bool {
+    !contract.is_static
+        && contract.exact_invocation_mode == InvocationMode::Mutable
+        && contract
+            .owner_identity
+            .as_ref()
+            .is_some_and(|owner| direct_classes.get(&nominal_key(owner)) == Some(&true))
 }
 
 fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
@@ -121,7 +168,7 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
                         || contract.is_static
                         || (!matches!(contract.name.as_str(), "construct" | "destruct")
                             && contract.owner_identity.as_ref().is_some_and(|owner| {
-                                direct_classes.contains(&nominal_key(owner))
+                                direct_classes.contains_key(&nominal_key(owner))
                             })))
                     && (contract
                         .return_type
@@ -130,7 +177,8 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
                         || contract.parameters.iter().any(|parameter| {
                             writer_item(parameter)
                                 .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
-                        }))
+                        })
+                        || has_receiver_writer(contract, &direct_classes))
             })
             .map(|contract| (contract.span, contract))
             .collect();
@@ -150,8 +198,12 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
                     .filter_map(|(index, parameter)| {
                         writer_item(parameter)
                             .filter(|ty| aggregate_loans::may_contain_loan(ty, true))
-                            .map(|_| (index, BTreeSet::new()))
+                            .map(|_| (HelperLoanWriter::Parameter(index), BTreeSet::new()))
                     })
+                    .chain(
+                        has_receiver_writer(contract, &direct_classes)
+                            .then(|| (HelperLoanWriter::Receiver, BTreeSet::new())),
+                    )
                     .collect(),
                 ..HelperLoans::default()
             },
@@ -176,6 +228,7 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
 
 pub(super) struct HelperCall<'a> {
     pub(super) summary: &'a HelperLoans,
+    pub(super) receiver: Option<&'a SyntaxNode>,
     pub(super) arguments: Vec<HelperArgument<'a>>,
 }
 
@@ -232,6 +285,7 @@ pub(super) fn resolve<'a>(
     if summary.result.is_empty() && summary.writes.is_empty() {
         return Some(HelperCall {
             summary,
+            receiver,
             arguments: Vec::new(),
         });
     }
@@ -310,6 +364,7 @@ pub(super) fn resolve<'a>(
     }
     Some(HelperCall {
         summary,
+        receiver,
         arguments: actuals,
     })
 }

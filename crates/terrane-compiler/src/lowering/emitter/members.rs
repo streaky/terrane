@@ -362,6 +362,9 @@ impl Emitter<'_> {
                             .functions_containing(receiver.span)
                             .any(|contract| {
                                 contract.is_anonymous
+                                    // Shared closures capture an exclusive loan as
+                                    // `&*source`; observation can use that place.
+                                    && contract.written_invocation_mode != InvocationMode::Shared
                                     && contract.captures.iter().any(|capture| capture == name)
                             }))
                 {

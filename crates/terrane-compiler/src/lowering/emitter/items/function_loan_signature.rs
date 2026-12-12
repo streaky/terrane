@@ -46,7 +46,10 @@ impl LoanSignature {
                 plan.link(contract, source, &lifetime, reference_lender);
             }
         }
-        for (&writer, sources) in &summary.stored {
+        // A generic receiver carries its loans in Self's type arguments. The
+        // receiver borrow stays call-scoped; an explicit writer parameter, by
+        // contrast, must name the lifetimes of any borrowed leaves it stores.
+        for (writer, sources) in summary.parameter_stores() {
             if !matches!(&contract.parameters[writer].value_type, Some(ValueType::MutableReference(item))
                 if has_source_reference(item.value_type_ref()))
                 || sources

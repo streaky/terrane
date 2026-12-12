@@ -6,7 +6,7 @@ use super::super::prelude::*;
 use super::{
     aggregate_loans::{self, SourceCollector},
     binding_identity_at,
-    helper_loans::{self, HelperLoanInput, HelperLoanSummaries, HelperLoans},
+    helper_loans::{self, HelperLoanInput, HelperLoanSummaries, HelperLoanWriter, HelperLoans},
 };
 use std::rc::Rc;
 
@@ -346,24 +346,41 @@ impl Builder<'_> {
             }
         }
         for (&writer, stored) in &call.summary.writes {
-            let writer_input = HelperLoanInput::Parameter(writer);
-            let replaces = !stored.contains(&writer_input);
+            let writer_input = writer.previous_contents();
+            let receiver = writer == HelperLoanWriter::Receiver;
+            // Receiver fields share a single storage key, so a write to one
+            // field must not kill loans that still live in other fields.
+            let replaces = !receiver && !stored.contains(&writer_input);
             let additional_stores = symbolic
                 .then(|| call.summary.stored.get(&writer))
                 .flatten()
                 .filter(|ever_stored| !ever_stored.is_subset(stored));
-            if !replaces && stored.len() == 1 && additional_stores.is_none() {
+            if !replaces
+                && stored.iter().all(|&source| source == writer_input)
+                && additional_stores.is_none()
+            {
                 continue;
             }
-            let Some(argument) = call
-                .arguments
-                .iter()
-                .find(|argument| argument.input == writer_input)
-            else {
-                continue;
+            let targets = if receiver {
+                let Some(receiver) = call.receiver else {
+                    continue;
+                };
+                aggregate_loans::write_targets(self.package, self.unit, receiver)
+                    .into_iter()
+                    .map(|target| (target, false, None))
+                    .collect()
+            } else {
+                let Some(argument) = call
+                    .arguments
+                    .iter()
+                    .find(|argument| argument.input == writer_input)
+                else {
+                    continue;
+                };
+                aggregate_loans::writer_targets(self.package, self.unit, argument.value)
             };
             let mut transfer = WriterTransfer {
-                targets: aggregate_loans::writer_targets(self.package, self.unit, argument.value),
+                targets,
                 replaces,
                 ..WriterTransfer::default()
             };
@@ -945,8 +962,8 @@ fn function_steps(
 }
 
 fn record_symbolic_writes(
-    stored: &mut BTreeMap<usize, BTreeSet<HelperLoanInput>>,
-    writers: &BTreeMap<Span, usize>,
+    stored: &mut BTreeMap<HelperLoanWriter, BTreeSet<HelperLoanInput>>,
+    writers: &BTreeMap<Span, HelperLoanWriter>,
     parameters: &BTreeMap<Span, HelperLoanInput>,
     targets: impl Iterator<Item = Span>,
     lenders: Option<&BTreeSet<Span>>,
@@ -1008,6 +1025,32 @@ impl Flow {
         conflict
     }
 
+    fn helper_steps(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        summaries: &HelperLoanSummaries,
+    ) -> (Vec<Step>, usize) {
+        function_steps(
+            Builder {
+                package,
+                unit,
+                steps: vec![Step::default(), Step::default()],
+                ordinary: true,
+                summaries: Some(summaries),
+                symbolic_result: Some(function.span),
+            },
+            function,
+            Exits {
+                normal: 0,
+                returned: 0,
+                thrown: 1,
+                broken: 0,
+                continued: 0,
+            },
+        )
+    }
+
     pub(super) fn summarize_helper(
         package: &SemanticPackage,
         unit: &SemanticUnit,
@@ -1025,10 +1068,9 @@ impl Flow {
             {
                 parameters.insert(parameter.span, HelperLoanInput::Parameter(index));
             }
-            if helper_loans::writer_item(parameter)
-                .is_some_and(|ty| aggregate_loans::may_contain_loan(ty, true))
-            {
-                writers.insert(parameter.span, index);
+            let writer = HelperLoanWriter::Parameter(index);
+            if summaries[&contract.span].writes.contains_key(&writer) {
+                writers.insert(parameter.span, writer);
             }
         }
         let mut initial: Lenders = parameters
@@ -1042,26 +1084,15 @@ impl Flow {
             // symbolic input separately from the receiver's storage identity.
             parameters.insert(function.span, HelperLoanInput::ReceiverContents);
             parameters.insert(receiver, HelperLoanInput::ReceiverPlace);
+            if summaries[&contract.span]
+                .writes
+                .contains_key(&HelperLoanWriter::Receiver)
+            {
+                writers.insert(receiver, HelperLoanWriter::Receiver);
+            }
             initial.insert(receiver, Rc::new(BTreeSet::from([function.span])));
         }
-        let (steps, entry) = function_steps(
-            Builder {
-                package,
-                unit,
-                steps: vec![Step::default(), Step::default()],
-                ordinary: true,
-                summaries: Some(summaries),
-                symbolic_result: Some(function.span),
-            },
-            function,
-            Exits {
-                normal: 0,
-                returned: 0,
-                thrown: 1,
-                broken: 0,
-                continued: 0,
-            },
-        );
+        let (steps, entry) = Self::helper_steps(package, unit, function, summaries);
         let mut summary = HelperLoans {
             writes: writers
                 .values()

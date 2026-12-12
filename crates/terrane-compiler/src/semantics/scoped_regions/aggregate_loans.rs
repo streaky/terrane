@@ -160,6 +160,31 @@ impl SourceCollector<'_> {
         sources: &mut BTreeSet<Span>,
         owners: &mut BTreeSet<Span>,
     ) {
+        // A reference carries a loan of the receiver itself. For a result
+        // taken from its fields, read the lenders in the backing storage
+        // instead. ReceiverPlace, if also present, records the separate loan.
+        if argument.input == helper_loans::HelperLoanInput::ReceiverContents
+            && let Some(root) = super::root_name(argument.value)
+            && matches!(
+                infer_value_type(self.unit, root, &self.unit.typed_bindings),
+                Ok(Some(
+                    ValueType::Reference(_) | ValueType::MutableReference(_)
+                ))
+            )
+        {
+            let backing = ownership::reaching_reference_provenances(
+                self.package,
+                self.unit,
+                root,
+                &self.unit.reference_provenance,
+                &self.unit.reference_assignment_provenance,
+                &self.unit.reference_return_lenders,
+            );
+            if !backing.is_empty() {
+                sources.extend(backing.into_iter().map(|origin| origin.owner));
+                return;
+            }
+        }
         self.collect(argument.value, sources, owners);
         if argument.reference_parameter
             && let Some(root) = super::root_name(argument.value)

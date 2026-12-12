@@ -1,0 +1,58 @@
+namespace app
+
+from /core/collections import list
+
+function stored-observer;
+    bag list of ref string = list
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    observers = list; observer
+    print; observers[0].length
+
+function captured-observer;
+    bag list of ref string = list
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    read = function int;
+        return observer.length
+    print; (read;)
+    moved = move callbacks
+    print; moved.length
+
+function stored-lender;
+    source = 'stored'
+    loan = ref source
+    bag = list; loan
+    callbacks = list; function int;
+        return bag.length
+    observer = ref callbacks
+    observers = list; observer
+    other-bag list of ref string = list
+    other = list; function int;
+        return other-bag.length
+    observer = (ref other)
+    print; observers[0].length
+    moved = move source
+    print; moved
+    print; observer.length
+
+function captured-lender;
+    source = 'captured'
+    loan = ref source
+    bag = list; loan
+    callbacks = list; function int;
+        return bag.length
+    observer = mutable ref callbacks
+    read = function int;
+        return observer.length
+    print; (read;)
+    moved = move source
+    print; moved
+
+function main;
+    stored-observer;
+    captured-observer;
+    stored-lender;
+    captured-lender;

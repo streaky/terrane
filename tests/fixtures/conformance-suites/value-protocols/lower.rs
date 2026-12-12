@@ -9464,7 +9464,7 @@ fn mutate_and_read(
     reader = {
         let values = &*values;
         std::boxed::Box::new(move || -> terrane_int_support::Int {
-            return terrane_int_support::Int::from((*values).clone().length());
+            return terrane_int_support::Int::from((*values).length());
         })
     };
     println!(

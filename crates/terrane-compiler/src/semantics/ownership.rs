@@ -4470,23 +4470,96 @@ fn callable_operand_transfers(
 
 /// A reference keeps the carrier live without taking ownership of its drop.
 /// Consult reaching versions so that retargeting an observer ends the old loan.
-fn reads_callable_carrier(unit: &SemanticUnit, name: &SyntaxNode, carrier: Span) -> bool {
+fn reads_callable_carrier(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    name: &SyntaxNode,
+    carrier: Span,
+    origin: Option<Span>,
+) -> bool {
     let Some(binding) = callable_storage_at(unit, name) else {
         return false;
     };
+    let key = (name.span.file, name.span.start, name.span.end);
     if binding == carrier {
-        return true;
+        return origin.is_none_or(|origin| reference_read_reaches(package, unit, name, origin));
     }
     let Some(initial) = unit.reference_provenance.get(&(binding.start, binding.end)) else {
         return false;
     };
-    let key = (name.span.file, name.span.start, name.span.end);
     if let Some(origins) = unit.flow_read_bindings.get(&key) {
         return unit.reference_assignment_provenance.iter().any(|version| {
             version.provenance.owner == carrier && origins.contains(&version.assignment)
         });
     }
     initial.owner == carrier
+}
+
+/// Recognize values that retain the carrier's loan, not operations that merely
+/// observe it (such as a call producing a count). A closure captures the
+/// reaching observer at construction; later retargeting does not change it.
+fn callable_operand_borrows(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+    carrier: &TypedBinding,
+    origin: Option<Span>,
+) -> bool {
+    fn contains_read(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+        carrier: Span,
+        origin: Option<Span>,
+    ) -> bool {
+        reads_callable_carrier(package, unit, node, carrier, origin)
+            || node
+                .children
+                .iter()
+                .any(|child| contains_read(package, unit, child, carrier, origin))
+    }
+
+    let value = ungrouped_expression(value);
+    let borrows = |value| callable_operand_borrows(package, unit, value, carrier, origin);
+    match value.kind {
+        SyntaxKind::Name => reads_callable_carrier(package, unit, value, carrier.span, origin),
+        SyntaxKind::AnonymousFunction => {
+            (origin.is_none() && closure_captures_binding(package, unit, value, carrier))
+                || contains_read(package, unit, value, carrier.span, origin)
+        }
+        SyntaxKind::UnaryExpression
+            if matches!(
+                unary_operator_text(unit, value).as_deref(),
+                Some("ref" | "mutable ref" | "move")
+            ) =>
+        {
+            value.children.last().is_some_and(borrows)
+        }
+        SyntaxKind::MemberExpression | SyntaxKind::IndexExpression => {
+            value.children.first().is_some_and(borrows)
+                && infer_value_type(unit, value, &unit.typed_bindings)
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    .is_some_and(value_type_contains_borrowed_callable)
+        }
+        SyntaxKind::CallExpression
+            if super::collections::collection_constructor_identity(
+                unit,
+                value,
+                &unit.typed_bindings,
+            )
+            .is_some() =>
+        {
+            value.children.get(1).is_some_and(|arguments| {
+                arguments
+                    .children
+                    .iter()
+                    .any(|argument| argument.children.last().is_some_and(borrows))
+            })
+        }
+        _ => false,
+    }
 }
 
 /// Returns the last use and the storage that still owns the carrier after it.
@@ -4501,6 +4574,7 @@ fn last_callable_carrier_use(
         unit: &SemanticUnit,
         node: &SyntaxNode,
         carrier: &TypedBinding,
+        origin: Option<Span>,
         visited: &mut BTreeSet<Span>,
     ) -> Option<(Span, Option<Span>)> {
         if node.span.end <= carrier.span.start {
@@ -4519,10 +4593,20 @@ fn last_callable_carrier_use(
                     && value_type_contains_borrowed_callable(&binding.value_type)
             })
         {
-            let transfer = callable_operand_transfers(unit, source, carrier, true);
-            if transfer || closure_captures_binding(package, unit, source, carrier) {
+            let transfer = callable_operand_transfers(unit, source, carrier, true)
+                && origin.is_none_or(|origin| {
+                    callable_operand_borrows(package, unit, source, carrier, Some(origin))
+                });
+            if transfer || callable_operand_borrows(package, unit, source, carrier, origin) {
                 let downstream = if visited.insert(target_span) {
-                    let downstream = visit(package, unit, &unit.tree.root, target, visited);
+                    let downstream = visit(
+                        package,
+                        unit,
+                        &unit.tree.root,
+                        target,
+                        (!transfer || origin.is_some()).then_some(node.span),
+                        visited,
+                    );
                     visited.remove(&target_span);
                     downstream
                 } else {
@@ -4545,15 +4629,20 @@ fn last_callable_carrier_use(
             node.kind,
             SyntaxKind::UnaryExpression | SyntaxKind::CallExpression
         ) && callable_operand_transfers(unit, node, carrier, false)
+            && origin.is_none_or(|origin| {
+                callable_operand_borrows(package, unit, node, carrier, Some(origin))
+            })
         {
             return Some((node.span, None));
         }
-        if node.span.start >= carrier.span.end && reads_callable_carrier(unit, node, carrier.span) {
+        if node.span.start >= carrier.span.end
+            && reads_callable_carrier(package, unit, node, carrier.span, origin)
+        {
             return Some((node.span, Some(carrier.span)));
         }
         node.children
             .iter()
-            .filter_map(|child| visit(package, unit, child, carrier, visited))
+            .filter_map(|child| visit(package, unit, child, carrier, origin, visited))
             .max_by_key(|(span, _)| span.start)
     }
 
@@ -4566,6 +4655,7 @@ fn last_callable_carrier_use(
         unit,
         &unit.tree.root,
         binding,
+        None,
         &mut BTreeSet::from([carrier]),
     )
 }
