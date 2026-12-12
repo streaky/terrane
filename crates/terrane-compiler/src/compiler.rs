@@ -250,6 +250,16 @@ fn compilation_sources(
 }
 
 impl Compilation {
+    /// Resolved lock for custom build harnesses that add their own support crates.
+    /// Native applications should use `native_build::prepare_cargo_command`, which
+    /// also validates the final graph and local source identities.
+    #[must_use]
+    pub fn projected_dependency_lock(&self) -> Option<&str> {
+        self.dependency_snapshot
+            .as_deref()
+            .map(|snapshot| snapshot.lock.as_str())
+    }
+
     /// Exact resolved native input identity, including local dependency source contents.
     ///
     /// Native artifact caches must include this even when generated Rust is unchanged.

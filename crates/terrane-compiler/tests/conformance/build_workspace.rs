@@ -98,6 +98,21 @@ impl ConformanceBuild {
         }
     }
 
+    /// A fresh harness cannot select a subsequently yanked projected version.
+    /// Keep Cargo's expanded support graph while the projection is unchanged.
+    pub(super) fn seed_projection_lock(&self, projection: Option<&str>) {
+        let Some(projection) = projection else {
+            return;
+        };
+        let seed = self.root.join("projection.lock");
+        let lock = self.root.join("Cargo.lock");
+        if lock.is_file() && fs::read(&seed).is_ok_and(|bytes| bytes == projection.as_bytes()) {
+            return;
+        }
+        write_if_changed(lock, projection).expect("seed conformance dependencies");
+        write_if_changed(seed, projection).expect("record conformance dependency seed");
+    }
+
     pub(super) fn write_manifest(
         &self,
         binary_names: &[&str],

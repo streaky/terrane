@@ -255,6 +255,7 @@ struct PreparedGeneratedCase {
     rust_files: Vec<terrane_compiler::rust_ir::RenderedFile>,
     requires_unsafe_code: bool,
     dependencies: Vec<terrane_compiler::RustDependency>,
+    projection_lock: Option<String>,
     timing: CaseTiming,
 }
 
@@ -726,6 +727,7 @@ fn prepare_conformance_case(
                 manifest,
                 rust_files,
                 dependencies,
+                projection_lock: compilation.projected_dependency_lock().map(str::to_owned),
                 requires_unsafe_code: compilation.requires_unsafe_code,
                 timing,
             })
@@ -810,10 +812,12 @@ fn every_manifest_drives_a_conformance_case() {
             manifest,
             rust_files,
             dependencies,
+            projection_lock,
             requires_unsafe_code,
             mut timing,
         } = prepared;
         let case_build = ConformanceBuild::retained(&case);
+        case_build.seed_projection_lock(projection_lock.as_deref());
         timing.begin_pending_work();
         compile_and_maybe_run(
             &binary_name,
