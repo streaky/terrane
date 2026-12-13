@@ -456,6 +456,11 @@ fn render_rust_value_type(
             }
         }
         ValueType::AsyncFunction(parameters, result, transferability, effects) => {
+            if let Some(abi) =
+                super::borrowed_input_callable::AsyncLoanAbi::new(package, &parameters, &effects)
+            {
+                return abi.rust_type(package, &parameters, &result, transferability, &effects);
+            }
             let result = rust_element_type(package, result);
             let output = if effects.requires_throwing_abi() {
                 format!("Result<{result}, TerraneError>")
@@ -664,6 +669,7 @@ pub(super) fn rust_builtin_error_kind(identity: &str) -> Option<&'static str> {
         "division-by-zero" => Some("DivisionByZero"),
         "integer-conversion-overflow" => Some("IntegerConversionOverflow"),
         "negative-shift-count" => Some("NegativeShiftCount"),
+        "resource-error" => Some("ResourceError"),
         "coercion-error" => Some("CoercionError"),
         "decode-error" => Some("DecodeError"),
         "replace-error" => Some("ReplaceError"),

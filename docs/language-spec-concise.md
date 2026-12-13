@@ -424,6 +424,7 @@ capability: target without arbitrary promotion must prove bounds or reject; neve
 bitwise_int: infinite two's-complement
 right_shift: arithmetic/flooring
 left_shift: exact
+left_shift_resource_limit: 1048576  # inclusive count for one nonzero int shift; larger throws resource-error
 negative_shift: throws negative-shift-count
 ```
 
@@ -727,13 +728,14 @@ function load string throws config-error; path string
   Descriptor identity, never message text, drives matching.
 - The envelope preserves the source class's `message` separately from its `render` result, captured once at the throw. Envelope `render` produces a full diagnostic using that display text plus descriptor, cause, and source context; rethrows preserve both texts. Catch bindings remain envelope-only: arbitrary source-instance fields and methods are not retained or exposed.
 - Generic throwable applications use the canonical base class descriptor for conformance, inferred escaping sets, throwable bounds, and runtime catch matching. `catch boxed-error` handles a thrown `boxed-error of int`; ordinary generic constructor type checks still apply. Import aliases retain the same identity. Executable coverage: `tests/conformance/run/generic-throwable/`.
-- `/core/errors` defines `throwable` and EXACTLY these language-mandated implementing classes:
+- `/core/errors` implements `throwable` for the following numeric and conversion errors (see [the full surface](surface-today.md) for other built-ins):
 
 ```text
 arithmetic-overflow          checked fixed-width result outside receiver range, incl. signed MIN / -1
 division-by-zero             zero divisor for / % div-rem, every integer type and mode
 integer-conversion-overflow  exact-or-throw numeric arrival cannot preserve the source value: integer out of range, fractional/NaN/infinite float into an integer, or an integer not exactly representable by a float. Name is broader than 'integer'/'overflow'; see OPEN
-negative-shift-count         negative shift count on unbounded int << >>
+negative-shift-count         negative count in a named or infix integer shift
+resource-error               left shift of nonzero int by more than 1,048,576 bits
 coercion-error               coercion has no compatible result outside the overflow case above
 ```
 

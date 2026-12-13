@@ -124,6 +124,7 @@ impl Emitter<'_> {
                 unreachable!("local functions are handled before executable statements")
             }
         }
+        self.emit_field_borrows(node);
         if let Some(&view) = self.view_lengths.get(&node.span) {
             let name = self.storage_name_at(
                 self.text(node.assignment_target().expect("view store")),
@@ -137,6 +138,23 @@ impl Emitter<'_> {
         }
         self.emit_callable_drops_after(statement.original);
         self.invalidate_fresh_lists(&referenced_fresh_lists);
+    }
+
+    fn emit_field_borrows(&mut self, node: &SyntaxNode) {
+        if let Some(fields) = self.unit.field_observations.borrows.get(&node.span) {
+            let name = self.storage_name_at(
+                self.text(node.assignment_target().expect("observed field owner")),
+                node.span,
+            );
+            for (field, path) in fields {
+                let mut place = name.clone();
+                for member in path {
+                    place.push('.');
+                    place.push_str(&rust_name(member));
+                }
+                self.line(&format!("let __terrane_field_{} = &{place};", field.start));
+            }
+        }
     }
 
     fn return_statement(&mut self, operand: Option<&SyntaxNode>) {

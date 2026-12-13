@@ -3,8 +3,8 @@ use crate::{
     checked_program::CheckedFunction,
     rust_interop::projection::ProjectedFunction,
     semantics::{
-        self, ContextualConstant, FunctionContract, ProjectedCallSpecialization, SemanticPackage,
-        SemanticUnit, ValueType, contextual_constant,
+        self, ArithmeticFamily, ContextualConstant, FunctionContract, ProjectedCallSpecialization,
+        SemanticPackage, SemanticUnit, ValueType, contextual_constant,
         pipelines::{PipelinePlan, pipeline_plan},
     },
     syntax::{SyntaxKind, SyntaxNode},
@@ -602,6 +602,47 @@ pub(crate) fn scalar_type_at(unit: &SemanticUnit, node: &SyntaxNode) -> Option<S
     }
 }
 
+/// The adaptive helpers that return a Result. A named `checked` child
+/// consumes that Result locally instead of propagating the error.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AdaptiveIntegerArithmetic {
+    Divide,
+    Remainder,
+    DivRem,
+    ShiftLeft,
+    ShiftRight,
+}
+
+impl AdaptiveIntegerArithmetic {
+    pub(crate) fn for_family(family: ArithmeticFamily) -> Option<Self> {
+        match family {
+            ArithmeticFamily::Divide => Some(Self::Divide),
+            ArithmeticFamily::Remainder => Some(Self::Remainder),
+            ArithmeticFamily::DivRem => Some(Self::DivRem),
+            ArithmeticFamily::ShiftLeft => Some(Self::ShiftLeft),
+            ArithmeticFamily::ShiftRight => Some(Self::ShiftRight),
+            ArithmeticFamily::Add
+            | ArithmeticFamily::Subtract
+            | ArithmeticFamily::Multiply
+            | ArithmeticFamily::Negate => None,
+        }
+    }
+
+    pub(crate) fn is_shift(self) -> bool {
+        matches!(self, Self::ShiftLeft | Self::ShiftRight)
+    }
+
+    pub(crate) fn helper(self) -> &'static str {
+        match self {
+            Self::Divide => "euclidean_div",
+            Self::Remainder => "modulo",
+            Self::DivRem => "div_rem",
+            Self::ShiftLeft => "shift_left",
+            Self::ShiftRight => "shift_right",
+        }
+    }
+}
+
 impl BinaryOperator {
     fn from_text(text: &str) -> Option<Self> {
         Some(match text {
@@ -626,6 +667,16 @@ impl BinaryOperator {
             "%" => Self::Remainder,
             _ => return None,
         })
+    }
+
+    pub(crate) fn adaptive_arithmetic(self) -> Option<AdaptiveIntegerArithmetic> {
+        match self {
+            Self::Divide => Some(AdaptiveIntegerArithmetic::Divide),
+            Self::Remainder => Some(AdaptiveIntegerArithmetic::Remainder),
+            Self::ShiftLeft => Some(AdaptiveIntegerArithmetic::ShiftLeft),
+            Self::ShiftRight => Some(AdaptiveIntegerArithmetic::ShiftRight),
+            _ => None,
+        }
     }
 
     pub(crate) fn shift_helper(self) -> Option<&'static str> {

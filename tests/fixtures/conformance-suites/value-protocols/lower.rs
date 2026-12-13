@@ -298,7 +298,7 @@ fn test_scenario_terrane_borrowed_scalar_comparisons() {
 }
 // Source: tests/integration/bounded-arithmetic-families/case.trn
 // Namespace: bounded-arithmetic-families
-fn test_scenario_terrane_bounded_arithmetic_families() {
+fn test_scenario_terrane_bounded_arithmetic_families() -> Result<(), TerraneError> {
     let small: i8;
     let wrapped: i8;
     let overflowed: terrane_int_support::OverflowResult<i8>;
@@ -319,12 +319,12 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
         "{}{}", terrane_scalar_support::scalar_text(&overflowed.value),
         terrane_scalar_support::scalar_text(&overflowed.overflowed)
     );
-    pair = __terrane_raised(
+    pair = __terrane_raised_err(
         terrane_int_support::Int::from(-7_i128)
             .div_rem(&terrane_int_support::Int::from(3_i128)),
 
             0 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:8:10-8:26 */,
-    );
+    )?;
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&pair.quotient),
         terrane_scalar_support::scalar_text(&pair.remainder)
@@ -342,10 +342,10 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
     );
     println!(
         "{}{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_division(small,
-        3), 1 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:14:11-14:26 */)),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_remainder(small,
-        7), 2 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:14:30-14:48 */))
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_division(small,
+        3), 1 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:14:11-14:26 */) ?),
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_remainder(small,
+        7), 2 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:14:30-14:48 */) ?)
     );
     negated = terrane_int_support::fixed_negation_overflowing(small);
     println!(
@@ -354,28 +354,28 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
     );
     println!(
         "{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_shift_left_wrap(small,
-        &terrane_int_support::Int::from(1_i128)), 3 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:17:11-17:35 */))
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_shift_left_wrap(small,
+        &terrane_int_support::Int::from(1_i128)), 3 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:17:11-17:35 */) ?)
     );
-    __terrane_raised(
+    __terrane_raised_err(
         terrane_int_support::fixed_shift_right_checked(
             small,
             &terrane_int_support::Int::from(2_i128),
         ),
 
             4 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:18:3-18:31 */,
-    );
+    )?;
     count = 1;
-    count = __terrane_raised(
+    count = __terrane_raised_err(
         terrane_int_support::fixed_addition(count, 1),
 
             5 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:20:3-20:10 */,
-    );
-    count = __terrane_raised(
+    )?;
+    count = __terrane_raised_err(
         terrane_int_support::fixed_subtraction(count, 1),
 
             6 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:21:3-21:10 */,
-    );
+    )?;
     println!("{}", terrane_scalar_support::scalar_text(&count));
     println!(
         "{}{}",
@@ -413,63 +413,66 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
     minimum = -128;
     println!(
         "{}{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_division_wrap(minimum,
-        - 1), 7 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:31:11-31:34 */)),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_division_saturate(minimum,
-        - 1), 8 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:31:38-31:65 */))
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_division_wrap(minimum,
+        - 1), 7 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:31:11-31:34 */) ?),
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_division_saturate(minimum,
+        - 1), 8 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:31:38-31:65 */) ?)
     );
-    div_overflow = __terrane_raised(
+    div_overflow = __terrane_raised_err(
         terrane_int_support::fixed_division_overflowing(minimum, -1),
 
             9 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:32:18-32:48 */,
-    );
+    )?;
     println!(
         "{}{}{}", terrane_scalar_support::scalar_text(&div_overflow.value),
         terrane_scalar_support::scalar_text(&div_overflow.overflowed),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_division_checked(minimum,
-        - 1), 10 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:33:56-33:82 */).is_none())
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_division_checked(minimum,
+        - 1), 10 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:33:56-33:82 */) ?
+        .is_none())
     );
-    rem_overflow = __terrane_raised(
+    rem_overflow = __terrane_raised_err(
         terrane_int_support::fixed_remainder_overflowing(minimum, -1),
 
             11 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:34:18-34:51 */,
-    );
+    )?;
     println!(
         "{}{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_remainder_wrap(minimum,
-        - 1), 12 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:35:11-35:37 */)),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_remainder_saturate(minimum,
-        - 1), 13 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:35:41-35:71 */))
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_remainder_wrap(minimum,
+        - 1), 12 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:35:11-35:37 */) ?),
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_remainder_saturate(minimum,
+        - 1), 13 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:35:41-35:71 */) ?)
     );
     println!(
         "{}{}{}", terrane_scalar_support::scalar_text(&rem_overflow.value),
         terrane_scalar_support::scalar_text(&rem_overflow.overflowed),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_remainder_checked(minimum,
-        - 1), 14 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:36:56-36:85 */).is_none())
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::fixed_remainder_checked(minimum,
+        - 1), 14 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:36:56-36:85 */) ?
+        .is_none())
     );
     println!(
         "{}{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(-
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::Int::from(-
         7_i128).euclidean_div(&terrane_int_support::Int::from(3_i128)),
-        15 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:37:11-37:26 */)),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(-
-        7_i128).modulo(&terrane_int_support::Int::from(3_i128)), 16 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:37:30-37:48 */))
+        15 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:37:11-37:26 */) ?),
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::Int::from(-
+        7_i128).modulo(&terrane_int_support::Int::from(3_i128)), 16 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:37:30-37:48 */) ?)
     );
     println!(
         "{}{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(7_i128)
-        .euclidean_div(&- terrane_int_support::Int::from(3_i128)), 17 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:38:11-38:25 */)),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(7_i128)
-        .modulo(&- terrane_int_support::Int::from(3_i128)), 18 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:38:29-38:46 */))
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::Int::from(7_i128)
+        .euclidean_div(&- terrane_int_support::Int::from(3_i128)), 17 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:38:11-38:25 */) ?),
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::Int::from(7_i128)
+        .modulo(&- terrane_int_support::Int::from(3_i128)), 18 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:38:29-38:46 */) ?)
     );
     println!(
         "{}{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(-
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::Int::from(-
         7_i128).euclidean_div(&- terrane_int_support::Int::from(3_i128)),
-        19 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:39:11-39:27 */)),
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(-
-        7_i128).modulo(&- terrane_int_support::Int::from(3_i128)), 20 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:39:31-39:50 */))
+        19 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:39:11-39:27 */) ?),
+        terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_int_support::Int::from(-
+        7_i128).modulo(&- terrane_int_support::Int::from(3_i128)), 20 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:39:31-39:50 */) ?)
     );
+    Ok(())
 }
 // Source: tests/integration/bounded-class-field-capture/case.trn
 // Namespace: bounded-class-field-capture
@@ -21034,7 +21037,14 @@ fn main() {
             test_scenario_terrane_borrowed_scalar_comparisons();
         }
         "3" => {
-            test_scenario_terrane_bounded_arithmetic_families();
+            if let Err(error) = test_scenario_terrane_bounded_arithmetic_families() {
+                let skipped = error.descriptor_name() == "/core/testing::test-skip";
+                __terrane_test_record(
+                    if skipped { "skipped" } else { "failed" },
+                    &error,
+                );
+                std::process::exit(if skipped { 102 } else { 101 });
+            }
         }
         "4" => {
             test_scenario_terrane_bounded_class_field_capture();

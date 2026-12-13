@@ -90,6 +90,7 @@ impl SourceCallable {
             is_async: self.function.is_async,
             is_unsafe: false,
             task_transferability: TaskTransferability::Transferable,
+            async_result_lenders: None,
             is_static: false,
             written_invocation_mode: InvocationMode::Shared,
             exact_invocation_mode: InvocationMode::Shared,

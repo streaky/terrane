@@ -36,6 +36,9 @@ function trial; operation int
         adaptive++
         print; adaptive
         print; adaptive - 1
+        print; (adaptive.divide.checked; 0) == none
+        print; (adaptive.remainder.checked; 0) == none
+        print; adaptive << 2
     catch
         moved = move source
         print; moved

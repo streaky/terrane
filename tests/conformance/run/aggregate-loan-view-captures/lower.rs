@@ -382,7 +382,7 @@ fn sink_try(flag: bool) {
         .items.length()))
     );
 }
-fn interrupted_reset(count: terrane_int_support::Int) {
+fn interrupted_reset(count: terrane_int_support::Int) -> Result<(), TerraneError> {
     let source: String;
     let loan: &String;
     let bag: std::sync::Arc<
@@ -443,10 +443,11 @@ fn interrupted_reset(count: terrane_int_support::Int) {
             .items.length()))
         );
         match __terrane_completion_1 {
-            TerraneCompletion::Error(error) => __terrane_uncaught(error),
+            TerraneCompletion::Error(error) => return Err(error),
             _ => __terrane_generated_defect("unexpected inline try completion"),
         }
     }
+    Ok(())
 }
 fn interrupted_writer() {
     let source: String;
@@ -516,7 +517,13 @@ fn main() {
     lender_replace(false);
     sink_try(true);
     sink_try(false);
-    interrupted_reset(terrane_int_support::Int::from(-1_i128));
-    interrupted_reset(terrane_int_support::Int::from(2_i128));
+    __terrane_traced(
+        interrupted_reset(terrane_int_support::Int::from(-1_i128)),
+        9 /* terrane-site: case.trn:150:5-150:26 */,
+    );
+    __terrane_traced(
+        interrupted_reset(terrane_int_support::Int::from(2_i128)),
+        10 /* terrane-site: case.trn:151:5-151:25 */,
+    );
     interrupted_writer();
 }

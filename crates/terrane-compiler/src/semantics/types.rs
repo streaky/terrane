@@ -645,6 +645,7 @@ pub(super) fn declared_value_type_with_visible_objects(
             upper_bound: upper_bound.clone().map(Box::new),
             escaping: BTreeSet::new(),
             borrowed_environment: false,
+            async_result_lenders: None,
         };
         if let Some(bound) = &upper_bound {
             let throwable = ValueType::Object(ObjectIdentity::new("/core/errors", "throwable"));
@@ -667,12 +668,15 @@ pub(super) fn declared_value_type_with_visible_objects(
             effects.escaping.insert(identity.qualified_base());
         }
         return Ok(if has_qualifier("async") {
-            ValueType::AsyncFunction(
-                parameters,
-                result,
-                TaskTransferability::Transferable,
-                effects,
-            )
+            let transferability = if parameters
+                .iter()
+                .any(|parameter| parameter.value_type_ref().is_ordinary_reference())
+            {
+                TaskTransferability::Local
+            } else {
+                TaskTransferability::Transferable
+            };
+            ValueType::AsyncFunction(parameters, result, transferability, effects)
         } else {
             ValueType::Function(parameters, result, effects)
         });
@@ -1511,6 +1515,9 @@ fn merge_callable_destination_effects(expected: ValueType, actual: &ValueType) -
             effects.escaping.clone_from(&actual_effects.escaping);
             effects.modes.exact = actual_effects.modes.exact;
             effects.borrowed_environment = actual_effects.borrowed_environment;
+            effects
+                .async_result_lenders
+                .clone_from(&actual_effects.async_result_lenders);
             ValueType::AsyncFunction(parameters, result, transferability, effects)
         }
         (expected, _) => expected,
@@ -1584,6 +1591,21 @@ pub(super) fn validate_value_destination(
         if let ValueType::Optional(inner) = supplied {
             supplied = inner;
         }
+    }
+    if let (ValueType::AsyncFunction(_, _, _, expected), ValueType::AsyncFunction(_, _, _, actual)) =
+        (destination, supplied)
+        && actual
+            .async_result_lenders
+            .as_ref()
+            .is_some_and(|lenders| !lenders.is_empty())
+        && expected.modes.written != InvocationMode::Shared
+    {
+        return Err(failure(
+            source,
+            "T0150",
+            "async callable values that return a parameter loan require shared invocation",
+            value.span,
+        ));
     }
     if supplied == &ValueType::InlineRust
         || matches!(destination, ValueType::ProjectedGeneric(_))

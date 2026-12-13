@@ -1512,6 +1512,7 @@ fn enum_constructor_contract(
         is_async: false,
         is_unsafe: false,
         task_transferability: TaskTransferability::Transferable,
+        async_result_lenders: None,
         execution_requirements: crate::execution::ExecutionRequirements::default(),
         is_static: true,
         written_invocation_mode: InvocationMode::Shared,

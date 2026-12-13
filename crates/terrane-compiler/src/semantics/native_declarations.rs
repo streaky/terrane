@@ -543,6 +543,7 @@ impl<'a> Producer<'a> {
             is_async: false,
             is_unsafe: false,
             task_transferability: TaskTransferability::Local,
+            async_result_lenders: None,
             is_static: matches!(kind, CallableKind::Static(_)),
             written_invocation_mode: InvocationMode::Shared,
             exact_invocation_mode: InvocationMode::Shared,

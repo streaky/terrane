@@ -1,5 +1,7 @@
 use super::prelude::*;
-use crate::checked_program::expr::{BinaryExpr, FixedIntegerArithmetic, scalar_type_at};
+use crate::checked_program::expr::{
+    AdaptiveIntegerArithmetic, BinaryExpr, FixedIntegerArithmetic, scalar_type_at,
+};
 
 fn descriptor_expression_contract<'a>(
     package: &SemanticPackage,
@@ -745,6 +747,13 @@ pub(super) fn analyze_function_contract(
         },
         |name| node_text(&unit.source, name).to_owned(),
     );
+    let borrows_input = is_async
+        && parameters.iter().any(|parameter| {
+            parameter
+                .value_type
+                .as_ref()
+                .is_some_and(ValueType::is_ordinary_reference)
+        });
     Ok(FunctionContract {
         name,
         span: node.span,
@@ -764,7 +773,8 @@ pub(super) fn analyze_function_contract(
             child.kind == SyntaxKind::DeclarationQualifier
                 && node_text(&unit.source, child) == "unsafe"
         }),
-        task_transferability: if unit.namespace.starts_with("/deps/") {
+        async_result_lenders: None,
+        task_transferability: if borrows_input || unit.namespace.starts_with("/deps/") {
             TaskTransferability::Local
         } else {
             TaskTransferability::Transferable
@@ -1331,19 +1341,6 @@ fn local_builtin_errors(
     node: &SyntaxNode,
 ) -> BTreeSet<String> {
     let mut errors = local_call_errors(package, unit, node);
-    if node.kind == SyntaxKind::BinaryExpression
-        && let [left, right] = node.children.as_slice()
-        && matches!(
-            unit.inferred_value_type(node),
-            Some(ValueType::Scalar(ScalarType::Int))
-        )
-        && matches!(
-            unit.source.text()[left.span.end..right.span.start].trim(),
-            "/" | "%"
-        )
-    {
-        errors.insert("/core/errors::division-by-zero".to_owned());
-    }
     if node.kind == SyntaxKind::MemberExpression
         && let [receiver, member] = node.children.as_slice()
         && matches!(
@@ -1463,61 +1460,117 @@ pub(crate) fn checks_list_bounds(unit: &SemanticUnit, node: &SyntaxNode) -> bool
     })
 }
 
-// Checked fixed-width arithmetic and adaptive shifts can enter a local
-// handler without becoming part of the enclosing callable's throws contract.
-fn checks_integer_arithmetic(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
-    match node.kind {
-        SyntaxKind::BinaryExpression => scalar_type_at(unit, node).is_some_and(|scalar| {
-            let operation = BinaryExpr::new(node, unit);
-            if scalar == ScalarType::Int {
-                operation.operator.shift_helper().is_some()
-            } else {
-                matches!(
-                    operation.fixed_integer_arithmetic(unit, scalar),
-                    Some(FixedIntegerArithmetic::Checked(_))
-                )
-            }
-        }),
-        SyntaxKind::PostfixExpression => node
-            .children
-            .first()
-            .and_then(|target| scalar_type_at(unit, target))
-            .is_some_and(|scalar| scalar.conforms_to(TypeCategory::FixedInteger)),
-        SyntaxKind::CallExpression => checks_integer_arithmetic_call(unit, node),
-        _ => false,
-    }
+// Fixed-width checks can reach a local handler without changing the callable
+// ABI. Adaptive errors are part of both the local CFG and the escaping set.
+enum IntegerFailure {
+    Fixed,
+    Division,
+    Shift { negative: bool, resource: bool },
 }
 
-fn checks_integer_arithmetic_call(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
-    let Some(callee) = node.children.first() else {
-        return false;
+fn integer_failure(unit: &SemanticUnit, node: &SyntaxNode) -> Option<IntegerFailure> {
+    let (operation, value, argument) = match node.kind {
+        SyntaxKind::BinaryExpression => {
+            let scalar = scalar_type_at(unit, node)?;
+            let binary = BinaryExpr::new(node, unit);
+            if scalar != ScalarType::Int {
+                return matches!(
+                    binary.fixed_integer_arithmetic(unit, scalar),
+                    Some(FixedIntegerArithmetic::Checked(_))
+                )
+                .then_some(IntegerFailure::Fixed);
+            }
+            (
+                binary.operator.adaptive_arithmetic()?,
+                binary.left,
+                binary.right,
+            )
+        }
+        SyntaxKind::PostfixExpression => {
+            return scalar_type_at(unit, node.children.first()?)?
+                .conforms_to(TypeCategory::FixedInteger)
+                .then_some(IntegerFailure::Fixed);
+        }
+        SyntaxKind::CallExpression => {
+            let callee = node.children.first()?;
+            let BoundMethod {
+                family: MemberFamily::Arithmetic(family),
+                child,
+                ..
+            } = bound_method(&unit.source, callee)?
+            else {
+                return None;
+            };
+            // A policy child adds a member access: `value.add` vs `value.add.checked`.
+            let mut receiver = &callee.children[0];
+            if child != "default" {
+                receiver = &receiver.children[0];
+            }
+            let ValueType::Scalar(scalar) =
+                infer_receiver_value_type(unit, receiver, &unit.typed_bindings).ok()??
+            else {
+                return None;
+            };
+            if scalar.conforms_to(TypeCategory::FixedInteger) {
+                return family
+                    .fixed_helper_can_fail(child)
+                    .then_some(IntegerFailure::Fixed);
+            }
+            if scalar != ScalarType::Int || child != "default" {
+                return None;
+            }
+            let operation = AdaptiveIntegerArithmetic::for_family(family)?;
+            let argument = node.children.get(1)?.children.first()?.children.last()?;
+            (operation, receiver, argument)
+        }
+        _ => return None,
     };
-    let Some(BoundMethod {
-        family: MemberFamily::Arithmetic(family),
-        child,
-        ..
-    }) = bound_method(&unit.source, callee)
-    else {
-        return false;
-    };
-    if !family.fixed_helper_can_fail(child) {
-        return false;
+    if !operation.is_shift() {
+        return Some(IntegerFailure::Division);
     }
-    // The policy child adds one member access: `value.add` vs `value.add.checked`.
-    let receiver = &callee.children[0];
-    let receiver = if child == "default" {
-        receiver
-    } else {
-        &receiver.children[0]
+    let (negative, oversized) = shift_count_failures(unit, argument);
+    let resource = oversized
+        && operation == AdaptiveIntegerArithmetic::ShiftLeft
+        && integer_literal(unit, value).is_none_or(|n| n.sign() != num_bigint::Sign::NoSign);
+    (negative || resource).then_some(IntegerFailure::Shift { negative, resource })
+}
+
+fn integer_literal(unit: &SemanticUnit, node: &SyntaxNode) -> Option<BigInt> {
+    let node = super::ungrouped_expression(node);
+    if node.kind == SyntaxKind::Literal
+        || (node.kind == SyntaxKind::UnaryExpression
+            && node.children.last()?.kind == SyntaxKind::Literal)
+    {
+        return super::numeric::parse_integer_source_text(&unit.source, node);
+    }
+    None
+}
+
+fn shift_count_failures(unit: &SemanticUnit, count: &SyntaxNode) -> (bool, bool) {
+    use terrane_int_support::MAX_MATERIALIZED_SHIFT_BITS;
+
+    // Do not turn an infallible `uint8` shift into a throwing callback. Large
+    // unsigned counts can fail on the left, but never on the right.
+    if let Some(value) = integer_literal(unit, count) {
+        let negative = value.sign() == num_bigint::Sign::Minus;
+        return (
+            negative,
+            !negative
+                && value
+                    .to_usize()
+                    .is_none_or(|n| n > MAX_MATERIALIZED_SHIFT_BITS),
+        );
+    }
+    let Ok(Some(ValueType::Scalar(scalar))) =
+        infer_receiver_value_type(unit, count, &unit.typed_bindings)
+    else {
+        return (true, true);
     };
-    matches!(
-        infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
-        Ok(Some(ValueType::Scalar(scalar)))
-            if scalar.conforms_to(TypeCategory::FixedInteger)
-                || (scalar == ScalarType::Int
-                    && child == "default"
-                    && matches!(family, ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight))
-    )
+    let signed = !scalar.conforms_to(TypeCategory::UnsignedFixedInteger);
+    let oversized = fixed_integer_bits(scalar).is_none_or(|bits| {
+        u32::from(bits) - u32::from(signed) > MAX_MATERIALIZED_SHIFT_BITS.ilog2()
+    });
+    (signed, oversized)
 }
 
 /// Other failures after operand evaluation, before writes commit. The CFG
@@ -1529,7 +1582,7 @@ pub(crate) fn operation_may_fail_before_commit(
     node: &SyntaxNode,
 ) -> bool {
     !local_builtin_errors(package, unit, node).is_empty()
-        || checks_integer_arithmetic(unit, node)
+        || integer_failure(unit, node).is_some()
         || implicit_callbacks(unit, node).any(|callback| {
             matches!(
                 unit.inferred_value_type(callback),
@@ -1737,6 +1790,20 @@ fn escaping_node_errors(
         return EscapingTraversal::Complete(direct_errors(package, unit, node));
     }
     let mut local_errors = local_builtin_errors(package, unit, node);
+    match integer_failure(unit, node) {
+        Some(IntegerFailure::Division) => {
+            local_errors.insert("/core/errors::division-by-zero".to_owned());
+        }
+        Some(IntegerFailure::Shift { negative, resource }) => {
+            if negative {
+                local_errors.insert("/core/errors::negative-shift-count".to_owned());
+            }
+            if resource {
+                local_errors.insert("/core/errors::resource-error".to_owned());
+            }
+        }
+        Some(IntegerFailure::Fixed) | None => {}
+    }
     if let Some(plan) = unit.checked_native_await_at(node.span) {
         if let Some(error) = &plan.result_error {
             local_errors.insert(

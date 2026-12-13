@@ -463,15 +463,16 @@ mod __terrane_trace {
         pub end_column: u32,
     }
     pub static FILES: [&str; 1] = ["case.trn"];
-    pub static FUNCTIONS: [&str; 6] = [
+    pub static FUNCTIONS: [&str; 7] = [
         "/app::remember-then-fail",
         "/app::closure-dead",
         "/app::closure-after-retarget",
         "/app::lender-replace",
         "/app::interrupted-reset",
         "/app::interrupted-writer",
+        "/app::main",
     ];
-    pub static SITES: [Site; 9] = [
+    pub static SITES: [Site; 11] = [
         /* terrane-site-row: site 0: /app::remember-then-fail (case.trn:14:9-14:29) */
         { Site { function: 0, file: 0, line: 14, column: 9, end_line: 14, end_column: 29 } },
         /* terrane-site-row: site 1: /app::closure-dead (case.trn:30:12-30:19) */
@@ -490,6 +491,10 @@ mod __terrane_trace {
         { Site { function: 4, file: 0, line: 122, column: 17, end_line: 122, end_column: 27 } },
         /* terrane-site-row: site 8: /app::interrupted-writer (case.trn:136:9-136:41) */
         { Site { function: 5, file: 0, line: 136, column: 9, end_line: 136, end_column: 41 } },
+        /* terrane-site-row: site 9: /app::main (case.trn:150:5-150:26) */
+        { Site { function: 6, file: 0, line: 150, column: 5, end_line: 150, end_column: 26 } },
+        /* terrane-site-row: site 10: /app::main (case.trn:151:5-151:25) */
+        { Site { function: 6, file: 0, line: 151, column: 5, end_line: 151, end_column: 25 } },
     ];
     #[cold]
     #[inline(never)]

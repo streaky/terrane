@@ -1,7 +1,10 @@
 //! Stateful callable erasure must bind borrowed inputs at each invocation, not
 //! in a stored Arguments tuple. Shapes are authority-only; payload/result types
 //! remain generic, so this also works inside generic source functions.
-use crate::semantics::{CallableParameterType, InvocationMode, SemanticPackage, ValueType};
+use crate::semantics::{
+    CallableEffects, CallableParameterType, ElementType, InvocationMode, SemanticPackage,
+    TaskTransferability, ValueType, class_has_concrete_field_loans, has_explicit_loans,
+};
 
 pub(super) fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool {
     parameters.iter().any(|parameter| {
@@ -10,6 +13,117 @@ pub(super) fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool 
             ValueType::Reference(_) | ValueType::MutableReference(_)
         )
     })
+}
+
+/// A repeatable callable owns its environment, but each invocation can lend
+/// from its arguments. A future's execution borrow need not survive in its
+/// completed value.
+pub(super) struct AsyncLoanAbi<'a> {
+    lenders: &'a [usize],
+    split: bool,
+}
+
+impl<'a> AsyncLoanAbi<'a> {
+    pub(super) fn new(
+        package: &SemanticPackage,
+        parameters: &[CallableParameterType],
+        effects: &'a CallableEffects,
+    ) -> Option<Self> {
+        if effects.modes.written != InvocationMode::Shared || effects.borrowed_environment {
+            return None;
+        }
+        let lenders = effects.async_result_lenders.as_deref()?;
+        let mut borrowed = parameters.iter().enumerate().filter(|(_, parameter)| {
+            has_explicit_loans(parameter.value_type_ref(), &|identity| {
+                class_has_concrete_field_loans(package, identity)
+            })
+        });
+        let first = borrowed.next()?;
+        let split = !lenders.is_empty()
+            && std::iter::once(first)
+                .chain(borrowed)
+                .any(|(index, _)| !lenders.contains(&index));
+        Some(Self { lenders, split })
+    }
+
+    pub(super) fn has_witness(&self) -> bool {
+        self.split
+    }
+
+    pub(super) fn rust_type(
+        &self,
+        package: &SemanticPackage,
+        parameters: &[CallableParameterType],
+        result: &ElementType,
+        transferability: TaskTransferability,
+        effects: &CallableEffects,
+    ) -> String {
+        let mut inputs = Vec::with_capacity(parameters.len() + usize::from(self.split));
+        for (index, parameter) in parameters.iter().enumerate() {
+            let lifetime = if self.split && !self.lenders.contains(&index) {
+                "'run"
+            } else {
+                "'loan"
+            };
+            let ty = if parameter.is_variadic() {
+                ValueType::List(parameter.element_type())
+            } else {
+                parameter.element_type().value_type()
+            };
+            inputs.push(super::helpers::rust_value_type_named_loans(
+                package, ty, lifetime,
+            ));
+        }
+        if self.split {
+            // This zero-storage argument encodes the implied 'loan: 'run
+            // bound even in an erased higher-ranked Fn signature.
+            inputs.push("Option<&'run &'loan ()>".to_owned());
+        }
+        let result_lifetime = if self.lenders.is_empty() {
+            "'static"
+        } else {
+            "'loan"
+        };
+        let result = super::helpers::rust_value_type_named_loans(
+            package,
+            result.value_type(),
+            result_lifetime,
+        );
+        let output = if effects.requires_throwing_abi() {
+            format!("Result<{result}, TerraneError>")
+        } else {
+            result
+        };
+        let send = if transferability == TaskTransferability::Local {
+            ""
+        } else {
+            " + Send"
+        };
+        let (binder, future_lifetime) = if self.split {
+            ("'run, 'loan", "'run")
+        } else {
+            ("'loan", "'loan")
+        };
+        format!(
+            "std::sync::Arc<dyn for<{binder}> Fn({}) -> std::pin::Pin<Box<dyn Future<Output = {output}>{send} + {future_lifetime}>> + Send + Sync>",
+            inputs.join(", "),
+        )
+    }
+
+    pub(super) fn closure(
+        &self,
+        rust_type: &str,
+        parameters: impl Iterator<Item = String>,
+        body: &str,
+    ) -> String {
+        let parameters = parameters
+            .chain(self.split.then(|| "_".to_owned()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "{{ let __terrane_callable: {rust_type} = std::sync::Arc::new(move |{parameters}| {{ {body} }}); __terrane_callable }}"
+        )
+    }
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

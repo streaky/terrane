@@ -436,6 +436,8 @@ fn infer_nonbinary_value_type(
                 .unwrap_or(ValueType::Scalar(ScalarType::None)),
         );
         let effects = CallableEffects {
+            // The carrier owns its captures; invocation-input loans are
+            // carried separately in `async_result_lenders`.
             borrowed_environment: contract.borrows_environment(unit, bindings),
             ..CallableEffects::from_contract(contract)
         };
@@ -447,6 +449,21 @@ fn infer_nonbinary_value_type(
                 &unit.source,
                 "T0150",
                 "repeatable async callables cannot retain borrowed environments; use a consuming async function or explicit reference parameters",
+                node.span,
+            ));
+        }
+        if contract.is_async
+            && effects
+                .async_result_lenders
+                .as_ref()
+                .is_some_and(|lenders| !lenders.is_empty())
+            && (contract.written_invocation_mode != InvocationMode::Shared
+                || effects.borrowed_environment)
+        {
+            return Err(failure(
+                &unit.source,
+                "T0150",
+                "async callable values that return a parameter loan require shared invocation and an owned environment",
                 node.span,
             ));
         }

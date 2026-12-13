@@ -2,10 +2,11 @@ use super::super::prelude::*;
 use crate::checked_program::{
     CheckedExpr, CheckedStmt,
     expr::{
-        BinaryExpr, BinaryOperator, CheckedLiteral, FixedIntegerArithmetic, InterpolationPart,
-        UnaryExpr, UnaryOperator,
+        AdaptiveIntegerArithmetic, BinaryExpr, BinaryOperator, CheckedLiteral,
+        FixedIntegerArithmetic, InterpolationPart, UnaryExpr, UnaryOperator,
     },
 };
+use crate::lowering::borrowed_input_callable::AsyncLoanAbi;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 fn unary_token(operator: UnaryOperator) -> &'static str {
@@ -1418,7 +1419,7 @@ impl<'facts> Emitter<'facts> {
             {
                 self.member(node, Some(&value_type))
             }
-            ValueType::AsyncFunction(parameters, _, transferability, expected_effects)
+            ValueType::AsyncFunction(parameters, result, transferability, expected_effects)
                 if matches!(
                     node.kind,
                     SyntaxKind::Name | SyntaxKind::StaticMemberExpression
@@ -1461,6 +1462,29 @@ impl<'facts> Emitter<'facts> {
                     } else {
                         function_name(self.package, contract)
                     };
+                    if let Some(abi) =
+                        AsyncLoanAbi::new(self.package, &parameters, &expected_effects)
+                    {
+                        let ty = abi.rust_type(
+                            self.package,
+                            &parameters,
+                            &result,
+                            transferability,
+                            &expected_effects,
+                        );
+                        let output = if expected_throws && !actual_throws {
+                            format!(
+                                "Box::pin(async move {{ Ok({function}({arguments}).await) }}) as _"
+                            )
+                        } else {
+                            format!("Box::pin({function}({arguments})) as _")
+                        };
+                        return abi.closure(
+                            &ty,
+                            (0..parameters.len()).map(|index| format!("argument_{index}")),
+                            &output,
+                        );
+                    }
                     let future = if expected_throws && !actual_throws {
                         format!("Box::pin(async move {{ Ok({function}({arguments}).await) }})")
                     } else {
@@ -2144,18 +2168,11 @@ impl<'facts> Emitter<'facts> {
     ) -> String {
         use BinaryOperator as Op;
         let token = binary_token(operator);
-        let shift = operator.shift_helper();
-        if shift.is_none()
+        let operation = operator.adaptive_arithmetic();
+        if operation.is_none()
             && !matches!(
                 operator,
-                Op::Add
-                    | Op::Subtract
-                    | Op::Multiply
-                    | Op::BitAnd
-                    | Op::BitOr
-                    | Op::BitXor
-                    | Op::Divide
-                    | Op::Remainder
+                Op::Add | Op::Subtract | Op::Multiply | Op::BitAnd | Op::BitOr | Op::BitXor
             )
         {
             let left = self.expression_as(left, ValueType::Scalar(ScalarType::Int));
@@ -2164,7 +2181,7 @@ impl<'facts> Emitter<'facts> {
         }
 
         let operand = |emitter: &mut Self, operand| {
-            if shift.is_some() {
+            if operation.is_some_and(AdaptiveIntegerArithmetic::is_shift) {
                 emitter.shift_operand(operand, ScalarType::Int)
             } else {
                 emitter.expression_as(operand, ValueType::Scalar(ScalarType::Int))
@@ -2183,14 +2200,13 @@ impl<'facts> Emitter<'facts> {
         let right_place = self.stable_adaptive_place(right_core);
         let borrow_right = right_place.is_some();
         let right = right_place.unwrap_or_else(|| operand(self, right));
-        if let Some(helper) = shift {
-            return self.fallible(format!("({left}).{helper}(&({right}))"), node);
-        }
-        match operator {
-            Op::Divide => self.fallible(format!("({left}).euclidean_div(&({right}))"), node),
-            Op::Remainder => self.fallible(format!("({left}).modulo(&({right}))"), node),
-            _ if borrow_left || borrow_right => format!("(&({left}) {token} &({right}))"),
-            _ => format!("({left} {token} {right})"),
+        if let Some(operation) = operation {
+            let helper = operation.helper();
+            self.fallible(format!("({left}).{helper}(&({right}))"), node)
+        } else if borrow_left || borrow_right {
+            format!("(&({left}) {token} &({right}))")
+        } else {
+            format!("({left} {token} {right})")
         }
     }
 

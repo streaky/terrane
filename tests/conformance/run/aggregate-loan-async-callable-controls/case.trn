@@ -1,0 +1,58 @@
+namespace app
+
+from /core/collections import list
+
+async function pick list of ref string; value ref string
+    return list; value
+
+async function pick-second list of ref string; observed ref string, kept ref string
+    print; observed
+    return list; kept
+
+async function main;
+    callback = async function list of ref string; value ref string
+        return list; value
+    owned = 'closure'
+    pending = callback; owned
+    transferred = move pending
+    selected = await transferred
+    print; selected[0]
+    print; move owned
+
+    alias = pick
+    copy = alias
+    named = 'alias'
+    named-task = copy; named
+    named-result = await named-task
+    print; named-result[0]
+    print; move named
+
+    choose = async function list of ref string; retained ref string, transient ref string
+        print; transient
+        return list; retained
+    kept = 'lender'
+    observed = 'not retained'
+    picked = await (choose; kept, observed)
+    print; move observed
+    print; picked[0]
+    print; move kept
+
+    second = pick-second
+    first-value = 'first input'
+    second-value = 'second input'
+    second-task = second; first-value, second-value
+    second-result = await second-task
+    print; move first-value
+    print; second-result[0]
+    print; move second-value
+
+    inline-value = 'inline'
+    inline-result = await ((async function list of ref string; item ref string
+        return list; item
+    ); inline-value)
+    print; inline-result[0]
+    print; move inline-value
+
+    scalar = async function int; value int
+        return value
+    print; await (scalar; 7)

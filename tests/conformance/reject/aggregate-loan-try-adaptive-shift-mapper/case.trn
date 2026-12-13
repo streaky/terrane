@@ -1,0 +1,30 @@
+namespace app
+
+from /core/collections import list
+from /core/modifiers import pipeline-sequential
+from /core/errors import negative-shift-count
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function main;
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    owned.remember; handle
+    values = list; 2, 3
+    bad int = -1
+    try
+        with pipeline-sequential result = values
+            .map; (function int; item int
+                return item << bad)
+            .collect;
+        print; result.length
+    catch negative-shift-count
+        print; move source
+        print; owned.items.length

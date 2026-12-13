@@ -643,6 +643,10 @@ pub struct CallableEffects {
     pub escaping: BTreeSet<String>,
     /// This callable's environment contains a lexically borrowed reference.
     pub borrowed_environment: bool,
+    /// Source analysis only. An absent summary must not change the serialized
+    /// native projection (including the hash of already cached projections).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) async_result_lenders: Option<Vec<usize>>,
 }
 
 impl CallableEffects {
@@ -652,6 +656,7 @@ impl CallableEffects {
             upper_bound: None,
             escaping: BTreeSet::new(),
             borrowed_environment: false,
+            async_result_lenders: None,
         }
     }
     pub(crate) fn requires_throwing_abi(&self) -> bool {
@@ -677,6 +682,7 @@ impl CallableEffects {
             upper_bound,
             escaping: contract.escaping_throwables.clone(),
             borrowed_environment: false,
+            async_result_lenders: contract.async_result_lenders.clone(),
         }
     }
 }
@@ -865,6 +871,12 @@ pub(crate) enum CanonicalDefault {
     EmptySet,
     EmptyUnorderedMap,
     EmptyUnorderedSet,
+}
+
+impl ValueType {
+    pub(crate) fn is_ordinary_reference(&self) -> bool {
+        matches!(self, Self::Reference(_) | Self::MutableReference(_))
+    }
 }
 
 pub(crate) fn canonical_default(value_type: &ValueType) -> Option<CanonicalDefault> {
@@ -1670,6 +1682,9 @@ pub struct FunctionContract {
     /// Calling this operation accepts invariants outside Terrane's static model.
     pub is_unsafe: bool,
     pub task_transferability: TaskTransferability,
+    /// Exact parameter lenders of a source async result, when its body was analyzed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) async_result_lenders: Option<Vec<usize>>,
     pub is_static: bool,
     pub written_invocation_mode: InvocationMode,
     pub exact_invocation_mode: InvocationMode,
@@ -2065,6 +2080,8 @@ pub struct SemanticUnit {
     /// Lazily rendered backend identifiers; invalidated when flow storage is rebuilt.
     pub(crate) rust_storage_names: std::sync::OnceLock<crate::lowering::StorageNames>,
     pub(super) shared_reference_operands: std::sync::OnceLock<Vec<Span>>,
+    pub(super) plain_field_roots: std::sync::OnceLock<BTreeSet<Span>>,
+    pub(crate) field_observations: super::scoped_regions::FieldObservations,
     pub(super) class_upcasts: std::sync::OnceLock<std::sync::Arc<super::objects::ClassUpcasts>>,
     pub flow_types: BTreeMap<(u32, usize, usize), ValueType>,
     pub flow_binding_ids: BTreeMap<(u32, usize, usize), Span>,

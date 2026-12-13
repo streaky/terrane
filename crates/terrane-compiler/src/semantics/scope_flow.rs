@@ -884,6 +884,7 @@ fn validate_unit_assignment(unit: &mut SemanticUnit) -> Result<(), SemanticFailu
     let mut dead_iteration_outputs = std::sync::Arc::new(BTreeSet::new());
     loop {
         unit.rust_storage_names.take();
+        unit.plain_field_roots.take();
         unit.flow_types.clear();
         unit.flow_binding_ids.clear();
         unit.flow_binding_types.clear();

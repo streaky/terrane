@@ -108,8 +108,11 @@ impl Emitter<'_> {
         branch: &SyntaxNode,
         proof: &mut SharedListProof<'_, '_>,
     ) -> bool {
-        // The owner must still be used only through this field path. A view
-        // needs the same observation proof only while this loan reaches it.
+        // An independent plain field observation neither exposes the retained
+        // cell nor keeps its storage live across the fork. A view still needs
+        // the original confinement proof while the destination reaches it.
+        let written = self.package.plain_field_place(self.unit, place);
+        let scope = std::cell::OnceCell::new();
         let mut observe = |read, original: bool, views: &mut Vec<Span>| {
             if !original && self.view_lengths.contains_key(&read) {
                 // Only a scalar crosses the join, not the invariant list.
@@ -117,10 +120,29 @@ impl Emitter<'_> {
             }
             let in_branch = contains(branch, read);
             let site = if in_branch {
-                branch
-            } else if let Some(site) = prefix_site(prefix, read) {
-                site
+                Some(branch)
             } else {
+                prefix_site(prefix, read)
+            };
+            if original
+                && let Some((written, _)) = &written
+                && let Some(site) = site.or_else(|| {
+                    *scope.get_or_init(|| {
+                        let function = find_node_by_span(&self.unit.tree.root, destination.scope?)?;
+                        function
+                            .children
+                            .iter()
+                            .find(|node| node.kind == SyntaxKind::Block)
+                    })
+                })
+                && Self::independent_field_read(site, read, |node| {
+                    let (observed, root) = self.package.plain_field_observation(self.unit, node)?;
+                    (root == read).then(|| !observed.overlaps(written))
+                })
+            {
+                return true;
+            }
+            let Some(site) = site else {
                 return false;
             };
             // A capture whose only use is the view's own length cannot
@@ -168,6 +190,40 @@ impl Emitter<'_> {
             }
         }
         true
+    }
+
+    fn independent_field_read(
+        mut site: &SyntaxNode,
+        read: Span,
+        observation: impl Fn(&SyntaxNode) -> Option<bool>,
+    ) -> bool {
+        loop {
+            if matches!(
+                site.kind,
+                SyntaxKind::FunctionDeclaration
+                    | SyntaxKind::AnonymousFunction
+                    | SyntaxKind::TryStatement
+            ) || site
+                .assignment_target()
+                .is_some_and(|target| contains(target, read))
+            {
+                return false;
+            }
+            if site.kind == SyntaxKind::MemberExpression
+                && let Some(disjoint) = observation(site)
+            {
+                return disjoint;
+            }
+            let child = if matches!(site.kind, SyntaxKind::Block | SyntaxKind::ArgumentList) {
+                prefix_site(&site.children, read)
+            } else {
+                site.children.iter().find(|child| contains(child, read))
+            };
+            let Some(child) = child else {
+                return false;
+            };
+            site = child;
+        }
     }
 
     fn local_view(&self, mut site: &SyntaxNode, target: Span) -> Option<&TypedBinding> {

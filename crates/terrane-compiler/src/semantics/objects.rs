@@ -2177,6 +2177,7 @@ pub(super) fn validate_object_conformance(
                         thrown_types: Vec::new(),
                         escaping_throwables: BTreeSet::new(),
                         task_transferability: TaskTransferability::Transferable,
+                        async_result_lenders: None,
                         execution_requirements: crate::execution::ExecutionRequirements::default(),
                         throws: false,
                         is_async: false,

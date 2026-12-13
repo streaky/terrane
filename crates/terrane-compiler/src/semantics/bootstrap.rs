@@ -4,6 +4,7 @@ pub(super) const BUILTIN_ERROR_NAMES: &[&str] = &[
     "division-by-zero",
     "integer-conversion-overflow",
     "negative-shift-count",
+    "resource-error",
     "coercion-error",
     "decode-error",
     "replace-error",

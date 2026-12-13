@@ -4,6 +4,7 @@ use crate::{
     ScalarType,
     checked_program::{CheckedFunction, walk::find_node_by_span},
     lowering::{
+        borrowed_input_callable::AsyncLoanAbi,
         emitter::Emitter,
         helpers::{
             function_name, rust_generic_parameter_declarations, rust_name,
@@ -1123,6 +1124,35 @@ impl Emitter<'_> {
             };
         let borrowed_environment =
             contract.borrows_environment(self.unit, &self.unit.typed_bindings);
+        if contract.is_async {
+            let inputs = contract
+                .parameters
+                .iter()
+                .filter_map(ParameterContract::callable_type)
+                .collect::<Vec<_>>();
+            let effects = crate::semantics::CallableEffects {
+                borrowed_environment,
+                ..crate::semantics::CallableEffects::from_contract(contract)
+            };
+            if let Some(abi) = AsyncLoanAbi::new(self.package, &inputs, &effects) {
+                let ty = abi.rust_type(
+                    self.package,
+                    &inputs,
+                    &crate::semantics::ElementType::new(result),
+                    contract.task_transferability,
+                    &effects,
+                );
+                let closure = abi.closure(
+                    &ty,
+                    parameter_names.into_iter(),
+                    &format!(
+                        "{invocation_captures}Box::pin(async move {{\n{invocation_guard}{body}{}}}) as _",
+                        "    ".repeat(outer_indent),
+                    ),
+                );
+                return format!("{{ {captures}{closure} }}");
+            }
+        }
         let borrowed_inputs_constructor = if contract.is_async {
             None
         } else {

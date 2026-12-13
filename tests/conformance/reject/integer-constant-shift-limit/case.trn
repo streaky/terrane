@@ -1,0 +1,5 @@
+namespace app
+
+function main;
+    result int = 1 << 1048577
+    print; result

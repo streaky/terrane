@@ -108,6 +108,21 @@ fn trial(operation: terrane_int_support::Int) {
                         "{}", terrane_scalar_support::scalar_text(&(&adaptive -
                         &terrane_int_support::Int::from(1_i128)))
                     );
+                    println!(
+                        "{}", terrane_scalar_support::scalar_text(&adaptive.clone()
+                        .euclidean_div(&terrane_int_support::Int::from(0_i128)).ok()
+                        .is_none())
+                    );
+                    println!(
+                        "{}", terrane_scalar_support::scalar_text(&adaptive.clone()
+                        .modulo(&terrane_int_support::Int::from(0_i128)).ok().is_none())
+                    );
+                    println!(
+                        "{}", terrane_scalar_support::scalar_text(&match adaptive
+                        .shift_left(&terrane_int_support::Int::from(2_i128)) { Ok(value)
+                        => value, Err(error) => { break '__terrane_catch_0
+                        __terrane_fresh_error(error, 4 /* terrane-site: case.trn:41:16-41:29 */); } })
+                    );
                     break '__terrane_normal_0;
                 };
                 {

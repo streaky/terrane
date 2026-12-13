@@ -1,4 +1,5 @@
 use super::super::prelude::*;
+use crate::checked_program::expr::AdaptiveIntegerArithmetic;
 
 impl<'a> Emitter<'a> {
     pub(super) fn fallible(&self, call: impl AsRef<str>, node: &SyntaxNode) -> String {
@@ -475,40 +476,21 @@ impl<'a> Emitter<'a> {
                 }
             });
         if receiver_type == ScalarType::Int {
-            let expression = match family {
+            if let Some(operation) = AdaptiveIntegerArithmetic::for_family(family) {
+                let helper = operation.helper();
+                let expression = format!("({receiver}).{helper}(&({}))", argument.unwrap());
+                return if child == "checked" {
+                    format!("({expression}).ok()")
+                } else {
+                    self.fallible(expression, call)
+                };
+            }
+            return match family {
                 ArithmeticFamily::Add => format!("({receiver} + {})", argument.unwrap()),
                 ArithmeticFamily::Subtract => format!("({receiver} - {})", argument.unwrap()),
                 ArithmeticFamily::Multiply => format!("({receiver} * {})", argument.unwrap()),
-                ArithmeticFamily::Divide => {
-                    format!("({receiver}).euclidean_div(&({}))", argument.unwrap())
-                }
-                ArithmeticFamily::Remainder => {
-                    format!("({receiver}).modulo(&({}))", argument.unwrap())
-                }
-                ArithmeticFamily::DivRem => {
-                    format!("({receiver}).div_rem(&({}))", argument.unwrap())
-                }
                 ArithmeticFamily::Negate => format!("-({receiver})"),
-                ArithmeticFamily::ShiftLeft => {
-                    format!("({receiver}).shift_left(&({}))", argument.unwrap())
-                }
-                ArithmeticFamily::ShiftRight => {
-                    format!("({receiver}).shift_right(&({}))", argument.unwrap())
-                }
-            };
-            return if child == "checked" {
-                format!("({expression}).ok()")
-            } else if matches!(
-                family,
-                ArithmeticFamily::Divide
-                    | ArithmeticFamily::Remainder
-                    | ArithmeticFamily::DivRem
-                    | ArithmeticFamily::ShiftLeft
-                    | ArithmeticFamily::ShiftRight
-            ) {
-                self.fallible(expression, call)
-            } else {
-                expression
+                _ => unreachable!("fallible adaptive helper handled above"),
             };
         }
         let operation = match family {

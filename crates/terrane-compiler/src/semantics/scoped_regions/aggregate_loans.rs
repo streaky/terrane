@@ -5,7 +5,7 @@ use super::{binding_identity_at, liveness::Flow};
 use std::rc::Rc;
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) struct LenderPlace {
+pub(crate) struct LenderPlace {
     pub(super) owner: Span,
     path: Option<Rc<[ReferenceProjection]>>,
 }
@@ -21,12 +21,16 @@ impl LenderPlace {
         }
     }
 
-    pub(super) fn overlaps(&self, other: &Self) -> bool {
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
         self.owner == other.owner
             && super::super::calls::reference_paths_overlap(
                 self.path.as_deref().unwrap_or_default(),
                 other.path.as_deref().unwrap_or_default(),
             )
+    }
+
+    pub(super) fn is_whole(&self) -> bool {
+        self.path.is_none()
     }
 
     pub(super) fn whole(owner: Span) -> Self {
@@ -47,6 +51,99 @@ pub(super) fn lender_place(
 ) -> Option<LenderPlace> {
     let (owner, path) = super::super::calls::call_reference_origin(package, unit, value)?;
     Some(LenderPlace::new(owner, path))
+}
+
+impl SemanticPackage {
+    // Only physical fields of ordinary local values can split a loan region.
+    // Accessors, guarded/conditional storage and dereferences can borrow more
+    // than the syntax names. If any hop is unproven, use the whole binding.
+    pub(super) fn plain_field_path(
+        &self,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+    ) -> Option<(Span, Vec<ReferenceProjection>, Span)> {
+        let mut root = ungrouped_expression(node);
+        if root.kind != SyntaxKind::MemberExpression
+            || matches!(
+                unit.inferred_value_type(root)?,
+                ValueType::Reference(_)
+                    | ValueType::MutableReference(_)
+                    | ValueType::SharedReference(_)
+            )
+        {
+            return None;
+        }
+        let mut path = Vec::new();
+        while let (SyntaxKind::MemberExpression, [receiver, member]) =
+            (root.kind, root.children.as_slice())
+        {
+            root = ungrouped_expression(receiver);
+            let ValueType::Object(identity) = unit.inferred_value_type(root)? else {
+                return None;
+            };
+            let descriptor = self.find_nominal_descriptor(&identity, |descriptor| {
+                descriptor.kind == ObjectKind::Class
+                    && descriptor.builtin.is_none()
+                    && !descriptor.resource_owning
+                    && !descriptor.is_unsafe
+                    && !descriptor.methods.contains("destruct")
+                    && descriptor.traits.is_empty()
+                    && descriptor.base.is_none()
+            })?;
+            if identity.native_projection.is_some()
+                || self.class_has_dispatch_variants(&descriptor.identity)
+            {
+                return None;
+            }
+            let name = node_text(&unit.source, member);
+            if !descriptor
+                .fields
+                .iter()
+                .any(|field| !field.is_static && !field.required && field.name == name)
+            {
+                return None;
+            }
+            path.push(ReferenceProjection::Field(name.to_owned()));
+        }
+        if path.is_empty()
+            || root.kind != SyntaxKind::Name
+            || node_text(&unit.source, root) == "this"
+        {
+            return None;
+        }
+        let owner = binding_identity_at(unit, root)?;
+        if unit.completion_capture_slots.contains(&owner)
+            || !self.plain_field_roots(unit).contains(&owner)
+        {
+            return None;
+        }
+        path.reverse();
+        Some((owner, path, root.span))
+    }
+
+    pub(crate) fn plain_field_place(
+        &self,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+    ) -> Option<(LenderPlace, Span)> {
+        let (owner, path, root) = self.plain_field_path(unit, node)?;
+        Some((LenderPlace::new(owner, path), root))
+    }
+
+    pub(crate) fn plain_field_observation(
+        &self,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+    ) -> Option<(LenderPlace, Span)> {
+        let node = ungrouped_expression(node);
+        let field = unit.field_observations.places.get(&node.span)?;
+        let leaf = if *field == node.span {
+            node
+        } else {
+            ungrouped_expression(node.children.first()?)
+        };
+        self.plain_field_place(unit, leaf)
+    }
 }
 
 pub(in crate::semantics) fn contains_loan(ty: &ValueType) -> bool {
@@ -112,10 +209,15 @@ pub(super) fn write_targets(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     receiver: &SyntaxNode,
-) -> Vec<Span> {
+) -> Vec<LenderPlace> {
     let root = super::root_name(receiver);
-    let mut targets: Vec<_> = root
-        .and_then(|root| binding_identity_at(unit, root))
+    let observer = root.and_then(|root| binding_identity_at(unit, root));
+    let mut targets: Vec<_> = observer
+        .map(|owner| {
+            package
+                .plain_field_place(unit, receiver)
+                .map_or_else(|| LenderPlace::whole(owner), |(place, _)| place)
+        })
         .into_iter()
         .collect();
     let backing = root.unwrap_or(receiver);
@@ -133,8 +235,12 @@ pub(super) fn write_targets(
             &unit.reference_assignment_provenance,
             &unit.reference_return_lenders,
         ) {
-            if !targets.contains(&provenance.owner) {
-                targets.push(provenance.owner);
+            if Some(provenance.owner) != observer
+                && !targets
+                    .iter()
+                    .any(|target| target.owner == provenance.owner)
+            {
+                targets.push(LenderPlace::whole(provenance.owner));
             }
         }
     }
@@ -148,7 +254,7 @@ pub(super) fn writer_targets(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     writer: &SyntaxNode,
-) -> Vec<(Span, bool, Option<Span>)> {
+) -> Vec<(LenderPlace, bool, Option<Span>)> {
     let writer = ungrouped_expression(writer);
     let root = super::root_name(writer);
     let observer = root.and_then(|root| binding_identity_at(unit, root));
@@ -177,7 +283,9 @@ pub(super) fn writer_targets(
     let mut targets = Vec::new();
     if let Some(observer) = observer {
         targets.push((
-            observer,
+            package
+                .plain_field_place(unit, writer)
+                .map_or_else(|| LenderPlace::whole(observer), |(place, _)| place),
             !projected && provenances.len() <= 1,
             owner.filter(|owner| *owner != observer),
         ));
@@ -185,7 +293,7 @@ pub(super) fn writer_targets(
     for provenance in provenances {
         if Some(provenance.owner) != observer {
             targets.push((
-                provenance.owner,
+                LenderPlace::whole(provenance.owner),
                 !projected && owner.is_some() && provenance.path.is_empty(),
                 None,
             ));
@@ -379,6 +487,11 @@ impl SourceCollector<'_> {
                 ) =>
             {
                 self.collect_reference(value, sources, owners);
+            }
+            SyntaxKind::UnaryExpression
+                if !symbolic && value.unary_operator_text(unit.source.text()) == Some("await") =>
+            {
+                sources.insert(value.span);
             }
             SyntaxKind::UnaryExpression
                 if matches!(

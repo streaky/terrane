@@ -391,6 +391,9 @@ impl Emitter<'_> {
         if self.assignment_target || node.kind != SyntaxKind::MemberExpression {
             return None;
         }
+        if let Some(field) = self.unit.field_observations.reads.get(&node.span) {
+            return Some(format!("(*__terrane_field_{})", field.start));
+        }
         let [holder, member] = node.children.as_slice() else {
             return None;
         };
@@ -787,6 +790,9 @@ impl Emitter<'_> {
         mutable: bool,
         scope: GuardScope,
     ) -> (String, String) {
+        if !mutable && let Some(field) = self.unit.field_observations.reads.get(&receiver.span) {
+            return (String::new(), format!("(*__terrane_field_{})", field.start));
+        }
         if !mutable
             && receiver.kind == SyntaxKind::Name
             && let Some(identity) = self.local_binding_identity(receiver)
@@ -1133,6 +1139,9 @@ impl Emitter<'_> {
         let [receiver, member] = node.children.as_slice() else {
             return String::new();
         };
+        if let Some(field) = self.unit.field_observations.reads.get(&node.span) {
+            return format!("(*__terrane_field_{})", field.start);
+        }
         if let Some(view) = self
             .view_lengths
             .get(&crate::semantics::ungrouped_expression(receiver).span)

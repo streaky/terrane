@@ -1,0 +1,19 @@
+1
+kept
+1
+direct
+direct
+1
+17
+2
+0
+1
+kept
+1
+direct
+2
+1
+stored
+stored
+sibling 18
+2

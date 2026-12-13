@@ -100,6 +100,7 @@ pub(super) fn implicit_record_constructor(
         is_async: false,
         is_unsafe: false,
         task_transferability: TaskTransferability::Transferable,
+        async_result_lenders: None,
         is_static: true,
         written_invocation_mode: InvocationMode::Shared,
         exact_invocation_mode: InvocationMode::Shared,

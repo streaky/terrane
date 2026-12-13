@@ -247,13 +247,26 @@ impl Emitter<'_> {
             .expect("String output");
             "__terrane_scoped_await_receiver".clone_into(receiver);
         }
-        let callable_mode =
-            self.value_type(callee)
-                .and_then(|value_type| match value_type {
-                    ValueType::Function(_, _, effects)
-                    | ValueType::AsyncFunction(_, _, _, effects) => Some(effects.modes.written),
-                    _ => None,
-                });
+        let callable_type = self.value_type(callee);
+        let callable_mode = callable_type
+            .as_ref()
+            .and_then(|value_type| match value_type {
+                ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects) => {
+                    Some(effects.modes.written)
+                }
+                _ => None,
+            });
+        if (contract.is_none() || callable_field.is_some())
+            && let Some(ValueType::AsyncFunction(parameters, _, _, effects)) = &callable_type
+            && crate::lowering::borrowed_input_callable::AsyncLoanAbi::new(
+                self.package,
+                parameters,
+                effects,
+            )
+            .is_some_and(|abi| abi.has_witness())
+        {
+            values.push("None".to_owned());
+        }
         let call = if let Some(record) = native_struct {
             self.render_struct_invocation(
                 site,

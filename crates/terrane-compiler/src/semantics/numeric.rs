@@ -1034,11 +1034,33 @@ pub(super) fn fold_integer_constant(
         "|" => left | right,
         "^" => left ^ right,
         "<<" | ">>" => {
-            let Some(count) = right.to_usize() else {
+            if right.sign() == num_bigint::Sign::Minus {
                 return Err(failure(
                     source,
                     "T0011",
-                    "constant shift count cannot be represented on this target",
+                    "negative constant shift count",
+                    span,
+                ));
+            }
+            if left.sign() == num_bigint::Sign::NoSign {
+                return Ok(ContextualConstant::Integer(left));
+            }
+            if operator == ">>" && right.to_u64().is_none_or(|n| n >= left.bits()) {
+                return Ok(ContextualConstant::Integer(BigInt::from(
+                    if left.sign() == num_bigint::Sign::Minus {
+                        -1
+                    } else {
+                        0
+                    },
+                )));
+            }
+            let Some(count) = right.to_usize().filter(|&n| {
+                operator == ">>" || n <= terrane_int_support::MAX_MATERIALIZED_SHIFT_BITS
+            }) else {
+                return Err(failure(
+                    source,
+                    "T0011",
+                    "constant left shift exceeds the materialization limit",
                     span,
                 ));
             };

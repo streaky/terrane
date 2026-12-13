@@ -393,7 +393,10 @@ For an `int` source, the destination may be any integer or floating-point descri
 children retain exact adaptive arithmetic; fixed-width-only `wrap`, `saturate`, and
 `overflowing` children are absent, while `checked` exists only for genuinely fallible
 operations. `div-rem` returns one compiler-owned result containing `.quotient` and
-`.remainder`.
+`.remainder`. A single left shift of a nonzero `int` accepts counts through
+1,048,576; a larger count throws `resource-error`. This is an allocation limit,
+not an integer width. Both shift directions reject negative counts with
+`negative-shift-count`.
 
 
 ### Fixed-width integers

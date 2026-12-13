@@ -187,6 +187,8 @@ fn new_unit(
         flow_types: BTreeMap::new(),
         rust_storage_names: std::sync::OnceLock::new(),
         shared_reference_operands: std::sync::OnceLock::new(),
+        plain_field_roots: std::sync::OnceLock::new(),
+        field_observations: super::scoped_regions::FieldObservations::default(),
         flow_binding_ids: BTreeMap::new(),
         flow_binding_types: BTreeMap::new(),
         flow_replacements: BTreeMap::new(),
@@ -1274,7 +1276,6 @@ fn analyze_parsed_with_projection(
     validate_projected_callback_arguments(&semantic)?;
     validate_calls(&semantic)?;
     super::reference_validation::validate_reference_writes(&semantic)?;
-    validate_referenced_replacements(&semantic)?;
     super::generic_recursion::validate(&semantic)?;
     validate_discarded_temporary_mutations(&semantic)?;
     super::initialization::validate(&mut semantic)?;
@@ -1298,6 +1299,16 @@ fn analyze_parsed_with_projection(
         }
         super::ownership::record_callable_drop_facts(&mut semantic);
     }
+    // Both async callable types and invalidation checks consume the same
+    // completed dispatch inventory, including argument and return upcasts.
+    if super::scoped_regions::record_async_result_lenders(&mut semantic) {
+        refresh_typed_bindings_after_effect_inference(&mut semantic)?;
+        record_binding_mutability(&mut semantic);
+        record_binding_events(&mut semantic);
+    }
+    super::scoped_regions::record_completion_capture_slots(&mut semantic);
+    super::scoped_regions::record_field_observations(&mut semantic);
+    validate_referenced_replacements(&semantic)?;
     for (unit, unreachable_spans) in semantic.units.iter_mut().zip(unreachable_units) {
         unit.unreachable_spans = unreachable_spans;
         unit.evaluation_steps = collect_evaluation_steps(&unit.source, &unit.tree.root);
@@ -1310,7 +1321,6 @@ fn analyze_parsed_with_projection(
     super::annotations::populate_declaration_metadata(&mut semantic)?;
     super::modifiers::resolve_declaration_modifiers(&mut semantic)?;
     super::scoped_regions::validate_scoped_regions(&semantic)?;
-    super::scoped_regions::record_completion_capture_slots(&mut semantic);
     super::statement_owners::record(&mut semantic);
     stage.finish();
     super::mutation::finalize(&mut semantic);

@@ -1,0 +1,88 @@
+namespace app
+
+from /core/collections import list
+from /core/errors import division-by-zero, negative-shift-count, resource-error
+from /core/modifiers import pipeline-sequential
+
+function right int throws negative-shift-count; value int, count int
+    return value >> count
+
+function left int; value int, count int
+    return value << count
+
+function named-left int; value int, count int
+    return (value.shift-left; count)
+
+function named-right int; value int, count int
+    return (value.shift-right; count)
+
+function quotient int; value int, divisor int
+    return (value.divide; divisor)
+
+function remainder int; value int, divisor int
+    return (value.remainder; divisor)
+
+function combined int; value int, divisor int
+    return (value.div-rem; divisor).quotient
+
+function mapped; count int
+    values = list; 2, 3
+    with pipeline-sequential result = values
+        .map; (function int; item int
+            return item << count)
+        .collect;
+    print; result[0], ' ', result[1]
+
+function main;
+    try
+        print; (right; 1, -1)
+    catch negative-shift-count
+        print; 'right caught'
+    try
+        print; (named-right; 1, -1)
+    catch negative-shift-count
+        print; 'named right caught'
+    try
+        print; (left; 1, -1)
+    catch negative-shift-count
+        print; 'left caught'
+    try
+        print; (named-left; 1, -1)
+    catch negative-shift-count
+        print; 'named left caught'
+    try
+        mapped; 1
+        mapped; -1
+    catch negative-shift-count
+        print; 'mapper caught'
+    try
+        print; (quotient; 10, 0)
+    catch division-by-zero
+        print; 'divide caught'
+    try
+        print; (remainder; 10, 0)
+    catch division-by-zero
+        print; 'remainder caught'
+    try
+        print; (combined; 10, 0)
+    catch division-by-zero
+        print; 'div-rem caught'
+    value int = 10
+    zero int = 0
+    print; (value.divide.checked; zero) == none
+    print; (value.remainder.checked; zero) == none
+    print; (right; (left; 3, 1048576), 1048576)
+    print; (named-right; (named-left; -3, 1048576), 1048576)
+    try
+        print; (left; 1, 1048577)
+    catch resource-error
+        print; 'left limit'
+    try
+        print; (named-left; -1, 1048577)
+    catch resource-error
+        print; 'named left limit'
+    print; (left; 0, 1048577)
+    print; (named-right; -2, 1048577)
+    constant-zero int = 0 << 100000000000000000000000000000000000
+    floor int = (0 - 3) >> 100000000000000000000000000000000000
+    print; constant-zero, ' ', floor
