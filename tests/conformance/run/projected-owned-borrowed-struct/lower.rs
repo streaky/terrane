@@ -791,71 +791,74 @@ fn retarget_and_write() -> Result<(), TerraneError> {
     >::new(vec![terrane_int_support::Int::from(0_i128)]);
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_3: {
-        let __terrane_completion_3: TerraneCompletion<()> = '__terrane_completion_3: {
-            '__terrane_normal_3: {
-                let __terrane_error_3: TerraneError = '__terrane_catch_3: {
-                    println!("{}", terrane_scalar_support::scalar_text(&* view));
-                    view = &next;
-                    {
-                        let __terrane_value: usize = match {
-                            let __terrane_field_value: terrane_int_support::Int = match numbers
-                                .get_or_error(
-                                    match terrane_collection_support::index_from_int(
-                                        &terrane_int_support::Int::from(4_i128),
-                                    ) {
+        '__terrane_pending_continue_3: {
+            '__terrane_pending_break_3: {
+                let __terrane_pending_value: () = '__terrane_pending_return_3: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_3: {
+                        '__terrane_normal_3: {
+                            let __terrane_error_3: TerraneError = '__terrane_catch_3: {
+                                println!(
+                                    "{}", terrane_scalar_support::scalar_text(&* view)
+                                );
+                                view = &next;
+                                {
+                                    let __terrane_value: usize = match {
+                                        let __terrane_field_value: terrane_int_support::Int = match numbers
+                                            .get_or_error(
+                                                match terrane_collection_support::index_from_int(
+                                                    &terrane_int_support::Int::from(4_i128),
+                                                ) {
+                                                    Ok(value) => value,
+                                                    Err(error) => {
+                                                        break '__terrane_catch_3 __terrane_fresh_error(
+                                                            error,
+                                                            37 /* terrane-site: src/main.trn:80:23-80:33 */,
+                                                        );
+                                                    }
+                                                },
+                                            )
+                                        {
+                                            Ok(value) => value,
+                                            Err(error) => {
+                                                break '__terrane_catch_3 __terrane_fresh_error(
+                                                    error,
+                                                    37 /* terrane-site: src/main.trn:80:23-80:33 */,
+                                                );
+                                            }
+                                        };
+                                        || -> Result<_, crate::TerraneForeignError> {
+                                            Ok(
+                                                terrane_int_support::coerce::<usize>(&__terrane_field_value)
+                                                    .map_err(|error| crate::TerraneForeignError(
+                                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                                    ))?,
+                                            )
+                                        }()
+                                    } {
                                         Ok(value) => value,
                                         Err(error) => {
                                             break '__terrane_catch_3 __terrane_fresh_error(
                                                 error,
-                                                37 /* terrane-site: src/main.trn:80:23-80:33 */,
+                                                38 /* terrane-site: src/main.trn:80:9-80:33 */,
                                             );
                                         }
-                                    },
-                                )
-                            {
-                                Ok(value) => value,
-                                Err(error) => {
-                                    break '__terrane_catch_3 __terrane_fresh_error(
-                                        error,
-                                        37 /* terrane-site: src/main.trn:80:23-80:33 */,
-                                    );
+                                    };
+                                    sizes.count = __terrane_value;
                                 }
+                                break '__terrane_normal_3;
                             };
-                            || -> Result<_, crate::TerraneForeignError> {
-                                Ok(
-                                    terrane_int_support::coerce::<usize>(&__terrane_field_value)
-                                        .map_err(|error| crate::TerraneForeignError(
-                                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                        ))?,
-                                )
-                            }()
-                        } {
-                            Ok(value) => value,
-                            Err(error) => {
-                                break '__terrane_catch_3 __terrane_fresh_error(
-                                    error,
-                                    38 /* terrane-site: src/main.trn:80:9-80:33 */,
-                                );
+                            if __terrane_error_3.kind == TerraneErrorKind::IndexError {
+                                println!("{}", String::from("retargeted"));
+                                break '__terrane_normal_3;
                             }
-                        };
-                        sizes.count = __terrane_value;
-                    }
-                    break '__terrane_normal_3;
+                            break '__terrane_pending_error_3 __terrane_error_3;
+                        }
+                        break '__terrane_after_3;
+                    };
+                    return Err(__terrane_pending_error);
                 };
-                if __terrane_error_3.kind == TerraneErrorKind::IndexError {
-                    println!("{}", String::from("retargeted"));
-                    break '__terrane_normal_3;
-                }
-                break '__terrane_completion_3 TerraneCompletion::Error(
-                    __terrane_error_3,
-                );
-            }
-            break '__terrane_after_3;
+            };
         };
-        match __terrane_completion_3 {
-            TerraneCompletion::Error(error) => return Err(error),
-            _ => __terrane_generated_defect("unexpected inline try completion"),
-        }
     }
     println!("{}", terrane_scalar_support::scalar_text(&sizes.count));
     println!("{}", terrane_scalar_support::scalar_text(&* view));
