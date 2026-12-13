@@ -86,8 +86,7 @@ pub(super) fn analyze_binding_node(
         if let Some(actual) = super::expressions::infer_boundary_value_type(unit, value, bindings)?
         {
             validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
+                unit,
                 node_text(&unit.source, member),
                 &expected,
                 &actual,
@@ -127,8 +126,7 @@ pub(super) fn analyze_binding_node(
         if let Some(actual) = super::expressions::infer_boundary_value_type(unit, value, bindings)?
         {
             validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
+                unit,
                 node_text(&unit.source, member),
                 &expected,
                 &actual,
@@ -169,8 +167,7 @@ pub(super) fn analyze_binding_node(
         let actual = super::expressions::infer_boundary_value_type(unit, value, bindings)?;
         if let (Some(expected), Some(actual)) = (expected, actual) {
             validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
+                unit,
                 "indexed assignment",
                 &expected,
                 &actual,
@@ -247,8 +244,7 @@ pub(super) fn analyze_binding_node(
             }
         } else if matches!(actual, ValueType::Union(_)) {
             validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
+                unit,
                 &name,
                 &ValueType::Union(
                     previous
@@ -449,15 +445,7 @@ pub(super) fn analyze_binding_node(
                 super::expressions::infer_boundary_value_type(unit, initializer, bindings)?
                     .filter(|value| matches!(value, ValueType::Union(_)))
                     .unwrap_or(inferred);
-            validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
-                &name,
-                &value_type,
-                &inferred,
-                initializer,
-                "T0002",
-            )?;
+            validate_value_destination(unit, &name, &value_type, &inferred, initializer, "T0002")?;
             retain_native_origins(&mut value_type, &inferred);
         }
         inferred.as_ref().map_or(value_type.clone(), |actual| {
@@ -1578,14 +1566,14 @@ fn callable_effects_compatible(
     reason = "destination compatibility and native lifetime mismatch diagnostics share one ordered validation path"
 )]
 pub(super) fn validate_value_destination(
-    source: &SourceFile,
-    objects: &[DescriptorContract],
+    unit: &SemanticUnit,
     name: &str,
     expected: &ValueType,
     actual: &ValueType,
     value: &SyntaxNode,
     mismatch_code: &'static str,
 ) -> Result<(), SemanticFailure> {
+    let source = &unit.source;
     let mut destination = expected;
     let mut supplied = actual;
     while let ValueType::Optional(inner) = destination {
@@ -1626,7 +1614,8 @@ pub(super) fn validate_value_destination(
             value.span,
         ));
     }
-    if value_types_compatible(objects, destination, supplied) {
+    if value_types_compatible(&unit.descriptors, destination, supplied) {
+        super::objects::record_class_upcast(unit, destination, supplied);
         return Ok(());
     }
     if let (
@@ -1687,8 +1676,8 @@ pub(super) fn validate_value_destination(
         mismatch_code,
         format!(
             "`{name}` requires `{}`, found `{}`",
-            diagnostic_value_type(objects, expected),
-            diagnostic_value_type(objects, actual)
+            diagnostic_value_type(&unit.descriptors, expected),
+            diagnostic_value_type(&unit.descriptors, actual)
         ),
         value.span,
     ))

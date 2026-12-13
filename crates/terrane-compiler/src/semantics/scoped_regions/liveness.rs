@@ -1035,8 +1035,11 @@ impl Builder<'_> {
         // handler or finalizer can observe the incoming state on this edge.
         if self.ordinary
             && !self.steps[exits.thrown].next.is_empty()
-            && !super::super::contracts::local_builtin_errors(self.package, self.unit, node)
-                .is_empty()
+            && super::super::contracts::operation_may_fail_before_commit(
+                self.package,
+                self.unit,
+                node,
+            )
         {
             next = self.step(Step {
                 next: vec![next, exits.thrown],
@@ -1053,6 +1056,23 @@ impl Builder<'_> {
                     },
                 );
             }
+        }
+        if self.ordinary
+            && node.kind == SyntaxKind::Assignment
+            && let Some(target) = node
+                .assignment_target()
+                .filter(|target| target.kind == SyntaxKind::IndexExpression)
+        {
+            // The target is not a value read, but its receiver and index are
+            // evaluated before the RHS. In particular, don't model a map
+            // insertion's target as a fallible indexed lookup.
+            next = self.sequence(
+                &target.children,
+                Exits {
+                    normal: next,
+                    ..exits
+                },
+            );
         }
         next
     }

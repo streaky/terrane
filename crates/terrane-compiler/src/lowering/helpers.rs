@@ -1,5 +1,12 @@
 use super::prelude::*;
 
+pub(super) use crate::semantics::effective_object_methods;
+
+pub(super) fn object_has_destructor(package: &SemanticPackage, identity: &ObjectIdentity) -> bool {
+    crate::semantics::method_contract_with_safety(package, identity, "destruct", false, false)
+        .is_some()
+}
+
 pub(super) fn find_node(
     node: &SyntaxNode,
     kind: SyntaxKind,
@@ -133,35 +140,6 @@ pub(super) fn integer_literal(text: &str) -> Option<BigInt> {
     BigInt::parse_bytes(digits.as_bytes(), radix)
 }
 
-pub(super) fn object_descendants<'a>(
-    unit: &'a SemanticUnit,
-    object: &DescriptorContract,
-) -> Vec<&'a DescriptorContract> {
-    let mut descendants = unit
-        .descriptors
-        .iter()
-        .filter(|candidate| {
-            let mut base = candidate.base.as_ref();
-            while let Some(identity) = base {
-                if identity == &object.identity {
-                    return true;
-                }
-                base = unit
-                    .descriptors
-                    .iter()
-                    .find(|candidate| candidate.identity == *identity)
-                    .and_then(|candidate| candidate.base.as_ref());
-            }
-            false
-        })
-        .collect::<Vec<_>>();
-    // Imports may expose the same class under several names. Runtime variants
-    // represent canonical classes, not those lexical aliases.
-    descendants.sort_unstable_by(|left, right| left.identity.cmp(&right.identity));
-    descendants.dedup_by(|left, right| left.identity == right.identity);
-    descendants
-}
-
 pub(super) fn object_destructor_chain<'a>(
     unit: &'a SemanticUnit,
     object: &'a DescriptorContract,
@@ -181,52 +159,6 @@ pub(super) fn object_destructor_chain<'a>(
         destructors.push(destructor);
     }
     destructors
-}
-
-pub(super) fn effective_object_methods<'a>(
-    unit: &'a SemanticUnit,
-    object: &'a DescriptorContract,
-) -> Vec<&'a FunctionContract> {
-    fn collect<'a>(
-        unit: &'a SemanticUnit,
-        object: &'a DescriptorContract,
-        methods: &mut Vec<&'a FunctionContract>,
-    ) {
-        if let Some(base) = object.base.as_ref().and_then(|identity| {
-            unit.descriptors
-                .iter()
-                .find(|object| object.identity == *identity)
-        }) {
-            collect(unit, base, methods);
-        }
-        for reused in &object.traits {
-            if let Some(reused) = unit
-                .descriptors
-                .iter()
-                .find(|candidate| candidate.identity == *reused)
-            {
-                collect(unit, reused, methods);
-            }
-        }
-        for method in unit
-            .functions
-            .iter()
-            .filter(|method| method.owner_identity.as_ref() == Some(&object.identity))
-        {
-            if let Some(index) = methods.iter().position(|existing| {
-                existing.name == method.name
-                    && existing.is_static == method.is_static
-                    && existing.is_unsafe == method.is_unsafe
-            }) {
-                methods[index] = method;
-            } else {
-                methods.push(method);
-            }
-        }
-    }
-    let mut methods = Vec::new();
-    collect(unit, object, &mut methods);
-    methods
 }
 
 pub(super) fn union_type_name(binding: &TypedBinding) -> String {

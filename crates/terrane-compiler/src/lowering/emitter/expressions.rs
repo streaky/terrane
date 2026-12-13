@@ -1112,31 +1112,28 @@ impl<'facts> Emitter<'facts> {
         if let ValueType::Object(expected) = &value_type
             && self.text(node) == "this"
             && let Some(actual) = &self.current_object
-            && let Some(destination) = self
-                .unit
-                .descriptors
-                .iter()
-                .find(|object| object.identity == *expected)
         {
             let copy = if self.object_requires_separation(actual) {
                 "self.terrane_separate()"
             } else {
                 "self.clone()"
             };
-            if actual == expected && !object_descendants(self.unit, destination).is_empty() {
+            if actual == expected && self.package.class_has_dispatch_variants(expected) {
                 return format!(
                     "{}::Own({copy})",
                     rust_object_type_name(self.package, expected)
                 );
             }
-            if let Some(descendant) = object_descendants(self.unit, destination)
+            if self
+                .package
+                .class_dispatch_descendants(expected)
                 .iter()
-                .find(|descendant| descendant.identity == *actual)
+                .any(|descendant| descendant.identity == *actual)
             {
                 return format!(
                     "{}::{}({copy})",
                     rust_object_type_name(self.package, expected),
-                    rust_object_type_name(self.package, &descendant.identity)
+                    rust_object_type_name(self.package, actual)
                 );
             }
         }
@@ -1191,7 +1188,9 @@ impl<'facts> Emitter<'facts> {
                     rust_object_type_name(self.package, expected)
                 );
             }
-            if object_descendants(self.unit, destination)
+            if self
+                .package
+                .class_dispatch_descendants(expected)
                 .iter()
                 .any(|descendant| descendant.identity == actual)
             {

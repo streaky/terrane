@@ -93,8 +93,7 @@ pub(super) fn validate_string_member_expression(
                 super::expressions::infer_boundary_value_type(unit, value, bindings)?
             {
                 super::types::validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     name,
                     parameter.value_type_ref(),
                     &actual,
@@ -673,8 +672,7 @@ fn validate_node_call_contracts<'a>(
                     expected => expected,
                 };
                 validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     "callable argument",
                     &expected_type,
                     &actual,
@@ -1383,15 +1381,7 @@ pub(super) fn validate_resolved_assignment(
             Ok(None) => {}
         }
     }
-    validate_value_destination(
-        &unit.source,
-        &unit.descriptors,
-        name,
-        &expected,
-        &actual,
-        initializer,
-        "T0002",
-    )
+    validate_value_destination(unit, name, &expected, &actual, initializer, "T0002")
 }
 
 pub(super) fn bind_projected_native_arguments(
@@ -2203,15 +2193,7 @@ fn validate_argument_destination(
     };
     bind_projected_generics(&validation_expected, actual, generic_bindings)
         .map_err(generic_failure)?;
-    validate_value_destination(
-        &unit.source,
-        &unit.descriptors,
-        name,
-        &validation_expected,
-        actual,
-        value,
-        "T0012",
-    )
+    validate_value_destination(unit, name, &validation_expected, actual, value, "T0012")
 }
 
 fn argument_conversion_failure(

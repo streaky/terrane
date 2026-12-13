@@ -14,6 +14,19 @@ use crate::{
     syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
 };
 
+// A fork fixes the prefix and every use that has to be confined. Keep only
+// its verdict per local place, not a whole function's flow graph per call.
+#[derive(Default)]
+pub(super) struct WriterObservations {
+    helpers: HashMap<Span, bool>,
+    destinations: HashMap<(Span, Span, Vec<Span>), bool>,
+}
+
+pub(super) fn prefix_site(prefix: &[SyntaxNode], read: Span) -> Option<&SyntaxNode> {
+    let index = prefix.partition_point(|node| node.span.end <= read.start);
+    prefix.get(index).filter(|node| contains(node, read))
+}
+
 impl Emitter<'_> {
     pub(super) fn observes_shared_list(
         &self,
@@ -31,9 +44,13 @@ impl Emitter<'_> {
         {
             return false;
         }
+        let WriterObservations {
+            helpers,
+            destinations,
+        } = &mut *self.writer_observations.borrow_mut();
         let mut proof = SharedListProof {
             package: self.package,
-            proven: HashMap::new(),
+            proven: helpers,
         };
         if !proof.proves(contract) {
             return false;
@@ -49,33 +66,55 @@ impl Emitter<'_> {
         // Every intermediate owner must be plain local storage. A reference
         // boundary or destructor could expose the cell beyond the fork.
         let mut root = place;
+        let mut fields = Vec::new();
         while let (SyntaxKind::MemberExpression, [base, name]) =
             (root.kind, root.children.as_slice())
         {
             root = ungrouped_expression(base);
             if !matches!(self.value_type(root), Some(ValueType::Object(identity))
                 if self.plain_holder(&identity).is_some())
-                || !self.object_field(root, text(self.unit, name))
             {
                 return false;
             }
+            let Some(field) = self.instance_field(root, text(self.unit, name)) else {
+                return false;
+            };
+            fields.push(field.span);
         }
         let Some(destination) = self.local_typed_binding(root) else {
             return false;
         };
         if root.kind != SyntaxKind::Name
             || !matches!(self.value_type(place), Some(ValueType::List(_)))
-            || !prefix.iter().any(|node| node.span == destination.span)
         {
             return false;
         }
+        let key = (branch.span, destination.span, fields);
+        if let Some(&verdict) = destinations.get(&key) {
+            return verdict;
+        }
+        let verdict = prefix.iter().any(|node| node.span == destination.span)
+            && self.writer_confined(destination, root, place, prefix, branch, &mut proof);
+        destinations.insert(key, verdict);
+        verdict
+    }
+
+    fn writer_confined(
+        &self,
+        destination: &TypedBinding,
+        root: &SyntaxNode,
+        place: &SyntaxNode,
+        prefix: &[SyntaxNode],
+        branch: &SyntaxNode,
+        proof: &mut SharedListProof<'_, '_>,
+    ) -> bool {
         // The owner must still be used only through this field path. A view
         // needs the same observation proof only while this loan reaches it.
         let mut observe = |read, original, views: &mut Vec<Span>| {
             let in_branch = contains(branch, read);
             let site = if in_branch {
                 branch
-            } else if let Some(site) = prefix.iter().find(|node| contains(node, read)) {
+            } else if let Some(site) = prefix_site(prefix, read) {
                 site
             } else {
                 return false;
@@ -102,6 +141,8 @@ impl Emitter<'_> {
         if views.is_empty() {
             return true;
         }
+        #[cfg(test)]
+        VIEW_ANALYSES.set(VIEW_ANALYSES.get() + 1);
         let Some(reads) = destination
             .scope
             .and_then(|scope| ReachingViewReads::new(self.package, self.unit, scope, place))
@@ -181,12 +222,12 @@ fn shared_input(contract: &FunctionContract) -> Option<usize> {
     Some(source)
 }
 
-struct SharedListProof<'a> {
+struct SharedListProof<'a, 'cache> {
     package: &'a SemanticPackage,
-    proven: HashMap<Span, bool>,
+    proven: &'cache mut HashMap<Span, bool>,
 }
 
-impl<'a> SharedListProof<'a> {
+impl<'a> SharedListProof<'a, '_> {
     fn proves(&mut self, contract: &FunctionContract) -> bool {
         if let Some(&proven) = self.proven.get(&contract.span) {
             return proven;
@@ -568,4 +609,26 @@ fn scalar_element(element: &ValueType) -> Option<ScalarType> {
         ValueType::Scalar(scalar) => Some(*scalar),
         _ => None,
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static VIEW_ANALYSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn repeated_keeps_share_view_flow() {
+    let fixture =
+        include_str!("../../../../../tests/conformance/run/aggregate-loan-view-mutable/case.trn");
+    let keep = "    print; (keep; bag, stash)\n";
+    let analyses = |calls| {
+        let source = fixture.replace(keep, &keep.repeat(calls));
+        assert_eq!(source.matches(keep).count(), calls);
+        VIEW_ANALYSES.set(0);
+        crate::compile("view-work.trn", source).unwrap();
+        VIEW_ANALYSES.get()
+    };
+    let small = analyses(2);
+    assert!(small > 0);
+    assert_eq!(analyses(32), small);
 }

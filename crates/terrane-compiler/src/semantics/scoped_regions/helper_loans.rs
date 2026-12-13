@@ -22,6 +22,7 @@ use crate::{
             function_contract_for_call_with_safety, instance_call_identity,
             method_contract_with_safety,
         },
+        objects::effective_object_methods,
     },
     syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
 };
@@ -128,7 +129,11 @@ fn concrete_field_loan_classes(package: &SemanticPackage) -> BTreeSet<Span> {
         package
             .units
             .iter()
-            .flat_map(|unit| &unit.descriptors)
+            .flat_map(|unit| {
+                unit.descriptors
+                    .iter()
+                    .filter(move |object| object.span.file == unit.source.id())
+            })
             .filter(|object| class_declaration(object))
     };
     let mut containers = BTreeMap::<_, Vec<_>>::new();
@@ -136,10 +141,9 @@ fn concrete_field_loan_classes(package: &SemanticPackage) -> BTreeSet<Span> {
     for object in declarations() {
         let owner = object.identity.nominal_key();
         if let Some(base) = &object.base {
-            // An inherited field is physically present in each descendant's
-            // storage, and a base enum contains each descendant as a variant.
+            // Descendants physically contain their inherited fields whether
+            // or not they can be used as variants of the base.
             let base = base.nominal_key();
-            containers.entry(owner).or_default().push(base);
             containers.entry(base).or_default().push(owner);
         }
         // Once this owner is a seed, no other field can affect its membership.
@@ -155,6 +159,12 @@ fn concrete_field_loan_classes(package: &SemanticPackage) -> BTreeSet<Span> {
         }) {
             pending.push(owner);
         }
+    }
+    for (base, child) in package.class_dispatch_edges() {
+        containers
+            .entry(child.identity.nominal_key())
+            .or_default()
+            .push(base.nominal_key());
     }
     // Propagate from actual loans to their enclosing declarations. Recursion
     // through collections is legal: a cycle needs a binder only if it can
@@ -272,16 +282,12 @@ fn walk_explicit_loans<'a>(
 type NominalKey<'a> = (&'a str, &'a str, bool);
 
 struct ClassSlots<'a> {
-    classes: BTreeMap<NominalKey<'a>, &'a DescriptorContract>,
-    children: BTreeMap<NominalKey<'a>, Vec<&'a DescriptorContract>>,
     loan_fields: BTreeSet<NominalKey<'a>>,
 }
 
 impl<'a> ClassSlots<'a> {
     fn new(package: &'a SemanticPackage) -> Self {
         let mut index = Self {
-            classes: BTreeMap::new(),
-            children: BTreeMap::new(),
             loan_fields: BTreeSet::new(),
         };
         for unit in &package.units {
@@ -299,74 +305,69 @@ impl<'a> ClassSlots<'a> {
                 {
                     index.loan_fields.insert(key);
                 }
-                index.classes.insert(key, class);
-                if let Some(base) = &class.base {
-                    index
-                        .children
-                        .entry(base.nominal_key())
-                        .or_default()
-                        .push(class);
-                }
             }
         }
         index
     }
 
-    fn collect(&self, package: &SemanticPackage) -> Vec<(ObjectIdentity, Span, Vec<Span>)> {
+    fn collect(
+        &self,
+        package: &SemanticPackage,
+        contracts: &BTreeMap<Span, &FunctionContract>,
+    ) -> Vec<(ObjectIdentity, Span, Vec<Span>)> {
         let mut slots = Vec::new();
-        for (key, children) in &self.children {
-            let Some(class) = self.classes.get(key) else {
-                continue;
-            };
-            let mut receivers = Vec::new();
-            let mut pending = children.clone();
-            while let Some(child) = pending.pop() {
-                receivers.push(&child.identity);
-                if let Some(children) = self.children.get(&child.identity.nominal_key()) {
-                    pending.extend(children.iter().copied());
-                }
-            }
-            let mut names = BTreeSet::new();
-            let mut visited = BTreeSet::new();
-            let mut ancestors = vec![&class.identity];
-            while let Some(ancestor) = ancestors.pop() {
-                if !visited.insert(ancestor.nominal_key()) {
-                    continue;
-                }
-                let Some(object) = package.find_nominal_descriptor(ancestor, |object| {
-                    object.identity.type_arguments.is_empty()
-                        && object.identity.application.is_none()
-                }) else {
-                    continue;
-                };
-                names.extend(object.methods.iter().map(String::as_str));
-                ancestors.extend(object.base.iter().chain(&object.traits));
-            }
-            for name in names {
-                if matches!(name, "construct" | "destruct") {
-                    continue;
-                }
-                for is_unsafe in [false, true] {
-                    let method = |receiver| {
-                        method_contract_with_safety(package, receiver, name, false, is_unsafe)
-                    };
-                    let Some(contract) = method(&class.identity) else {
-                        continue;
-                    };
-                    if !summarizable_contract(package, contract, self) {
-                        continue;
-                    }
+        let candidates = contracts
+            .values()
+            .filter(|method| {
+                method.owner_identity.is_some()
+                    && !method.is_static
+                    && !matches!(method.name.as_str(), "construct" | "destruct")
+                    && summarizable_contract(package, method, self)
+            })
+            .map(|method| (method.name.as_str(), method.is_unsafe))
+            .collect::<BTreeSet<_>>();
+        if candidates.is_empty() {
+            return slots;
+        }
+        for unit in &package.units {
+            for class in unit.descriptors.iter().filter(|object| {
+                object.span.file == unit.source.id()
+                    && class_declaration(object)
+                    && package.class_has_dispatch_variants(&object.identity)
+            }) {
+                let mut descendants = None;
+                for contract in effective_object_methods(unit, class)
+                    .into_iter()
+                    .filter(|method| {
+                        !method.is_static
+                            && candidates.contains(&(method.name.as_str(), method.is_unsafe))
+                    })
+                {
+                    let descendants = descendants
+                        .get_or_insert_with(|| package.class_dispatch_descendants(&class.identity));
+                    // A no-op base can have exact shared authority even though
+                    // an override uses its written mutable receiver to store loans.
                     let mut implementations = BTreeSet::from([contract.span]);
-                    implementations.extend(
-                        receivers
-                            .iter()
-                            .filter_map(|receiver| method(receiver).map(|m| m.span)),
-                    );
-                    slots.push((
-                        class.identity.clone(),
-                        contract.span,
-                        implementations.into_iter().collect(),
-                    ));
+                    let mut relevant = summarizable_contract(package, contract, self);
+                    for child in descendants.iter() {
+                        if let Some(method) = method_contract_with_safety(
+                            package,
+                            &child.identity,
+                            &contract.name,
+                            false,
+                            contract.is_unsafe,
+                        ) && implementations.insert(method.span)
+                        {
+                            relevant |= summarizable_contract(package, method, self);
+                        }
+                    }
+                    if relevant && implementations.len() > 1 {
+                        slots.push((
+                            class.identity.clone(),
+                            contract.span,
+                            implementations.into_iter().collect(),
+                        ));
+                    }
                 }
             }
         }
@@ -573,19 +574,14 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
     }
     let mut slots = BTreeMap::<_, BTreeSet<_>>::new();
     for (receiver, method, implementations) in classes
-        .collect(package)
+        .collect(package, &contracts_by_span)
         .into_iter()
         .chain(interface_slots::collect(package))
     {
-        if contracts_by_span
-            .get(&method)
-            .is_some_and(|contract| summarizable_contract(package, contract, &classes))
-        {
-            slots
-                .entry((receiver.base(), method))
-                .or_default()
-                .extend(implementations);
-        }
+        slots
+            .entry((receiver.base(), method))
+            .or_default()
+            .extend(implementations);
     }
     summaries.slots.extend(
         slots

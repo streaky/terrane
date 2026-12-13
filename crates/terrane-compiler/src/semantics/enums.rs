@@ -955,8 +955,7 @@ pub(crate) fn validate_enum_constructions(
                         })?;
                     let expected = substitute_value_type(&field.value_type, &substitutions);
                     super::types::validate_value_destination(
-                        &unit.source,
-                        &unit.descriptors,
+                        unit,
                         &format!("enum payload `{}`", field.name),
                         &expected,
                         &actual_type,
@@ -1186,8 +1185,7 @@ pub(crate) fn validate_enum_constructions(
                     ));
                 }
                 super::types::validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     "native enum payload",
                     &expected,
                     &actual_type,

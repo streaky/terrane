@@ -197,8 +197,7 @@ pub(super) fn validate_global_writes(package: &SemanticPackage) -> Result<(), Se
                     }
                 }
                 validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     &declaration.name,
                     expected,
                     &actual,

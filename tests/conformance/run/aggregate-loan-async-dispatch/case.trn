@@ -1,0 +1,27 @@
+namespace app
+
+from /core/collections import list
+
+class parent
+    async function pick list of ref string; source ref string
+        return list
+
+    async function borrow list of ref string; original ref string
+        return list; original
+
+class child extends parent
+    async function borrow list of ref string; original ref string
+        return list; original, original
+
+async function main;
+    source = 'observed'
+    original = ref source
+    value parent = instance child;
+    empty = await value.pick; original
+    print; empty.length
+    owner = shared ref value
+    picked = await owner.pick; original
+    print; picked.length
+    items = await owner.borrow; original
+    print; items.length
+    print; items[1]

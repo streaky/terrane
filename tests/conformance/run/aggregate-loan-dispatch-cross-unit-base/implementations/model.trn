@@ -1,0 +1,8 @@
+namespace implementations
+
+from /core/collections import list
+from /contracts import parent
+
+class child extends parent
+    function keep; writer mutable ref list of ref string, value ref string
+        writer.append; value

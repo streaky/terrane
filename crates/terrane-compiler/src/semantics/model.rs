@@ -122,6 +122,7 @@ pub struct SemanticPackage {
     pub units: Vec<SemanticUnit>,
     // Keep the late-built indexes off the stack when moving semantic packages.
     pub(super) descriptor_index: Option<Box<DescriptorIndex>>,
+    pub(super) class_dispatch: std::sync::OnceLock<std::sync::Arc<super::objects::ClassDispatch>>,
     pub(super) aggregate_helper_loans:
         std::sync::OnceLock<std::sync::Arc<super::scoped_regions::HelperLoanSummaries>>,
     pub(super) binding_events: BTreeMap<(u32, usize, usize), Vec<BindingEvent>>,
@@ -2056,6 +2057,7 @@ pub struct SemanticUnit {
     /// Lazily rendered backend identifiers; invalidated when flow storage is rebuilt.
     pub(crate) rust_storage_names: std::sync::OnceLock<crate::lowering::StorageNames>,
     pub(super) shared_reference_operands: std::sync::OnceLock<Vec<Span>>,
+    pub(super) class_upcasts: std::sync::OnceLock<std::sync::Arc<super::objects::ClassUpcasts>>,
     pub flow_types: BTreeMap<(u32, usize, usize), ValueType>,
     pub flow_binding_ids: BTreeMap<(u32, usize, usize), Span>,
     pub flow_binding_types: BTreeMap<Span, ValueType>,

@@ -269,6 +269,7 @@ fn nested_replacement(flag: bool) {
             drop(owned);
             __terrane_empty
         };
+        let _ = &owned;
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

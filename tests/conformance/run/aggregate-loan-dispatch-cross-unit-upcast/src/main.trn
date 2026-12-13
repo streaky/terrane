@@ -1,0 +1,14 @@
+namespace app
+
+from /contracts import parent
+from /implementations import make-parent
+
+function trial; receiver parent
+    original = 'original'
+    unused = 'unused'
+    receiver.keep; original, unused
+    print; move unused
+    print; receiver.items[0]
+
+function main;
+    trial; (make-parent;)

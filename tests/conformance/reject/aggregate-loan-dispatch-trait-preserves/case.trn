@@ -1,0 +1,27 @@
+namespace app
+
+from /core/collections import list
+
+interface keeper
+    function keep; writer mutable ref list of ref string
+
+class parent
+    function keep; writer mutable ref list of ref string
+        empty list of ref string = list
+        writer = empty
+
+trait retainer
+    function keep; writer mutable ref list of ref string
+        return
+
+class child extends parent implements keeper uses retainer
+
+function main;
+    receiver keeper = instance child;
+    original = 'original'
+    loan = ref original
+    saved = list; loan
+    receiver.keep; saved
+    moved = move original
+    print; moved
+    print; saved[0]

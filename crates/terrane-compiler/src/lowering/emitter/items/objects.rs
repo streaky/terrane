@@ -8,7 +8,7 @@ use crate::{
         emitter::Emitter,
         helpers::{
             OBJECT_FIELD_LOAN_LIFETIME, effective_object_methods, find_node, function_name,
-            object_descendants, object_destructor_chain, rust_class_generic_parameters,
+            object_destructor_chain, object_has_destructor, rust_class_generic_parameters,
             rust_empty_collection, rust_generic_parameter_declarations, rust_generic_parameters,
             rust_name, rust_object_type_base_name, rust_object_type_name,
             rust_source_type_application, rust_static_field_name, rust_type_parameter_name,
@@ -200,38 +200,11 @@ impl<'a> Emitter<'a> {
             method.return_type.as_ref(),
             None,
         );
-        let mut generics = loans.generics(false);
-        generics.extend(rust_generic_parameter_declarations(
-            self.package,
-            &method.generic_parameters,
-        ));
         if method.is_unsafe {
             self.output.push_str("unsafe ");
         }
         write!(self.output, "fn {}", function_name(self.package, method)).unwrap();
-        if !generics.is_empty() {
-            write!(self.output, "<{}>", generics.join(", ")).unwrap();
-        }
-        write!(self.output, "({}", loans.receiver(receiver)).unwrap();
-        for (index, parameter) in method.parameters.iter().enumerate() {
-            let binding_type = parameter.binding_value_type();
-            let ty = binding_type
-                .as_ref()
-                .and_then(|ty| loans.parameter_type(self.package, ty, index, ""))
-                .unwrap_or_else(|| {
-                    if class.is_none() {
-                        self.forwarded_parameter_type(method, index)
-                    } else {
-                        binding_type.map_or_else(
-                            || "i128".to_owned(),
-                            |ty| rust_value_type(self.package, ty),
-                        )
-                    }
-                });
-            let name = self.parameter_source_name(&parameter.name, parameter.span);
-            write!(self.output, ", {name}: {ty}").unwrap();
-        }
-        self.output.push(')');
+        self.dispatch_parameters(method, receiver, &loans, class.is_none());
         let result = method
             .return_type
             .as_ref()
@@ -250,6 +223,43 @@ impl<'a> Emitter<'a> {
             result
         };
         (result, loans)
+    }
+
+    fn dispatch_parameters(
+        &mut self,
+        method: &FunctionContract,
+        receiver: &str,
+        loans: &LoanSignature,
+        interface: bool,
+    ) {
+        let mut generics = loans.generics(false);
+        generics.extend(rust_generic_parameter_declarations(
+            self.package,
+            &method.generic_parameters,
+        ));
+        if !generics.is_empty() {
+            write!(self.output, "<{}>", generics.join(", ")).unwrap();
+        }
+        write!(self.output, "({}", loans.receiver(receiver)).unwrap();
+        for (index, parameter) in method.parameters.iter().enumerate() {
+            let binding_type = parameter.binding_value_type();
+            let ty = binding_type
+                .as_ref()
+                .and_then(|ty| loans.parameter_type(self.package, ty, index, ""))
+                .unwrap_or_else(|| {
+                    if interface {
+                        self.forwarded_parameter_type(method, index)
+                    } else {
+                        binding_type.map_or_else(
+                            || "i128".to_owned(),
+                            |ty| rust_value_type(self.package, ty),
+                        )
+                    }
+                });
+            let name = self.parameter_source_name(&parameter.name, parameter.span);
+            write!(self.output, ", {name}: {ty}").unwrap();
+        }
+        self.output.push(')');
     }
 
     #[expect(
@@ -766,7 +776,7 @@ impl<'a> Emitter<'a> {
                             .join(", ")
                     )
                 });
-                let descendants = object_descendants(self.unit, object);
+                let descendants = self.package.class_dispatch_descendants(&object.identity);
                 let class_name = rust_object_type_base_name(self.package, &object.identity);
                 let field_lifetime = class_has_concrete_field_loans(self.package, &object.identity)
                     .then_some(OBJECT_FIELD_LOAN_LIFETIME);
@@ -1246,9 +1256,7 @@ impl<'a> Emitter<'a> {
                     self.current_object = previous_object;
                     let hierarchy_has_destructor = has_destructor
                         || descendants.iter().any(|descendant| {
-                            effective_object_methods(self.unit, descendant)
-                                .iter()
-                                .any(|method| method.name == "destruct")
+                            object_has_destructor(self.package, &descendant.identity)
                         });
                     if hierarchy_has_destructor {
                         self.line("pub fn terrane_separate(&self) -> Self {");
@@ -1265,9 +1273,7 @@ impl<'a> Emitter<'a> {
                             let descendant_type =
                                 rust_object_type_name(self.package, &descendant.identity);
                             let descendant_has_destructor =
-                                effective_object_methods(self.unit, descendant)
-                                    .iter()
-                                    .any(|method| method.name == "destruct");
+                                object_has_destructor(self.package, &descendant.identity);
                             let copy = if descendant_has_destructor {
                                 "value.terrane_separate()"
                             } else {
@@ -1365,20 +1371,20 @@ impl<'a> Emitter<'a> {
                             self.line_start();
                             write!(
                                 self.output,
-                                "pub async fn __terrane_shared_async_{method_name}(__terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone"
-                            ).unwrap();
-                            for parameter in &method.parameters {
-                                let ty = parameter.binding_value_type().map_or_else(
-                                    || "i128".to_owned(),
-                                    |value_type| rust_value_type(self.package, value_type),
-                                );
-                                let name =
-                                    self.parameter_source_name(&parameter.name, parameter.span);
-                                write!(self.output, ", {name}: {ty}").unwrap();
-                            }
-                            self.output.push(')');
+                                "pub async fn __terrane_shared_async_{method_name}"
+                            )
+                            .unwrap();
+                            self.dispatch_parameters(
+                                method,
+                                "__terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone",
+                                &loans,
+                                false,
+                            );
                             if let Some(result) = result {
                                 write!(self.output, " -> {result}").unwrap();
+                            }
+                            if let Some(bound) = loans.receiver_contents_bound() {
+                                write!(self.output, " where {bound}").unwrap();
                             }
                             self.output.push_str(" {\n");
                             self.indent += 1;
@@ -1452,9 +1458,10 @@ impl<'a> Emitter<'a> {
                         for descendant in &descendants {
                             let descendant_type =
                                 rust_object_type_name(self.package, &descendant.identity);
-                            if self.unit.descriptors.iter().any(|candidate| {
-                                candidate.base.as_ref() == Some(&descendant.identity)
-                            }) {
+                            if self
+                                .package
+                                .class_has_dispatch_variants(&descendant.identity)
+                            {
                                 self.line(&format!(
                                     "Self::{descendant_type}(value) => value.terrane_field_{field_name}(),"
                                 ));
@@ -1489,9 +1496,10 @@ impl<'a> Emitter<'a> {
                         for descendant in &descendants {
                             let descendant_type =
                                 rust_object_type_name(self.package, &descendant.identity);
-                            if self.unit.descriptors.iter().any(|candidate| {
-                                candidate.base.as_ref() == Some(&descendant.identity)
-                            }) {
+                            if self
+                                .package
+                                .class_has_dispatch_variants(&descendant.identity)
+                            {
                                 self.line(&format!(
                                     "Self::{descendant_type}(value) => value.terrane_field_{field_name}_mut(),"
                                 ));
@@ -1520,9 +1528,10 @@ impl<'a> Emitter<'a> {
                             for descendant in &descendants {
                                 let descendant_type =
                                     rust_object_type_name(self.package, &descendant.identity);
-                                if self.unit.descriptors.iter().any(|candidate| {
-                                    candidate.base.as_ref() == Some(&descendant.identity)
-                                }) {
+                                if self
+                                    .package
+                                    .class_has_dispatch_variants(&descendant.identity)
+                                {
                                     self.line(&format!(
                                         "Self::{descendant_type}(value) => value.terrane_field_{field_name}_slot_mut(),"
                                     ));

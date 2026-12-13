@@ -164,6 +164,7 @@ fn new_unit(
         statement_owner_loans: BTreeMap::new(),
         reference_return_lenders: BTreeMap::new(),
         descriptors: Vec::new(),
+        class_upcasts: std::sync::OnceLock::new(),
         builtin_descriptors: builtin_descriptor_contracts(),
         comparable_foreign_objects: BTreeSet::new(),
         nonclone_foreign_objects: BTreeSet::new(),
@@ -1143,6 +1144,7 @@ fn analyze_parsed_with_projection(
         descriptor_constructs,
         units,
         descriptor_index: None,
+        class_dispatch: std::sync::OnceLock::new(),
         aggregate_helper_loans: std::sync::OnceLock::new(),
         projection,
         native_probe_telemetry: NativeProbeTelemetry::default(),
@@ -1281,6 +1283,21 @@ fn analyze_parsed_with_projection(
     super::task_groups::validate_task_groups(&semantic)?;
     validate_task_transferability(&semantic)?;
     let unreachable_units = validate_control_flow(&semantic)?;
+    // Return checking completes the conversion inventory. Earlier native and
+    // callable flow queries can have observed only a prefix of its edges.
+    if semantic.class_dispatch.get().is_some()
+        && semantic
+            .units
+            .iter()
+            .any(|unit| unit.class_upcasts.get().is_some())
+    {
+        semantic.class_dispatch.take();
+        semantic.aggregate_helper_loans.take();
+        if let Some(index) = &mut semantic.descriptor_index {
+            index.concrete_field_loan_classes.take();
+        }
+        super::ownership::record_callable_drop_facts(&mut semantic);
+    }
     for (unit, unreachable_spans) in semantic.units.iter_mut().zip(unreachable_units) {
         unit.unreachable_spans = unreachable_spans;
         unit.evaluation_steps = collect_evaluation_steps(&unit.source, &unit.tree.root);

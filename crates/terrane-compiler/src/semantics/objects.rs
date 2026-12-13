@@ -1,9 +1,62 @@
 use super::prelude::*;
 use crate::rust_interop::projection::{ChainRole, instantiate_projected_container};
 
+mod class_dispatch;
 mod native_associated;
 mod native_factories;
 mod native_scoped_await;
+pub(super) use class_dispatch::{ClassDispatch, ClassUpcasts, record_class_upcast};
+
+pub(crate) fn effective_object_methods<'a>(
+    unit: &'a SemanticUnit,
+    object: &DescriptorContract,
+) -> Vec<&'a FunctionContract> {
+    fn collect<'a>(
+        unit: &'a SemanticUnit,
+        object: &DescriptorContract,
+        visited: &mut BTreeSet<ObjectIdentity>,
+        methods: &mut Vec<&'a FunctionContract>,
+        positions: &mut BTreeMap<(&'a str, bool, bool), usize>,
+    ) {
+        // Selection is last-wins, so revisit a shared ancestor in each trait's
+        // own resolution when necessary, but never follow a cycle.
+        if !visited.insert(object.identity.clone()) {
+            return;
+        }
+        for parent in object.base.iter().chain(&object.traits) {
+            if let Some(parent) = unit
+                .descriptors
+                .iter()
+                .find(|object| object.identity == *parent)
+            {
+                collect(unit, parent, visited, methods, positions);
+            }
+        }
+        for method in unit
+            .functions
+            .iter()
+            .filter(|method| method.owner_identity.as_ref() == Some(&object.identity))
+        {
+            let key = (method.name.as_str(), method.is_static, method.is_unsafe);
+            let index = *positions.entry(key).or_insert(methods.len());
+            if index == methods.len() {
+                methods.push(method);
+            } else {
+                methods[index] = method;
+            }
+        }
+        visited.remove(&object.identity);
+    }
+    let mut methods = Vec::new();
+    collect(
+        unit,
+        object,
+        &mut BTreeSet::new(),
+        &mut methods,
+        &mut BTreeMap::new(),
+    );
+    methods
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct EffectiveObjectField<'a> {
@@ -1618,32 +1671,6 @@ fn validate_effective_field_method_collisions(
     Ok(())
 }
 
-pub(super) fn effective_method<'a>(
-    unit: &'a SemanticUnit,
-    object: &'a DescriptorContract,
-    name: &str,
-    is_unsafe: bool,
-) -> Option<&'a FunctionContract> {
-    unit.functions
-        .iter()
-        .find(|method| {
-            method.owner_identity.as_ref() == Some(&object.identity)
-                && method.name == name
-                && method.is_unsafe == is_unsafe
-        })
-        .or_else(|| {
-            object
-                .base
-                .as_ref()
-                .and_then(|base| {
-                    unit.descriptors
-                        .iter()
-                        .find(|candidate| candidate.identity == *base)
-                })
-                .and_then(|base| effective_method(unit, base, name, is_unsafe))
-        })
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "object conformance checks inheritance, interfaces, and trait conflicts together"
@@ -1787,7 +1814,17 @@ pub(super) fn validate_object_conformance(
                 .iter()
                 .find(|candidate| candidate.identity == object.identity)
                 .expect("object identity must resolve in its declaration unit");
+            let mut methods = None;
             for interface_identity in &effective_object_interfaces(package, object) {
+                let methods = methods
+                    .get_or_insert_with(|| effective_object_methods(declaration_unit, object));
+                let implementation = |name: &str, is_static, is_unsafe| {
+                    methods.iter().copied().find(|method| {
+                        method.name == name
+                            && method.is_static == is_static
+                            && method.is_unsafe == is_unsafe
+                    })
+                };
                 let lookup_name = if interface_identity.is_unsafe {
                     format!("unsafe::{}", interface_identity.name)
                 } else {
@@ -2028,7 +2065,7 @@ pub(super) fn validate_object_conformance(
                         _ => None,
                     })
                     == Some(true)
-                    && effective_method(declaration_unit, object, "destruct", false).is_none()
+                    && implementation("destruct", false, false).is_none()
                 {
                     return Err(failure(
                         &declaration_unit.source,
@@ -2113,8 +2150,7 @@ pub(super) fn validate_object_conformance(
                             object.span,
                         ));
                     }
-                    let Some(render) = effective_method(declaration_unit, object, "render", false)
-                    else {
+                    let Some(render) = implementation("render", false, false) else {
                         return Err(failure(
                             &declaration_unit.source,
                             "T0062",
@@ -2235,19 +2271,11 @@ pub(super) fn validate_object_conformance(
                     }));
                 }
                 for required in &requirements {
-                    let Some(actual) = effective_method(
-                        declaration_unit,
-                        object,
-                        &required.name,
-                        required.is_unsafe,
-                    ) else {
-                        if effective_method(
-                            declaration_unit,
-                            object,
-                            &required.name,
-                            !required.is_unsafe,
-                        )
-                        .is_some()
+                    let Some(actual) =
+                        implementation(&required.name, required.is_static, required.is_unsafe)
+                    else {
+                        if implementation(&required.name, required.is_static, !required.is_unsafe)
+                            .is_some()
                         {
                             return Err(failure(
                                 &declaration_unit.source,
@@ -2451,8 +2479,7 @@ fn validate_field_default(
         return Ok(());
     }
     validate_value_destination(
-        &unit.source,
-        &unit.descriptors,
+        unit,
         &context,
         &field.value_type,
         &actual,
@@ -3459,6 +3486,7 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
                     .base
                     .iter()
                     .chain(&descriptor.interfaces)
+                    .chain(&descriptor.traits)
                     .cloned()
             })
             .collect::<Vec<_>>();
@@ -3479,7 +3507,14 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
             else {
                 continue;
             };
-            pending.extend(parent.base.iter().chain(&parent.interfaces).cloned());
+            pending.extend(
+                parent
+                    .base
+                    .iter()
+                    .chain(&parent.interfaces)
+                    .chain(&parent.traits)
+                    .cloned(),
+            );
             ancestors.push(parent.clone());
         }
         let ancestor_ids = ancestors

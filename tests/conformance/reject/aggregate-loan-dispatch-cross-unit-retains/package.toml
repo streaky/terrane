@@ -1,0 +1,6 @@
+package = "aggregate-loan-dispatch-cross-unit-retains"
+
+[namespaces]
+app = "src"
+contracts = "contracts"
+implementations = "implementations"

@@ -1199,7 +1199,7 @@ impl<'unit> Emitter<'unit> {
             })
     }
 
-    fn instance_field(
+    pub(super) fn instance_field(
         &self,
         receiver: &SyntaxNode,
         name: &str,
@@ -1263,8 +1263,8 @@ impl<'unit> Emitter<'unit> {
         else {
             return false;
         };
-        !(object_descendants(self.unit, object).is_empty()
-            || self.text(receiver) == "this" && self.current_object.is_some())
+        self.package.class_has_dispatch_variants(&identity)
+            && !(self.text(receiver) == "this" && self.current_object.is_some())
             && effective_object_fields(self.package, object)
                 .iter()
                 .any(|field| field.name == name)
@@ -1300,25 +1300,23 @@ impl<'unit> Emitter<'unit> {
         effective_object_methods(self.unit, object)
             .iter()
             .any(|method| method.name == "destruct")
-            || object_descendants(self.unit, object)
+            || self
+                .package
+                .class_dispatch_descendants(identity)
                 .iter()
-                .any(|descendant| {
-                    effective_object_methods(self.unit, descendant)
-                        .iter()
-                        .any(|method| method.name == "destruct")
-                })
+                .any(|descendant| object_has_destructor(self.package, &descendant.identity))
             || (object.kind == ObjectKind::Interface
                 && self.unit.descriptors.iter().any(|candidate| {
                     candidate.interfaces.contains(&object.identity)
                         && (effective_object_methods(self.unit, candidate)
                             .iter()
                             .any(|method| method.name == "destruct")
-                            || object_descendants(self.unit, candidate)
+                            || self
+                                .package
+                                .class_dispatch_descendants(&candidate.identity)
                                 .iter()
                                 .any(|descendant| {
-                                    effective_object_methods(self.unit, descendant)
-                                        .iter()
-                                        .any(|method| method.name == "destruct")
+                                    object_has_destructor(self.package, &descendant.identity)
                                 }))
                 }))
     }

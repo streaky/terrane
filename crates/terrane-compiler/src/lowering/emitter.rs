@@ -244,6 +244,7 @@ pub(super) struct Emitter<'a> {
     fresh_empty_lists: Vec<crate::Span>,
     active_function_bindings: HashSet<crate::Span>,
     branch_initializers: Vec<branch_storage::BranchInitializer>,
+    writer_observations: RefCell<shared_observation::WriterObservations>,
     active_local_functions: std::collections::BTreeSet<crate::Span>,
     debug_information: bool,
 }
@@ -296,6 +297,7 @@ impl<'a> Emitter<'a> {
             fresh_empty_lists: Vec::new(),
             active_function_bindings: HashSet::new(),
             branch_initializers: Vec::new(),
+            writer_observations: RefCell::default(),
             active_local_functions: std::collections::BTreeSet::new(),
             debug_information,
         }

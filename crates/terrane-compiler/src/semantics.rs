@@ -124,7 +124,8 @@ pub(crate) use analysis::{
 pub(crate) use bindings::{
     binding_read_value_is_reused, binding_reads_confined, binding_requires_mutable_storage,
     binding_storage_is_replaced, binding_storage_is_written_in, binding_store_value_is_read,
-    binding_stores_are_independent, callback_contract, descriptor_binding_is_materialized,
+    binding_stores_are_independent, binding_uses_confined, callback_contract,
+    descriptor_binding_is_materialized,
 };
 pub(crate) use calls::selected_callable_contract;
 pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
@@ -167,7 +168,7 @@ pub(crate) use objects::projected_type_is_cloneable;
 pub(crate) use objects::{
     EffectiveObjectField, bind_projected_requirement, canonicalize_native_value_type,
     destination_projected_type, effective_object_fields, effective_object_interfaces,
-    native_alias_storage_type, projected_stored_field_type,
+    effective_object_methods, native_alias_storage_type, projected_stored_field_type,
 };
 pub(crate) use objects::{value_type_is_cloneable, value_type_is_cloneable_assuming_parameters};
 pub(crate) use scope_validation::statement_may_continue;

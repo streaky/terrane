@@ -1242,15 +1242,7 @@ pub(super) fn validate_return(
                 }
                 _ => expected,
             };
-            validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
-                &contract.name,
-                &expected,
-                &actual,
-                value,
-                "T0015",
-            )
+            validate_value_destination(unit, &contract.name, &expected, &actual, value, "T0015")
         }
     }
 }

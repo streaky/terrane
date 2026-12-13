@@ -618,7 +618,18 @@ pub(super) fn span_key(span: Span) -> (u32, usize, usize) {
 pub(crate) fn binding_reads_confined(
     package: &SemanticPackage,
     declaration: Span,
-    mut accepts: impl FnMut(Span) -> bool,
+    accepts: impl FnMut(Span) -> bool,
+) -> bool {
+    binding_uses_confined(package, declaration, accepts, |span| span == declaration)
+}
+
+/// Check the indexed uses of a storage identity with an explicit policy for
+/// the whole-slot writes that can separate its reaching values.
+pub(crate) fn binding_uses_confined(
+    package: &SemanticPackage,
+    declaration: Span,
+    mut accepts_read: impl FnMut(Span) -> bool,
+    mut accepts_write: impl FnMut(Span) -> bool,
 ) -> bool {
     let Some(events) = package.binding_events.get(&span_key(declaration)) else {
         return false;
@@ -627,12 +638,12 @@ pub(crate) fn binding_reads_confined(
     for event in events {
         match event {
             BindingEvent::Read { span, .. } => {
-                if !accepts(*span) {
+                if !accepts_read(*span) {
                     return false;
                 }
                 read = true;
             }
-            BindingEvent::Write { span, .. } if *span != declaration => return false,
+            BindingEvent::Write { span, .. } if !accepts_write(*span) => return false,
             BindingEvent::Write { .. } => {}
         }
     }

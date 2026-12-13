@@ -111,6 +111,7 @@ pub(super) fn object_method_contract_with_safety<'a>(
         object
             .traits
             .iter()
+            .rev()
             .find_map(|used_trait| resolve(unit, used_trait, member, is_static, is_unsafe, visited))
             .or_else(|| {
                 object
@@ -986,8 +987,7 @@ pub(super) fn infer_float_call_type(
                 FloatMemberArgument::Int32 => ValueType::Scalar(ScalarType::Int32),
             };
             validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
+                unit,
                 "floating operation argument",
                 &expected,
                 &actual,

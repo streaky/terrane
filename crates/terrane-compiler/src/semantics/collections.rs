@@ -325,15 +325,7 @@ pub(super) fn validate_collection_constructor_items(
         && *length != arguments.children.len()
     {
         let actual = ValueType::Tuple(item.clone(), Some(arguments.children.len()));
-        return validate_value_destination(
-            &unit.source,
-            &unit.descriptors,
-            destination,
-            expected,
-            &actual,
-            node,
-            "T0012",
-        );
+        return validate_value_destination(unit, destination, expected, &actual, node, "T0012");
     }
     match expected {
         ValueType::List(item)
@@ -357,8 +349,7 @@ pub(super) fn validate_collection_constructor_items(
                 let label = format!("{destination} entry {}", index + 1);
                 if argument.children.len() >= 2 {
                     validate_value_destination(
-                        &unit.source,
-                        &unit.descriptors,
+                        unit,
                         &format!("{label} key"),
                         &key.value_type(),
                         &ValueType::Scalar(ScalarType::String),
@@ -736,15 +727,7 @@ pub(super) fn validate_collection_constructor_value(
         );
     }
     if let Some(actual) = super::expressions::infer_boundary_value_type(unit, value, bindings)? {
-        validate_value_destination(
-            &unit.source,
-            &unit.descriptors,
-            destination,
-            expected,
-            &actual,
-            value,
-            "T0002",
-        )?;
+        validate_value_destination(unit, destination, expected, &actual, value, "T0002")?;
     }
     Ok(())
 }

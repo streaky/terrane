@@ -1849,8 +1849,7 @@ fn infer_nonbinary_value_type(
                             )
                         })?;
                         validate_value_destination(
-                            &unit.source,
-                            &unit.descriptors,
+                            unit,
                             "channel-sender.send",
                             &item.value_type(),
                             &actual,
