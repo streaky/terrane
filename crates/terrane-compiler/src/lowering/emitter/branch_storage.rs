@@ -500,7 +500,7 @@ impl<'unit> Emitter<'unit> {
             .typed_bindings
             .iter()
             .find(|binding| binding.span == identity)?;
-        let ValueType::Object(_) = &binding.value_type else {
+        let ValueType::Object(object) = &binding.value_type else {
             return None;
         };
         if !has_explicit_loans(&binding.value_type, &|_| false)
@@ -516,7 +516,7 @@ impl<'unit> Emitter<'unit> {
         if contract.written_invocation_mode != InvocationMode::Mutable
             || !self
                 .package
-                .aggregate_helper_loan_summary(contract.span)?
+                .aggregate_dispatch_loan_summary(object, contract.span)?
                 .receiver_stores()?
                 .iter()
                 .any(|input| matches!(input, HelperLoanInput::Parameter(_)))

@@ -1618,6 +1618,32 @@ fn validate_effective_field_method_collisions(
     Ok(())
 }
 
+pub(super) fn effective_method<'a>(
+    unit: &'a SemanticUnit,
+    object: &'a DescriptorContract,
+    name: &str,
+    is_unsafe: bool,
+) -> Option<&'a FunctionContract> {
+    unit.functions
+        .iter()
+        .find(|method| {
+            method.owner_identity.as_ref() == Some(&object.identity)
+                && method.name == name
+                && method.is_unsafe == is_unsafe
+        })
+        .or_else(|| {
+            object
+                .base
+                .as_ref()
+                .and_then(|base| {
+                    unit.descriptors
+                        .iter()
+                        .find(|candidate| candidate.identity == *base)
+                })
+                .and_then(|base| effective_method(unit, base, name, is_unsafe))
+        })
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "object conformance checks inheritance, interfaces, and trait conflicts together"
@@ -1711,31 +1737,6 @@ pub(super) fn validate_object_conformance(
         None
     }
 
-    fn effective_method<'a>(
-        unit: &'a SemanticUnit,
-        object: &'a DescriptorContract,
-        name: &str,
-        is_unsafe: bool,
-    ) -> Option<&'a FunctionContract> {
-        unit.functions
-            .iter()
-            .find(|method| {
-                method.owner_identity.as_ref() == Some(&object.identity)
-                    && method.name == name
-                    && method.is_unsafe == is_unsafe
-            })
-            .or_else(|| {
-                object
-                    .base
-                    .as_ref()
-                    .and_then(|base| {
-                        unit.descriptors
-                            .iter()
-                            .find(|candidate| candidate.identity == *base)
-                    })
-                    .and_then(|base| effective_method(unit, base, name, is_unsafe))
-            })
-    }
     for unit in &package.units {
         let mut generic_methods = BTreeMap::new();
         for method in &unit.functions {

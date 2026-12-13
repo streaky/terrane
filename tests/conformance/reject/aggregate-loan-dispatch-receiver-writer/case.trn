@@ -1,0 +1,28 @@
+namespace app
+
+from /core/collections import list
+
+class base
+    items list of ref string = list
+
+    mutable function retain; left ref string, right ref string
+        this.items.append; left
+
+class intermediate extends base
+
+class other extends intermediate
+    mutable function retain; left ref string, right ref string
+        this.items.append; right
+
+function trial; receiver base
+    first string = 'first'
+    second string = 'second'
+    left = ref first
+    right = ref second
+    receiver.retain; left, right
+    moved = move second
+    print; receiver.items[0]
+    print; moved
+
+function main;
+    trial; (instance other;)

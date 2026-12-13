@@ -5,13 +5,13 @@ use crate::{
         OBJECT_FIELD_LOAN_LIFETIME, rust_reference_element_type, rust_value_type_named_loans,
     },
     semantics::{
-        FunctionContract, HelperLoanInput, SemanticPackage, ValueType,
+        FunctionContract, HelperLoanInput, ObjectIdentity, SemanticPackage, ValueType,
         class_has_concrete_field_loans, has_explicit_loans,
     },
 };
 
 #[derive(Default)]
-pub(super) struct LoanSignature {
+pub(in crate::lowering::emitter::items) struct LoanSignature {
     borrows_receiver: bool,
     receiver_has_field_lifetime: bool,
     parameters: BTreeMap<usize, String>,
@@ -27,6 +27,26 @@ impl LoanSignature {
         result: Option<&ValueType>,
         reference_lender: Option<usize>,
     ) -> Self {
+        Self::plan(package, None, contract, result, reference_lender)
+    }
+
+    pub(in crate::lowering::emitter::items) fn new_dispatch(
+        package: &SemanticPackage,
+        receiver: &ObjectIdentity,
+        contract: &FunctionContract,
+        result: Option<&ValueType>,
+        reference_lender: Option<usize>,
+    ) -> Self {
+        Self::plan(package, Some(receiver), contract, result, reference_lender)
+    }
+
+    fn plan(
+        package: &SemanticPackage,
+        dispatch_receiver: Option<&ObjectIdentity>,
+        contract: &FunctionContract,
+        result: Option<&ValueType>,
+        reference_lender: Option<usize>,
+    ) -> Self {
         let has_source_reference = |ty: &ValueType| has_source_reference(package, ty);
         let reference_result_lender = reference_lender.filter(|&index| {
             // The outer borrow names the selected lender; its contents
@@ -38,9 +58,8 @@ impl LoanSignature {
                     if has_source_reference(item.value_type_ref()))
         });
         let receiver_has_field_lifetime = !contract.is_static
-            && contract
-                .owner_identity
-                .as_ref()
+            && dispatch_receiver
+                .or(contract.owner_identity.as_ref())
                 .is_some_and(|identity| class_has_concrete_field_loans(package, identity));
         let aggregate_result = result.is_some_and(|result| {
             !matches!(
@@ -65,7 +84,12 @@ impl LoanSignature {
         {
             return plan;
         }
-        let Some(summary) = package.aggregate_helper_loan_summary(contract.span) else {
+        let summary = if let Some(receiver) = dispatch_receiver {
+            package.aggregate_dispatch_loan_summary(receiver, contract.span)
+        } else {
+            package.aggregate_helper_loan_summary(contract.span)
+        };
+        let Some(summary) = summary else {
             return plan;
         };
         if aggregate_result {
@@ -191,7 +215,10 @@ impl LoanSignature {
         }
     }
 
-    pub(super) fn generics(&self, has_reference_lender: bool) -> Vec<String> {
+    pub(in crate::lowering::emitter::items) fn generics(
+        &self,
+        has_reference_lender: bool,
+    ) -> Vec<String> {
         let mut generics = Vec::new();
         if has_reference_lender {
             generics.push(self.lifetime_declaration("'a"));
@@ -213,13 +240,13 @@ impl LoanSignature {
         generics
     }
 
-    pub(super) fn receiver_contents_bound(&self) -> Option<String> {
+    pub(in crate::lowering::emitter::items) fn receiver_contents_bound(&self) -> Option<String> {
         self.lifetimes
             .contains_key(OBJECT_FIELD_LOAN_LIFETIME)
             .then(|| self.lifetime_declaration(OBJECT_FIELD_LOAN_LIFETIME))
     }
 
-    pub(super) fn receiver<'a>(&self, receiver: &'a str) -> &'a str {
+    pub(in crate::lowering::emitter::items) fn receiver<'a>(&self, receiver: &'a str) -> &'a str {
         if self.borrows_receiver {
             match receiver {
                 "&self" => "&'loan_self self",
@@ -250,7 +277,7 @@ impl LoanSignature {
             )
     }
 
-    pub(super) fn parameter_type(
+    pub(in crate::lowering::emitter::items) fn parameter_type(
         &self,
         package: &SemanticPackage,
         parameter: &ValueType,
@@ -283,7 +310,7 @@ impl LoanSignature {
         Some(value)
     }
 
-    pub(super) fn result_type(
+    pub(in crate::lowering::emitter::items) fn result_type(
         &self,
         package: &SemanticPackage,
         result: &ValueType,

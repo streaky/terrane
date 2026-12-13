@@ -9,19 +9,23 @@ use crate::{
         helpers::{
             OBJECT_FIELD_LOAN_LIFETIME, effective_object_methods, find_node, function_name,
             object_descendants, object_destructor_chain, rust_class_generic_parameters,
-            rust_empty_collection, rust_generic_parameters, rust_name, rust_object_type_base_name,
-            rust_object_type_name, rust_source_type_application, rust_static_field_name,
-            rust_type_parameter_name, rust_value_type, rust_value_type_named_loans,
+            rust_empty_collection, rust_generic_parameter_declarations, rust_generic_parameters,
+            rust_name, rust_object_type_base_name, rust_object_type_name,
+            rust_source_type_application, rust_static_field_name, rust_type_parameter_name,
+            rust_value_type, rust_value_type_named_loans,
         },
         required_init::constructor_proves_fields,
     },
     semantics::{
         CanonicalDefault, DescriptorContract, EffectiveObjectField, FunctionContract,
-        InvocationMode, ObjectKind, SemanticPackage, SemanticUnit, ValueType, canonical_default,
-        class_has_concrete_field_loans, effective_object_fields,
+        InvocationMode, ObjectIdentity, ObjectKind, SemanticPackage, SemanticUnit, ValueType,
+        canonical_default, class_has_concrete_field_loans, effective_object_fields,
+        has_explicit_loans,
     },
     syntax::SyntaxKind,
 };
+
+use super::functions::LoanSignature;
 
 fn protocol_transfer_bounds(
     object: &DescriptorContract,
@@ -142,25 +146,6 @@ fn canonical_field_default(package: &SemanticPackage, value_type: &ValueType) ->
     }
 }
 
-fn forwarded_method_return_type(
-    package: &SemanticPackage,
-    method: &FunctionContract,
-) -> Option<String> {
-    if method.throws {
-        let result = method.return_type.clone().map_or_else(
-            || "()".to_owned(),
-            |value_type| rust_value_type(package, value_type),
-        );
-        Some(format!("Result<{result}, TerraneError>"))
-    } else {
-        method
-            .return_type
-            .clone()
-            .filter(|result| *result != ValueType::Scalar(ScalarType::None))
-            .map(|result| rust_value_type(package, result))
-    }
-}
-
 fn source_method_declaration<'a>(
     package: &'a SemanticPackage,
     object: &DescriptorContract,
@@ -199,6 +184,74 @@ fn source_method_declaration<'a>(
 }
 
 impl<'a> Emitter<'a> {
+    // The public forwarding signature and each dynamic arm must agree on
+    // the slot's lenders, even when a concrete body retains fewer inputs.
+    fn dispatch_signature(
+        &mut self,
+        method: &FunctionContract,
+        receiver: &str,
+        class: Option<&ObjectIdentity>,
+    ) -> (Option<String>, LoanSignature) {
+        let owner = class.unwrap_or_else(|| method.owner_identity.as_ref().expect("method owner"));
+        let loans = LoanSignature::new_dispatch(
+            self.package,
+            owner,
+            method,
+            method.return_type.as_ref(),
+            None,
+        );
+        let mut generics = loans.generics(false);
+        generics.extend(rust_generic_parameter_declarations(
+            self.package,
+            &method.generic_parameters,
+        ));
+        if method.is_unsafe {
+            self.output.push_str("unsafe ");
+        }
+        write!(self.output, "fn {}", function_name(self.package, method)).unwrap();
+        if !generics.is_empty() {
+            write!(self.output, "<{}>", generics.join(", ")).unwrap();
+        }
+        write!(self.output, "({}", loans.receiver(receiver)).unwrap();
+        for (index, parameter) in method.parameters.iter().enumerate() {
+            let binding_type = parameter.binding_value_type();
+            let ty = binding_type
+                .as_ref()
+                .and_then(|ty| loans.parameter_type(self.package, ty, index, ""))
+                .unwrap_or_else(|| {
+                    if class.is_none() {
+                        self.forwarded_parameter_type(method, index)
+                    } else {
+                        binding_type.map_or_else(
+                            || "i128".to_owned(),
+                            |ty| rust_value_type(self.package, ty),
+                        )
+                    }
+                });
+            let name = self.parameter_source_name(&parameter.name, parameter.span);
+            write!(self.output, ", {name}: {ty}").unwrap();
+        }
+        self.output.push(')');
+        let result = method
+            .return_type
+            .as_ref()
+            .filter(|ty| method.throws || **ty != ValueType::Scalar(ScalarType::None))
+            .map(|ty| {
+                loans
+                    .result_type(self.package, ty)
+                    .unwrap_or_else(|| rust_value_type(self.package, ty.clone()))
+            });
+        let result = if method.throws {
+            Some(format!(
+                "Result<{}, TerraneError>",
+                result.as_deref().unwrap_or("()")
+            ))
+        } else {
+            result
+        };
+        (result, loans)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one decoder emission pass keeps field ordering and diagnostic accumulation auditable"
@@ -542,22 +595,7 @@ impl<'a> Emitter<'a> {
                         InvocationMode::Mutable => "&mut self",
                         InvocationMode::Shared => "&self",
                     };
-                    let (method_generics, _) =
-                        rust_generic_parameters(self.package, &method.generic_parameters);
-                    write!(
-                        self.output,
-                        "{}fn {}{method_generics}({receiver}",
-                        if method.is_unsafe { "unsafe " } else { "" },
-                        function_name(self.package, method)
-                    )
-                    .unwrap();
-                    for (index, parameter) in method.parameters.iter().enumerate() {
-                        let ty = self.forwarded_parameter_type(method, index);
-                        let name = self.parameter_source_name(&parameter.name, parameter.span);
-                        write!(self.output, ", {name}: {ty}").unwrap();
-                    }
-                    self.output.push(')');
-                    let result = forwarded_method_return_type(self.package, method);
+                    let (result, _) = self.dispatch_signature(method, receiver, None);
                     if method.is_async {
                         write!(
                             self.output,
@@ -633,21 +671,13 @@ impl<'a> Emitter<'a> {
                         InvocationMode::Mutable => "&mut self",
                         InvocationMode::Shared => "&self",
                     };
-                    write!(
-                        self.output,
-                        "pub {}{}fn {}({receiver}",
-                        if method.is_async { "async " } else { "" },
-                        if method.is_unsafe { "unsafe " } else { "" },
-                        function_name(self.package, method)
-                    )
-                    .unwrap();
-                    for (index, parameter) in method.parameters.iter().enumerate() {
-                        let ty = self.forwarded_parameter_type(method, index);
-                        let name = self.parameter_source_name(&parameter.name, parameter.span);
-                        write!(self.output, ", {name}: {ty}").unwrap();
-                    }
-                    self.output.push(')');
-                    if let Some(result) = forwarded_method_return_type(self.package, method) {
+                    self.output.push_str(if method.is_async {
+                        "pub async "
+                    } else {
+                        "pub "
+                    });
+                    let (result, _) = self.dispatch_signature(method, receiver, None);
+                    if let Some(result) = result {
                         write!(self.output, " -> {result}").unwrap();
                     }
                     self.output.push_str(" {\n");
@@ -740,6 +770,15 @@ impl<'a> Emitter<'a> {
                 let class_name = rust_object_type_base_name(self.package, &object.identity);
                 let field_lifetime = class_has_concrete_field_loans(self.package, &object.identity)
                     .then_some(OBJECT_FIELD_LOAN_LIFETIME);
+                // A variant can carry a loan even if this class's own
+                // storage has no field using the hierarchy lifetime.
+                let phantom_loan = field_lifetime.filter(|_| {
+                    !instance_fields.iter().any(|field| {
+                        has_explicit_loans(&field.field.value_type, &|identity| {
+                            class_has_concrete_field_loans(self.package, identity)
+                        })
+                    })
+                });
                 let (generic_declaration, generic_use) = rust_class_generic_parameters(
                     self.package,
                     &object.generic_parameters,
@@ -850,6 +889,11 @@ impl<'a> Emitter<'a> {
                 if let Some(phantom_type) = &phantom_type {
                     self.line(&format!("__terrane_phantom: {phantom_type},"));
                 }
+                if let Some(lifetime) = phantom_loan {
+                    self.line(&format!(
+                        "__terrane_loan: std::marker::PhantomData<&{lifetime} ()>,"
+                    ));
+                }
                 for field in &instance_fields {
                     let field_type = if let Some(lifetime) = field_lifetime {
                         rust_value_type_named_loans(
@@ -922,6 +966,9 @@ impl<'a> Emitter<'a> {
                     if phantom_type.is_some() {
                         self.line("__terrane_phantom: std::marker::PhantomData,");
                     }
+                    if phantom_loan.is_some() {
+                        self.line("__terrane_loan: std::marker::PhantomData,");
+                    }
                     for field in &instance_fields {
                         let value = self.field_initial_value(*field);
                         self.line(&format!("{}: {value},", rust_name(&field.field.name)));
@@ -963,6 +1010,9 @@ impl<'a> Emitter<'a> {
                     }
                     if phantom_type.is_some() {
                         self.line("__terrane_phantom: std::marker::PhantomData,");
+                    }
+                    if phantom_loan.is_some() {
+                        self.line("__terrane_loan: std::marker::PhantomData,");
                     }
                     for field in &instance_fields {
                         let value = self.field_initial_value(*field);
@@ -1111,17 +1161,27 @@ impl<'a> Emitter<'a> {
                     if can_clone {
                         self.line("#[derive(Clone)]");
                     }
-                    self.line(&format!("pub enum {class_type} {{"));
+                    self.line(&format!("pub enum {class_name}{generic_declaration} {{"));
                     self.indent += 1;
                     self.line(&format!("Own({storage_type}),"));
                     for descendant in &descendants {
                         let descendant_type =
                             rust_object_type_name(self.package, &descendant.identity);
-                        self.line(&format!("{descendant_type}({descendant_type}),"));
+                        let ty = field_lifetime.map_or_else(
+                            || descendant_type.clone(),
+                            |lifetime| {
+                                rust_value_type_named_loans(
+                                    self.package,
+                                    ValueType::Object(descendant.identity.clone()),
+                                    lifetime,
+                                )
+                            },
+                        );
+                        self.line(&format!("{descendant_type}({ty}),"));
                     }
                     self.indent -= 1;
                     self.line("}");
-                    self.line(&format!("impl {class_type} {{"));
+                    self.line(&format!("impl{generic_declaration} {class_type} {{"));
                     self.indent += 1;
                     if let Some(construct) =
                         methods.iter().find(|method| method.name == "construct")
@@ -1155,18 +1215,18 @@ impl<'a> Emitter<'a> {
                             .join(", ");
                         if construct.throws {
                             self.line(&format!(
-                                "Ok(Self::Own({storage_type}::terrane_construct({arguments})?))"
+                                "Ok(Self::Own({storage_name}::terrane_construct({arguments})?))"
                             ));
                         } else {
                             self.line(&format!(
-                                "Self::Own({storage_type}::terrane_construct({arguments}))"
+                                "Self::Own({storage_name}::terrane_construct({arguments}))"
                             ));
                         }
                         self.indent -= 1;
                         self.line("}");
                     } else {
                         self.line(&format!(
-                            "pub fn terrane_construct() -> Self {{ Self::Own({storage_type}::terrane_construct()) }}"
+                            "pub fn terrane_construct() -> Self {{ Self::Own({storage_name}::terrane_construct()) }}"
                         ));
                     }
                     let previous_object = self.current_object.replace(object.identity.clone());
@@ -1235,25 +1295,18 @@ impl<'a> Emitter<'a> {
                             InvocationMode::Mutable => "&mut self",
                             InvocationMode::Shared => "&self",
                         };
-                        write!(
-                            self.output,
-                            "pub {}{}fn {}({receiver}",
-                            if method.is_async { "async " } else { "" },
-                            if method.is_unsafe { "unsafe " } else { "" },
-                            function_name(self.package, method)
-                        )
-                        .unwrap();
-                        for parameter in &method.parameters {
-                            let ty = parameter.binding_value_type().map_or_else(
-                                || "i128".to_owned(),
-                                |value_type| rust_value_type(self.package, value_type),
-                            );
-                            let name = self.parameter_source_name(&parameter.name, parameter.span);
-                            write!(self.output, ", {name}: {ty}").unwrap();
-                        }
-                        self.output.push(')');
-                        if let Some(result) = forwarded_method_return_type(self.package, method) {
+                        self.output.push_str(if method.is_async {
+                            "pub async "
+                        } else {
+                            "pub "
+                        });
+                        let (result, loans) =
+                            self.dispatch_signature(method, receiver, Some(&object.identity));
+                        if let Some(result) = &result {
                             write!(self.output, " -> {result}").unwrap();
+                        }
+                        if let Some(bound) = loans.receiver_contents_bound() {
+                            write!(self.output, " where {bound}").unwrap();
                         }
                         self.output.push_str(" {\n");
                         self.indent += 1;
@@ -1324,8 +1377,7 @@ impl<'a> Emitter<'a> {
                                 write!(self.output, ", {name}: {ty}").unwrap();
                             }
                             self.output.push(')');
-                            if let Some(result) = forwarded_method_return_type(self.package, method)
-                            {
+                            if let Some(result) = result {
                                 write!(self.output, " -> {result}").unwrap();
                             }
                             self.output.push_str(" {\n");
@@ -1373,7 +1425,16 @@ impl<'a> Emitter<'a> {
                     }
                     for field in &instance_fields {
                         let field_name = rust_name(&field.name);
-                        let field_type = rust_value_type(self.package, field.value_type.clone());
+                        let field_type = field_lifetime.map_or_else(
+                            || rust_value_type(self.package, field.value_type.clone()),
+                            |lifetime| {
+                                rust_value_type_named_loans(
+                                    self.package,
+                                    field.value_type.clone(),
+                                    lifetime,
+                                )
+                            },
+                        );
                         self.line(&format!(
                             "pub fn terrane_field_{field_name}(&self) -> &{field_type} {{"
                         ));
@@ -1680,22 +1741,7 @@ impl<'a> Emitter<'a> {
                             (InvocationMode::Mutable, _) => "&mut self",
                             (InvocationMode::Shared, _) => "&self",
                         };
-                        let (method_generics, _) =
-                            rust_generic_parameters(self.package, &method.generic_parameters);
-                        write!(
-                            self.output,
-                            "{}fn {}{method_generics}({receiver}",
-                            if method.is_unsafe { "unsafe " } else { "" },
-                            function_name(self.package, method)
-                        )
-                        .unwrap();
-                        for (index, parameter) in method.parameters.iter().enumerate() {
-                            let ty = self.forwarded_parameter_type(method, index);
-                            let name = self.parameter_source_name(&parameter.name, parameter.span);
-                            write!(self.output, ", {name}: {ty}").unwrap();
-                        }
-                        self.output.push(')');
-                        let result = forwarded_method_return_type(self.package, method);
+                        let (result, _) = self.dispatch_signature(method, receiver, None);
                         if method.is_async {
                             write!(
                                 self.output,

@@ -13,13 +13,14 @@ use crate::{
     semantics::{
         ClosureWrites, FunctionContract, InvocationMode, ParameterContract, ValueType,
         binding_requires_mutable_storage, binding_storage_is_replaced, binding_store_value_is_read,
+        class_has_concrete_field_loans,
     },
     syntax::{SyntaxKind, SyntaxNode},
 };
 
 #[path = "function_loan_signature.rs"]
 mod function_loan_signature;
-use function_loan_signature::LoanSignature;
+pub(super) use function_loan_signature::LoanSignature;
 
 fn contains_unsafe_call(node: &SyntaxNode) -> bool {
     node.kind == SyntaxKind::UnsafeRustBlock
@@ -410,6 +411,11 @@ impl Emitter<'_> {
         }
     }
 
+    fn local_loan_carrier(&self, parameter: &ParameterContract, ty: &ValueType) -> bool {
+        parameter.mutable
+            && matches!(ty, ValueType::Object(id) if class_has_concrete_field_loans(self.package, id))
+    }
+
     fn emit_parameter_carriers(&mut self, contract: &FunctionContract) {
         for parameter in &contract.parameters {
             let shared = self.parameter_needs_shared_storage(parameter);
@@ -463,6 +469,13 @@ impl Emitter<'_> {
                 continue;
             }
             if !shared && !matches!(flow_type, Some(ValueType::Union(_))) {
+                // A by-value receiver can retain shorter local loans. Give its
+                // storage a fresh inferred lifetime before borrowing it mutably.
+                if self.local_loan_carrier(parameter, &source_type) {
+                    let name = self.parameter_source_name(&parameter.name, parameter.span);
+                    let ty = rust_value_type(self.package, source_type);
+                    self.line(&format!("let mut {name}: {ty} = {name};"));
+                }
                 continue;
             }
             let name = self.storage_name_at(&parameter.name, parameter.span);
@@ -630,6 +643,9 @@ impl Emitter<'_> {
             let native_mutable_reference =
                 matches!(binding_type, Some(ValueType::MutableReference(_)));
             let mutable_storage = parameter.mutable
+                && !binding_type
+                    .as_ref()
+                    .is_some_and(|ty| self.local_loan_carrier(parameter, ty))
                 && !self.parameter_needs_shared_storage(parameter)
                 && !self.unit.completion_capture_slots.contains(&parameter.span)
                 && (!matches!(binding_type, Some(ValueType::SharedReference(_)))

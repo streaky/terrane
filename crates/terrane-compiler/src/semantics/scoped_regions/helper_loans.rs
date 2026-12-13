@@ -1,6 +1,10 @@
 //! Authored helper calls transfer loans through their result and writer inputs.
+#[path = "helper_loans/interface_slots.rs"]
+mod interface_slots;
+
 use super::{aggregate_loans, liveness::Flow};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Index;
 
 use crate::{
     Span,
@@ -14,7 +18,10 @@ use crate::{
             DescriptorContract, FunctionContract, ObjectIdentity, ObjectKind, ParameterContract,
             SemanticPackage, SemanticUnit, ValueType,
         },
-        namespaces::function_contract_for_call_with_safety,
+        namespaces::{
+            function_contract_for_call_with_safety, instance_call_identity,
+            method_contract_with_safety,
+        },
     },
     syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
 };
@@ -69,7 +76,27 @@ impl HelperLoans {
     }
 }
 
-pub(crate) type HelperLoanSummaries = BTreeMap<Span, HelperLoans>;
+#[derive(Debug, Default)]
+pub(crate) struct HelperLoanSummaries {
+    bodies: BTreeMap<Span, HelperLoans>,
+    slots: BTreeMap<(ObjectIdentity, Span), HelperLoans>,
+}
+
+impl Index<&Span> for HelperLoanSummaries {
+    type Output = HelperLoans;
+
+    fn index(&self, function: &Span) -> &Self::Output {
+        &self.bodies[function]
+    }
+}
+
+impl HelperLoanSummaries {
+    fn dispatch(&self, receiver: &ObjectIdentity, function: Span) -> Option<&HelperLoans> {
+        self.slots
+            .get(&(receiver.base(), function))
+            .or_else(|| self.bodies.get(&function))
+    }
+}
 
 impl SemanticPackage {
     pub(in crate::semantics) fn aggregate_helper_loans(&self) -> &HelperLoanSummaries {
@@ -78,7 +105,15 @@ impl SemanticPackage {
     }
 
     pub(crate) fn aggregate_helper_loan_summary(&self, function: Span) -> Option<&HelperLoans> {
-        self.aggregate_helper_loans().get(&function)
+        self.aggregate_helper_loans().bodies.get(&function)
+    }
+
+    pub(crate) fn aggregate_dispatch_loan_summary(
+        &self,
+        receiver: &ObjectIdentity,
+        function: Span,
+    ) -> Option<&HelperLoans> {
+        self.aggregate_helper_loans().dispatch(receiver, function)
     }
 }
 
@@ -100,6 +135,13 @@ fn concrete_field_loan_classes(package: &SemanticPackage) -> BTreeSet<Span> {
     let mut pending = Vec::new();
     for object in declarations() {
         let owner = object.identity.nominal_key();
+        if let Some(base) = &object.base {
+            // An inherited field is physically present in each descendant's
+            // storage, and a base enum contains each descendant as a variant.
+            let base = base.nominal_key();
+            containers.entry(owner).or_default().push(base);
+            containers.entry(base).or_default().push(owner);
+        }
         // Once this owner is a seed, no other field can affect its membership.
         if object.fields.iter().any(|field| {
             !field.is_static
@@ -227,24 +269,109 @@ fn walk_explicit_loans<'a>(
     }
 }
 
-fn direct_instance_classes(package: &SemanticPackage) -> DirectClasses<'_> {
-    let descriptors = || package.units.iter().flat_map(|unit| &unit.descriptors);
-    let dispatched: BTreeSet<_> = descriptors()
-        .filter_map(|object| object.base.as_ref().map(ObjectIdentity::nominal_key))
-        .collect();
-    descriptors()
-        .filter(|object| object.kind == ObjectKind::Class)
-        .filter_map(|object| {
-            let key = object.identity.nominal_key();
-            (!dispatched.contains(&key)).then(|| {
-                let loan_fields = object.fields.iter().any(|field| {
-                    !field.is_static
-                        && aggregate_loans::may_contain_loan(package, &field.value_type, true)
-                });
-                (key, loan_fields)
-            })
-        })
-        .collect()
+type NominalKey<'a> = (&'a str, &'a str, bool);
+
+struct ClassSlots<'a> {
+    classes: BTreeMap<NominalKey<'a>, &'a DescriptorContract>,
+    children: BTreeMap<NominalKey<'a>, Vec<&'a DescriptorContract>>,
+    loan_fields: BTreeSet<NominalKey<'a>>,
+}
+
+impl<'a> ClassSlots<'a> {
+    fn new(package: &'a SemanticPackage) -> Self {
+        let mut index = Self {
+            classes: BTreeMap::new(),
+            children: BTreeMap::new(),
+            loan_fields: BTreeSet::new(),
+        };
+        for unit in &package.units {
+            for class in unit
+                .descriptors
+                .iter()
+                .filter(|object| object.span.file == unit.source.id() && class_declaration(object))
+            {
+                let key = class.identity.nominal_key();
+                if class_has_concrete_field_loans(package, &class.identity)
+                    || class.fields.iter().any(|field| {
+                        !field.is_static
+                            && aggregate_loans::may_contain_loan(package, &field.value_type, true)
+                    })
+                {
+                    index.loan_fields.insert(key);
+                }
+                index.classes.insert(key, class);
+                if let Some(base) = &class.base {
+                    index
+                        .children
+                        .entry(base.nominal_key())
+                        .or_default()
+                        .push(class);
+                }
+            }
+        }
+        index
+    }
+
+    fn collect(&self, package: &SemanticPackage) -> Vec<(ObjectIdentity, Span, Vec<Span>)> {
+        let mut slots = Vec::new();
+        for (key, children) in &self.children {
+            let Some(class) = self.classes.get(key) else {
+                continue;
+            };
+            let mut receivers = Vec::new();
+            let mut pending = children.clone();
+            while let Some(child) = pending.pop() {
+                receivers.push(&child.identity);
+                if let Some(children) = self.children.get(&child.identity.nominal_key()) {
+                    pending.extend(children.iter().copied());
+                }
+            }
+            let mut names = BTreeSet::new();
+            let mut visited = BTreeSet::new();
+            let mut ancestors = vec![&class.identity];
+            while let Some(ancestor) = ancestors.pop() {
+                if !visited.insert(ancestor.nominal_key()) {
+                    continue;
+                }
+                let Some(object) = package.find_nominal_descriptor(ancestor, |object| {
+                    object.identity.type_arguments.is_empty()
+                        && object.identity.application.is_none()
+                }) else {
+                    continue;
+                };
+                names.extend(object.methods.iter().map(String::as_str));
+                ancestors.extend(object.base.iter().chain(&object.traits));
+            }
+            for name in names {
+                if matches!(name, "construct" | "destruct") {
+                    continue;
+                }
+                for is_unsafe in [false, true] {
+                    let method = |receiver| {
+                        method_contract_with_safety(package, receiver, name, false, is_unsafe)
+                    };
+                    let Some(contract) = method(&class.identity) else {
+                        continue;
+                    };
+                    if !summarizable_contract(package, contract, self) {
+                        continue;
+                    }
+                    let mut implementations = BTreeSet::from([contract.span]);
+                    implementations.extend(
+                        receivers
+                            .iter()
+                            .filter_map(|receiver| method(receiver).map(|m| m.span)),
+                    );
+                    slots.push((
+                        class.identity.clone(),
+                        contract.span,
+                        implementations.into_iter().collect(),
+                    ));
+                }
+            }
+        }
+        slots
+    }
 }
 
 pub(super) fn writer_item(parameter: &ParameterContract) -> Option<&ValueType> {
@@ -256,48 +383,160 @@ pub(super) fn writer_item(parameter: &ParameterContract) -> Option<&ValueType> {
     }
 }
 
-type DirectClasses<'a> = BTreeMap<(&'a str, &'a str, bool), bool>;
-
-fn has_receiver_writer(contract: &FunctionContract, direct_classes: &DirectClasses<'_>) -> bool {
+fn has_receiver_writer(contract: &FunctionContract, classes: &ClassSlots<'_>) -> bool {
     !contract.is_static
         && contract.exact_invocation_mode == InvocationMode::Mutable
         && contract
             .owner_identity
             .as_ref()
-            .is_some_and(|owner| direct_classes.get(&owner.nominal_key()) == Some(&true))
+            .is_some_and(|owner| classes.loan_fields.contains(&owner.nominal_key()))
+}
+
+fn has_result_loans(package: &SemanticPackage, contract: &FunctionContract) -> bool {
+    contract
+        .return_type
+        .as_ref()
+        .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
+}
+
+fn writer_destinations<'a>(
+    package: &'a SemanticPackage,
+    contract: &'a FunctionContract,
+    classes: &ClassSlots<'_>,
+) -> impl Iterator<Item = HelperLoanWriter> + 'a {
+    let receiver = has_receiver_writer(contract, classes).then_some(HelperLoanWriter::Receiver);
+    contract
+        .parameters
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, parameter)| {
+            writer_item(parameter)
+                .filter(|ty| aggregate_loans::may_contain_loan(package, ty, true))
+                .map(|_| HelperLoanWriter::Parameter(index))
+        })
+        .chain(receiver)
+}
+
+fn summarizable_contract(
+    package: &SemanticPackage,
+    contract: &FunctionContract,
+    classes: &ClassSlots<'_>,
+) -> bool {
+    has_result_loans(package, contract)
+        || writer_destinations(package, contract, classes)
+            .next()
+            .is_some()
+}
+
+// When an implementation is opaque, never let its absence prove that a
+// slot discarded old contents or did not retain a possible lender.
+fn opaque_summary(
+    package: &SemanticPackage,
+    contract: &FunctionContract,
+    classes: &ClassSlots<'_>,
+) -> HelperLoans {
+    let mut inputs: BTreeSet<_> = contract
+        .parameters
+        .iter()
+        .enumerate()
+        .filter_map(|(index, parameter)| {
+            parameter
+                .value_type
+                .as_ref()
+                .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
+                .then_some(HelperLoanInput::Parameter(index))
+        })
+        .collect();
+    if contract.owner.is_some() && !contract.is_static {
+        inputs.insert(HelperLoanInput::ReceiverContents);
+        if contract.written_invocation_mode != InvocationMode::Consuming {
+            inputs.insert(HelperLoanInput::ReceiverPlace);
+        }
+    }
+    let mut summary = HelperLoans::default();
+    if has_result_loans(package, contract) {
+        summary.result.clone_from(&inputs);
+    }
+    for writer in writer_destinations(package, contract, classes) {
+        let mut sources = inputs.clone();
+        sources.remove(&writer.previous_contents());
+        if writer == HelperLoanWriter::Receiver {
+            sources.remove(&HelperLoanInput::ReceiverPlace);
+        }
+        summary.stored.insert(writer, sources.clone());
+        sources.insert(writer.previous_contents());
+        summary.writes.insert(writer, sources);
+    }
+    summary
+}
+
+fn join_slot<'a>(implementations: &(impl Iterator<Item = &'a HelperLoans> + Clone)) -> HelperLoans {
+    let mut joined = HelperLoans::default();
+    for summary in implementations.clone() {
+        joined.result.extend(summary.result.iter().copied());
+        for (&writer, sources) in &summary.writes {
+            joined.writes.entry(writer).or_default().extend(sources);
+        }
+        for (&writer, sources) in &summary.stored {
+            joined.stored.entry(writer).or_default().extend(sources);
+        }
+    }
+    for (&writer, sources) in &mut joined.writes {
+        if implementations
+            .clone()
+            .any(|summary| !summary.writes.contains_key(&writer))
+        {
+            sources.insert(writer.previous_contents());
+        }
+    }
+    joined
+}
+
+fn candidates<'a>(
+    unit: &'a SemanticUnit,
+    node: &'a SyntaxNode,
+    contracts: &BTreeMap<Span, &'a FunctionContract>,
+    output: &mut Vec<(&'a SemanticUnit, &'a SyntaxNode, &'a FunctionContract)>,
+) {
+    if node.kind == SyntaxKind::FunctionDeclaration
+        && let Some(&contract) = contracts.get(&node.span)
+        && let Some(body) = node
+            .children
+            .iter()
+            .find(|child| child.kind == SyntaxKind::Block)
+        && !opaque_body(body)
+    {
+        output.push((unit, node, contract));
+    }
+    for child in &node.children {
+        candidates(unit, child, contracts, output);
+    }
+}
+
+fn opaque_body(node: &SyntaxNode) -> bool {
+    match node.kind {
+        SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock => true,
+        SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => false,
+        _ => node.children.iter().any(opaque_body),
+    }
+}
+
+fn local_contracts(package: &SemanticPackage) -> BTreeMap<Span, &FunctionContract> {
+    package
+        .units
+        .iter()
+        .flat_map(|unit| {
+            unit.functions
+                .iter()
+                .filter(move |contract| contract.span.file == unit.source.id())
+                .map(|contract| (contract.span, contract))
+        })
+        .collect()
 }
 
 fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
-    fn candidates<'a>(
-        unit: &'a SemanticUnit,
-        node: &'a SyntaxNode,
-        contracts: &BTreeMap<Span, &'a FunctionContract>,
-        output: &mut Vec<(&'a SemanticUnit, &'a SyntaxNode, &'a FunctionContract)>,
-    ) {
-        if node.kind == SyntaxKind::FunctionDeclaration
-            && let Some(&contract) = contracts.get(&node.span)
-            && let Some(body) = node
-                .children
-                .iter()
-                .find(|child| child.kind == SyntaxKind::Block)
-            && !opaque_body(body)
-        {
-            output.push((unit, node, contract));
-        }
-        for child in &node.children {
-            candidates(unit, child, contracts, output);
-        }
-    }
-
-    fn opaque_body(node: &SyntaxNode) -> bool {
-        match node.kind {
-            SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock => true,
-            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => false,
-            _ => node.children.iter().any(opaque_body),
-        }
-    }
-
-    let direct_classes = direct_instance_classes(package);
+    let classes = ClassSlots::new(package);
+    let contracts_by_span = local_contracts(package);
     let mut functions = Vec::new();
     for unit in &package.units {
         if unit.bundled {
@@ -309,24 +548,10 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
             .filter(|contract| {
                 contract.span.file == unit.source.id()
                     && contract.captures.is_empty()
-                    // A polymorphic class may dispatch an override instead of
-                    // executing this body. Its forwarding ABI and protocol
-                    // slots don't expose a single-body loan summary.
                     && (contract.owner.is_none()
                         || contract.is_static
-                        || (!matches!(contract.name.as_str(), "construct" | "destruct")
-                            && contract.owner_identity.as_ref().is_some_and(|owner| {
-                                direct_classes.contains_key(&owner.nominal_key())
-                            })))
-                    && (contract
-                        .return_type
-                        .as_ref()
-                        .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
-                        || contract.parameters.iter().any(|parameter| {
-                            writer_item(parameter)
-                                .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
-                        })
-                        || has_receiver_writer(contract, &direct_classes))
+                        || !matches!(contract.name.as_str(), "construct" | "destruct"))
+                    && summarizable_contract(package, contract, &classes)
             })
             .map(|contract| (contract.span, contract))
             .collect();
@@ -334,37 +559,72 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
             candidates(unit, &unit.tree.root, &contracts, &mut functions);
         }
     }
-    let mut summaries = HelperLoanSummaries::new();
+    let mut summaries = HelperLoanSummaries::default();
     for (_, _, contract) in &functions {
-        summaries.insert(
+        summaries.bodies.insert(
             contract.span,
             HelperLoans {
-                writes: contract
-                    .parameters
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, parameter)| {
-                        writer_item(parameter)
-                            .filter(|ty| aggregate_loans::may_contain_loan(package, ty, true))
-                            .map(|_| (HelperLoanWriter::Parameter(index), BTreeSet::new()))
-                    })
-                    .chain(
-                        has_receiver_writer(contract, &direct_classes)
-                            .then(|| (HelperLoanWriter::Receiver, BTreeSet::new())),
-                    )
+                writes: writer_destinations(package, contract, &classes)
+                    .map(|writer| (writer, BTreeSet::new()))
                     .collect(),
                 ..HelperLoans::default()
             },
         );
     }
+    let mut slots = BTreeMap::<_, BTreeSet<_>>::new();
+    for (receiver, method, implementations) in classes
+        .collect(package)
+        .into_iter()
+        .chain(interface_slots::collect(package))
+    {
+        if contracts_by_span
+            .get(&method)
+            .is_some_and(|contract| summarizable_contract(package, contract, &classes))
+        {
+            slots
+                .entry((receiver.base(), method))
+                .or_default()
+                .extend(implementations);
+        }
+    }
+    summaries.slots.extend(
+        slots
+            .keys()
+            .map(|key| (key.clone(), HelperLoans::default())),
+    );
+    let mut opaque = BTreeMap::new();
+    for ((_, method), implementations) in &slots {
+        for &implementation in implementations {
+            if !summaries.bodies.contains_key(&implementation) {
+                opaque.entry(implementation).or_insert_with(|| {
+                    let contract = contracts_by_span
+                        .get(&implementation)
+                        .unwrap_or(&contracts_by_span[method]);
+                    opaque_summary(package, contract, &classes)
+                });
+            }
+        }
+    }
     // The finite may sets start at bottom, including the old-value marker.
     // This lets recursive calls acquire exactly the lenders of returning paths.
     loop {
         let mut changed = false;
+        for (key, implementations) in &slots {
+            let joined = join_slot(
+                &implementations
+                    .iter()
+                    .map(|span| summaries.bodies.get(span).unwrap_or_else(|| &opaque[span])),
+            );
+            let slot = summaries.slots.get_mut(key).expect("indexed dispatch slot");
+            if *slot != joined {
+                *slot = joined;
+                changed = true;
+            }
+        }
         for &(unit, node, contract) in &functions {
             let summary = Flow::summarize_helper(package, unit, node, contract, &summaries);
-            if summary != summaries[&contract.span] {
-                summaries.insert(contract.span, summary);
+            if summary != summaries.bodies[&contract.span] {
+                summaries.bodies.insert(contract.span, summary);
                 changed = true;
             }
         }
@@ -396,7 +656,7 @@ pub(super) fn lookup<'a, 's, 'n>(
     &'s HelperLoans,
     Option<&'n SyntaxNode>,
 )> {
-    if summaries.is_empty() {
+    if summaries.bodies.is_empty() && summaries.slots.is_empty() {
         return None;
     }
     let designator = call_base_designator(callee)?;
@@ -407,7 +667,6 @@ pub(super) fn lookup<'a, 's, 'n>(
     if contract.is_async {
         return None;
     }
-    let summary = summaries.get(&contract.span)?;
     if designator.kind == SyntaxKind::Name && super::binding_identity_at(unit, designator).is_some()
     {
         // A local value can shadow a declaration with the same spelling.
@@ -416,6 +675,17 @@ pub(super) fn lookup<'a, 's, 'n>(
     let receiver = (designator.kind == SyntaxKind::MemberExpression)
         .then(|| designator.children.first())
         .flatten();
+    let summary = if let Some(receiver) = receiver.filter(|_| {
+        !contract.is_static && contract.owner_identity.is_some() && !summaries.slots.is_empty()
+    }) {
+        let identity = instance_call_identity(unit, receiver);
+        summaries.dispatch(
+            identity.as_ref().or(contract.owner_identity.as_ref())?,
+            contract.span,
+        )?
+    } else {
+        summaries.bodies.get(&contract.span)?
+    };
     Some((contract, summary, receiver))
 }
 
