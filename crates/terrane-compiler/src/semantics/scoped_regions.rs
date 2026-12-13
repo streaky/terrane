@@ -11,7 +11,7 @@ pub(super) use aggregate_loans::{
 mod helper_loans;
 pub(super) use helper_loans::HelperLoanSummaries;
 pub(crate) use helper_loans::{
-    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans,
+    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, retains_shared_loan,
 };
 
 #[path = "scoped_regions/liveness.rs"]

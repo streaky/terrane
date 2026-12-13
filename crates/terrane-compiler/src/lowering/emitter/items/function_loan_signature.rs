@@ -73,7 +73,13 @@ impl LoanSignature {
             plan.result = Some(lifetime.clone());
             plan.lifetimes.entry(lifetime.clone()).or_default();
             for &source in &summary.result {
-                plan.link(package, contract, source, &lifetime, reference_lender);
+                plan.link(
+                    package,
+                    contract,
+                    source,
+                    (&lifetime, result),
+                    reference_lender,
+                );
             }
         }
         // Generic receiver loans already travel in Self's type arguments. For
@@ -85,7 +91,7 @@ impl LoanSignature {
                     package,
                     contract,
                     source,
-                    OBJECT_FIELD_LOAN_LIFETIME,
+                    (OBJECT_FIELD_LOAN_LIFETIME, None),
                     reference_lender,
                 );
             }
@@ -101,7 +107,13 @@ impl LoanSignature {
             }
             let lifetime = plan.name_parameter(package, contract, writer, reference_lender);
             for &source in sources {
-                plan.link(package, contract, source, &lifetime, reference_lender);
+                plan.link(
+                    package,
+                    contract,
+                    source,
+                    (&lifetime, contract.parameters[writer].value_type.as_ref()),
+                    reference_lender,
+                );
             }
         }
         plan
@@ -131,7 +143,7 @@ impl LoanSignature {
         package: &SemanticPackage,
         contract: &FunctionContract,
         source: HelperLoanInput,
-        destination: &str,
+        (destination, storage): (&str, Option<&ValueType>),
         reference_lender: Option<usize>,
     ) {
         let source = match source {
@@ -154,16 +166,24 @@ impl LoanSignature {
                 return;
             }
         };
-        if !contract.parameters[source]
+        let Some(ty) = contract.parameters[source]
             .binding_value_type()
-            .as_ref()
-            .is_some_and(|ty| has_source_reference(package, ty))
-        {
+            .filter(|ty| has_source_reference(package, ty))
+        else {
             // A generic value already carries its own lifetime in its type.
             return;
-        }
+        };
         let lender = self.name_parameter(package, contract, source, reference_lender);
         if lender != destination {
+            // Shared cells are invariant: a one-way outlives bound would
+            // allow shortening a loan through one alias while another could
+            // still read it. Equate only the payloads, not the writer borrow.
+            if crate::semantics::retains_shared_loan(package, &ty, storage) {
+                self.lifetimes
+                    .entry(destination.to_owned())
+                    .or_default()
+                    .insert(lender.clone());
+            }
             self.lifetimes
                 .entry(lender)
                 .or_default()

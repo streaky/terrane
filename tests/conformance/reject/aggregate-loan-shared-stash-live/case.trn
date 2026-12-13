@@ -1,0 +1,21 @@
+namespace app
+
+from /core/collections import list
+
+function keep int; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    stash.append; items
+    return items.length
+
+function forward int; stash mutable ref list of shared ref list of ref string, items shared ref list of ref string
+    return keep; items, stash
+
+function main;
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    stash list of shared ref list of ref string = list
+    print; (forward; stash, handle)
+    moved = move source
+    print; stash[0][0]
+    print; moved

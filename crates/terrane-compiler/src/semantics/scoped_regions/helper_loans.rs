@@ -164,6 +164,34 @@ pub(crate) fn has_explicit_loans(
     walk_explicit_loans(ty, &mut nominal_loans)
 }
 
+/// A retained shared cell preserves the lifetime of its payload. Reading a
+/// reference out of that cell into ordinary storage does not retain the cell.
+pub(crate) fn retains_shared_loan(
+    package: &SemanticPackage,
+    source: &ValueType,
+    destination: Option<&ValueType>,
+) -> bool {
+    let mut retained = false;
+    super::super::capabilities::walk_value_type(source, &mut |ty| {
+        if !retained
+            && let ValueType::SharedReference(item) = ty
+            && has_explicit_loans(item.value_type_ref(), &|id| {
+                class_has_concrete_field_loans(package, id)
+            })
+        {
+            // Concrete receiver storage carries its field lifetime on Self.
+            if let Some(target) = destination {
+                super::super::capabilities::walk_value_type(target, &mut |part| {
+                    retained |= part == ty;
+                });
+            } else {
+                retained = true;
+            }
+        }
+    });
+    retained
+}
+
 fn walk_explicit_loans<'a>(
     ty: &'a ValueType,
     nominal_loans: &mut impl FnMut(&'a ObjectIdentity) -> bool,
