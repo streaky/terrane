@@ -2,23 +2,23 @@
 include!("lower.support.rs");
 // Source: case.trn
 // Namespace: task-scope-typed-deadline
-async fn work() -> terrane_int_support::Int {
+async fn work() -> Result<terrane_int_support::Int, TerraneError> {
     let ignored: ();
     ignored = __terrane_await(
             terrane_time_sleep_after(
-                __terrane_traced(
+                __terrane_traced_err(
                         Duration::terrane_static_seconds(
                             terrane_int_support::Int::from(1_i128),
                         ),
                         0 /* terrane-site: case.trn:6:36-6:56 */,
-                    )
+                    )?
                     .total_nanoseconds
                     .clone(),
             ),
         )
         .await;
     let _ = &ignored;
-    return terrane_int_support::Int::from(42_i128);
+    return Ok(terrane_int_support::Int::from(42_i128));
 }
 fn main() {
     __terrane_run(async move {
@@ -68,7 +68,8 @@ fn main() {
                     )
                     .await
                 {
-                    Some(value) => TerraneTaskResult::Completed(value),
+                    Some(Ok(value)) => TerraneTaskResult::Completed(value),
+                    Some(Err(error)) => TerraneTaskResult::Failed(error),
                     None => TerraneTaskResult::Cancelled,
                 }
             })

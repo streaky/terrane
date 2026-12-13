@@ -26,7 +26,7 @@ pub(crate) use ownership::argument_for_parameter;
 pub(crate) use scope_flow::constant_boolean;
 pub(crate) use scoped_regions::{
     HelperLoanInput, ReachingViewReads, class_has_concrete_field_loans, has_explicit_loans,
-    retains_shared_loan,
+    has_invariant_loans, retains_shared_loan,
 };
 // Type contracts and expression-family inference.
 mod calls;
@@ -64,6 +64,10 @@ mod mutation;
 mod objects;
 pub(crate) use objects::collection_uses_unique_storage;
 mod ownership;
+pub(crate) use ownership::implicit_transfers::{
+    borrowed_text_parameter, destination_read_transfers, object_requires_separation,
+    reusable_capture_read,
+};
 mod receiver_bounds;
 mod reference_validation;
 mod selection;
@@ -127,6 +131,7 @@ pub(crate) use bindings::{
     binding_stores_are_independent, binding_uses_confined, callback_contract,
     descriptor_binding_is_materialized,
 };
+pub(crate) use bootstrap::BUILTIN_ERROR_NAMES;
 pub(crate) use calls::selected_callable_contract;
 pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
 pub(crate) use collections::{collection_member_call, empty_collection_identity};

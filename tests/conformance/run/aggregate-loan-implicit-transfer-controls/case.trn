@@ -1,0 +1,37 @@
+namespace app
+from /core/collections import list
+
+class leaf
+    stash list of shared ref list of ref string = list
+    title string = 'disjoint'
+
+class holder
+    inside leaf = instance leaf;
+
+function disjoint; flag bool
+    source = 'stored'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    if flag
+        b = instance holder;
+    else
+        return
+    b.inside.stash.append; handle
+    print; b.inside.stash[0][0]
+    moved = source
+    print; moved
+    print; b.inside.title
+
+function main;
+    source = 'reused'
+    loan = ref source
+    observed = list; loan
+    copied = source
+    print; copied
+    print; source
+    print; observed[0]
+    moved = source
+    print; moved
+    disjoint; true
+    disjoint; false

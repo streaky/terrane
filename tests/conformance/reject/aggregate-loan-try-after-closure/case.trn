@@ -1,0 +1,21 @@
+namespace app
+from /core/collections import list
+
+function fill int8; writer mutable ref list of ref string, item ref string
+    writer.append; item
+    return 1
+
+
+function main;
+    source = 'retained'
+    saved list of ref string = list
+    wide int16 = 300
+    try
+        callback = function; value int8
+            print; value
+        print; (fill; saved, source)
+        callback; wide
+    catch
+        moved = move source
+        print; moved
+        print; saved.length

@@ -2,3 +2,13 @@ index
 true
 missing
 truetrue
+list
+position
+10
+tuple
+position
+11
+tuple
+bad tuple
+list
+bad list

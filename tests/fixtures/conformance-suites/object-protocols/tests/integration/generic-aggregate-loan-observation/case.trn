@@ -1,0 +1,57 @@
+namespace generic-aggregate-loan-observation
+
+from /core/collections import list
+
+class bundle of (T)
+    values list of T = list
+
+    async function inspect;
+        print; this.values.length
+
+    async function inspect-twice;
+        print; this.values.length + this.values.length
+
+    async function inspect-input; input list of T
+        print; input.length
+
+async function inspect-list of (T); input list of T
+    print; input.length
+
+async function inspect-bundle of (T); input bundle of T
+    print; input.values.length
+
+function borrowed-length of (T) int; input ref list of T
+    return input.length
+
+function inspect-borrow of (T); input ref bundle of T
+    print; (borrowed-length; input.values)
+
+async function test-scenario;
+    owner = 'hello'
+    loan = ref owner
+    values = list; loan
+    nested = list; values
+    value = instance bundle of (ref string);
+    value.values.append; loan
+    inspect-borrow; value
+
+    direct-task = (inspect-list of (ref string)); values
+    await direct-task
+    nested-task = (inspect-list of (list of ref string)); nested
+    await nested-task
+
+    copied-task = (inspect-list of (ref string)); value.values
+    value.values.append; loan
+    await copied-task
+    argument-task = value.inspect-input; value.values
+    await argument-task
+    receiver-task = value.inspect;
+    await receiver-task
+    owned-task = (inspect-bundle of (ref string)); value
+    await owned-task
+
+    shared = shared ref (instance bundle of (string);)
+    shared.values.append; 'guarded'
+    await (shared.inspect-twice;)
+
+    print; move owner

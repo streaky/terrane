@@ -1,0 +1,81 @@
+namespace app
+
+from /core/collections import list
+
+async function mutable-left list of ref string; left mutable ref list of ref string, right mutable ref list of ref string, observer ref string
+    return list; left[0], left[0]
+
+async function mutable-right list of ref string; left mutable ref list of ref string, right mutable ref list of ref string, observer ref string
+    return list; right[0]
+
+async function shared-left list of ref string; left shared ref list of ref string, right shared ref list of ref string, observer ref string
+    return list; left[0]
+
+async function shared-right list of ref string; left shared ref list of ref string, right shared ref list of ref string, observer ref string
+    return list; right[0], right[0]
+
+async function retain-cell list of shared ref list of ref string; left shared ref list of ref string, right shared ref list of ref string, observer ref string
+    return list; left, left
+
+async function retain-nothing list of shared ref list of ref string; left shared ref list of ref string, right shared ref list of ref string, observer ref string
+    return list
+
+async function call-mutable; alternate bool
+    a = 'a'
+    b = 'b'
+    a-ref = ref a
+    b-ref = ref b
+    left = list; a-ref
+    right = list; b-ref
+    observer = 'mutable observer'
+    callback = mutable-left
+    if alternate
+        callback = mutable-right
+    result = await (callback; left, right, observer)
+    print; move observer
+    print; result.length
+
+async function call-shared; alternate bool
+    a = 'a'
+    b = 'b'
+    a-ref = ref a
+    b-ref = ref b
+    left = list; a-ref
+    right = list; b-ref
+    left-cell = shared ref left
+    right-cell = shared ref right
+    observer = 'shared observer'
+    callback = shared-left
+    if alternate
+        callback = shared-right
+    saved = callback
+    widened async function from shared ref list of ref string, shared ref list of ref string, ref string to list of ref string throws throwable = saved
+    result = await (widened; left-cell, right-cell, observer)
+    print; move observer
+    print; result.length
+
+async function call-invariant-result; retain bool
+    a = 'a'
+    b = 'b'
+    a-ref = ref a
+    b-ref = ref b
+    left = list; a-ref
+    right = list; b-ref
+    left-cell = shared ref left
+    right-cell = shared ref right
+    observer = 'invariant output observer'
+    callback = retain-nothing
+    if retain
+        callback = retain-cell
+    saved = callback
+    result = await (saved; left-cell, right-cell, observer)
+    print; move observer
+    print; result.length
+
+async function main;
+    await call-mutable; false
+    await call-mutable; true
+    await call-shared; false
+    await call-shared; true
+    await call-invariant-result; false
+    await call-invariant-result; true

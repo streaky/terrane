@@ -1,9 +1,12 @@
 //! Stateful callable erasure must bind borrowed inputs at each invocation, not
 //! in a stored Arguments tuple. Shapes are authority-only; payload/result types
 //! remain generic, so this also works inside generic source functions.
+use std::fmt::Write as _;
+
 use crate::semantics::{
     CallableEffects, CallableParameterType, ElementType, InvocationMode, SemanticPackage,
     TaskTransferability, ValueType, class_has_concrete_field_loans, has_explicit_loans,
+    has_invariant_loans,
 };
 
 pub(super) fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool {
@@ -22,29 +25,64 @@ pub(super) fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool 
 pub(super) struct AsyncLoanAbi<'a> {
     lenders: &'a [usize],
     split: bool,
+    invariant_result: bool,
+    independent_payloads: Vec<usize>,
 }
 
 impl<'a> AsyncLoanAbi<'a> {
     pub(super) fn new(
         package: &SemanticPackage,
         parameters: &[CallableParameterType],
+        result: &ElementType,
         effects: &'a CallableEffects,
     ) -> Option<Self> {
         if effects.modes.written != InvocationMode::Shared || effects.borrowed_environment {
             return None;
         }
-        let lenders = effects.async_result_lenders.as_deref()?;
-        let mut borrowed = parameters.iter().enumerate().filter(|(_, parameter)| {
-            has_explicit_loans(parameter.value_type_ref(), &|identity| {
+        let has_loans = |ty| {
+            has_explicit_loans(ty, &|identity| {
                 class_has_concrete_field_loans(package, identity)
             })
-        });
-        let first = borrowed.next()?;
-        let split = !lenders.is_empty()
-            && std::iter::once(first)
-                .chain(borrowed)
-                .any(|(index, _)| !lenders.contains(&index));
-        Some(Self { lenders, split })
+        };
+        let result_type = result.value_type_ref();
+        // A missing result summary is harmless for loan-free outputs.
+        let lenders = match effects.async_result_lenders.as_deref() {
+            Some(lenders) => lenders,
+            None if !has_loans(result_type) => &[],
+            None => return None,
+        };
+        let invariant_result = has_invariant_loans(package, result_type);
+        let mut borrowed = false;
+        let mut execution_only = false;
+        let mut independent_payloads = Vec::new();
+        for (index, parameter) in parameters.iter().enumerate() {
+            let ty = parameter.value_type_ref();
+            if has_loans(ty) {
+                borrowed = true;
+                let lends = lenders.contains(&index);
+                execution_only |= !lends;
+                let invariant = has_invariant_loans(package, ty)
+                    || (parameter.requires_mutable_reference()
+                        && matches!(ty, ValueType::Reference(item) if has_loans(item.value_type_ref())));
+                if invariant && !(lends && invariant_result) {
+                    independent_payloads.push(index);
+                }
+            }
+        }
+        if !borrowed {
+            return None;
+        }
+        // An empty invariant result must be produced at the caller-chosen
+        // lifetime: unlike a covariant result, it cannot shorten from 'static.
+        let split = (execution_only && !lenders.is_empty())
+            || !independent_payloads.is_empty()
+            || (invariant_result && lenders.is_empty());
+        Some(Self {
+            lenders,
+            split,
+            invariant_result,
+            independent_payloads,
+        })
     }
 
     pub(super) fn has_witness(&self) -> bool {
@@ -61,26 +99,67 @@ impl<'a> AsyncLoanAbi<'a> {
     ) -> String {
         let mut inputs = Vec::with_capacity(parameters.len() + usize::from(self.split));
         for (index, parameter) in parameters.iter().enumerate() {
-            let lifetime = if self.split && !self.lenders.contains(&index) {
+            let outer = if self.split && !self.lenders.contains(&index) {
                 "'run"
             } else {
                 "'loan"
             };
             let ty = if parameter.is_variadic() {
                 ValueType::List(parameter.element_type())
+            } else if parameter.requires_mutable_reference()
+                && let ValueType::Reference(item) = parameter.value_type_ref()
+            {
+                ValueType::MutableReference(item.clone())
             } else {
                 parameter.element_type().value_type()
             };
-            inputs.push(super::helpers::rust_value_type_named_loans(
-                package, ty, lifetime,
-            ));
+            let input = if self.independent_payloads.binary_search(&index).is_ok() {
+                let payload = format!("'arg{index}");
+                match ty {
+                    ValueType::MutableReference(item) => format!(
+                        "&{outer} mut {}",
+                        super::helpers::rust_value_type_named_loans(
+                            package,
+                            item.value_type(),
+                            &payload
+                        )
+                    ),
+                    ValueType::Reference(item) => format!(
+                        "&{outer} {}",
+                        super::helpers::rust_value_type_named_loans(
+                            package,
+                            item.value_type(),
+                            &payload
+                        )
+                    ),
+                    _ => super::helpers::rust_value_type_named_loans(package, ty, &payload),
+                }
+            } else {
+                super::helpers::rust_value_type_named_loans(package, ty, outer)
+            };
+            inputs.push(input);
         }
+        let mut binder = if self.split { "'run, 'loan" } else { "'loan" }.to_owned();
         if self.split {
-            // This zero-storage argument encodes the implied 'loan: 'run
-            // bound even in an erased higher-ranked Fn signature.
-            inputs.push("Option<&'run &'loan ()>".to_owned());
+            // References in this zero-storage witness express outlives
+            // bounds that cannot be written on a higher-ranked Fn binder.
+            let mut witness = "&'run &'loan ()".to_owned();
+            for &index in &self.independent_payloads {
+                let target = if self.lenders.contains(&index) {
+                    "'loan"
+                } else {
+                    "'run"
+                };
+                write!(binder, ", 'arg{index}").expect("writing to String");
+                write!(witness, ", &{target} &'arg{index} ()").expect("writing to String");
+            }
+            if self.independent_payloads.is_empty() {
+                inputs.push(format!("Option<{witness}>"));
+            } else {
+                inputs.push(format!("Option<({witness})>"));
+            }
         }
-        let result_lifetime = if self.lenders.is_empty() {
+        let result_lifetime = if self.lenders.is_empty() && !self.invariant_result {
             "'static"
         } else {
             "'loan"
@@ -95,16 +174,8 @@ impl<'a> AsyncLoanAbi<'a> {
         } else {
             result
         };
-        let send = if transferability == TaskTransferability::Local {
-            ""
-        } else {
-            " + Send"
-        };
-        let (binder, future_lifetime) = if self.split {
-            ("'run, 'loan", "'run")
-        } else {
-            ("'loan", "'loan")
-        };
+        let send = super::helpers::future_send_bound(transferability);
+        let future_lifetime = if self.split { "'run" } else { "'loan" };
         format!(
             "std::sync::Arc<dyn for<{binder}> Fn({}) -> std::pin::Pin<Box<dyn Future<Output = {output}>{send} + {future_lifetime}>> + Send + Sync>",
             inputs.join(", "),
@@ -117,7 +188,13 @@ impl<'a> AsyncLoanAbi<'a> {
         parameters: impl Iterator<Item = String>,
         body: &str,
     ) -> String {
-        self.closure_with_witness(rust_type, parameters, "_", body)
+        let parameters = parameters
+            .chain(self.split.then(|| "_".to_owned()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "{{ let __terrane_callable: {rust_type} = std::sync::Arc::new(move |{parameters}| {{ {body} }}); __terrane_callable }}"
+        )
     }
 
     pub(super) fn forwarding_closure(
@@ -130,20 +207,11 @@ impl<'a> AsyncLoanAbi<'a> {
         render_payload: impl FnOnce() -> String,
     ) -> String {
         let parameters = || (0..arity).map(|index| format!("argument_{index}"));
-        // The short execution lifetime and the result lender lifetime must
-        // reach the original carrier together. If the destination has one
-        // lifetime, the original's witness can specialize both to that one.
-        let witness = if source.split && self.split {
-            "__terrane_loan"
-        } else {
-            "_"
-        };
+        // The destination witness establishes the bounds needed to
+        // specialize the source invocation. Its value is immaterial, and
+        // the physical witness types can differ across origins.
         let arguments = parameters()
-            .chain(
-                source
-                    .split
-                    .then(|| if self.split { witness } else { "None" }.to_owned()),
-            )
+            .chain(source.split.then(|| "None".to_owned()))
             .collect::<Vec<_>>()
             .join(", ");
         let invocation = format!("callable({arguments})");
@@ -154,7 +222,7 @@ impl<'a> AsyncLoanAbi<'a> {
             destination_throws,
             render_payload,
         );
-        self.closure_with_witness(rust_type, parameters(), witness, &body)
+        self.closure(rust_type, parameters(), &body)
     }
 
     pub(super) fn adapt_future(
@@ -165,7 +233,8 @@ impl<'a> AsyncLoanAbi<'a> {
         destination_throws: bool,
         render_payload: impl FnOnce() -> String,
     ) -> String {
-        let shorten = source.lenders.is_empty() && !self.lenders.is_empty();
+        let shorten =
+            source.lenders.is_empty() && !source.invariant_result && !self.lenders.is_empty();
         if shorten || widen_throws {
             // Future::Output is invariant in the erased future. Coerce the
             // completed value, not the original boxed future.
@@ -194,22 +263,6 @@ impl<'a> AsyncLoanAbi<'a> {
         } else {
             invocation
         }
-    }
-
-    fn closure_with_witness(
-        &self,
-        rust_type: &str,
-        parameters: impl Iterator<Item = String>,
-        witness: &str,
-        body: &str,
-    ) -> String {
-        let parameters = parameters
-            .chain(self.split.then(|| witness.to_owned()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(
-            "{{ let __terrane_callable: {rust_type} = std::sync::Arc::new(move |{parameters}| {{ {body} }}); __terrane_callable }}"
-        )
     }
 }
 

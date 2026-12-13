@@ -1,0 +1,14 @@
+namespace app
+
+class counter
+    value int = 1
+
+    mutable async function update;
+        this.value = this.value + 1
+
+async function main;
+    item = instance counter;
+    task = item.update;
+    moved = item
+    print; moved.value
+    await task

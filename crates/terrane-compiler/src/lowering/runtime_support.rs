@@ -28,6 +28,26 @@ pub(super) fn descriptor_runtime_module() -> GeneratedModule {
     }
 }
 
+pub(super) fn builtin_error_types_module() -> GeneratedModule {
+    // Concrete built-ins are nominal effect descriptors, not separately
+    // constructible payloads. Raised errors still use the TerraneError envelope.
+    let mut types = String::from("pub mod __terrane_builtin_errors {\n");
+    for name in crate::semantics::BUILTIN_ERROR_NAMES {
+        writeln!(
+            types,
+            "    #[derive(Clone)]\n    pub enum {} {{}}",
+            rust_object_name(name)
+        )
+        .unwrap();
+    }
+    types.push_str("}\n");
+    GeneratedModule {
+        name: "builtin-error-types",
+        source_files: Vec::new(),
+        items: vec![Item::generated(&types)],
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the generated error runtime remains directly reviewable as one canonical Rust template"

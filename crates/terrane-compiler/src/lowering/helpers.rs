@@ -229,6 +229,15 @@ pub(super) fn rust_empty_collection(
     }
 }
 
+// Every erased implementation, including a native callback adapter, must
+// advertise exactly the future bound of the slot it implements.
+pub(crate) const fn future_send_bound(transferability: TaskTransferability) -> &'static str {
+    match transferability {
+        TaskTransferability::Local => "",
+        TaskTransferability::Transferable | TaskTransferability::RustProven => " + Send",
+    }
+}
+
 pub(super) fn rust_callable_parameter_type(
     package: &SemanticPackage,
     parameter: &CallableParameterType,
@@ -456,9 +465,12 @@ fn render_rust_value_type(
             }
         }
         ValueType::AsyncFunction(parameters, result, transferability, effects) => {
-            if let Some(abi) =
-                super::borrowed_input_callable::AsyncLoanAbi::new(package, &parameters, &effects)
-            {
+            if let Some(abi) = super::borrowed_input_callable::AsyncLoanAbi::new(
+                package,
+                &parameters,
+                &result,
+                &effects,
+            ) {
                 return abi.rust_type(package, &parameters, &result, transferability, &effects);
             }
             let result = rust_element_type(package, result);
@@ -469,11 +481,7 @@ fn render_rust_value_type(
             };
             let future = format!(
                 "std::pin::Pin<Box<dyn Future<Output = {output}>{}{}>>",
-                if transferability == TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                },
+                future_send_bound(transferability),
                 if effects.borrowed_environment {
                     " + '_"
                 } else {
@@ -509,11 +517,7 @@ fn render_rust_value_type(
             format!(
                 "std::pin::Pin<Box<dyn Future<Output = {}>{}>>",
                 rust_element_type(package, result),
-                if transferability == TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                }
+                future_send_bound(transferability)
             )
         }
         ValueType::ScopedTask(result, _) => {
@@ -884,6 +888,14 @@ fn rust_object_type_name_with_lifetime(
     lifetime: Option<&str>,
     field_lifetime: Option<&str>,
 ) -> String {
+    if identity.namespace == "/core/errors"
+        && crate::semantics::BUILTIN_ERROR_NAMES.contains(&identity.name.as_str())
+    {
+        return format!(
+            "crate::__terrane_builtin_errors::{}",
+            rust_object_name(&identity.name)
+        );
+    }
     let base = rust_object_type_base_name(package, identity);
     if let Some(native_projection) = &identity.native_projection
         && let Some((_, arguments)) = native_projection.split_once('<')

@@ -1,0 +1,12 @@
+namespace app
+
+interface calculation
+    function divide-value int; divisor int
+
+class constant-parent implements calculation
+    function divide-value int; divisor int
+        return (20.divide; 2)
+
+class dynamic-child extends constant-parent
+    function divide-value int; divisor int
+        return (20.divide; divisor)

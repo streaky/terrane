@@ -1120,11 +1120,3 @@ pub(super) fn function_contract_for_call_with_safety<'a>(
         )
     }
 }
-
-pub(super) fn function_parameters<'a>(
-    package: &'a SemanticPackage,
-    unit: &'a SemanticUnit,
-    callee: &SyntaxNode,
-) -> Option<&'a [ParameterContract]> {
-    function_contract_for_call(package, unit, callee).map(|function| function.parameters.as_slice())
-}

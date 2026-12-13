@@ -1,0 +1,6 @@
+package = "awaited-destructor-inherited-error"
+executor = "threaded"
+
+[namespaces]
+app = "src"
+resources = "resources"

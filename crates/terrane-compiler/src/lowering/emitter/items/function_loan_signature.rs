@@ -14,6 +14,7 @@ use crate::{
 pub(in crate::lowering::emitter::items) struct LoanSignature {
     borrows_receiver: bool,
     receiver_has_field_lifetime: bool,
+    boxed_execution_loan: bool,
     parameters: BTreeMap<usize, String>,
     result: Option<String>,
     reference_result_lender: Option<usize>,
@@ -46,6 +47,57 @@ impl LoanSignature {
             result,
             reference_lender,
         )
+    }
+
+    pub(in crate::lowering::emitter::items) fn new_interface(
+        package: &SemanticPackage,
+        receiver: &ObjectIdentity,
+        contract: &FunctionContract,
+    ) -> Self {
+        let mut plan = Self::new_dispatch(
+            package,
+            receiver,
+            contract,
+            contract.return_type.as_ref(),
+            None,
+        );
+        if contract.is_async {
+            for (index, parameter) in contract.parameters.iter().enumerate() {
+                if parameter
+                    .value_type
+                    .as_ref()
+                    .is_some_and(|ty| has_source_reference(package, ty))
+                {
+                    plan.boxed_execution_loan = true;
+                    let lifetime = plan.name_parameter(package, contract, index, None);
+                    plan.add_execution_bound(lifetime);
+                }
+            }
+            if plan.boxed_execution_loan && plan.borrows_receiver {
+                plan.add_execution_bound("'loan_self".to_owned());
+            }
+        }
+        plan
+    }
+
+    fn add_execution_bound(&mut self, lifetime: String) {
+        self.lifetimes
+            .entry(lifetime)
+            .or_default()
+            .insert("'loan_run".to_owned());
+    }
+
+    pub(in crate::lowering::emitter::items) fn boxed_future_lifetime(
+        &self,
+        mode: crate::InvocationMode,
+    ) -> &'static str {
+        if self.boxed_execution_loan {
+            "'loan_run"
+        } else if mode == crate::InvocationMode::Consuming {
+            "'static"
+        } else {
+            "'_"
+        }
     }
 
     fn plan(
@@ -232,6 +284,9 @@ impl LoanSignature {
         if has_reference_lender {
             generics.push(self.lifetime_declaration("'a"));
         }
+        if self.boxed_execution_loan {
+            generics.push("'loan_run".to_owned());
+        }
         if self.borrows_receiver {
             generics.push(self.lifetime_declaration("'loan_self"));
         }
@@ -260,6 +315,12 @@ impl LoanSignature {
             match receiver {
                 "&self" => "&'loan_self self",
                 "&mut self" => "&'loan_self mut self",
+                _ => receiver,
+            }
+        } else if self.boxed_execution_loan {
+            match receiver {
+                "&self" => "&'loan_run self",
+                "&mut self" => "&'loan_run mut self",
                 _ => receiver,
             }
         } else {
@@ -294,6 +355,11 @@ impl LoanSignature {
         outer_lifetime: &str,
     ) -> Option<String> {
         let lifetime = self.parameters.get(&index)?;
+        let outer_lifetime = if self.boxed_execution_loan && outer_lifetime.is_empty() {
+            "'loan_run "
+        } else {
+            outer_lifetime
+        };
         let value = match parameter {
             ValueType::MutableReference(item)
                 if has_source_reference(package, item.value_type_ref()) =>

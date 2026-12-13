@@ -314,6 +314,16 @@ impl Emitter<'_> {
                 self.receiver_value_type(receiver),
                 Some(ValueType::TaskGroup(_))
             );
+            if is_group && self.text(member) == "drain" {
+                // Draining consumes the group, including through a hoisted
+                // Option slot. Spawning and cancellation only borrow it.
+                let group = if receiver.kind == SyntaxKind::Name {
+                    self.owned_storage_value(receiver)
+                } else {
+                    self.expression(receiver)
+                };
+                return format!("std::boxed::Box::pin(({group}).prepare_drain())");
+            }
             let receiver = self.expression(receiver);
             let scope = if is_group {
                 format!("({receiver}).scope()")
@@ -385,7 +395,6 @@ impl Emitter<'_> {
                         spawn
                     }
                 }),
-                "drain" if is_group => format!("std::boxed::Box::pin(({receiver}).prepare_drain())"),
                 "join" => arguments.children.first().map_or_else(String::new, |argument| {
                     let task = argument.children.last().unwrap_or(argument);
                     format!("({receiver}).join({})", self.expression(task))
@@ -453,16 +462,19 @@ impl Emitter<'_> {
                     ValueType::List(_) | ValueType::Tuple(_, _) => {
                         let index =
                             self.expression_as(argument, ValueType::Scalar(ScalarType::Int));
-                        if checked {
+                        // Only the lookup belongs in and_then. Evaluate the
+                        // receiver first, in the caller's completion context.
+                        let lookup = if checked {
                             format!(
-                                "terrane_collection_support::index_from_int(&({index})).ok().and_then(|index| ({receiver_value}).get(index).cloned())"
+                                "terrane_collection_support::index_from_int(&({index})).ok().and_then(|index| __terrane_collection.get(index).cloned())"
                             )
                         } else {
                             self.fallible(
-                                format!("terrane_collection_support::index_from_int(&({index})).and_then(|index| ({receiver_value}).get_or_error(index))"),
+                                format!("terrane_collection_support::index_from_int(&({index})).and_then(|index| __terrane_collection.get_or_error(index))"),
                                 node,
                             )
-                        }
+                        };
+                        format!("{{ let __terrane_collection = &({receiver_value}); {lookup} }}")
                     }
                     ValueType::Map(key, _) | ValueType::UnorderedMap(key, _) => {
                         let key = self.expression_as(argument, key.value_type());

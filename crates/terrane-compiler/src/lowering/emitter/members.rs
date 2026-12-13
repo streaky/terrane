@@ -1045,7 +1045,9 @@ impl Emitter<'_> {
         let name = self.text(node);
         if name == "self" {
             let identity = self.current_object.as_ref()?;
-            return self.unit.descriptors.iter().find(|object| {
+            // An inherited body keeps its lexical unit, which need not import
+            // the descendant for which we are emitting the method.
+            return self.package.find_nominal_descriptor(identity, |object| {
                 object.identity == *identity
                     && matches!(object.kind, ObjectKind::Class | ObjectKind::Enum)
             });
@@ -1484,6 +1486,29 @@ impl Emitter<'_> {
                 self.value_type(node),
                 Some(ValueType::Function(..) | ValueType::AsyncFunction(..))
             );
+        if member_name == "length"
+            && !callable_length
+            && !self.assignment_target
+            && receiver_type.as_ref().is_some_and(Self::length_yields_int)
+            && self
+                .native_field_type(crate::semantics::ungrouped_expression(receiver_node))
+                .is_none_or(|field| field.has_identity_representation())
+        {
+            // Collection length only observes storage. In particular, do not
+            // snapshot a generic field through a shared async receiver: that
+            // would require Clone even when length itself has no such bound.
+            let (setup, place) = if let Some(name) = self.borrowed_key_name(receiver_node) {
+                (String::new(), name.to_owned())
+            } else {
+                self.receiver_place_parts(receiver_node, false, GuardScope::Place)
+            };
+            let length = format!("terrane_int_support::Int::from(({place}).length())");
+            return if setup.is_empty() {
+                length
+            } else {
+                format!("{{ {setup}{length} }}")
+            };
+        }
         let observation_source = match (member_name, &receiver_type) {
             ("start" | "end", Some(ValueType::TextRangeView(_))) => {
                 // A range view is represented by its source range. Borrow it

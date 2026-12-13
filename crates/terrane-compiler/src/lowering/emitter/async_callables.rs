@@ -26,10 +26,10 @@ impl Emitter<'_> {
             format!("(match {storage} {{ ")
         };
         for &index in reachable {
-            let ValueType::AsyncFunction(parameters, _, _, effects) = &arms[index] else {
+            let ValueType::AsyncFunction(parameters, result, _, effects) = &arms[index] else {
                 unreachable!("async callable storage arm must be callable");
             };
-            let abi = AsyncLoanAbi::new(self.package, parameters, effects)
+            let abi = AsyncLoanAbi::new(self.package, parameters, result, effects)
                 .expect("planned async callable arm must have an invocation ABI");
             let variant = format!("{name}::Arm{index}(callable)");
             let pattern = if let Some((_, arguments)) = operands {
@@ -63,7 +63,7 @@ impl Emitter<'_> {
         else {
             return None;
         };
-        let abi = AsyncLoanAbi::new(self.package, &parameters, &effects)?;
+        let abi = AsyncLoanAbi::new(self.package, &parameters, &result, &effects)?;
         let ty = abi.rust_type(
             self.package,
             &parameters,
@@ -116,7 +116,7 @@ impl Emitter<'_> {
         else {
             return None;
         };
-        let destination = AsyncLoanAbi::new(self.package, &parameters, &effects)?;
+        let destination = AsyncLoanAbi::new(self.package, &parameters, &result, &effects)?;
         // Evaluate each actual exactly once, after evaluating the target and
         // outside the match arms. Only the selected carrier is invoked.
         let mut arguments = String::new();

@@ -51,6 +51,22 @@ function main;
     print; borrowed-delta == none
     field-errors;
     retarget-and-write;
+    try
+        rejected = instance NativeSizes; optional = -1, delta = (later;), count = 1, offsets = (list; 2)
+        print; (summarize_sizes; rejected)
+    catch integer-conversion-overflow
+        print; 'optional failed'
+    try
+        rejected = instance NativeSizes; count = -1, delta = (later;), offsets = (list; 2)
+        print; (summarize_sizes; rejected)
+    catch integer-conversion-overflow
+        print; 'count failed'
+    accepted = instance NativeSizes; optional = 3, delta = (later;), count = 1, offsets = (list; 2)
+    print; (summarize_sizes; accepted)
+
+function later int;
+    print; 'later'
+    return 4
 
 function field-errors;
     sizes = instance NativeSizes; count = 7, delta = 0, optional = 3, offsets = (list; 5)

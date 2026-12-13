@@ -139,6 +139,23 @@ fn threaded_task_transfer_uses_the_declaring_source() {
     );
     let rejected = analyze(&Package::load(&fixture.0).unwrap()).unwrap_err();
     assert!(format!("{rejected:?}").contains("T0104"), "{rejected:?}");
+    // A concrete helper can borrow from its caller's owned future, including
+    // through a second helper. Spawning that same borrow directly is different.
+    fixture.write(
+        "src/wrapper.trn",
+        "namespace example\nasync function wrapper int;\n  value = 42\n  return await forward; value\nasync function forward int; value ref int\n  return await borrow; value\n",
+    );
+    fixture.write(
+        "src/main.trn",
+        "namespace example\nasync function main;\n  scope = task-scope;\n  child = scope.spawn; (wrapper;)\n  result = await scope.join; child\n  print; result.completed\n",
+    );
+    analyze(&Package::load(&fixture.0).unwrap()).expect("the wrapper owns the lender");
+    fixture.write(
+        "src/borrow.trn",
+        "namespace example\nasync function read int; value ref int\n  return value\nasync function borrow int; value ref int\n  callback = read\n  return await (callback; value)\n",
+    );
+    let local = analyze(&Package::load(&fixture.0).unwrap()).unwrap_err();
+    assert!(format!("{local:?}").contains("T0104"), "{local:?}");
 }
 
 #[test]

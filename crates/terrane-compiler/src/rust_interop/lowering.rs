@@ -997,9 +997,10 @@ fn projected_owned_callback_input(
         let call = format!("{trait_path}::{native_method}(&**receiver)");
         let converted = projected_result_expression("value", &function.result);
         if function.is_async {
+            let send = crate::lowering::helpers::future_send_bound(contract.task_transferability);
             writeln!(
                 bridge,
-                "fn {name}(&self) -> std::pin::Pin<Box<dyn Future<Output = {result}> + Send + '_>> {{ \
+                "fn {name}(&self) -> std::pin::Pin<Box<dyn Future<Output = {result}>{send} + '_>> {{ \
                  let future = {{ {receiver} std::future::IntoFuture::into_future({call}) }}; \
                  Box::pin(async move {{ let value = future.await; {converted} }}) }}"
             )

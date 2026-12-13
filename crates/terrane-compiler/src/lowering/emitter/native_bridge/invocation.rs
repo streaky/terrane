@@ -271,10 +271,11 @@ impl Emitter<'_> {
             });
         if joined_async.is_none()
             && (contract.is_none() || callable_field.is_some())
-            && let Some(ValueType::AsyncFunction(parameters, _, _, effects)) = &callable_type
+            && let Some(ValueType::AsyncFunction(parameters, result, _, effects)) = &callable_type
             && crate::lowering::borrowed_input_callable::AsyncLoanAbi::new(
                 self.package,
                 parameters,
+                result,
                 effects,
             )
             .is_some_and(|abi| abi.has_witness())

@@ -532,18 +532,11 @@ impl Emitter<'_> {
         let contract = function.contract;
         self.fresh_empty_lists.clear();
 
-        let mut return_type = contract.return_type.clone().map(|return_type| {
-            if contract.is_static
-                && let ValueType::Object(returned) = &return_type
-                && contract.owner.as_deref() == Some(returned.name.as_str())
-                && returned.type_arguments.is_empty()
-                && let Some(effective) = &self.current_object
-            {
-                ValueType::Object(effective.clone())
-            } else {
-                return_type
-            }
-        });
+        let mut return_type = self
+            .current_object
+            .as_ref()
+            .and_then(|object| contract.effective_static_result(object))
+            .or_else(|| contract.return_type.clone());
         if matches!(
             return_type,
             Some(ValueType::InvocationScopedNative {
@@ -1148,11 +1141,12 @@ impl Emitter<'_> {
                 borrowed_environment,
                 ..crate::semantics::CallableEffects::from_contract(contract)
             };
-            if let Some(abi) = AsyncLoanAbi::new(self.package, &inputs, &effects) {
+            let result = crate::semantics::ElementType::new(result.clone());
+            if let Some(abi) = AsyncLoanAbi::new(self.package, &inputs, &result, &effects) {
                 let ty = abi.rust_type(
                     self.package,
                     &inputs,
-                    &crate::semantics::ElementType::new(result),
+                    &result,
                     contract.task_transferability,
                     &effects,
                 );
@@ -1215,12 +1209,7 @@ impl Emitter<'_> {
         };
         if contract.is_async {
             let lifetime = if borrowed_environment { " + '_" } else { "" };
-            let send =
-                if contract.task_transferability == crate::semantics::TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                };
+            let send = crate::lowering::helpers::future_send_bound(contract.task_transferability);
             format!(
                 "{{ {captures}{constructor}(move |{closure_parameters}| -> std::pin::Pin<Box<dyn Future<Output = {result_type}>{send}{lifetime}>> {{ {invocation_captures}Box::pin(async move {{\n{invocation_guard}{body}{}}}) }}) }}",
                 "    ".repeat(outer_indent)

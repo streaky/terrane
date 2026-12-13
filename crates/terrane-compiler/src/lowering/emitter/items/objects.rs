@@ -88,16 +88,7 @@ fn effective_source_interface_methods(
             .filter(|method| method.owner_identity.as_ref() == Some(&object.identity))
         {
             let mut method = method.clone();
-            for parameter in &mut method.parameters {
-                parameter.value_type = parameter
-                    .value_type
-                    .as_ref()
-                    .map(|value| crate::semantics::substitute_value_type(value, &substitutions));
-            }
-            method.return_type = method
-                .return_type
-                .as_ref()
-                .map(|value| crate::semantics::substitute_value_type(value, &substitutions));
+            method.substitute_source_signature(&substitutions);
             if let Some(index) = methods.iter().position(|existing| {
                 existing.name == method.name
                     && existing.is_static == method.is_static
@@ -207,13 +198,23 @@ impl<'a> Emitter<'a> {
         receiver: &str,
         class: Option<&ObjectIdentity>,
     ) -> (Option<String>, LoanSignature) {
-        let owner = class.unwrap_or_else(|| method.owner_identity.as_ref().expect("method owner"));
-        let loans = LoanSignature::new_dispatch(
-            self.package,
-            owner,
-            method,
-            method.return_type.as_ref(),
-            None,
+        let loans = class.map_or_else(
+            || {
+                LoanSignature::new_interface(
+                    self.package,
+                    method.owner_identity.as_ref().expect("method owner"),
+                    method,
+                )
+            },
+            |owner| {
+                LoanSignature::new_dispatch(
+                    self.package,
+                    owner,
+                    method,
+                    method.return_type.as_ref(),
+                    None,
+                )
+            },
         );
         if method.is_unsafe {
             self.output.push_str("unsafe ");
@@ -238,6 +239,22 @@ impl<'a> Emitter<'a> {
             result
         };
         (result, loans)
+    }
+
+    fn interface_method_future(
+        &mut self,
+        method: &FunctionContract,
+        loans: &LoanSignature,
+        result: Option<&str>,
+    ) {
+        let send = crate::lowering::helpers::future_send_bound(method.task_transferability);
+        let lifetime = loans.boxed_future_lifetime(method.written_invocation_mode);
+        let output = result.unwrap_or("()");
+        write!(
+            self.output,
+            " -> std::pin::Pin<Box<dyn Future<Output = {output}>{send} + {lifetime}>>",
+        )
+        .unwrap();
     }
 
     fn dispatch_parameters(
@@ -620,19 +637,9 @@ impl<'a> Emitter<'a> {
                         InvocationMode::Mutable => "&mut self",
                         InvocationMode::Shared => "&self",
                     };
-                    let (result, _) = self.dispatch_signature(method, receiver, None);
+                    let (result, loans) = self.dispatch_signature(method, receiver, None);
                     if method.is_async {
-                        write!(
-                            self.output,
-                            " -> std::pin::Pin<Box<dyn std::future::Future<Output = {}> + Send + {}>>",
-                            result.as_deref().unwrap_or("()"),
-                            if method.written_invocation_mode == InvocationMode::Consuming {
-                                "'static"
-                            } else {
-                                "'_"
-                            }
-                        )
-                        .unwrap();
+                        self.interface_method_future(method, &loans, result.as_deref());
                     } else if let Some(result) = result {
                         write!(self.output, " -> {result}").unwrap();
                     }
@@ -833,6 +840,26 @@ impl<'a> Emitter<'a> {
                         !Self::omit_advanced_stream_method(advanced_streams, self.unit, method)
                     })
                     .collect::<Vec<_>>();
+                let descendant_throwing_methods = if methods.iter().any(|method| method.throws) {
+                    descendants
+                        .iter()
+                        .map(|descendant| {
+                            let unit = self
+                                .package
+                                .units
+                                .iter()
+                                .find(|unit| unit.source.id() == descendant.span.file)
+                                .expect("class dispatch variant retains its source");
+                            effective_object_methods(unit, descendant)
+                                .into_iter()
+                                .filter(|method| !method.is_static && method.throws)
+                                .map(|method| (method.name.as_str(), method.is_unsafe))
+                                .collect::<BTreeSet<_>>()
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
                 let has_destructor = methods.iter().any(|method| method.name == "destruct");
                 let has_required_fields = instance_fields.iter().any(|field| field.field.required);
                 let tracks_construction = has_destructor && has_required_fields;
@@ -1091,16 +1118,13 @@ impl<'a> Emitter<'a> {
                     .take(destructors.len().saturating_sub(1))
                     .enumerate()
                 {
-                    let method_node = find_node(
-                        &self.unit.tree.root,
-                        SyntaxKind::FunctionDeclaration,
-                        destructor.span,
-                    )
-                    .expect("destructor contract must retain its syntax");
-                    self.object_method(
-                        CheckedFunction::with_contract(method_node, destructor, self.unit),
-                        Some(&format!("terrane_destruct_{index}")),
-                    );
+                    let (method_unit, function) =
+                        source_method_declaration(self.package, object, destructor);
+                    let previous_unit = std::mem::replace(&mut self.unit, method_unit);
+                    let previous_source = std::mem::replace(&mut self.source, &method_unit.source);
+                    self.object_method(function, Some(&format!("terrane_destruct_{index}")));
+                    self.unit = previous_unit;
+                    self.source = previous_source;
                 }
                 self.current_object = previous_object;
                 self.indent -= 1;
@@ -1331,28 +1355,43 @@ impl<'a> Emitter<'a> {
                             receiver_binding.push('_');
                         }
                         let method_name = function_name(self.package, method);
-                        let forward = |target: String| {
+                        let lift = |target: String, index: usize| {
+                            if method.throws
+                                && index != 0
+                                && !descendant_throwing_methods[index - 1]
+                                    .contains(&(method.name.as_str(), method.is_unsafe))
+                            {
+                                format!("Ok({target})")
+                            } else {
+                                target
+                            }
+                        };
+                        let forward = |target: String, index: usize| {
                             let target = if method.is_async {
                                 format!("{target}.await")
                             } else {
                                 target
                             };
-                            if method.is_unsafe {
+                            let target = if method.is_unsafe {
                                 format!("unsafe {{ {target} }}")
                             } else {
                                 target
-                            }
+                            };
+                            lift(target, index)
                         };
                         self.line(&format!(
                             "Self::Own({receiver_binding}) => {},",
-                            forward(format!("{receiver_binding}.{method_name}({arguments})"))
+                            forward(format!("{receiver_binding}.{method_name}({arguments})"), 0)
                         ));
-                        for descendant in &descendants {
+                        for (index, descendant) in descendants.iter().enumerate() {
                             let descendant_type =
                                 rust_object_type_name(self.package, &descendant.identity);
                             self.line(&format!(
                                 "Self::{descendant_type}({receiver_binding}) => {},",
-                                forward(format!("{receiver_binding}.{method_name}({arguments})"))
+                                forward(
+                                    format!("{receiver_binding}.{method_name}({arguments})"),
+                                    index + 1
+                                )
                             ));
                         }
                         self.indent -= 1;
@@ -1414,10 +1453,11 @@ impl<'a> Emitter<'a> {
                                     .enumerate()
                             {
                                 let target = target.replacen('<', "::<", 1);
-                                self.line(&format!(
-                                    "{index} => {target}::__terrane_shared_async_{method_name}(TerraneSharedProjection::new(__terrane_shared_handle, |value: &Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}, |value: &mut Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}){}{arguments}).await,",
+                                let call = format!(
+                                    "{target}::__terrane_shared_async_{method_name}(TerraneSharedProjection::new(__terrane_shared_handle, |value: &Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}, |value: &mut Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}){}{arguments}).await",
                                     if arguments.is_empty() { "" } else { ", " }
-                                ));
+                                );
+                                self.line(&format!("{index} => {},", lift(call, index)));
                             }
                             self.line("_ => unreachable!(\"invalid shared receiver variant\"),");
                             self.indent -= 1;
@@ -1598,27 +1638,9 @@ impl<'a> Emitter<'a> {
                         rust_object_type_name(self.package, &interface.identity.base());
                     let protocol = format!(
                         "{interface_base}Protocol{}",
-                        if interface_identity.type_arguments.is_empty() {
-                            interface_identity.application.as_deref().map_or_else(
-                                String::new,
-                                |application| {
-                                    format!(
-                                        "<{}>",
-                                        rust_value_type(self.package, application.clone())
-                                    )
-                                },
-                            )
-                        } else {
-                            format!(
-                                "<{}>",
-                                interface_identity
-                                    .type_arguments
-                                    .iter()
-                                    .map(|argument| rust_value_type(self.package, argument.clone()))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            )
-                        }
+                        interface_type
+                            .strip_prefix(&interface_base)
+                            .expect("source type application retains its nominal head"),
                     );
                     let native_traits = self
                         .package
@@ -1702,22 +1724,7 @@ impl<'a> Emitter<'a> {
                                     &method,
                                     interface_identity.application.as_deref(),
                                 );
-                                for parameter in &mut method.parameters {
-                                    parameter.value_type =
-                                        parameter.value_type.as_ref().map(|value_type| {
-                                            crate::semantics::substitute_value_type(
-                                                value_type,
-                                                &substitutions,
-                                            )
-                                        });
-                                }
-                                method.return_type =
-                                    method.return_type.as_ref().map(|value_type| {
-                                        crate::semantics::substitute_value_type(
-                                            value_type,
-                                            &substitutions,
-                                        )
-                                    });
+                                method.substitute_source_signature(&substitutions);
                                 method
                             })
                             .collect::<Vec<_>>();
@@ -1747,19 +1754,9 @@ impl<'a> Emitter<'a> {
                             (InvocationMode::Mutable, _) => "&mut self",
                             (InvocationMode::Shared, _) => "&self",
                         };
-                        let (result, _) = self.dispatch_signature(method, receiver, None);
+                        let (result, loans) = self.dispatch_signature(method, receiver, None);
                         if method.is_async {
-                            write!(
-                                self.output,
-                                " -> std::pin::Pin<Box<dyn std::future::Future<Output = {}> + Send + {}>>",
-                                result.as_deref().unwrap_or("()"),
-                                if method.written_invocation_mode == InvocationMode::Consuming {
-                                    "'static"
-                                } else {
-                                    "'_"
-                                }
-                            )
-                            .unwrap();
+                            self.interface_method_future(method, &loans, result.as_deref());
                         } else if let Some(result) = result {
                             write!(self.output, " -> {result}").unwrap();
                         }
@@ -1972,30 +1969,6 @@ impl<'a> Emitter<'a> {
                     self.projected_interface_implementation(object, interface_identity);
                 }
                 if has_destructor {
-                    let destructors = object_destructor_chain(self.unit, object);
-                    let destructor_calls = std::iter::once(destructors.last().map_or_else(
-                        String::new,
-                        |destructor| {
-                            format!(
-                                "self.destruct(){}",
-                                if destructor.is_async { ".await" } else { "" }
-                            )
-                        },
-                    ))
-                    .chain(
-                        destructors
-                            .iter()
-                            .take(destructors.len().saturating_sub(1))
-                            .enumerate()
-                            .rev()
-                            .map(|(index, destructor)| {
-                                format!(
-                                    "self.terrane_destruct_{index}(){}",
-                                    if destructor.is_async { ".await" } else { "" }
-                                )
-                            }),
-                    )
-                    .collect::<Vec<_>>();
                     let awaits_destruction =
                         destructors.iter().any(|destructor| destructor.is_async);
                     self.line(&format!(
@@ -2015,15 +1988,26 @@ impl<'a> Emitter<'a> {
                     if awaits_destruction {
                         self.line("__terrane_await_destructor(async {");
                         self.indent += 1;
-                        for call in &destructor_calls {
-                            self.line(&format!("{call};"));
+                    }
+                    for (index, destructor) in destructors.iter().enumerate().rev() {
+                        let method = if index + 1 == destructors.len() {
+                            "destruct".to_owned()
+                        } else {
+                            format!("terrane_destruct_{index}")
+                        };
+                        let wait = if destructor.is_async { ".await" } else { "" };
+                        if destructor.throws {
+                            // Drop has no caller to propagate a source error to.
+                            self.line(&format!(
+                                "if let Err(error) = self.{method}(){wait} {{ __terrane_uncaught(error); }}"
+                            ));
+                        } else {
+                            self.line(&format!("self.{method}(){wait};"));
                         }
+                    }
+                    if awaits_destruction {
                         self.indent -= 1;
                         self.line("});");
-                    } else {
-                        for call in &destructor_calls {
-                            self.line(&format!("{call};"));
-                        }
                     }
                     self.indent -= 1;
                     self.line("}");

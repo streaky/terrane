@@ -1,0 +1,21 @@
+namespace app
+
+from /core/collections import list
+
+trait storage
+    items list of ref string = list
+
+trait writer uses storage
+    mutable function remember; value ref string
+        this.items.append; value
+
+trait deeper uses writer
+class keeper uses deeper
+
+function main;
+    owner = 'nested loan'
+    value = instance keeper;
+    value.remember; owner
+    moved = move owner
+    print; value.items[0]
+    print; moved

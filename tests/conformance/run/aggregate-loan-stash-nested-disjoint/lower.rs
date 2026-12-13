@@ -40,16 +40,13 @@ fn keep<'loan_arg0: 'loan_arg1, 'loan_arg1: 'loan_arg0>(
         let __terrane_collection_argument_0 = items.clone();
         stash.append(__terrane_collection_argument_0);
     };
-    return terrane_int_support::Int::from(
-        {
-            let __terrane_value = items
-                .lock()
-                .expect("shared reference lock poisoned")
-                .clone();
-            __terrane_value
-        }
-            .length(),
-    );
+    return {
+        let __terrane_owner_0 = &items;
+        let __terrane_read_guard_1 = __terrane_owner_0
+            .lock()
+            .expect("shared reference lock poisoned");
+        terrane_int_support::Int::from(__terrane_read_guard_1.length())
+    };
 }
 #[derive(Clone)]
 pub struct Inner<'loan_fields> {
@@ -134,10 +131,10 @@ fn trial(flag: bool) {
         .stash))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 =
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 =
         __terrane_raised(b.__trn_696e.stash
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:35:12-35:25 */)), 0 /* terrane-site: case.trn:35:12-35:25 */); __terrane_raised(__terrane_owner_0.lock()
+        0 /* terrane-site: case.trn:35:12-35:25 */)), 0 /* terrane-site: case.trn:35:12-35:25 */); __terrane_raised(__terrane_owner_2.lock()
         .expect("shared reference lock poisoned")
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
         1 /* terrane-site: case.trn:35:12-35:28 */)), 1 /* terrane-site: case.trn:35:12-35:28 */) })
@@ -216,10 +213,10 @@ fn direct_store(flag: bool) {
         b.__trn_696e.stash.append(__terrane_collection_argument_0);
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_1 =
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_3 =
         __terrane_raised(b.__trn_696e.stash
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: case.trn:58:12-58:25 */)), 2 /* terrane-site: case.trn:58:12-58:25 */); __terrane_raised(__terrane_owner_1.lock()
+        2 /* terrane-site: case.trn:58:12-58:25 */)), 2 /* terrane-site: case.trn:58:12-58:25 */); __terrane_raised(__terrane_owner_3.lock()
         .expect("shared reference lock poisoned")
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
         3 /* terrane-site: case.trn:58:12-58:28 */)), 3 /* terrane-site: case.trn:58:12-58:28 */) })

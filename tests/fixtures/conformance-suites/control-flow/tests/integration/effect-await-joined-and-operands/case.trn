@@ -1,0 +1,47 @@
+namespace effect-await-joined-and-operands
+from /core/collections import list
+from /core/errors import coercion-error
+
+async function left list of ref string; a ref string, b ref string
+    return list; a
+
+async function right list of ref string; a ref string, b ref string
+    if b == 'b'
+        throw coercion-error
+    return list; b
+
+async function trial; flag bool
+    fn async function from ref string, ref string to list of ref string throws coercion-error = left
+    if flag
+        fn = right
+    a = 'a'
+    b = 'b'
+    try
+        found = await (fn; a, b)
+        print; found[0]
+    catch coercion-error
+        print; 'joined handler'
+        throw
+
+async function worker int; count int
+    return count
+
+async function run-operand int; text string
+    try
+        return await (worker; (text.radix; 16))
+    catch coercion-error
+        print; 'operand handler'
+        throw
+    return 0
+
+async function test-scenario;
+    try
+        await trial; false
+        await trial; true
+    catch coercion-error
+        print; 'joined caller'
+    print; (await (run-operand; 'a'))
+    try
+        print; (await (run-operand; 'x'))
+    catch coercion-error
+        print; 'operand caller'

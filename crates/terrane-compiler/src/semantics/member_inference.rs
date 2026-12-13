@@ -261,26 +261,7 @@ pub(crate) fn object_member_type(
         return Some(field_type);
     }
     if let Some(method) = object_method_contract(unit, object_identity, member, is_static) {
-        let selected_identity = selected_descriptor_identity(unit, object_identity);
-        let owner_identity = method.owner_identity.as_ref().and_then(|owner| {
-            applied_method_owner(unit, &selected_identity, owner, &mut BTreeSet::new())
-        });
-        let owner_descriptor = owner_identity
-            .as_ref()
-            .and_then(|identity| descriptor_contract(unit, identity));
-        let substitutions = owner_descriptor.map_or_else(
-            || object_type_substitutions(object, &selected_identity),
-            |descriptor| object_type_substitutions(descriptor, owner_identity.as_ref().unwrap()),
-        );
-        let native_arguments = owner_identity
-            .as_ref()
-            .map_or(&selected_identity.native_arguments, |identity| {
-                &identity.native_arguments
-            });
-        return method_value_type(method).map(|value_type| {
-            let value_type = super::generics::substitute_value_type(&value_type, &substitutions);
-            super::calls::substitute_projected_value_generics(&value_type, native_arguments)
-        });
+        return applied_method_value_type(unit, object_identity, method);
     }
     for used_trait in &object.traits {
         if let Some(trait_object) = unit.descriptors.iter().find(|candidate| {
@@ -297,6 +278,47 @@ pub(crate) fn object_member_type(
             .find(|candidate| candidate.identity == *base)
             .and_then(|base| object_member_type(unit, &base.identity, member, is_static))
     })
+}
+
+fn applied_method_value_type(
+    unit: &SemanticUnit,
+    receiver: &ObjectIdentity,
+    method: &FunctionContract,
+) -> Option<ValueType> {
+    let selected = selected_descriptor_identity(unit, receiver);
+    let owner = method
+        .owner_identity
+        .as_ref()
+        .and_then(|owner| applied_method_owner(unit, &selected, owner, &mut BTreeSet::new()));
+    let applied = owner.as_ref().unwrap_or(&selected);
+    let substitutions = descriptor_contract(unit, applied).map_or_else(
+        || {
+            descriptor_contract(unit, &selected)
+                .map(|descriptor| object_type_substitutions(descriptor, &selected))
+        },
+        |descriptor| Some(object_type_substitutions(descriptor, applied)),
+    )?;
+    let mut value = method_value_type(method)?;
+    if !substitutions.is_empty() {
+        value = super::generics::substitute_value_type(&value, &substitutions);
+    }
+    let (ValueType::Function(_, result, effects) | ValueType::AsyncFunction(_, result, _, effects)) =
+        &mut value
+    else {
+        unreachable!("method values are callable")
+    };
+    if let Some(bound) = effects.upper_bound.as_deref_mut()
+        && !substitutions.is_empty()
+    {
+        *bound = substitute_value_type(bound, &substitutions);
+    }
+    if let Some(effective_result) = method.effective_static_result(&selected) {
+        *result = ElementType::new(effective_result);
+    }
+    Some(super::calls::substitute_projected_value_generics(
+        &value,
+        &applied.native_arguments,
+    ))
 }
 
 pub(super) fn infer_receiver_value_type(
@@ -683,7 +705,7 @@ fn infer_member_type(
         && let Some(method) =
             object_method_contract_with_safety(unit, object_name, member_name, false, true)
     {
-        return Ok(method_value_type(method));
+        return Ok(applied_method_value_type(unit, object_name, method));
     }
     if !is_call_callee
         && let Some(ValueType::Object(object_name)) = &receiver_type

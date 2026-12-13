@@ -468,7 +468,7 @@ mod __terrane_trace {
         "/heterogeneous-task-reassignment::main",
         "/heterogeneous-task-reassignment::safe-group",
     ];
-    pub static SITES: [Site; 10] = [
+    pub static SITES: [Site; 8] = [
         /* terrane-site-row: site 0: /heterogeneous-task-reassignment::risky (case.trn:11:5-11:25) */
         { Site { function: 0, file: 0, line: 11, column: 5, end_line: 11, end_column: 25 } },
         /* terrane-site-row: site 1: /heterogeneous-task-reassignment::main (case.trn:23:18-23:26) */
@@ -479,15 +479,11 @@ mod __terrane_trace {
         { Site { function: 1, file: 0, line: 30, column: 17, end_line: 30, end_column: 23 } },
         /* terrane-site-row: site 4: /heterogeneous-task-reassignment::main (case.trn:33:22-33:27) */
         { Site { function: 1, file: 0, line: 33, column: 22, end_line: 33, end_column: 27 } },
-        /* terrane-site-row: site 5: /heterogeneous-task-reassignment::main (case.trn:42:16-42:27) */
-        { Site { function: 1, file: 0, line: 42, column: 16, end_line: 42, end_column: 27 } },
-        /* terrane-site-row: site 6: /heterogeneous-task-reassignment::main (case.trn:42:15-42:28) */
-        { Site { function: 1, file: 0, line: 42, column: 15, end_line: 42, end_column: 28 } },
-        /* terrane-site-row: site 7: /heterogeneous-task-reassignment::safe-group (case.trn:58:18-58:23) */
+        /* terrane-site-row: site 5: /heterogeneous-task-reassignment::safe-group (case.trn:58:18-58:23) */
         { Site { function: 2, file: 0, line: 58, column: 18, end_line: 58, end_column: 23 } },
-        /* terrane-site-row: site 8: /heterogeneous-task-reassignment::safe-group (case.trn:60:16-60:22) */
+        /* terrane-site-row: site 6: /heterogeneous-task-reassignment::safe-group (case.trn:60:16-60:22) */
         { Site { function: 2, file: 0, line: 60, column: 16, end_line: 60, end_column: 22 } },
-        /* terrane-site-row: site 9: /heterogeneous-task-reassignment::safe-group (case.trn:62:19-62:26) */
+        /* terrane-site-row: site 7: /heterogeneous-task-reassignment::safe-group (case.trn:62:19-62:26) */
         { Site { function: 2, file: 0, line: 62, column: 19, end_line: 62, end_column: 26 } },
     ];
     #[cold]

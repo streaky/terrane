@@ -1,0 +1,25 @@
+namespace finalizer-task-group
+
+async function child int; value int
+    return value
+
+async function trial int; stop bool
+    group = task-group; int
+    group.spawn; (child; 1)
+    try
+        if stop
+            return 4
+    finally
+        try
+            nested = task-group; int
+            nested.spawn; (child; 2)
+            nested-results = await nested.drain;
+            print; nested-results.length
+        finally
+            outcomes = await group.drain;
+            print; outcomes.length
+    return 7
+
+async function main;
+    print; (await (trial; true))
+    print; (await (trial; false))

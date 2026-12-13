@@ -445,7 +445,17 @@ fn trial(receiver: Base<'_>) {
     receiver.retain(first, second, skip);
     target = terrane_collection_support::List::<&String>::new(Vec::new());
     receiver.write(&mut target, first, second, skip);
-    selected = receiver.select(first, second, skip);
+    selected = {
+        let __terrane_shared_argument_0 = skip;
+        let __terrane_shared_argument_1 = second;
+        let __terrane_shared_argument_2 = first;
+        receiver
+            .select(
+                __terrane_shared_argument_2,
+                __terrane_shared_argument_1,
+                __terrane_shared_argument_0,
+            )
+    };
     moved = ignored;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
     println!(

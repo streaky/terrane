@@ -18,21 +18,22 @@ impl Resource {
         value
     }
     #[allow(unused_mut)]
-    pub async fn destruct(mut self: &mut Self) {
+    pub async fn destruct(mut self: &mut Self) -> Result<(), TerraneError> {
         __terrane_await(
                 terrane_time_sleep_after(
-                    __terrane_traced(
+                    __terrane_traced_err(
                             Duration::terrane_static_milliseconds(
                                 terrane_int_support::Int::from(1_i128),
                             ),
                             0 /* terrane-site: case.trn:6:30-6:55 */,
-                        )
+                        )?
                         .total_nanoseconds
                         .clone(),
                 ),
             )
             .await;
         println!("{}", String::from("destructed"));
+        Ok(())
     }
 }
 impl Drop for Resource {
@@ -41,7 +42,9 @@ impl Drop for Resource {
             return;
         }
         __terrane_await_destructor(async {
-            self.destruct().await;
+            if let Err(error) = self.destruct().await {
+                __terrane_uncaught(error);
+            }
         });
     }
 }

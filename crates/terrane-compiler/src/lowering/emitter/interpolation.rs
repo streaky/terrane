@@ -11,22 +11,7 @@ impl Emitter<'_> {
     // owner-proven place and rejects literals and temporaries (T0064). Borrow
     // in the native ABI without imposing those source-level loan semantics.
     pub(super) fn borrows_text_parameter(&self, contract: &FunctionContract, index: usize) -> bool {
-        index == 0
-            && (interpolatable::borrows_key(self.unit, contract)
-                || match contract.owner_identity.as_ref() {
-                    Some(owner) if owner.namespace == "/core/regex" => matches!(
-                        (owner.name.as_str(), contract.name.as_str()),
-                        ("regex-pattern", "matches" | "match" | "captures")
-                            | ("regex-captures", "named-group")
-                    ),
-                    None if contract.name == "compile" => self
-                        .package
-                        .namespaces
-                        .get("/core/regex")
-                        .and_then(|namespace| namespace.symbols.get("compile"))
-                        .is_some_and(|symbol| symbol.declaration_span == Some(contract.span)),
-                    _ => false,
-                })
+        crate::semantics::borrowed_text_parameter(self.package, self.unit, contract, index)
     }
 
     pub(super) fn borrowed_key_name(&self, mut node: &SyntaxNode) -> Option<&str> {

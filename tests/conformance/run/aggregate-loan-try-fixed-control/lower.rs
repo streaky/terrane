@@ -190,16 +190,18 @@ fn trial(operation: terrane_int_support::Int) {
                                     .expect("proved infallible integer arithmetic"))
                                 );
                                 println!(
-                                    "{}",
-                                    terrane_scalar_support::scalar_text(&terrane_collection_support::index_from_int(&terrane_int_support::Int::from(4_i128))
-                                    .ok().and_then(| index | numbers.get(index).cloned())
-                                    .is_none())
+                                    "{}", terrane_scalar_support::scalar_text(&{ let
+                                    __terrane_collection = &numbers;
+                                    terrane_collection_support::index_from_int(&terrane_int_support::Int::from(4_i128))
+                                    .ok().and_then(| index | __terrane_collection.get(index)
+                                    .cloned()) } .is_none())
                                 );
                                 println!(
-                                    "{}",
-                                    terrane_scalar_support::scalar_text(&terrane_collection_support::index_from_int(&terrane_int_support::Int::from(-
-                                    1_i128)).ok().and_then(| index | pair.get(index).cloned())
-                                    .is_none())
+                                    "{}", terrane_scalar_support::scalar_text(&{ let
+                                    __terrane_collection = &pair;
+                                    terrane_collection_support::index_from_int(&terrane_int_support::Int::from(-
+                                    1_i128)).ok().and_then(| index | __terrane_collection
+                                    .get(index).cloned()) } .is_none())
                                 );
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&counts

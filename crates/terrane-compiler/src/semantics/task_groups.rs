@@ -6,11 +6,23 @@ use super::prelude::*;
 
 type Live = BTreeSet<Span>;
 
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct FinalizerEntry {
+    block: Span,
+    live: Live,
+    pending: Vec<Span>,
+    catch_context: usize,
+    loop_entry: Option<Live>,
+}
+
 struct Flow<'a> {
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
     inferred: &'a BTreeMap<(u32, usize, usize), BTreeSet<String>>,
     catches: Vec<BTreeSet<String>>,
+    catch_context: usize,
+    catch_contexts: BTreeMap<(usize, BTreeSet<String>), usize>,
+    finalizer_transfers: BTreeMap<FinalizerEntry, (Live, bool)>,
     seen: Live,
 }
 
@@ -195,12 +207,41 @@ impl<'a> Flow<'a> {
     ) -> Result<(), SemanticFailure> {
         let mut remaining = live.clone();
         for (index, finally) in finalizers.iter().enumerate().rev() {
-            self.block(finally, &mut remaining, &finalizers[..index], None, false)?;
+            self.finalize(finally, &mut remaining, &finalizers[..index], None)?;
         }
         if !remaining.is_empty() {
             return Err(undrained(self.unit, span));
         }
         Ok(())
+    }
+
+    fn finalize(
+        &mut self,
+        block: &'a SyntaxNode,
+        live: &mut Live,
+        pending: &[&'a SyntaxNode],
+        loop_entry: Option<&Live>,
+    ) -> Result<bool, SemanticFailure> {
+        let entry = FinalizerEntry {
+            block: block.span,
+            live: live.clone(),
+            pending: pending.iter().map(|node| node.span).collect(),
+            catch_context: self.catch_context,
+            loop_entry: loop_entry.cloned(),
+        };
+        if let Some((finished, normal)) = self.finalizer_transfers.get(&entry) {
+            if *live != *finished {
+                live.clone_from(finished);
+            }
+            Ok(*normal)
+        } else {
+            // Successful traversal already added all encountered owner spans
+            // to the monotonic `seen` set.
+            let normal = self.block(block, live, pending, loop_entry, false)?;
+            self.finalizer_transfers
+                .insert(entry, (live.clone(), normal));
+            Ok(normal)
+        }
     }
 
     fn block(
@@ -362,16 +403,25 @@ impl<'a> Flow<'a> {
                     };
                     if let Some(body) = body {
                         let mut path = entry.clone();
+                        let outer_context = self.catch_context;
                         if clause.kind == SyntaxKind::Block {
+                            // Intern the full catch stack without copying every
+                            // enclosing throwable set into each finalizer key.
+                            let next_id = self.catch_contexts.len() + 1;
+                            self.catch_context = *self
+                                .catch_contexts
+                                .entry((outer_context, escaping.clone()))
+                                .or_insert(next_id);
                             self.catches.push(escaping.clone());
                         }
                         let result = self.block(body, &mut path, &pending, loop_entry, false);
                         if clause.kind == SyntaxKind::Block {
                             self.catches.pop();
+                            self.catch_context = outer_context;
                         }
                         if result? {
                             if let Some(finally) = finally {
-                                self.block(finally, &mut path, finalizers, loop_entry, false)?;
+                                self.finalize(finally, &mut path, finalizers, loop_entry)?;
                             }
                             paths.push(path);
                         }
@@ -453,6 +503,9 @@ pub(super) fn validate_task_groups(package: &SemanticPackage) -> Result<(), Sema
             unit,
             inferred: &inferred,
             catches: Vec::new(),
+            catch_context: 0,
+            catch_contexts: BTreeMap::new(),
+            finalizer_transfers: BTreeMap::new(),
             seen: Live::new(),
         };
         for contract in &unit.functions {

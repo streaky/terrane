@@ -73,7 +73,11 @@ fn main() {
     discard = String::from("discard");
     kept = &keep;
     discarded = &discard;
-    selected = select_loan(discarded, kept);
+    selected = {
+        let __terrane_shared_argument_0 = kept;
+        let __terrane_shared_argument_1 = discarded;
+        select_loan(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
     moved_discard = discard;
     println!(
         "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(selected

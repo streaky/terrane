@@ -1,0 +1,39 @@
+namespace app
+
+from /core/collections import list
+
+class inner
+    stash list of shared ref list of ref string = list
+    sibling list of int = list; 4, 5
+    marker int = 17
+    title string = 'sibling'
+
+class outer
+    in inner = instance inner;
+    other list of int = list; 3
+
+function make outer; label string
+    result = instance outer;
+    result.in.title = label
+    return result
+
+function direct-store; flag bool
+    source = 'stored'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    if flag
+        b = make; 'left'
+    else
+        b = make; 'right'
+    b.in.stash.append; handle
+    print; b.in.stash[0][0]
+    moved = source
+    print; moved
+    message = b.in.title
+    print; message, ' ', b.in.marker + 1
+    print; b.in.sibling.length
+
+function main;
+    direct-store; true
+    direct-store; false

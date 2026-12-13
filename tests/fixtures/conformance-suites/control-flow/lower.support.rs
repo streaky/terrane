@@ -465,7 +465,8 @@ enum TerraneCompletion<T> {
 }
 mod __terrane_error_registry {
     #[allow(dead_code, reason = "custom descriptors are absent from some programs")]
-    pub static DESCRIPTORS: [&str; 9] = [
+    pub static DESCRIPTORS: [&str; 10] = [
+        "/effect-throw-payload-handled::problem",
         "/return-catch-class-in-loop::Err",
         "/return-catch-class-no-later-read::Err",
         "/return-catch-class-read-in-catch::Err",
@@ -486,11 +487,15 @@ mod __terrane_trace {
         pub end_line: u32,
         pub end_column: u32,
     }
-    pub static FILES: [&str; 23] = [
+    pub static FILES: [&str; 27] = [
         "tests/integration/aggregate-loan-try-builtin-interruption/case.trn",
         "tests/integration/aggregate-loan-try-conversion-order/case.trn",
         "tests/integration/catch-binding-function-scope/case.trn",
         "tests/integration/catch-finally-lexical-scopes/case.trn",
+        "tests/integration/effect-await-joined-and-operands/case.trn",
+        "tests/integration/effect-callee-grouped-and-rebound/case.trn",
+        "tests/integration/effect-rethrow-broad-and-lookup/case.trn",
+        "tests/integration/effect-throw-payload-handled/case.trn",
         "tests/integration/finally-control-flow/case.trn",
         "tests/integration/finally-error-replacement/case.trn",
         "tests/integration/finally-throwable-replacement/case.trn",
@@ -511,13 +516,32 @@ mod __terrane_trace {
         "tests/integration/static-call-throw-inference/case.trn",
         "core/time.trn",
     ];
-    pub static FUNCTIONS: [&str; 60] = [
+    pub static FUNCTIONS: [&str; 79] = [
         "/aggregate-loan-try-builtin-interruption::parser",
         "/aggregate-loan-try-builtin-interruption::interrupted-reset",
+        "/aggregate-loan-try-conversion-order::to-string",
         "/aggregate-loan-try-conversion-order::ordered",
+        "/aggregate-loan-try-conversion-order::test-scenario",
         "/catch-binding-function-scope::test-scenario",
         "/catch-finally-lexical-scopes::typed-catch",
         "/catch-finally-lexical-scopes::catch-all",
+        "/effect-await-joined-and-operands::right",
+        "/effect-await-joined-and-operands::trial",
+        "/effect-await-joined-and-operands::run-operand",
+        "/effect-await-joined-and-operands::test-scenario",
+        "/effect-callee-grouped-and-rebound::convert",
+        "/effect-callee-grouped-and-rebound::parse-int",
+        "/effect-callee-grouped-and-rebound::convert-generic",
+        "/effect-callee-grouped-and-rebound::test-scenario",
+        "/effect-rethrow-broad-and-lookup::fail",
+        "/effect-rethrow-broad-and-lookup::parse-int",
+        "/effect-rethrow-broad-and-lookup::forward-method",
+        "/effect-rethrow-broad-and-lookup::forward-value",
+        "/effect-rethrow-broad-and-lookup::map-lookup",
+        "/effect-rethrow-broad-and-lookup::list-lookup",
+        "/effect-rethrow-broad-and-lookup::checked-lookup",
+        "/effect-rethrow-broad-and-lookup::test-scenario",
+        "/effect-throw-payload-handled::run",
         "/finally-control-flow::caught",
         "/finally-error-replacement::error-then-return",
         "/finally-error-replacement::return-then-error",
@@ -573,7 +597,7 @@ mod __terrane_trace {
         "/core/time::sleep-until",
         "/core/time::interval",
     ];
-    pub static SITES: [Site; 73] = [
+    pub static SITES: [Site; 129] = [
         /* terrane-site-row: site 0: /aggregate-loan-try-builtin-interruption::parser (tests/integration/aggregate-loan-try-builtin-interruption/case.trn:14:5-14:25) */
         { Site { function: 0, file: 0, line: 14, column: 5, end_line: 14, end_column: 25 } },
         /* terrane-site-row: site 1: /aggregate-loan-try-builtin-interruption::interrupted-reset (tests/integration/aggregate-loan-try-builtin-interruption/case.trn:30:21-30:35) */
@@ -588,138 +612,250 @@ mod __terrane_trace {
         { Site { function: 1, file: 0, line: 38, column: 21, end_line: 38, end_column: 41 } },
         /* terrane-site-row: site 6: /aggregate-loan-try-builtin-interruption::interrupted-reset (tests/integration/aggregate-loan-try-builtin-interruption/case.trn:40:21-40:36) */
         { Site { function: 1, file: 0, line: 40, column: 21, end_line: 40, end_column: 36 } },
-        /* terrane-site-row: site 7: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:18:41-18:45) */
-        { Site { function: 2, file: 1, line: 18, column: 41, end_line: 18, end_column: 45 } },
-        /* terrane-site-row: site 8: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:21:21-21:25) */
-        { Site { function: 2, file: 1, line: 21, column: 21, end_line: 21, end_column: 25 } },
-        /* terrane-site-row: site 9: /catch-binding-function-scope::test-scenario (tests/integration/catch-binding-function-scope/case.trn:6:5-6:30) */
-        { Site { function: 3, file: 2, line: 6, column: 5, end_line: 6, end_column: 30 } },
-        /* terrane-site-row: site 10: /catch-finally-lexical-scopes::typed-catch (tests/integration/catch-finally-lexical-scopes/case.trn:6:5-6:30) */
-        { Site { function: 4, file: 3, line: 6, column: 5, end_line: 6, end_column: 30 } },
-        /* terrane-site-row: site 11: /catch-finally-lexical-scopes::catch-all (tests/integration/catch-finally-lexical-scopes/case.trn:16:5-16:25) */
-        { Site { function: 5, file: 3, line: 16, column: 5, end_line: 16, end_column: 25 } },
-        /* terrane-site-row: site 12: /finally-control-flow::caught (tests/integration/finally-control-flow/case.trn:10:5-10:30) */
-        { Site { function: 6, file: 4, line: 10, column: 5, end_line: 10, end_column: 30 } },
-        /* terrane-site-row: site 13: /finally-error-replacement::error-then-return (tests/integration/finally-error-replacement/case.trn:5:5-5:30) */
-        { Site { function: 7, file: 5, line: 5, column: 5, end_line: 5, end_column: 30 } },
-        /* terrane-site-row: site 14: /finally-error-replacement::return-then-error (tests/integration/finally-error-replacement/case.trn:12:5-12:25) */
-        { Site { function: 8, file: 5, line: 12, column: 5, end_line: 12, end_column: 25 } },
-        /* terrane-site-row: site 15: /finally-error-replacement::test-scenario (tests/integration/finally-error-replacement/case.trn:17:18-17:36) */
-        { Site { function: 9, file: 5, line: 17, column: 18, end_line: 17, end_column: 36 } },
-        /* terrane-site-row: site 16: /finally-throwable-replacement::recovered (tests/integration/finally-throwable-replacement/case.trn:6:5-6:25) */
-        { Site { function: 10, file: 6, line: 6, column: 5, end_line: 6, end_column: 25 } },
-        /* terrane-site-row: site 17: /finally-throwable-replacement::replaced (tests/integration/finally-throwable-replacement/case.trn:12:5-12:25) */
-        { Site { function: 11, file: 6, line: 12, column: 5, end_line: 12, end_column: 25 } },
-        /* terrane-site-row: site 18: /finally-throwable-replacement::replaced (tests/integration/finally-throwable-replacement/case.trn:14:5-14:30) */
-        { Site { function: 11, file: 6, line: 14, column: 5, end_line: 14, end_column: 30 } },
-        /* terrane-site-row: site 19: /finally-throwable-replacement::test-scenario (tests/integration/finally-throwable-replacement/case.trn:23:11-23:31) */
-        { Site { function: 12, file: 6, line: 23, column: 11, end_line: 23, end_column: 31 } },
-        /* terrane-site-row: site 20: /finally-throwable-replacement::test-scenario (tests/integration/finally-throwable-replacement/case.trn:25:5-25:27) */
-        { Site { function: 12, file: 6, line: 25, column: 5, end_line: 25, end_column: 27 } },
-        /* terrane-site-row: site 21: /function-scope-assignment-destination::create-value (tests/integration/function-scope-assignment-destination/case.trn:18:9-18:39) */
-        { Site { function: 13, file: 7, line: 18, column: 9, end_line: 18, end_column: 39 } },
-        /* terrane-site-row: site 22: /function-scope-assignment-destination::fallible-initialization (tests/integration/function-scope-assignment-destination/case.trn:22:17-22:35) */
-        { Site { function: 14, file: 7, line: 22, column: 17, end_line: 22, end_column: 35 } },
-        /* terrane-site-row: site 23: /function-scope-catch-value::caught-value (tests/integration/function-scope-catch-value/case.trn:6:13-6:33) */
-        { Site { function: 15, file: 8, line: 6, column: 13, end_line: 6, end_column: 33 } },
-        /* terrane-site-row: site 24: /loop-shadowing-scope::test-scenario (tests/integration/loop-shadowing-scope/case.trn:31:15-31:24) */
-        { Site { function: 16, file: 9, line: 31, column: 15, end_line: 31, end_column: 24 } },
-        /* terrane-site-row: site 25: /nested-collection-for-binding::test-scenario (tests/integration/nested-collection-for-binding/case.trn:7:24-7:30) */
-        { Site { function: 17, file: 10, line: 7, column: 24, end_line: 7, end_column: 30 } },
-        /* terrane-site-row: site 26: /nested-collection-for-binding::test-scenario (tests/integration/nested-collection-for-binding/case.trn:10:12-10:26) */
-        { Site { function: 17, file: 10, line: 10, column: 12, end_line: 10, end_column: 26 } },
-        /* terrane-site-row: site 27: /nested-inline-finalizers::trial (tests/integration/nested-inline-finalizers/case.trn:18:13-18:38) */
-        { Site { function: 18, file: 11, line: 18, column: 13, end_line: 18, end_column: 38 } },
-        /* terrane-site-row: site 28: /nested-inline-finalizers::trial (tests/integration/nested-inline-finalizers/case.trn:21:17-21:22) */
-        { Site { function: 18, file: 11, line: 21, column: 17, end_line: 21, end_column: 22 } },
-        /* terrane-site-row: site 29: /nested-inline-finalizers::test-scenario (tests/integration/nested-inline-finalizers/case.trn:55:21-55:32) */
-        { Site { function: 19, file: 11, line: 55, column: 21, end_line: 55, end_column: 32 } },
-        /* terrane-site-row: site 30: /return-catch-class-in-loop::bad (tests/integration/return-catch-class-in-loop/case.trn:11:5-11:24) */
-        { Site { function: 20, file: 12, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 31: /return-catch-class-in-loop::eatk (tests/integration/return-catch-class-in-loop/case.trn:17:13-17:17) */
-        { Site { function: 21, file: 12, line: 17, column: 13, end_line: 17, end_column: 17 } },
-        /* terrane-site-row: site 32: /return-catch-class-in-loop::f (tests/integration/return-catch-class-in-loop/case.trn:23:21-23:28) */
-        { Site { function: 22, file: 12, line: 23, column: 21, end_line: 23, end_column: 28 } },
-        /* terrane-site-row: site 33: /return-catch-class-no-later-read::bad (tests/integration/return-catch-class-no-later-read/case.trn:11:5-11:24) */
-        { Site { function: 23, file: 13, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 34: /return-catch-class-no-later-read::eatk (tests/integration/return-catch-class-no-later-read/case.trn:17:13-17:17) */
-        { Site { function: 24, file: 13, line: 17, column: 13, end_line: 17, end_column: 17 } },
-        /* terrane-site-row: site 35: /return-catch-class-no-later-read::f (tests/integration/return-catch-class-no-later-read/case.trn:22:17-22:24) */
-        { Site { function: 25, file: 13, line: 22, column: 17, end_line: 22, end_column: 24 } },
-        /* terrane-site-row: site 36: /return-catch-class-read-in-catch::bad (tests/integration/return-catch-class-read-in-catch/case.trn:11:5-11:24) */
-        { Site { function: 26, file: 14, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 37: /return-catch-class-read-in-catch::eatk (tests/integration/return-catch-class-read-in-catch/case.trn:17:13-17:17) */
-        { Site { function: 27, file: 14, line: 17, column: 13, end_line: 17, end_column: 17 } },
-        /* terrane-site-row: site 38: /return-catch-class-read-in-catch::f (tests/integration/return-catch-class-read-in-catch/case.trn:22:17-22:24) */
-        { Site { function: 28, file: 14, line: 22, column: 17, end_line: 22, end_column: 24 } },
-        /* terrane-site-row: site 39: /return-catch-class-then-read::bad (tests/integration/return-catch-class-then-read/case.trn:11:5-11:24) */
-        { Site { function: 29, file: 15, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 40: /return-catch-class-then-read::eatk (tests/integration/return-catch-class-then-read/case.trn:17:13-17:17) */
-        { Site { function: 30, file: 15, line: 17, column: 13, end_line: 17, end_column: 17 } },
-        /* terrane-site-row: site 41: /return-catch-class-then-read::f (tests/integration/return-catch-class-then-read/case.trn:22:17-22:24) */
-        { Site { function: 31, file: 15, line: 22, column: 17, end_line: 22, end_column: 24 } },
-        /* terrane-site-row: site 42: /return-catch-list-then-read::bad (tests/integration/return-catch-list-then-read/case.trn:11:5-11:24) */
-        { Site { function: 32, file: 16, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 43: /return-catch-list-then-read::eatl (tests/integration/return-catch-list-then-read/case.trn:14:13-14:17) */
-        { Site { function: 33, file: 16, line: 14, column: 13, end_line: 14, end_column: 17 } },
-        /* terrane-site-row: site 44: /return-catch-list-then-read::f (tests/integration/return-catch-list-then-read/case.trn:19:17-19:24) */
-        { Site { function: 34, file: 16, line: 19, column: 17, end_line: 19, end_column: 24 } },
-        /* terrane-site-row: site 45: /return-catch-string-then-read::bad (tests/integration/return-catch-string-then-read/case.trn:11:5-11:24) */
-        { Site { function: 35, file: 17, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 46: /return-catch-string-then-read::eats (tests/integration/return-catch-string-then-read/case.trn:14:13-14:17) */
-        { Site { function: 36, file: 17, line: 14, column: 13, end_line: 14, end_column: 17 } },
-        /* terrane-site-row: site 47: /return-catch-string-then-read::f (tests/integration/return-catch-string-then-read/case.trn:19:17-19:24) */
-        { Site { function: 37, file: 17, line: 19, column: 17, end_line: 19, end_column: 24 } },
-        /* terrane-site-row: site 48: /return-finally-class-read::bad (tests/integration/return-finally-class-read/case.trn:11:5-11:24) */
-        { Site { function: 38, file: 18, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 49: /return-finally-class-read::eatk (tests/integration/return-finally-class-read/case.trn:17:13-17:17) */
-        { Site { function: 39, file: 18, line: 17, column: 13, end_line: 17, end_column: 17 } },
-        /* terrane-site-row: site 50: /return-finally-class-read::f (tests/integration/return-finally-class-read/case.trn:22:17-22:24) */
-        { Site { function: 40, file: 18, line: 22, column: 17, end_line: 22, end_column: 24 } },
-        /* terrane-site-row: site 51: /return-finally-class-read::test-scenario (tests/integration/return-finally-class-read/case.trn:28:17-28:33) */
-        { Site { function: 41, file: 18, line: 28, column: 17, end_line: 28, end_column: 33 } },
-        /* terrane-site-row: site 52: /return-plain-return-in-try-class::bad (tests/integration/return-plain-return-in-try-class/case.trn:11:5-11:24) */
-        { Site { function: 42, file: 19, line: 11, column: 5, end_line: 11, end_column: 24 } },
-        /* terrane-site-row: site 53: /return-plain-return-in-try-class::f (tests/integration/return-plain-return-in-try-class/case.trn:19:21-19:25) */
-        { Site { function: 43, file: 19, line: 19, column: 21, end_line: 19, end_column: 25 } },
-        /* terrane-site-row: site 54: /return-tail-block-strings::render (tests/integration/return-tail-block-strings/case.trn:6:5-6:25) */
-        { Site { function: 44, file: 20, line: 6, column: 5, end_line: 6, end_column: 25 } },
-        /* terrane-site-row: site 55: /return-tail-block-strings::test-scenario (tests/integration/return-tail-block-strings/case.trn:15:11-15:20) */
-        { Site { function: 45, file: 20, line: 15, column: 11, end_line: 15, end_column: 20 } },
-        /* terrane-site-row: site 56: /static-call-throw-inference::make (tests/integration/static-call-throw-inference/case.trn:5:9-5:33) */
-        { Site { function: 46, file: 21, line: 5, column: 9, end_line: 5, end_column: 33 } },
-        /* terrane-site-row: site 57: /static-call-throw-inference::build (tests/integration/static-call-throw-inference/case.trn:10:13-10:37) */
-        { Site { function: 47, file: 21, line: 10, column: 13, end_line: 10, end_column: 37 } },
-        /* terrane-site-row: site 58: /static-call-throw-inference::argument (tests/integration/static-call-throw-inference/case.trn:17:12-17:20) */
-        { Site { function: 48, file: 21, line: 17, column: 12, end_line: 17, end_column: 20 } },
-        /* terrane-site-row: site 59: /static-call-throw-inference::forward-argument (tests/integration/static-call-throw-inference/case.trn:20:28-20:37) */
-        { Site { function: 49, file: 21, line: 20, column: 28, end_line: 20, end_column: 37 } },
-        /* terrane-site-row: site 60: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:24:17-24:25) */
-        { Site { function: 50, file: 21, line: 24, column: 17, end_line: 24, end_column: 25 } },
-        /* terrane-site-row: site 61: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:28:17-28:33) */
-        { Site { function: 50, file: 21, line: 28, column: 17, end_line: 28, end_column: 33 } },
-        /* terrane-site-row: site 62: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:32:17-32:34) */
-        { Site { function: 50, file: 21, line: 32, column: 17, end_line: 32, end_column: 34 } },
-        /* terrane-site-row: site 63: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:35:13-35:28) */
-        { Site { function: 50, file: 21, line: 35, column: 13, end_line: 35, end_column: 28 } },
-        /* terrane-site-row: site 64: /core/time::multiply (core/time.trn:62:13-62:45) */
-        { Site { function: 51, file: 22, line: 62, column: 13, end_line: 62, end_column: 45 } },
-        /* terrane-site-row: site 65: /core/time::seconds (core/time.trn:38:13-38:45) */
-        { Site { function: 52, file: 22, line: 38, column: 13, end_line: 38, end_column: 45 } },
-        /* terrane-site-row: site 66: /core/time::milliseconds (core/time.trn:43:13-43:45) */
-        { Site { function: 53, file: 22, line: 43, column: 13, end_line: 43, end_column: 45 } },
-        /* terrane-site-row: site 67: /core/time::microseconds (core/time.trn:48:13-48:45) */
-        { Site { function: 54, file: 22, line: 48, column: 13, end_line: 48, end_column: 45 } },
-        /* terrane-site-row: site 68: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
-        { Site { function: 55, file: 22, line: 53, column: 13, end_line: 53, end_column: 45 } },
-        /* terrane-site-row: site 69: /core/time::duration-until (core/time.trn:76:13-76:45) */
-        { Site { function: 56, file: 22, line: 76, column: 13, end_line: 76, end_column: 45 } },
-        /* terrane-site-row: site 70: /core/time::at (core/time.trn:105:13-105:45) */
-        { Site { function: 57, file: 22, line: 105, column: 13, end_line: 105, end_column: 45 } },
-        /* terrane-site-row: site 71: /core/time::sleep-until (core/time.trn:161:13-161:45) */
-        { Site { function: 58, file: 22, line: 161, column: 13, end_line: 161, end_column: 45 } },
-        /* terrane-site-row: site 72: /core/time::interval (core/time.trn:172:13-172:45) */
-        { Site { function: 59, file: 22, line: 172, column: 13, end_line: 172, end_column: 45 } },
+        /* terrane-site-row: site 7: /aggregate-loan-try-conversion-order::to-string (tests/integration/aggregate-loan-try-conversion-order/case.trn:8:9-8:29) */
+        { Site { function: 2, file: 1, line: 8, column: 9, end_line: 8, end_column: 29 } },
+        /* terrane-site-row: site 8: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:36:41-36:45) */
+        { Site { function: 3, file: 1, line: 36, column: 41, end_line: 36, end_column: 45 } },
+        /* terrane-site-row: site 9: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:40:21-40:25) */
+        { Site { function: 3, file: 1, line: 40, column: 21, end_line: 40, end_column: 25 } },
+        /* terrane-site-row: site 10: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:43:28-43:32) */
+        { Site { function: 3, file: 1, line: 43, column: 28, end_line: 43, end_column: 32 } },
+        /* terrane-site-row: site 11: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:47:23-47:27) */
+        { Site { function: 3, file: 1, line: 47, column: 23, end_line: 47, end_column: 27 } },
+        /* terrane-site-row: site 12: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:50:20-50:23) */
+        { Site { function: 3, file: 1, line: 50, column: 20, end_line: 50, end_column: 23 } },
+        /* terrane-site-row: site 13: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:53:32-53:35) */
+        { Site { function: 3, file: 1, line: 53, column: 32, end_line: 53, end_column: 35 } },
+        /* terrane-site-row: site 14: /aggregate-loan-try-conversion-order::ordered (tests/integration/aggregate-loan-try-conversion-order/case.trn:55:26-55:29) */
+        { Site { function: 3, file: 1, line: 55, column: 26, end_line: 55, end_column: 29 } },
+        /* terrane-site-row: site 15: /aggregate-loan-try-conversion-order::test-scenario (tests/integration/aggregate-loan-try-conversion-order/case.trn:72:5-72:17) */
+        { Site { function: 4, file: 1, line: 72, column: 5, end_line: 72, end_column: 17 } },
+        /* terrane-site-row: site 16: /aggregate-loan-try-conversion-order::test-scenario (tests/integration/aggregate-loan-try-conversion-order/case.trn:74:9-74:21) */
+        { Site { function: 4, file: 1, line: 74, column: 9, end_line: 74, end_column: 21 } },
+        /* terrane-site-row: site 17: /catch-binding-function-scope::test-scenario (tests/integration/catch-binding-function-scope/case.trn:6:5-6:30) */
+        { Site { function: 5, file: 2, line: 6, column: 5, end_line: 6, end_column: 30 } },
+        /* terrane-site-row: site 18: /catch-finally-lexical-scopes::typed-catch (tests/integration/catch-finally-lexical-scopes/case.trn:6:5-6:30) */
+        { Site { function: 6, file: 3, line: 6, column: 5, end_line: 6, end_column: 30 } },
+        /* terrane-site-row: site 19: /catch-finally-lexical-scopes::catch-all (tests/integration/catch-finally-lexical-scopes/case.trn:16:5-16:25) */
+        { Site { function: 7, file: 3, line: 16, column: 5, end_line: 16, end_column: 25 } },
+        /* terrane-site-row: site 20: /effect-await-joined-and-operands::right (tests/integration/effect-await-joined-and-operands/case.trn:10:9-10:29) */
+        { Site { function: 8, file: 4, line: 10, column: 9, end_line: 10, end_column: 29 } },
+        /* terrane-site-row: site 21: /effect-await-joined-and-operands::trial (tests/integration/effect-await-joined-and-operands/case.trn:20:23-20:33) */
+        { Site { function: 9, file: 4, line: 20, column: 23, end_line: 20, end_column: 33 } },
+        /* terrane-site-row: site 22: /effect-await-joined-and-operands::trial (tests/integration/effect-await-joined-and-operands/case.trn:21:16-21:24) */
+        { Site { function: 9, file: 4, line: 21, column: 16, end_line: 21, end_column: 24 } },
+        /* terrane-site-row: site 23: /effect-await-joined-and-operands::trial (tests/integration/effect-await-joined-and-operands/case.trn:24:9-24:14) */
+        { Site { function: 9, file: 4, line: 24, column: 9, end_line: 24, end_column: 14 } },
+        /* terrane-site-row: site 24: /effect-await-joined-and-operands::run-operand (tests/integration/effect-await-joined-and-operands/case.trn:31:32-31:46) */
+        { Site { function: 10, file: 4, line: 31, column: 32, end_line: 31, end_column: 46 } },
+        /* terrane-site-row: site 25: /effect-await-joined-and-operands::run-operand (tests/integration/effect-await-joined-and-operands/case.trn:34:9-34:14) */
+        { Site { function: 10, file: 4, line: 34, column: 9, end_line: 34, end_column: 14 } },
+        /* terrane-site-row: site 26: /effect-await-joined-and-operands::test-scenario (tests/integration/effect-await-joined-and-operands/case.trn:39:15-39:27) */
+        { Site { function: 11, file: 4, line: 39, column: 15, end_line: 39, end_column: 27 } },
+        /* terrane-site-row: site 27: /effect-await-joined-and-operands::test-scenario (tests/integration/effect-await-joined-and-operands/case.trn:40:15-40:26) */
+        { Site { function: 11, file: 4, line: 40, column: 15, end_line: 40, end_column: 26 } },
+        /* terrane-site-row: site 28: /effect-await-joined-and-operands::test-scenario (tests/integration/effect-await-joined-and-operands/case.trn:43:20-43:36) */
+        { Site { function: 11, file: 4, line: 43, column: 20, end_line: 43, end_column: 36 } },
+        /* terrane-site-row: site 29: /effect-await-joined-and-operands::test-scenario (tests/integration/effect-await-joined-and-operands/case.trn:43:19-43:37) */
+        { Site { function: 11, file: 4, line: 43, column: 19, end_line: 43, end_column: 37 } },
+        /* terrane-site-row: site 30: /effect-await-joined-and-operands::test-scenario (tests/integration/effect-await-joined-and-operands/case.trn:45:24-45:40) */
+        { Site { function: 11, file: 4, line: 45, column: 24, end_line: 45, end_column: 40 } },
+        /* terrane-site-row: site 31: /effect-await-joined-and-operands::test-scenario (tests/integration/effect-await-joined-and-operands/case.trn:45:23-45:41) */
+        { Site { function: 11, file: 4, line: 45, column: 23, end_line: 45, end_column: 41 } },
+        /* terrane-site-row: site 32: /effect-callee-grouped-and-rebound::convert (tests/integration/effect-callee-grouped-and-rebound/case.trn:5:13-5:27) */
+        { Site { function: 12, file: 5, line: 5, column: 13, end_line: 5, end_column: 27 } },
+        /* terrane-site-row: site 33: /effect-callee-grouped-and-rebound::parse-int (tests/integration/effect-callee-grouped-and-rebound/case.trn:16:17-16:33) */
+        { Site { function: 13, file: 5, line: 16, column: 17, end_line: 16, end_column: 33 } },
+        /* terrane-site-row: site 34: /effect-callee-grouped-and-rebound::parse-int (tests/integration/effect-callee-grouped-and-rebound/case.trn:21:17-21:38) */
+        { Site { function: 13, file: 5, line: 21, column: 17, end_line: 21, end_column: 38 } },
+        /* terrane-site-row: site 35: /effect-callee-grouped-and-rebound::convert-generic (tests/integration/effect-callee-grouped-and-rebound/case.trn:24:13-24:27) */
+        { Site { function: 14, file: 5, line: 24, column: 13, end_line: 24, end_column: 27 } },
+        /* terrane-site-row: site 36: /effect-callee-grouped-and-rebound::parse-int (tests/integration/effect-callee-grouped-and-rebound/case.trn:28:17-28:50) */
+        { Site { function: 13, file: 5, line: 28, column: 17, end_line: 28, end_column: 50 } },
+        /* terrane-site-row: site 37: /effect-callee-grouped-and-rebound::parse-int (tests/integration/effect-callee-grouped-and-rebound/case.trn:37:17-37:30) */
+        { Site { function: 13, file: 5, line: 37, column: 17, end_line: 37, end_column: 30 } },
+        /* terrane-site-row: site 38: /effect-callee-grouped-and-rebound::parse-int (tests/integration/effect-callee-grouped-and-rebound/case.trn:45:17-45:33) */
+        { Site { function: 13, file: 5, line: 45, column: 17, end_line: 45, end_column: 33 } },
+        /* terrane-site-row: site 39: /effect-callee-grouped-and-rebound::test-scenario (tests/integration/effect-callee-grouped-and-rebound/case.trn:52:13-52:33) */
+        { Site { function: 15, file: 5, line: 52, column: 13, end_line: 52, end_column: 33 } },
+        /* terrane-site-row: site 40: /effect-callee-grouped-and-rebound::test-scenario (tests/integration/effect-callee-grouped-and-rebound/case.trn:54:17-54:37) */
+        { Site { function: 15, file: 5, line: 54, column: 17, end_line: 54, end_column: 37 } },
+        /* terrane-site-row: site 41: /effect-callee-grouped-and-rebound::test-scenario (tests/integration/effect-callee-grouped-and-rebound/case.trn:58:17-58:38) */
+        { Site { function: 15, file: 5, line: 58, column: 17, end_line: 58, end_column: 38 } },
+        /* terrane-site-row: site 42: /effect-callee-grouped-and-rebound::test-scenario (tests/integration/effect-callee-grouped-and-rebound/case.trn:62:17-62:38) */
+        { Site { function: 15, file: 5, line: 62, column: 17, end_line: 62, end_column: 38 } },
+        /* terrane-site-row: site 43: /effect-rethrow-broad-and-lookup::fail (tests/integration/effect-rethrow-broad-and-lookup/case.trn:7:9-7:29) */
+        { Site { function: 16, file: 6, line: 7, column: 9, end_line: 7, end_column: 29 } },
+        /* terrane-site-row: site 44: /effect-rethrow-broad-and-lookup::fail (tests/integration/effect-rethrow-broad-and-lookup/case.trn:8:5-8:27) */
+        { Site { function: 16, file: 6, line: 8, column: 5, end_line: 8, end_column: 27 } },
+        /* terrane-site-row: site 45: /effect-rethrow-broad-and-lookup::parse-int (tests/integration/effect-rethrow-broad-and-lookup/case.trn:15:17-15:27) */
+        { Site { function: 17, file: 6, line: 15, column: 17, end_line: 15, end_column: 27 } },
+        /* terrane-site-row: site 46: /effect-rethrow-broad-and-lookup::forward-method (tests/integration/effect-rethrow-broad-and-lookup/case.trn:19:17-19:40) */
+        { Site { function: 18, file: 6, line: 19, column: 17, end_line: 19, end_column: 40 } },
+        /* terrane-site-row: site 47: /effect-rethrow-broad-and-lookup::forward-method (tests/integration/effect-rethrow-broad-and-lookup/case.trn:22:13-22:18) */
+        { Site { function: 18, file: 6, line: 22, column: 13, end_line: 22, end_column: 18 } },
+        /* terrane-site-row: site 48: /effect-rethrow-broad-and-lookup::forward-method (tests/integration/effect-rethrow-broad-and-lookup/case.trn:24:13-24:18) */
+        { Site { function: 18, file: 6, line: 24, column: 13, end_line: 24, end_column: 18 } },
+        /* terrane-site-row: site 49: /effect-rethrow-broad-and-lookup::forward-value (tests/integration/effect-rethrow-broad-and-lookup/case.trn:30:17-30:33) */
+        { Site { function: 19, file: 6, line: 30, column: 17, end_line: 30, end_column: 33 } },
+        /* terrane-site-row: site 50: /effect-rethrow-broad-and-lookup::forward-value (tests/integration/effect-rethrow-broad-and-lookup/case.trn:32:9-32:14) */
+        { Site { function: 19, file: 6, line: 32, column: 9, end_line: 32, end_column: 14 } },
+        /* terrane-site-row: site 51: /effect-rethrow-broad-and-lookup::map-lookup (tests/integration/effect-rethrow-broad-and-lookup/case.trn:39:17-39:32) */
+        { Site { function: 20, file: 6, line: 39, column: 17, end_line: 39, end_column: 32 } },
+        /* terrane-site-row: site 52: /effect-rethrow-broad-and-lookup::map-lookup (tests/integration/effect-rethrow-broad-and-lookup/case.trn:42:13-42:18) */
+        { Site { function: 20, file: 6, line: 42, column: 13, end_line: 42, end_column: 18 } },
+        /* terrane-site-row: site 53: /effect-rethrow-broad-and-lookup::map-lookup (tests/integration/effect-rethrow-broad-and-lookup/case.trn:44:13-44:18) */
+        { Site { function: 20, file: 6, line: 44, column: 13, end_line: 44, end_column: 18 } },
+        /* terrane-site-row: site 54: /effect-rethrow-broad-and-lookup::list-lookup (tests/integration/effect-rethrow-broad-and-lookup/case.trn:50:17-50:34) */
+        { Site { function: 21, file: 6, line: 50, column: 17, end_line: 50, end_column: 34 } },
+        /* terrane-site-row: site 55: /effect-rethrow-broad-and-lookup::list-lookup (tests/integration/effect-rethrow-broad-and-lookup/case.trn:53:13-53:18) */
+        { Site { function: 21, file: 6, line: 53, column: 13, end_line: 53, end_column: 18 } },
+        /* terrane-site-row: site 56: /effect-rethrow-broad-and-lookup::list-lookup (tests/integration/effect-rethrow-broad-and-lookup/case.trn:55:13-55:18) */
+        { Site { function: 21, file: 6, line: 55, column: 13, end_line: 55, end_column: 18 } },
+        /* terrane-site-row: site 57: /effect-rethrow-broad-and-lookup::checked-lookup (tests/integration/effect-rethrow-broad-and-lookup/case.trn:63:9-63:14) */
+        { Site { function: 22, file: 6, line: 63, column: 9, end_line: 63, end_column: 14 } },
+        /* terrane-site-row: site 58: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:69:17-69:45) */
+        { Site { function: 23, file: 6, line: 69, column: 17, end_line: 69, end_column: 45 } },
+        /* terrane-site-row: site 59: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:72:13-72:41) */
+        { Site { function: 23, file: 6, line: 72, column: 13, end_line: 72, end_column: 41 } },
+        /* terrane-site-row: site 60: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:74:17-74:41) */
+        { Site { function: 23, file: 6, line: 74, column: 17, end_line: 74, end_column: 41 } },
+        /* terrane-site-row: site 61: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:77:13-77:37) */
+        { Site { function: 23, file: 6, line: 77, column: 13, end_line: 77, end_column: 37 } },
+        /* terrane-site-row: site 62: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:78:13-78:31) */
+        { Site { function: 23, file: 6, line: 78, column: 13, end_line: 78, end_column: 31 } },
+        /* terrane-site-row: site 63: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:80:17-80:37) */
+        { Site { function: 23, file: 6, line: 80, column: 17, end_line: 80, end_column: 37 } },
+        /* terrane-site-row: site 64: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:83:13-83:27) */
+        { Site { function: 23, file: 6, line: 83, column: 13, end_line: 83, end_column: 27 } },
+        /* terrane-site-row: site 65: /effect-rethrow-broad-and-lookup::test-scenario (tests/integration/effect-rethrow-broad-and-lookup/case.trn:85:17-85:31) */
+        { Site { function: 23, file: 6, line: 85, column: 17, end_line: 85, end_column: 31 } },
+        /* terrane-site-row: site 66: /effect-throw-payload-handled::run (tests/integration/effect-throw-payload-handled/case.trn:17:13-17:44) */
+        { Site { function: 24, file: 7, line: 17, column: 13, end_line: 17, end_column: 44 } },
+        /* terrane-site-row: site 67: /effect-throw-payload-handled::run (tests/integration/effect-throw-payload-handled/case.trn:17:29-17:43) */
+        { Site { function: 24, file: 7, line: 17, column: 29, end_line: 17, end_column: 43 } },
+        /* terrane-site-row: site 68: /finally-control-flow::caught (tests/integration/finally-control-flow/case.trn:10:5-10:30) */
+        { Site { function: 25, file: 8, line: 10, column: 5, end_line: 10, end_column: 30 } },
+        /* terrane-site-row: site 69: /finally-error-replacement::error-then-return (tests/integration/finally-error-replacement/case.trn:5:5-5:30) */
+        { Site { function: 26, file: 9, line: 5, column: 5, end_line: 5, end_column: 30 } },
+        /* terrane-site-row: site 70: /finally-error-replacement::return-then-error (tests/integration/finally-error-replacement/case.trn:12:5-12:25) */
+        { Site { function: 27, file: 9, line: 12, column: 5, end_line: 12, end_column: 25 } },
+        /* terrane-site-row: site 71: /finally-error-replacement::test-scenario (tests/integration/finally-error-replacement/case.trn:17:18-17:36) */
+        { Site { function: 28, file: 9, line: 17, column: 18, end_line: 17, end_column: 36 } },
+        /* terrane-site-row: site 72: /finally-throwable-replacement::recovered (tests/integration/finally-throwable-replacement/case.trn:6:5-6:25) */
+        { Site { function: 29, file: 10, line: 6, column: 5, end_line: 6, end_column: 25 } },
+        /* terrane-site-row: site 73: /finally-throwable-replacement::replaced (tests/integration/finally-throwable-replacement/case.trn:12:5-12:25) */
+        { Site { function: 30, file: 10, line: 12, column: 5, end_line: 12, end_column: 25 } },
+        /* terrane-site-row: site 74: /finally-throwable-replacement::replaced (tests/integration/finally-throwable-replacement/case.trn:14:5-14:30) */
+        { Site { function: 30, file: 10, line: 14, column: 5, end_line: 14, end_column: 30 } },
+        /* terrane-site-row: site 75: /finally-throwable-replacement::test-scenario (tests/integration/finally-throwable-replacement/case.trn:23:11-23:31) */
+        { Site { function: 31, file: 10, line: 23, column: 11, end_line: 23, end_column: 31 } },
+        /* terrane-site-row: site 76: /finally-throwable-replacement::test-scenario (tests/integration/finally-throwable-replacement/case.trn:25:5-25:27) */
+        { Site { function: 31, file: 10, line: 25, column: 5, end_line: 25, end_column: 27 } },
+        /* terrane-site-row: site 77: /function-scope-assignment-destination::create-value (tests/integration/function-scope-assignment-destination/case.trn:18:9-18:39) */
+        { Site { function: 32, file: 11, line: 18, column: 9, end_line: 18, end_column: 39 } },
+        /* terrane-site-row: site 78: /function-scope-assignment-destination::fallible-initialization (tests/integration/function-scope-assignment-destination/case.trn:22:17-22:35) */
+        { Site { function: 33, file: 11, line: 22, column: 17, end_line: 22, end_column: 35 } },
+        /* terrane-site-row: site 79: /function-scope-catch-value::caught-value (tests/integration/function-scope-catch-value/case.trn:6:13-6:33) */
+        { Site { function: 34, file: 12, line: 6, column: 13, end_line: 6, end_column: 33 } },
+        /* terrane-site-row: site 80: /loop-shadowing-scope::test-scenario (tests/integration/loop-shadowing-scope/case.trn:31:15-31:24) */
+        { Site { function: 35, file: 13, line: 31, column: 15, end_line: 31, end_column: 24 } },
+        /* terrane-site-row: site 81: /nested-collection-for-binding::test-scenario (tests/integration/nested-collection-for-binding/case.trn:7:24-7:30) */
+        { Site { function: 36, file: 14, line: 7, column: 24, end_line: 7, end_column: 30 } },
+        /* terrane-site-row: site 82: /nested-collection-for-binding::test-scenario (tests/integration/nested-collection-for-binding/case.trn:10:12-10:26) */
+        { Site { function: 36, file: 14, line: 10, column: 12, end_line: 10, end_column: 26 } },
+        /* terrane-site-row: site 83: /nested-inline-finalizers::trial (tests/integration/nested-inline-finalizers/case.trn:18:13-18:38) */
+        { Site { function: 37, file: 15, line: 18, column: 13, end_line: 18, end_column: 38 } },
+        /* terrane-site-row: site 84: /nested-inline-finalizers::trial (tests/integration/nested-inline-finalizers/case.trn:21:17-21:22) */
+        { Site { function: 37, file: 15, line: 21, column: 17, end_line: 21, end_column: 22 } },
+        /* terrane-site-row: site 85: /nested-inline-finalizers::test-scenario (tests/integration/nested-inline-finalizers/case.trn:55:21-55:32) */
+        { Site { function: 38, file: 15, line: 55, column: 21, end_line: 55, end_column: 32 } },
+        /* terrane-site-row: site 86: /return-catch-class-in-loop::bad (tests/integration/return-catch-class-in-loop/case.trn:11:5-11:24) */
+        { Site { function: 39, file: 16, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 87: /return-catch-class-in-loop::eatk (tests/integration/return-catch-class-in-loop/case.trn:17:13-17:17) */
+        { Site { function: 40, file: 16, line: 17, column: 13, end_line: 17, end_column: 17 } },
+        /* terrane-site-row: site 88: /return-catch-class-in-loop::f (tests/integration/return-catch-class-in-loop/case.trn:23:21-23:28) */
+        { Site { function: 41, file: 16, line: 23, column: 21, end_line: 23, end_column: 28 } },
+        /* terrane-site-row: site 89: /return-catch-class-no-later-read::bad (tests/integration/return-catch-class-no-later-read/case.trn:11:5-11:24) */
+        { Site { function: 42, file: 17, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 90: /return-catch-class-no-later-read::eatk (tests/integration/return-catch-class-no-later-read/case.trn:17:13-17:17) */
+        { Site { function: 43, file: 17, line: 17, column: 13, end_line: 17, end_column: 17 } },
+        /* terrane-site-row: site 91: /return-catch-class-no-later-read::f (tests/integration/return-catch-class-no-later-read/case.trn:22:17-22:24) */
+        { Site { function: 44, file: 17, line: 22, column: 17, end_line: 22, end_column: 24 } },
+        /* terrane-site-row: site 92: /return-catch-class-read-in-catch::bad (tests/integration/return-catch-class-read-in-catch/case.trn:11:5-11:24) */
+        { Site { function: 45, file: 18, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 93: /return-catch-class-read-in-catch::eatk (tests/integration/return-catch-class-read-in-catch/case.trn:17:13-17:17) */
+        { Site { function: 46, file: 18, line: 17, column: 13, end_line: 17, end_column: 17 } },
+        /* terrane-site-row: site 94: /return-catch-class-read-in-catch::f (tests/integration/return-catch-class-read-in-catch/case.trn:22:17-22:24) */
+        { Site { function: 47, file: 18, line: 22, column: 17, end_line: 22, end_column: 24 } },
+        /* terrane-site-row: site 95: /return-catch-class-then-read::bad (tests/integration/return-catch-class-then-read/case.trn:11:5-11:24) */
+        { Site { function: 48, file: 19, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 96: /return-catch-class-then-read::eatk (tests/integration/return-catch-class-then-read/case.trn:17:13-17:17) */
+        { Site { function: 49, file: 19, line: 17, column: 13, end_line: 17, end_column: 17 } },
+        /* terrane-site-row: site 97: /return-catch-class-then-read::f (tests/integration/return-catch-class-then-read/case.trn:22:17-22:24) */
+        { Site { function: 50, file: 19, line: 22, column: 17, end_line: 22, end_column: 24 } },
+        /* terrane-site-row: site 98: /return-catch-list-then-read::bad (tests/integration/return-catch-list-then-read/case.trn:11:5-11:24) */
+        { Site { function: 51, file: 20, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 99: /return-catch-list-then-read::eatl (tests/integration/return-catch-list-then-read/case.trn:14:13-14:17) */
+        { Site { function: 52, file: 20, line: 14, column: 13, end_line: 14, end_column: 17 } },
+        /* terrane-site-row: site 100: /return-catch-list-then-read::f (tests/integration/return-catch-list-then-read/case.trn:19:17-19:24) */
+        { Site { function: 53, file: 20, line: 19, column: 17, end_line: 19, end_column: 24 } },
+        /* terrane-site-row: site 101: /return-catch-string-then-read::bad (tests/integration/return-catch-string-then-read/case.trn:11:5-11:24) */
+        { Site { function: 54, file: 21, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 102: /return-catch-string-then-read::eats (tests/integration/return-catch-string-then-read/case.trn:14:13-14:17) */
+        { Site { function: 55, file: 21, line: 14, column: 13, end_line: 14, end_column: 17 } },
+        /* terrane-site-row: site 103: /return-catch-string-then-read::f (tests/integration/return-catch-string-then-read/case.trn:19:17-19:24) */
+        { Site { function: 56, file: 21, line: 19, column: 17, end_line: 19, end_column: 24 } },
+        /* terrane-site-row: site 104: /return-finally-class-read::bad (tests/integration/return-finally-class-read/case.trn:11:5-11:24) */
+        { Site { function: 57, file: 22, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 105: /return-finally-class-read::eatk (tests/integration/return-finally-class-read/case.trn:17:13-17:17) */
+        { Site { function: 58, file: 22, line: 17, column: 13, end_line: 17, end_column: 17 } },
+        /* terrane-site-row: site 106: /return-finally-class-read::f (tests/integration/return-finally-class-read/case.trn:22:17-22:24) */
+        { Site { function: 59, file: 22, line: 22, column: 17, end_line: 22, end_column: 24 } },
+        /* terrane-site-row: site 107: /return-finally-class-read::test-scenario (tests/integration/return-finally-class-read/case.trn:28:17-28:33) */
+        { Site { function: 60, file: 22, line: 28, column: 17, end_line: 28, end_column: 33 } },
+        /* terrane-site-row: site 108: /return-plain-return-in-try-class::bad (tests/integration/return-plain-return-in-try-class/case.trn:11:5-11:24) */
+        { Site { function: 61, file: 23, line: 11, column: 5, end_line: 11, end_column: 24 } },
+        /* terrane-site-row: site 109: /return-plain-return-in-try-class::f (tests/integration/return-plain-return-in-try-class/case.trn:19:21-19:25) */
+        { Site { function: 62, file: 23, line: 19, column: 21, end_line: 19, end_column: 25 } },
+        /* terrane-site-row: site 110: /return-tail-block-strings::render (tests/integration/return-tail-block-strings/case.trn:6:5-6:25) */
+        { Site { function: 63, file: 24, line: 6, column: 5, end_line: 6, end_column: 25 } },
+        /* terrane-site-row: site 111: /return-tail-block-strings::test-scenario (tests/integration/return-tail-block-strings/case.trn:15:11-15:20) */
+        { Site { function: 64, file: 24, line: 15, column: 11, end_line: 15, end_column: 20 } },
+        /* terrane-site-row: site 112: /static-call-throw-inference::make (tests/integration/static-call-throw-inference/case.trn:5:9-5:33) */
+        { Site { function: 65, file: 25, line: 5, column: 9, end_line: 5, end_column: 33 } },
+        /* terrane-site-row: site 113: /static-call-throw-inference::build (tests/integration/static-call-throw-inference/case.trn:10:13-10:37) */
+        { Site { function: 66, file: 25, line: 10, column: 13, end_line: 10, end_column: 37 } },
+        /* terrane-site-row: site 114: /static-call-throw-inference::argument (tests/integration/static-call-throw-inference/case.trn:17:12-17:20) */
+        { Site { function: 67, file: 25, line: 17, column: 12, end_line: 17, end_column: 20 } },
+        /* terrane-site-row: site 115: /static-call-throw-inference::forward-argument (tests/integration/static-call-throw-inference/case.trn:20:28-20:37) */
+        { Site { function: 68, file: 25, line: 20, column: 28, end_line: 20, end_column: 37 } },
+        /* terrane-site-row: site 116: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:24:17-24:25) */
+        { Site { function: 69, file: 25, line: 24, column: 17, end_line: 24, end_column: 25 } },
+        /* terrane-site-row: site 117: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:28:17-28:33) */
+        { Site { function: 69, file: 25, line: 28, column: 17, end_line: 28, end_column: 33 } },
+        /* terrane-site-row: site 118: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:32:17-32:34) */
+        { Site { function: 69, file: 25, line: 32, column: 17, end_line: 32, end_column: 34 } },
+        /* terrane-site-row: site 119: /static-call-throw-inference::test-scenario (tests/integration/static-call-throw-inference/case.trn:35:13-35:28) */
+        { Site { function: 69, file: 25, line: 35, column: 13, end_line: 35, end_column: 28 } },
+        /* terrane-site-row: site 120: /core/time::multiply (core/time.trn:62:13-62:45) */
+        { Site { function: 70, file: 26, line: 62, column: 13, end_line: 62, end_column: 45 } },
+        /* terrane-site-row: site 121: /core/time::seconds (core/time.trn:38:13-38:45) */
+        { Site { function: 71, file: 26, line: 38, column: 13, end_line: 38, end_column: 45 } },
+        /* terrane-site-row: site 122: /core/time::milliseconds (core/time.trn:43:13-43:45) */
+        { Site { function: 72, file: 26, line: 43, column: 13, end_line: 43, end_column: 45 } },
+        /* terrane-site-row: site 123: /core/time::microseconds (core/time.trn:48:13-48:45) */
+        { Site { function: 73, file: 26, line: 48, column: 13, end_line: 48, end_column: 45 } },
+        /* terrane-site-row: site 124: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
+        { Site { function: 74, file: 26, line: 53, column: 13, end_line: 53, end_column: 45 } },
+        /* terrane-site-row: site 125: /core/time::duration-until (core/time.trn:76:13-76:45) */
+        { Site { function: 75, file: 26, line: 76, column: 13, end_line: 76, end_column: 45 } },
+        /* terrane-site-row: site 126: /core/time::at (core/time.trn:105:13-105:45) */
+        { Site { function: 76, file: 26, line: 105, column: 13, end_line: 105, end_column: 45 } },
+        /* terrane-site-row: site 127: /core/time::sleep-until (core/time.trn:161:13-161:45) */
+        { Site { function: 77, file: 26, line: 161, column: 13, end_line: 161, end_column: 45 } },
+        /* terrane-site-row: site 128: /core/time::interval (core/time.trn:172:13-172:45) */
+        { Site { function: 78, file: 26, line: 172, column: 13, end_line: 172, end_column: 45 } },
     ];
     #[cold]
     #[inline(never)]
@@ -1061,6 +1197,35 @@ where
             .expect("Terrane awaited destructor must not panic");
     });
 }
+fn __terrane_run<F: Future>(future: F) -> F::Output {
+    let live = std::sync::Arc::new(TerraneRuntimeLiveness {
+        active: std::sync::atomic::AtomicUsize::new(0),
+        drain: std::sync::Mutex::new(()),
+        changed: std::sync::Condvar::new(),
+    });
+    let worker_live = live.clone();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .on_thread_start(move || {
+            TERRANE_RUNTIME_LIVE
+                .with(|current| {
+                    *current.borrow_mut() = Some((
+                        tokio::runtime::Handle::current().id(),
+                        worker_live.clone(),
+                    ));
+                });
+        })
+        .enable_all()
+        .build()
+        .expect("Terrane async runtime must initialize");
+    let _liveness = __terrane_runtime_liveness_enter(&runtime, live);
+    let future = Box::pin(future);
+    runtime
+        .block_on(async move {
+            let output = __terrane_async_entry(future).await;
+            __terrane_wait_projected_cleanups().await;
+            output
+        })
+}
 pub(crate) static TERRANE_TEST_TIME_NANOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
     0,
 );
@@ -1366,10 +1531,10 @@ impl Duration {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    64 /* terrane-site: core/time.trn:62:13-62:45 */,
+                    120 /* terrane-site: core/time.trn:62:13-62:45 */,
                 )
             });
         }
@@ -1395,10 +1560,10 @@ impl Duration {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    65 /* terrane-site: core/time.trn:38:13-38:45 */,
+                    121 /* terrane-site: core/time.trn:38:13-38:45 */,
                 )
             });
         }
@@ -1423,10 +1588,10 @@ impl Duration {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    66 /* terrane-site: core/time.trn:43:13-43:45 */,
+                    122 /* terrane-site: core/time.trn:43:13-43:45 */,
                 )
             });
         }
@@ -1452,10 +1617,10 @@ impl Duration {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    67 /* terrane-site: core/time.trn:48:13-48:45 */,
+                    123 /* terrane-site: core/time.trn:48:13-48:45 */,
                 )
             });
         }
@@ -1481,10 +1646,10 @@ impl Duration {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    68 /* terrane-site: core/time.trn:53:13-53:45 */,
+                    124 /* terrane-site: core/time.trn:53:13-53:45 */,
                 )
             });
         }
@@ -1552,10 +1717,10 @@ impl MonotonicInstant {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    69 /* terrane-site: core/time.trn:76:13-76:45 */,
+                    125 /* terrane-site: core/time.trn:76:13-76:45 */,
                 )
             });
         }
@@ -1659,10 +1824,10 @@ impl Deadline {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    70 /* terrane-site: core/time.trn:105:13-105:45 */,
+                    126 /* terrane-site: core/time.trn:105:13-105:45 */,
                 )
             });
         }
@@ -1960,10 +2125,10 @@ impl Clock {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    71 /* terrane-site: core/time.trn:161:13-161:45 */,
+                    127 /* terrane-site: core/time.trn:161:13-161:45 */,
                 )
             });
         }
@@ -1996,10 +2161,10 @@ impl Clock {
                     (original.clone(), Some(rendered))
                 };
                 TerraneError::raised_with_rendered_message(
-                    TerraneErrorKind::Custom(DescriptorId(8)),
+                    TerraneErrorKind::Custom(DescriptorId(9)),
                     message,
                     rendered,
-                    72 /* terrane-site: core/time.trn:172:13-172:45 */,
+                    128 /* terrane-site: core/time.trn:172:13-172:45 */,
                 )
             });
         }

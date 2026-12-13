@@ -230,6 +230,34 @@ pub(super) fn homogeneous_element_type(
         let inferred = ElementType::new(erase_tuple_lengths(
             element_type(unit, value, bindings)?.value_type(),
         ));
+        if collection == "list"
+            && let Some(existing) = &mut item_type
+            && let (
+                ValueType::AsyncFunction(left_params, left_result, left_transfer, left_effects),
+                ValueType::AsyncFunction(right_params, right_result, right_transfer, right_effects),
+            ) = (existing.value_type_mut(), inferred.value_type_ref())
+            && left_params == right_params
+            && left_result == right_result
+            && left_transfer == right_transfer
+            && left_effects.modes == right_effects.modes
+            && left_effects.upper_bound == right_effects.upper_bound
+            && left_effects.escaping == right_effects.escaping
+            && !left_effects.borrowed_environment
+            && !right_effects.borrowed_environment
+            && let (Some(left), Some(right)) = (
+                &mut left_effects.async_result_lenders,
+                &right_effects.async_result_lenders,
+            )
+        {
+            // Lender positions are not different source element types. Use
+            // the common invocation ABI of the list's possible callables.
+            if !right.iter().all(|index| left.contains(index)) {
+                left.extend(right.iter().copied());
+                left.sort_unstable();
+                left.dedup();
+            }
+            continue;
+        }
         if let Some(existing) = &item_type
             && *existing != inferred
             && !matches!(

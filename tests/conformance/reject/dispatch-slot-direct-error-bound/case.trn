@@ -1,0 +1,9 @@
+namespace app
+from /core/errors import division-by-zero
+
+interface parser of (E)
+    function parse-value int throws E; source string
+
+class radix-parser implements parser of division-by-zero
+    function parse-value int; source string
+        return (source.radix; 16)

@@ -488,6 +488,9 @@ pub(super) fn validate_control_flow(
                 ));
             }
         }
+        // Local functions are validated after their enclosing body. Restore
+        // source order for the executable-block lookup across all scopes.
+        unreachable.sort_unstable();
         unreachable_units.push(unreachable);
     }
     Ok(unreachable_units)

@@ -57,7 +57,9 @@ impl<'a> Emitter<'a> {
         source: ScalarType,
         destination: ScalarType,
     ) -> String {
-        let value = self.receiver_expression(node);
+        let value = self
+            .namespace_scalar_place(node)
+            .unwrap_or_else(|| self.receiver_expression(node));
         self.numeric_destination_value(node, &value, source, destination)
     }
 
@@ -496,6 +498,7 @@ impl<'a> Emitter<'a> {
                     format!("({expression}).ok()")
                 } else {
                     let may_fail = crate::semantics::adaptive_integer_may_fail(
+                        self.package,
                         self.unit,
                         operation,
                         receiver_node,

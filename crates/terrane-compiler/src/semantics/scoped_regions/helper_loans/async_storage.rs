@@ -1,13 +1,14 @@
 //! Keep a callable's invocation ABI precise where flow identifies its producer.
 //! A slot storing different lender layouts is a sum of those carriers, not one
 //! closure with the union of every lifetime ever stored there.
+use super::list_items;
 use crate::{
     Span,
     invocation::InvocationMode,
     semantics::{
         bindings::span_key,
         expressions::{call_base_designator, infer_value_type},
-        model::{SemanticPackage, SemanticUnit, ValueType},
+        model::{ElementType, SemanticPackage, SemanticUnit, ValueType},
     },
     syntax::{SyntaxKind, SyntaxNode},
 };
@@ -39,24 +40,53 @@ fn with_lenders(ty: &ValueType, lenders: Vec<usize>) -> ValueType {
     ty
 }
 
+fn list_element(ty: &ValueType) -> Option<&ValueType> {
+    let ValueType::List(item) = ty else {
+        return None;
+    };
+    lenders(item.value_type_ref())?;
+    Some(item.value_type_ref())
+}
+
+fn value_designator<'a>(unit: &SemanticUnit, mut value: &'a SyntaxNode) -> Option<&'a SyntaxNode> {
+    loop {
+        value = call_base_designator(value)?;
+        if value.unary_operator_text(unit.source.text()) != Some("move") {
+            return Some(value);
+        }
+        value = value.children.last()?;
+    }
+}
+
 enum LenderSource<'a> {
     Exact(Vec<usize>),
     Reaching(&'a BTreeSet<Span>),
+    Slot(Span),
     Unknown,
 }
 
-fn lender_source<'a>(unit: &'a SemanticUnit, value: &SyntaxNode) -> LenderSource<'a> {
-    if let Some(designator) = call_base_designator(value) {
-        if designator.unary_operator_text(unit.source.text()) == Some("move")
-            && let Some(operand) = designator.children.last()
-        {
-            return lender_source(unit, operand);
-        }
-        if designator.kind == SyntaxKind::Name
-            && let Some(origins) = unit.flow_read_bindings.get(&span_key(designator.span))
-            && !origins.is_empty()
-        {
-            return LenderSource::Reaching(origins);
+fn lender_source<'a>(
+    unit: &'a SemanticUnit,
+    value: &SyntaxNode,
+    lists: &BTreeMap<Span, &ValueType>,
+) -> LenderSource<'a> {
+    if let Some(designator) = value_designator(unit, value) {
+        match designator.kind {
+            SyntaxKind::IndexExpression => {
+                if let Some(receiver) = designator.children.first()
+                    && let Some(slot) = list_slot(unit, receiver, lists)
+                {
+                    return LenderSource::Slot(slot);
+                }
+            }
+            SyntaxKind::Name => {
+                if let Some(origins) = unit.flow_read_bindings.get(&span_key(designator.span))
+                    && !origins.is_empty()
+                {
+                    return LenderSource::Reaching(origins);
+                }
+            }
+            _ => {}
         }
     }
     infer_value_type(unit, value, &unit.typed_bindings)
@@ -69,28 +99,46 @@ fn lender_source<'a>(unit: &'a SemanticUnit, value: &SyntaxNode) -> LenderSource
         })
 }
 
+fn list_slot(
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+    lists: &BTreeMap<Span, &ValueType>,
+) -> Option<Span> {
+    let value = value_designator(unit, value)?;
+    let binding = *unit.flow_binding_ids.get(&span_key(value.span))?;
+    lists.contains_key(&binding).then_some(binding)
+}
+
 fn store_layouts(
-    stores: &BTreeMap<Span, (Span, LenderSource<'_>)>,
+    stores: &BTreeMap<Span, Vec<LenderSource<'_>>>,
 ) -> BTreeMap<Span, BTreeSet<usize>> {
     let mut dependents = BTreeMap::<Span, Vec<Span>>::new();
     let mut layouts = BTreeMap::<Span, BTreeSet<usize>>::new();
     let mut unknown = BTreeSet::new();
-    for (&write, (_, source)) in stores {
-        match source {
-            LenderSource::Exact(lenders) => {
-                layouts.insert(write, lenders.iter().copied().collect());
-            }
-            LenderSource::Reaching(origins) => {
-                for &origin in *origins {
-                    if stores.contains_key(&origin) {
-                        dependents.entry(origin).or_default().push(write);
-                    } else {
-                        unknown.insert(write);
+    for (&write, sources) in stores {
+        for source in sources {
+            match source {
+                LenderSource::Exact(lenders) => {
+                    layouts
+                        .entry(write)
+                        .or_default()
+                        .extend(lenders.iter().copied());
+                }
+                LenderSource::Reaching(origins) => {
+                    for &origin in *origins {
+                        if stores.contains_key(&origin) {
+                            dependents.entry(origin).or_default().push(write);
+                        } else {
+                            unknown.insert(write);
+                        }
                     }
                 }
-            }
-            LenderSource::Unknown => {
-                unknown.insert(write);
+                LenderSource::Slot(slot) => {
+                    dependents.entry(*slot).or_default().push(write);
+                }
+                LenderSource::Unknown => {
+                    unknown.insert(write);
+                }
             }
         }
     }
@@ -100,6 +148,7 @@ fn store_layouts(
             pending.extend(users.iter().copied().filter(|&user| unknown.insert(user)));
         }
     }
+    layouts.retain(|write, _| !unknown.contains(write));
     // Propagate layouts over the existing reaching-write edges once, including
     // loop backedges. Don't rewalk an alias chain from each store and each use.
     let mut pending: Vec<_> = layouts.keys().copied().collect();
@@ -156,35 +205,99 @@ fn visit_stores<'a>(
     walk(unit, node, &mut visit);
 }
 
-fn local_callables(unit: &SemanticUnit) -> BTreeMap<Span, &ValueType> {
-    unit.typed_bindings
+fn local_carriers(unit: &SemanticUnit) -> (BTreeMap<Span, &ValueType>, BTreeMap<Span, &ValueType>) {
+    let mut callables = BTreeMap::new();
+    let mut lists = BTreeMap::new();
+    for binding in unit
+        .typed_bindings
         .iter()
         .filter(|binding| binding.scope.is_some())
-        .filter_map(|binding| {
-            let ty = unit
-                .flow_binding_types
-                .get(&binding.span)
-                .unwrap_or(&binding.value_type);
-            lenders(ty).map(|_| (binding.span, ty))
-        })
-        .collect()
+    {
+        let ty = unit
+            .flow_binding_types
+            .get(&binding.span)
+            .unwrap_or(&binding.value_type);
+        if lenders(ty).is_some() {
+            callables.insert(binding.span, ty);
+        } else if let Some(element) = list_element(ty) {
+            lists.insert(binding.span, element);
+        }
+    }
+    (callables, lists)
+}
+
+type CallableWrites = BTreeMap<Span, BTreeMap<Span, Vec<usize>>>;
+
+fn list_carriers(
+    plan: &mut Plan,
+    lists: &BTreeMap<Span, &ValueType>,
+    layouts: &BTreeMap<Span, BTreeSet<usize>>,
+    constructors: BTreeMap<Span, Span>,
+) {
+    for (&binding, element) in lists {
+        if let Some(layout) = layouts.get(&binding)
+            && lenders(element)
+                .is_some_and(|current| !current.iter().copied().eq(layout.iter().copied()))
+        {
+            let item = with_lenders(element, layout.iter().copied().collect());
+            plan.carriers
+                .insert(binding, ValueType::List(ElementType::new(item)));
+        }
+    }
+    for (constructor, binding) in constructors {
+        if let Some(carrier) = plan.carriers.get(&binding) {
+            plan.reads.insert(span_key(constructor), carrier.clone());
+        }
+    }
 }
 
 fn plan_unit(unit: &SemanticUnit) -> Plan {
-    let locals = local_callables(unit);
-    if locals.is_empty() {
+    let (locals, lists) = local_carriers(unit);
+    if locals.is_empty() && lists.is_empty() {
         return Plan::default();
     }
     let mut stores = BTreeMap::new();
+    let mut sources = BTreeMap::<Span, Vec<_>>::new();
+    let mut constructors = BTreeMap::new();
     visit_stores(unit, &unit.tree.root, |binding, store, value| {
         if locals.contains_key(&binding) {
-            stores.insert(store, (binding, lender_source(unit, value)));
+            stores.insert(store, binding);
+            sources.insert(store, vec![lender_source(unit, value, &lists)]);
+        } else if let Some(element) = lists.get(&binding) {
+            let Some(value) = value_designator(unit, value) else {
+                return;
+            };
+            if let Some(alias) = list_slot(unit, value, &lists) {
+                // A by-value list read copies the carrier, not its items.
+                // Both holders must therefore use the same element layout.
+                sources
+                    .entry(binding)
+                    .or_default()
+                    .push(LenderSource::Slot(alias));
+                sources
+                    .entry(alias)
+                    .or_default()
+                    .push(LenderSource::Slot(binding));
+            } else if let Some(items) = list_items(unit, value) {
+                constructors.insert(value.span, binding);
+                sources.entry(binding).or_default().extend(
+                    items
+                        .iter()
+                        .filter_map(|argument| argument.children.last())
+                        .map(|item| lender_source(unit, item, &lists)),
+                );
+            } else {
+                sources
+                    .entry(binding)
+                    .or_default()
+                    .push(LenderSource::Exact(lenders(element).unwrap().to_vec()));
+            }
         }
     });
-    let mut layouts = store_layouts(&stores);
-    let mut writes = BTreeMap::<Span, BTreeMap<Span, Vec<usize>>>::new();
+    let mut layouts = store_layouts(&sources);
+    let mut writes = CallableWrites::new();
     let mut unresolved = BTreeSet::new();
-    for (store, (binding, _)) in stores {
+    for (store, binding) in stores {
         if let Some(layout) = layouts.remove(&store) {
             writes
                 .entry(binding)
@@ -203,6 +316,7 @@ fn plan_unit(unit: &SemanticUnit) -> Plan {
         }
     }
     let mut plan = Plan::default();
+    list_carriers(&mut plan, &lists, &layouts, constructors);
     for (&binding, stores) in &writes {
         if unresolved.contains(&binding) {
             continue;
@@ -222,6 +336,11 @@ fn plan_unit(unit: &SemanticUnit) -> Plan {
                 .insert(binding, with_lenders(ty, (*layout).clone()));
         }
     }
+    record_read_layouts(unit, &writes, &mut plan);
+    plan
+}
+
+fn record_read_layouts(unit: &SemanticUnit, writes: &CallableWrites, plan: &mut Plan) {
     for (&key, origins) in &unit.flow_read_bindings {
         let Some(binding) = unit.flow_binding_ids.get(&key) else {
             continue;
@@ -229,7 +348,7 @@ fn plan_unit(unit: &SemanticUnit) -> Plan {
         let Some(carrier) = plan.carriers.get(binding) else {
             continue;
         };
-        let Some(ty) = unit.flow_types.get(&key).filter(|ty| lenders(ty).is_some()) else {
+        let Some(ty) = unit.flow_types.get(&key) else {
             continue;
         };
         if let ValueType::Union(arms) = carrier {
@@ -270,7 +389,6 @@ fn plan_unit(unit: &SemanticUnit) -> Plan {
             plan.reads.insert(key, carrier.clone());
         }
     }
-    plan
 }
 
 pub(in crate::semantics) fn record_async_callable_storage(package: &mut SemanticPackage) {

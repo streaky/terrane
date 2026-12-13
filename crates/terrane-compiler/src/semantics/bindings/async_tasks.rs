@@ -8,7 +8,7 @@ use crate::{
 use super::{BindingEvent, projected_function_for_call, span_key};
 use crate::semantics::{
     diagnostics::{failure, node_text, unary_operator_text},
-    expressions::{call_base_contract, infer_value_type},
+    expressions::{call_base_contract, call_base_designator, infer_value_type},
     generics::substitute_value_type,
     model::{
         FunctionContract, ObjectKind, SemanticFailure, SemanticPackage, SemanticUnit,
@@ -425,10 +425,10 @@ pub(super) fn value_type_is_task_transferable(
             value_type_is_task_transferable(package, key.value_type_ref())
                 && value_type_is_task_transferable(package, value.value_type_ref())
         }
-        // Executor transfer is distinct from proving a captured carrier's Sync.
-        ValueType::AsyncFunction(_, _, transferability, _)
-        | ValueType::Task(_, transferability)
-        | ValueType::ScopedTask(_, transferability) => {
+        // An owning callable carrier can be sent even when calling it
+        // produces a local (non-Send) future.
+        ValueType::AsyncFunction(_, _, _, effects) => !effects.borrowed_environment,
+        ValueType::Task(_, transferability) | ValueType::ScopedTask(_, transferability) => {
             *transferability != TaskTransferability::Local
         }
         _ => true,
@@ -462,18 +462,103 @@ pub(in crate::semantics) fn value_type_is_owned_static(value_type: &ValueType) -
     }
 }
 
+// A direct call keeps its concrete future. An input loan prevents the task
+// itself from being spawned, but not a caller that owns the lender. Propagate
+// genuinely local bodies through direct calls before imposing that restriction.
+#[derive(Default)]
+struct DirectFutures {
+    callers: BTreeMap<Span, Vec<Span>>,
+    borrowed: Vec<Span>,
+    transfer: BTreeMap<Span, TaskTransferability>,
+}
+
+impl DirectFutures {
+    fn resolve(mut self) -> BTreeMap<Span, TaskTransferability> {
+        let mut local = self
+            .transfer
+            .iter()
+            .filter_map(|(&span, &transfer)| {
+                (transfer == TaskTransferability::Local).then_some(span)
+            })
+            .collect::<Vec<_>>();
+        while let Some(callee) = local.pop() {
+            for caller in self.callers.remove(&callee).into_iter().flatten() {
+                if self.transfer.insert(caller, TaskTransferability::Local)
+                    != Some(TaskTransferability::Local)
+                {
+                    local.push(caller);
+                }
+            }
+        }
+        for span in self.borrowed {
+            self.transfer.insert(span, TaskTransferability::Local);
+        }
+        self.transfer
+    }
+}
+
+fn concrete_input_transfers(package: &SemanticPackage, ty: &ValueType) -> bool {
+    value_type_is_task_transferable(package, ty)
+        || (crate::semantics::has_explicit_loans(ty, &|_| false)
+            && value_type_satisfies_auto_trait(package, ty, AutoTraitObligation::Send))
+}
+
+fn awaits_local_value(unit: &SemanticUnit, operand: &SyntaxNode) -> bool {
+    let operand = super::super::ungrouped_expression(operand);
+    if operand.kind != SyntaxKind::CallExpression {
+        return matches!(
+            infer_value_type(unit, operand, &unit.typed_bindings),
+            Ok(Some(ValueType::Task(_, TaskTransferability::Local)))
+        );
+    }
+    let Some(callee) = operand.children.first() else {
+        return false;
+    };
+    if !call_base_designator(callee)
+        .is_some_and(|head| unit.flow_binding_ids.contains_key(&span_key(head.span)))
+        && call_base_contract(unit, operand, &unit.typed_bindings)
+            .is_ok_and(|contract| contract.is_some())
+    {
+        return false;
+    }
+    matches!(
+        infer_value_type(unit, callee, &unit.typed_bindings),
+        Ok(Some(ValueType::AsyncFunction(
+            _,
+            _,
+            TaskTransferability::Local,
+            _
+        )))
+    )
+}
+
 fn async_boundary_transferability(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     function_span: Span,
+    direct: &mut DirectFutures,
 ) -> TaskTransferability {
-    if node.span.start < function_span.start || node.span.end > function_span.end {
+    if node.span != function_span
+        && matches!(
+            node.kind,
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+        )
+    {
         return TaskTransferability::Transferable;
     }
     if unit
         .checked_native_await_at(node.span)
         .is_some_and(|plan| !plan.transferable)
+    {
+        return TaskTransferability::Local;
+    }
+    if node.kind == SyntaxKind::UnaryExpression
+        && unary_operator_text(unit, node).as_deref() == Some("await")
+        && node
+            .children
+            .last()
+            .is_some_and(|operand| awaits_local_value(unit, operand))
     {
         return TaskTransferability::Local;
     }
@@ -504,45 +589,71 @@ fn async_boundary_transferability(
             return TaskTransferability::Local;
         }
     }
+    let mut boundary = TaskTransferability::Transferable;
     if node.kind == SyntaxKind::CallExpression
         && scoped_await_transferable.is_none()
+        && let Ok(Some(contract)) = call_base_contract(unit, node, &unit.typed_bindings)
+        && contract.is_async
         && let Some(callee) = node.children.first()
-        && call_base_contract(unit, node, &unit.typed_bindings)
-            .ok()
-            .flatten()
-            .is_some_and(|contract| {
-                contract.is_async && contract.task_transferability == TaskTransferability::Local
-            })
+        && let Some(head) = call_base_designator(callee)
+        && !unit.flow_binding_ids.contains_key(&span_key(head.span))
     {
-        return if projected_function_for_call(
-            package,
-            unit,
-            callee,
-            crate::syntax::call_is_unsafe(node),
-        )
-        .is_some()
+        if contract.task_transferability == TaskTransferability::Local
+            && projected_function_for_call(
+                package,
+                unit,
+                callee,
+                crate::syntax::call_is_unsafe(node),
+            )
+            .is_some()
         {
-            TaskTransferability::RustProven
-        } else {
-            TaskTransferability::Local
-        };
+            boundary = TaskTransferability::RustProven;
+        } else if head.kind == SyntaxKind::Name
+            && contract.owner.is_none()
+            && !contract.is_anonymous
+        {
+            direct
+                .callers
+                .entry(contract.span)
+                .or_default()
+                .push(function_span);
+        } else if contract.task_transferability == TaskTransferability::Local {
+            return TaskTransferability::Local;
+        }
     }
     node.children
         .iter()
-        .map(|child| async_boundary_transferability(package, unit, child, function_span))
+        .map(|child| async_boundary_transferability(package, unit, child, function_span, direct))
+        .chain([boundary])
         .min_by_key(|transferability| match transferability {
             TaskTransferability::Local => 0,
             TaskTransferability::RustProven => 1,
             TaskTransferability::Transferable => 2,
         })
-        .unwrap_or(TaskTransferability::Transferable)
+        .expect("the node contributes its own boundary")
 }
 
-pub(in crate::semantics) fn infer_task_transferability(package: &mut SemanticPackage) {
+fn direct_futures(package: &SemanticPackage) -> DirectFutures {
+    fn callable_nodes<'a>(node: &'a SyntaxNode, nodes: &mut BTreeMap<Span, &'a SyntaxNode>) {
+        if matches!(
+            node.kind,
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+        ) {
+            nodes.insert(node.span, node);
+        }
+        for child in &node.children {
+            callable_nodes(child, nodes);
+        }
+    }
     // Same-namespace units also carry sibling declarations. Only the owner
     // has the body and binding events for the declaration's byte offsets.
-    let mut updates = BTreeMap::new();
+    let mut direct = DirectFutures::default();
     for unit in &package.units {
+        if !unit.local_functions().any(|contract| contract.is_async) {
+            continue;
+        }
+        let mut nodes = BTreeMap::new();
+        callable_nodes(&unit.tree.root, &mut nodes);
         let mut suspensions = Vec::new();
         collect_suspension_points(unit, &unit.tree.root, &mut suspensions);
         unit.functions
@@ -550,15 +661,34 @@ pub(in crate::semantics) fn infer_task_transferability(package: &mut SemanticPac
             .filter(|contract| contract.is_async && contract.span.file == unit.source.id())
             .for_each(|contract| {
                 let boundary =
-                    async_boundary_transferability(package, unit, &unit.tree.root, contract.span);
+                    nodes
+                        .get(&contract.span)
+                        .map_or(TaskTransferability::Transferable, |node| {
+                            async_boundary_transferability(
+                                package,
+                                unit,
+                                node,
+                                contract.span,
+                                &mut direct,
+                            )
+                        });
+                if contract.parameters.iter().any(|parameter| {
+                    parameter
+                        .value_type
+                        .as_ref()
+                        .is_some_and(|ty| crate::semantics::has_explicit_loans(ty, &|_| false))
+                }) {
+                    direct.borrowed.push(contract.span);
+                }
                 let values_transfer = contract.parameters.iter().all(|parameter| {
-                    parameter.value_type.as_ref().is_none_or(|value_type| {
-                        value_type_is_task_transferable(package, value_type)
-                    })
+                    parameter
+                        .value_type
+                        .as_ref()
+                        .is_none_or(|value_type| concrete_input_transfers(package, value_type))
                 }) && unit.typed_bindings.iter().all(|binding| {
                     if binding.span.start < contract.span.start
                         || binding.span.end > contract.span.end
-                        || value_type_is_task_transferable(package, &binding.value_type)
+                        || concrete_input_transfers(package, &binding.value_type)
                     {
                         return true;
                     }
@@ -586,12 +716,19 @@ pub(in crate::semantics) fn infer_task_transferability(package: &mut SemanticPac
                 } else {
                     boundary
                 };
-                updates.insert(span_key(contract.span), transferability);
+                direct.transfer.insert(contract.span, transferability);
             });
     }
+    direct
+}
+
+pub(in crate::semantics) fn infer_task_transferability(package: &mut SemanticPackage) -> bool {
+    let updates = direct_futures(package).resolve();
+    let mut changed = false;
     for unit in &mut package.units {
         for contract in &mut unit.functions {
-            if let Some(transferability) = updates.get(&span_key(contract.span)) {
+            if let Some(transferability) = updates.get(&contract.span) {
+                changed |= contract.task_transferability != *transferability;
                 contract.task_transferability = *transferability;
             }
         }
@@ -608,6 +745,7 @@ pub(in crate::semantics) fn infer_task_transferability(package: &mut SemanticPac
         }
     }
     synchronize_execution_requirements(package);
+    changed
 }
 
 pub(in crate::semantics) fn synchronize_execution_requirements(package: &mut SemanticPackage) {

@@ -1,0 +1,11 @@
+namespace app
+from /base-classes import grand, parent
+from /derived-classes import leaf
+
+function main;
+    base grand = parent::make-base;
+    cross grand = leaf::make-base;
+    late = leaf::make-self; true
+    choice-base grand = leaf::make-choice; false
+    choice-leaf grand = leaf::make-choice; true
+    print; (base.identify;), (cross.identify;), (late.leaf-only;), (choice-base.identify;), (choice-leaf.identify;)

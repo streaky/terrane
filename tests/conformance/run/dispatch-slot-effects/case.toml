@@ -1,0 +1,5 @@
+phase = "run"
+status = "accept"
+suite = "object-protocols"
+test = "/dispatch-slot-effects::test-scenario"
+stdout = "stdout.txt"

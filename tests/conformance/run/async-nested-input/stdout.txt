@@ -1,0 +1,12 @@
+alias owner
+alias owner
+closure owner
+closure owner
+interface owner
+interface owner
+bound owner
+bound owner
+left
+middle
+right
+42

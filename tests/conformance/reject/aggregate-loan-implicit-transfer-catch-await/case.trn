@@ -1,0 +1,35 @@
+namespace app
+
+from /core/collections import list
+from /core/errors import coercion-error
+
+class inner
+    stash list of shared ref list of ref string = list
+    sibling list of int = list; 4, 5
+    marker int = 17
+    title string = 'sibling'
+
+class outer
+    in inner = instance inner;
+    other list of int = list; 3
+
+async function noop;
+    return
+
+async function main;
+    source = 'stored'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    try
+        throw coercion-error
+    catch
+        await noop;
+        b = instance outer;
+        b.in.stash.append; handle
+        print; b.in.stash[0][0]
+        moved = source
+        print; moved
+        message = b.in.title
+        print; message, ' ', b.in.marker + 1
+        print; b.in.sibling.length

@@ -2523,8 +2523,13 @@ fn specialize_static_owner(
     }
     let receiver = designator.children.first()?;
     let identity = super::namespaces::class_designator_identity(unit, receiver)?;
+    let effective_result = contract.effective_static_result(&identity);
     if identity.type_arguments.is_empty() {
-        return None;
+        return effective_result.map(|result| {
+            let mut specialized = contract.clone();
+            specialized.return_type = Some(result);
+            specialized
+        });
     }
     let descriptor = package
         .units
@@ -2538,16 +2543,10 @@ fn specialize_static_owner(
         .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
         .collect();
     let mut specialized = contract.clone();
-    for parameter in &mut specialized.parameters {
-        parameter.value_type = parameter
-            .value_type
-            .as_ref()
-            .map(|value_type| substitute_value_type(value_type, &substitutions));
+    specialized.substitute_source_signature(&substitutions);
+    if let Some(result) = effective_result {
+        specialized.return_type = Some(result);
     }
-    specialized.return_type = specialized
-        .return_type
-        .as_ref()
-        .map(|value_type| substitute_value_type(value_type, &substitutions));
     Some(specialized)
 }
 
@@ -2585,8 +2584,8 @@ fn close_non_generic_contract(
     }
     if callee.kind == SyntaxKind::MemberExpression
         && let Some(
-            ValueType::Function(parameters, result, _)
-            | ValueType::AsyncFunction(parameters, result, _, _),
+            ValueType::Function(parameters, result, effects)
+            | ValueType::AsyncFunction(parameters, result, _, effects),
         ) = infer_member_value_type(unit, callee, &unit.typed_bindings)
             .ok()
             .flatten()
@@ -2595,6 +2594,18 @@ fn close_non_generic_contract(
             parameter.value_type = Some(callable.value_type());
         }
         selected.return_type = Some(result.value_type());
+        if let Some(owner) = selected.owner_identity.as_ref()
+            && !owner.namespace.starts_with("/deps/")
+            && super::member_inference::descriptor_contract(unit, owner)
+                .is_some_and(|descriptor| descriptor.kind == ObjectKind::Interface)
+        {
+            selected.escaping_throwables = effects.possible_throwables();
+            selected.thrown_types = effects
+                .upper_bound
+                .into_iter()
+                .map(|bound| *bound)
+                .collect();
+        }
     }
     canonicalize_selected_contract(package, &mut selected);
     selected

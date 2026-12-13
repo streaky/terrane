@@ -1,0 +1,17 @@
+namespace app
+from /core/errors import coercion-error
+
+function convert int; text string
+    return (text.radix; 16)
+
+interface parser
+    function parse-int int; text string
+
+class implementation implements parser
+    callback function from string to int throws coercion-error = convert
+    function parse-int int; text string
+        return (this.callback; text)
+
+function main;
+    decoder parser = instance implementation;
+    print; (decoder.parse-int; 'x')

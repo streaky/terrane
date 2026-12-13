@@ -1455,9 +1455,7 @@ pub trait ServiceProtocol: Send {
     fn separate_box(&self) -> Box<dyn ServiceProtocol>;
     fn service_number(
         &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = terrane_int_support::Int> + Send + '_>,
-    >;
+    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + '_>>;
     fn service_label(&self) -> String;
 }
 impl Clone for Box<dyn ServiceProtocol> {
@@ -1646,9 +1644,7 @@ pub fn use_borrowed_service(
                             fn service_number(
                                 &self,
                             ) -> std::pin::Pin<
-                                Box<
-                                    dyn Future<Output = terrane_int_support::Int> + Send + '_,
-                                >,
+                                Box<dyn Future<Output = terrane_int_support::Int> + '_>,
                             > {
                                 let future = {
                                     let receiver = self
@@ -1733,9 +1729,7 @@ pub fn use_service(
                         fn service_number(
                             &self,
                         ) -> std::pin::Pin<
-                            Box<
-                                dyn Future<Output = terrane_int_support::Int> + Send + '_,
-                            >,
+                            Box<dyn Future<Output = terrane_int_support::Int> + '_>,
                         > {
                             let future = {
                                 let receiver = self

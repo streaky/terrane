@@ -5,7 +5,7 @@ mod capture_lifetimes;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    InvocationMode, SourceFile, Span,
+    InvocationMode, Span,
     syntax::{SyntaxKind, SyntaxNode},
 };
 
@@ -94,18 +94,6 @@ pub(super) fn validate_constant_reassignment(
 }
 
 pub(super) fn declaration_is_constant_in_unit(unit: &SemanticUnit, span: Span) -> bool {
-    fn find(node: &SyntaxNode, span: Span, source: &SourceFile) -> Option<bool> {
-        if node.span == span {
-            return Some(node.children.iter().any(|child| {
-                child.kind == SyntaxKind::DeclarationQualifier
-                    && node_text(source, child) == "constant"
-            }));
-        }
-        node.children
-            .iter()
-            .find_map(|child| find(child, span, source))
-    }
-
     if span.file != unit.source.id() {
         return false;
     }
@@ -119,7 +107,12 @@ pub(super) fn declaration_is_constant_in_unit(unit: &SemanticUnit, span: Span) -
                 .any(|field| field.span == span && field.is_static)
         });
     }
-    find(&unit.tree.root, span, &unit.source).unwrap_or(false)
+    super::ownership::find_node_by_span(&unit.tree.root, span).is_some_and(|node| {
+        node.children.iter().any(|child| {
+            child.kind == SyntaxKind::DeclarationQualifier
+                && node_text(&unit.source, child) == "constant"
+        })
+    })
 }
 
 pub(super) fn declaration_is_constant(package: &SemanticPackage, span: Span) -> bool {

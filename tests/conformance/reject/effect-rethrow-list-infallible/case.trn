@@ -1,0 +1,18 @@
+namespace app
+from /core/collections import list
+from /core/errors import index-error
+
+function forward int; n int
+    try
+        values = list; 1, 2
+        return (values.get; n)
+    catch index-error
+        try
+            throw
+        catch
+            throw
+    return 0
+
+function main;
+    op function from int to int = forward
+    print; (op; 7)

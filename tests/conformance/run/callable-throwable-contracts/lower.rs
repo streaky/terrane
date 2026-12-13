@@ -168,10 +168,12 @@ async fn async_safe_render(value: terrane_int_support::Int) -> String {
     let _ = &value;
     return String::from("async-safe");
 }
-fn invoke_field(holder: OperationHolder) -> String {
-    return __terrane_traced(
-        (holder.operation)(terrane_int_support::Int::from(1_i128)),
-        5 /* terrane-site: case.trn:58:10-58:29 */,
+fn invoke_field(holder: OperationHolder) -> Result<String, TerraneError> {
+    return Ok(
+        __terrane_traced_err(
+            (holder.operation)(terrane_int_support::Int::from(1_i128)),
+            5 /* terrane-site: case.trn:58:10-58:29 */,
+        )?,
     );
 }
 fn invoke_maker(
@@ -552,6 +554,10 @@ fn main() {
                 __terrane_generated_defect("loop control escaped a non-loop try")
             }
         }
-        println!("{}", terrane_scalar_support::scalar_text(&invoke_field(holder)));
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_traced(invoke_field(holder),
+            22 /* terrane-site: case.trn:124:11-124:31 */))
+        );
     });
 }

@@ -1274,7 +1274,13 @@ fn analyze_parsed_with_projection(
     super::bindings::validate_namespace_storage(&semantic)?;
     record_binding_events(&mut semantic);
     super::ownership::validate_return_preservation(&semantic)?;
-    infer_task_transferability(&mut semantic);
+    // Callable values and pending tasks carry the producer's execution
+    // contract. A newly local producer may change a caller on the next pass.
+    while infer_task_transferability(&mut semantic) {
+        refresh_typed_bindings_after_effect_inference(&mut semantic)?;
+        record_binding_mutability(&mut semantic);
+        record_binding_events(&mut semantic);
+    }
     validate_projected_callback_arguments(&semantic)?;
     validate_calls(&semantic)?;
     super::reference_validation::validate_reference_writes(&semantic)?;

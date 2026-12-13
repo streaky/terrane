@@ -908,6 +908,9 @@ fn lower_with_tests(
     if requirements.descriptor_runtime {
         runtime.push(descriptor_runtime_module());
     }
+    if requirements.builtin_error_types {
+        runtime.push(builtin_error_types_module());
+    }
     emit_global_storage(package, &registry, &mut globals);
     let static_method_references = index_projected_static_method_references(package);
     let dependency_import_owners =

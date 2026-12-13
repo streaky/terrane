@@ -1,6 +1,15 @@
 namespace collection-lookup-errors
-from /core/collections import list, map
-from /core/errors import index-error, missing-key
+from /core/collections import list, map, tuple
+from /core/errors import index-error, missing-key, coercion-error
+function numbers list of int; text string
+  print; 'list'
+  return list; (text.radix; 16)
+function pair tuple of int; text string
+  print; 'tuple'
+  return tuple; (text.radix; 16), 2
+function position int;
+  print; 'position'
+  return 0
 function test-scenario;
   values = list; 1
   try
@@ -17,3 +26,13 @@ function test-scenario;
   checked-key = values-by-key.get.checked; 'absent'
   present-key = values-by-key.get.checked; 'present'
   print; checked-key == none, present-key != none
+  try
+    print; ((numbers; 'a').get; (position;))
+    print; ((pair; 'b').get; (position;))
+    print; ((pair; 'z').get.checked; (position;)) == none
+  catch coercion-error
+    print; 'bad tuple'
+  try
+    print; ((numbers; 'z').get; (position;))
+  catch coercion-error
+    print; 'bad list'

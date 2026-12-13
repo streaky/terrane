@@ -29,16 +29,13 @@ fn count(
     items: std::sync::Arc<TerraneSharedCell<terrane_collection_support::List<&String>>>,
 ) -> terrane_int_support::Int {
     println!("{}", String::from("counting"));
-    return terrane_int_support::Int::from(
-        {
-            let __terrane_value = items
-                .lock()
-                .expect("shared reference lock poisoned")
-                .clone();
-            __terrane_value
-        }
-            .length(),
-    );
+    return {
+        let __terrane_owner_0 = &items;
+        let __terrane_read_guard_1 = __terrane_owner_0
+            .lock()
+            .expect("shared reference lock poisoned");
+        terrane_int_support::Int::from(__terrane_read_guard_1.length())
+    };
 }
 fn trial(flag: bool) {
     let source: String;

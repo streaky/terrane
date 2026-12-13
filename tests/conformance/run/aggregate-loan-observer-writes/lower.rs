@@ -65,10 +65,13 @@ fn append_observer() {
         observers.append(__terrane_collection_argument_0);
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        __terrane_raised(observers
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        0 /* terrane-site: case.trn:21:12-21:24 */)), 0 /* terrane-site: case.trn:21:12-21:24 */)).length()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_0 =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+        0 /* terrane-site: case.trn:21:12-21:24 */); let __terrane_index_place_1 =
+        __terrane_raised(observers.get(__terrane_index_0).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_index_0)),
+        0 /* terrane-site: case.trn:21:12-21:24 */);
+        terrane_int_support::Int::from(__terrane_index_place_1.length()) })
     );
     drop(seed_callbacks);
     drop(callbacks);
@@ -129,10 +132,13 @@ fn store_observer() {
     >::new(vec![seed_observer]);
     store(&mut observers, observer);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        __terrane_raised(observers
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:38:12-38:24 */)), 1 /* terrane-site: case.trn:38:12-38:24 */)).length()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_2 =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        1 /* terrane-site: case.trn:38:12-38:24 */); let __terrane_index_place_3 =
+        __terrane_raised(observers.get(__terrane_index_2).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_index_2)),
+        1 /* terrane-site: case.trn:38:12-38:24 */);
+        terrane_int_support::Int::from(__terrane_index_place_3.length()) })
     );
     drop(seed_callbacks);
     drop(callbacks);
@@ -199,21 +205,23 @@ fn append_capture() {
     read = {
         let observers = observers.clone();
         std::boxed::Box::new(move || -> terrane_int_support::Int {
-            return terrane_int_support::Int::from(
-                (*__terrane_raised(
-                    observers
-                        .get_or_error(
-                            __terrane_raised(
-                                terrane_collection_support::index_from_int(
-                                    &terrane_int_support::Int::from(1_i128),
-                                ),
-                                2 /* terrane-site: case.trn:56:16-56:28 */,
-                            ),
-                        ),
+            return {
+                let __terrane_index_4 = __terrane_raised(
+                    terrane_collection_support::index_from_int(
+                        &terrane_int_support::Int::from(1_i128),
+                    ),
                     2 /* terrane-site: case.trn:56:16-56:28 */,
-                ))
-                    .length(),
-            );
+                );
+                let __terrane_index_place_5 = __terrane_raised(
+                    observers
+                        .get(__terrane_index_4)
+                        .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
+                            __terrane_index_4,
+                        )),
+                    2 /* terrane-site: case.trn:56:16-56:28 */,
+                );
+                terrane_int_support::Int::from(__terrane_index_place_5.length())
+            };
         })
     };
     println!("{}", terrane_scalar_support::scalar_text(&read()));

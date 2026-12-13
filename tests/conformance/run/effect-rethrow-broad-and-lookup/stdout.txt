@@ -1,0 +1,9 @@
+interface rethrow
+12
+parameter rethrow
+23
+5
+map rethrow
+2
+list rethrow
+checked miss

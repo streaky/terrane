@@ -40,16 +40,13 @@ fn keep<'loan_arg0: 'loan_arg1, 'loan_arg1: 'loan_arg0>(
         let __terrane_collection_argument_0 = items.clone();
         stash.append(__terrane_collection_argument_0);
     };
-    return terrane_int_support::Int::from(
-        {
-            let __terrane_value = items
-                .lock()
-                .expect("shared reference lock poisoned")
-                .clone();
-            __terrane_value
-        }
-            .length(),
-    );
+    return {
+        let __terrane_owner_0 = &items;
+        let __terrane_read_guard_1 = __terrane_owner_0
+            .lock()
+            .expect("shared reference lock poisoned");
+        terrane_int_support::Int::from(__terrane_read_guard_1.length())
+    };
 }
 fn trial(flag: bool) {
     let source: String;
@@ -85,10 +82,10 @@ fn trial(flag: bool) {
     println!("{}", terrane_scalar_support::scalar_text(&keep(bag.clone(), &mut stash)));
     view = &stash;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 =
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 =
         __terrane_raised(view
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:25:12-25:19 */)), 0 /* terrane-site: case.trn:25:12-25:19 */); __terrane_raised(__terrane_owner_0.lock()
+        0 /* terrane-site: case.trn:25:12-25:19 */)), 0 /* terrane-site: case.trn:25:12-25:19 */); __terrane_raised(__terrane_owner_2.lock()
         .expect("shared reference lock poisoned")
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
         1 /* terrane-site: case.trn:25:12-25:22 */)), 1 /* terrane-site: case.trn:25:12-25:22 */) })
@@ -126,8 +123,8 @@ fn trial(flag: bool) {
         .items.length()))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        view).length()))
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(view
+        .length()))
     );
 }
 fn main() {

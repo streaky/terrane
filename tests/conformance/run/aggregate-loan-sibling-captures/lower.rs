@@ -29,7 +29,7 @@ fn literal_siblings() {
     first_reader = {
         let observer = observer;
         std::boxed::Box::new(move || -> terrane_int_support::Int {
-            return terrane_int_support::Int::from((*observer).length());
+            return terrane_int_support::Int::from(observer.length());
         })
     };
     println!("{}", terrane_scalar_support::scalar_text(&first_reader()));
@@ -53,7 +53,7 @@ fn literal_siblings() {
     second_reader = {
         let observer = observer;
         std::boxed::Box::new(move || -> terrane_int_support::Int {
-            return terrane_int_support::Int::from((*observer).length());
+            return terrane_int_support::Int::from(observer.length());
         })
     };
     println!("{}", terrane_scalar_support::scalar_text(&second_reader()));
@@ -96,7 +96,7 @@ fn siblings(first: bool, second: bool) {
         read_first = {
             let observer = observer;
             std::boxed::Box::new(move || -> terrane_int_support::Int {
-                return terrane_int_support::Int::from((*observer).length());
+                return terrane_int_support::Int::from(observer.length());
             })
         };
         println!("{}", terrane_scalar_support::scalar_text(&read_first()));
@@ -120,7 +120,7 @@ fn siblings(first: bool, second: bool) {
         read_second = {
             let observer = observer;
             std::boxed::Box::new(move || -> terrane_int_support::Int {
-                return terrane_int_support::Int::from((*observer).length())
+                return terrane_int_support::Int::from(observer.length())
                     + terrane_int_support::Int::from(10_i128);
             })
         };

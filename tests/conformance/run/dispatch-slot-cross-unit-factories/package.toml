@@ -1,0 +1,6 @@
+package = "dispatch-slot-cross-unit-factories"
+
+[namespaces]
+app = "src"
+base-classes = "base-classes"
+derived-classes = "derived-classes"

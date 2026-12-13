@@ -1,0 +1,41 @@
+namespace nested-trait-loan-storage
+
+from /core/collections import list
+
+trait storage
+    items list of ref string = list
+
+trait writer uses storage
+    mutable function remember; value ref string
+        this.items.append; value
+
+trait deeper uses writer
+class keeper uses deeper
+
+interface named
+    function label string;
+
+trait shadowed-storage uses storage
+    items string = 'trait override'
+
+class trait-shadow uses shadowed-storage implements named
+    function label string;
+        return this.items
+
+trait untouched-storage uses storage
+
+class class-shadow uses untouched-storage implements named
+    items string = 'class override'
+    function label string;
+        return this.items
+
+function show; value named
+    print; (value.label;)
+
+function test-scenario;
+    owner = 'nested loan'
+    value = instance keeper;
+    value.remember; owner
+    print; value.items[0]
+    show; (instance trait-shadow;)
+    show; (instance class-shadow;)

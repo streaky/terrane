@@ -1,0 +1,23 @@
+namespace app
+from /core/errors import throwable
+
+class problem implements throwable
+    message string = 'oops'
+    function construct; n int8
+        print; n
+    function render string;
+        return this.message
+
+interface protocol
+    function run; text string
+
+class implementation implements protocol
+    function run; text string
+        try
+            throw problem; (text.radix; 16)
+        catch problem
+            print; 'handled'
+
+function main;
+    test protocol = instance implementation;
+    test.run; 'x'

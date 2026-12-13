@@ -464,7 +464,7 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 2] = ["/app::trial", "/app::main"];
-    pub static SITES: [Site; 16] = [
+    pub static SITES: [Site; 15] = [
         /* terrane-site-row: site 0: /app::trial (case.trn:23:24-23:34) */
         { Site { function: 0, file: 0, line: 23, column: 24, end_line: 23, end_column: 34 } },
         /* terrane-site-row: site 1: /app::main (case.trn:64:12-64:24) */
@@ -483,19 +483,17 @@ mod __terrane_trace {
         { Site { function: 1, file: 0, line: 73, column: 16, end_line: 73, end_column: 26 } },
         /* terrane-site-row: site 8: /app::main (case.trn:77:12-77:27) */
         { Site { function: 1, file: 0, line: 77, column: 12, end_line: 77, end_column: 27 } },
-        /* terrane-site-row: site 9: /app::main (case.trn:78:12-78:41) */
-        { Site { function: 1, file: 0, line: 78, column: 12, end_line: 78, end_column: 41 } },
-        /* terrane-site-row: site 10: /app::main (case.trn:79:13-79:50) */
+        /* terrane-site-row: site 9: /app::main (case.trn:79:13-79:50) */
         { Site { function: 1, file: 0, line: 79, column: 13, end_line: 79, end_column: 50 } },
-        /* terrane-site-row: site 11: /app::main (case.trn:81:12-81:47) */
+        /* terrane-site-row: site 10: /app::main (case.trn:81:12-81:47) */
         { Site { function: 1, file: 0, line: 81, column: 12, end_line: 81, end_column: 47 } },
-        /* terrane-site-row: site 12: /app::main (case.trn:84:16-84:70) */
+        /* terrane-site-row: site 11: /app::main (case.trn:84:16-84:70) */
         { Site { function: 1, file: 0, line: 84, column: 16, end_line: 84, end_column: 70 } },
-        /* terrane-site-row: site 13: /app::main (case.trn:88:16-88:66) */
+        /* terrane-site-row: site 12: /app::main (case.trn:88:16-88:66) */
         { Site { function: 1, file: 0, line: 88, column: 16, end_line: 88, end_column: 66 } },
-        /* terrane-site-row: site 14: /app::main (case.trn:91:12-91:69) */
+        /* terrane-site-row: site 13: /app::main (case.trn:91:12-91:69) */
         { Site { function: 1, file: 0, line: 91, column: 12, end_line: 91, end_column: 69 } },
-        /* terrane-site-row: site 15: /app::main (case.trn:93:17-93:77) */
+        /* terrane-site-row: site 14: /app::main (case.trn:93:17-93:77) */
         { Site { function: 1, file: 0, line: 93, column: 17, end_line: 93, end_column: 77 } },
     ];
     #[cold]

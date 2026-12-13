@@ -14,6 +14,7 @@ use crate::{
     invocation::InvocationMode,
     semantics::{
         calls::resolve_call_parameter,
+        collections::collection_constructor_identity,
         diagnostics::unary_operator_text,
         expressions::{call_base_designator, infer_value_type},
         generics::select_unit_callable_contract,
@@ -26,7 +27,7 @@ use crate::{
             function_contract_for_call_with_safety, instance_call_identity,
             method_contract_with_safety,
         },
-        objects::effective_object_methods,
+        objects::{effective_object_fields, effective_object_methods},
         scopes::find_binding_initializer,
     },
     syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
@@ -184,7 +185,25 @@ fn class_declaration(object: &DescriptorContract) -> bool {
         && object.identity.application.is_none()
 }
 
-fn concrete_field_loan_classes<'a>(package: &'a SemanticPackage) -> BTreeSet<Span> {
+fn any_instance_field<'a>(
+    package: &'a SemanticPackage,
+    object: &'a DescriptorContract,
+    mut predicate: impl FnMut(&'a crate::semantics::ObjectField) -> bool,
+) -> bool {
+    let mut matches =
+        |field: &'a crate::semantics::ObjectField| !field.is_static && predicate(field);
+    if object.base.is_none() && object.traits.is_empty() {
+        object.fields.iter().any(matches)
+    } else {
+        // Keep the same precedence as the layout: an overridden declaration
+        // does not contribute storage, even through a nested `uses` chain.
+        effective_object_fields(package, object)
+            .into_iter()
+            .any(|field| matches(field.field))
+    }
+}
+
+fn concrete_field_loan_classes(package: &SemanticPackage) -> BTreeSet<Span> {
     let declarations = || {
         package
             .units
@@ -201,34 +220,23 @@ fn concrete_field_loan_classes<'a>(package: &'a SemanticPackage) -> BTreeSet<Spa
     for object in declarations() {
         let owner = object.identity.nominal_key();
         if let Some(base) = &object.base {
-            // Keep the lifetime on inherited storage independently of whether
-            // the child is also present in the base dispatch carrier.
+            // Inheritance can require a common lifetime independently of
+            // whether the child is present in the base dispatch carrier.
             containers
                 .entry(base.nominal_key())
                 .or_default()
                 .push(owner);
         }
-        // Physical storage contains the winning fields, not the fields hidden
-        // by a class or trait override.
         // Once this owner is a seed, no other field can affect its membership.
-        let mut carries_loan = |field: &'a crate::semantics::ObjectField| {
-            !field.is_static
-                && walk_explicit_loans(&field.value_type, &mut |nested| {
-                    containers
-                        .entry(nested.nominal_key())
-                        .or_default()
-                        .push(owner);
-                    false
-                })
-        };
-        let seed = if object.traits.is_empty() {
-            object.fields.iter().any(carries_loan)
-        } else {
-            super::super::objects::effective_object_fields(package, object)
-                .into_iter()
-                .any(|effective| carries_loan(effective.field))
-        };
-        if seed {
+        if any_instance_field(package, object, |field| {
+            walk_explicit_loans(&field.value_type, &mut |nested| {
+                containers
+                    .entry(nested.nominal_key())
+                    .or_default()
+                    .push(owner);
+                false
+            })
+        }) {
             pending.push(owner);
         }
     }
@@ -288,6 +296,15 @@ pub(crate) fn has_explicit_loans(
     walk_explicit_loans(ty, &mut nominal_loans)
 }
 
+pub(crate) fn has_invariant_loans(package: &SemanticPackage, ty: &ValueType) -> bool {
+    walk_loan_positions(ty, &mut |ty| {
+        matches!(ty, ValueType::SharedReference(item) | ValueType::MutableReference(item)
+        if has_explicit_loans(item.value_type_ref(), &|identity| {
+            class_has_concrete_field_loans(package, identity)
+        }))
+    })
+}
+
 /// A retained shared cell preserves the lifetime of its payload. Reading a
 /// reference out of that cell into ordinary storage does not retain the cell.
 pub(crate) fn retains_shared_loan(
@@ -320,35 +337,45 @@ fn walk_explicit_loans<'a>(
     ty: &'a ValueType,
     nominal_loans: &mut impl FnMut(&'a ObjectIdentity) -> bool,
 ) -> bool {
-    match ty {
+    walk_loan_positions(ty, &mut |part| match part {
         ValueType::Reference(_) | ValueType::MutableReference(_) => true,
-        ValueType::Optional(inner) => walk_explicit_loans(inner, nominal_loans),
-        ValueType::List(item)
-        | ValueType::Tuple(item, _)
-        | ValueType::Set(item)
-        | ValueType::UnorderedSet(item)
-        | ValueType::SharedReference(item) => {
-            walk_explicit_loans(item.value_type_ref(), nominal_loans)
-        }
-        ValueType::Map(key, value)
-        | ValueType::Entry(key, value)
-        | ValueType::UnorderedMap(key, value) => {
-            walk_explicit_loans(key.value_type_ref(), nominal_loans)
-                || walk_explicit_loans(value.value_type_ref(), nominal_loans)
-        }
-        ValueType::Object(identity) => {
-            nominal_loans(identity)
-                || identity
+        ValueType::Object(identity) => nominal_loans(identity),
+        _ => false,
+    })
+}
+
+fn walk_loan_positions<'a>(
+    ty: &'a ValueType,
+    visit: &mut impl FnMut(&'a ValueType) -> bool,
+) -> bool {
+    visit(ty)
+        || match ty {
+            ValueType::Optional(inner) => walk_loan_positions(inner, visit),
+            ValueType::List(item)
+            | ValueType::Tuple(item, _)
+            | ValueType::Set(item)
+            | ValueType::UnorderedSet(item)
+            | ValueType::Reference(item)
+            | ValueType::MutableReference(item)
+            | ValueType::SharedReference(item) => walk_loan_positions(item.value_type_ref(), visit),
+            ValueType::Map(key, value)
+            | ValueType::Entry(key, value)
+            | ValueType::UnorderedMap(key, value) => {
+                walk_loan_positions(key.value_type_ref(), visit)
+                    || walk_loan_positions(value.value_type_ref(), visit)
+            }
+            ValueType::Object(identity) => {
+                identity
                     .type_arguments
                     .iter()
-                    .any(|argument| walk_explicit_loans(argument, nominal_loans))
-                || identity
-                    .application
-                    .as_deref()
-                    .is_some_and(|argument| walk_explicit_loans(argument, nominal_loans))
+                    .any(|argument| walk_loan_positions(argument, visit))
+                    || identity
+                        .application
+                        .as_deref()
+                        .is_some_and(|argument| walk_loan_positions(argument, visit))
+            }
+            _ => false,
         }
-        _ => false,
-    }
 }
 
 type NominalKey<'a> = (&'a str, &'a str, bool);
@@ -369,9 +396,8 @@ impl<'a> ClassSlots<'a> {
             }) {
                 if (object.kind == ObjectKind::Class
                     && class_has_concrete_field_loans(package, &object.identity))
-                    || object.fields.iter().any(|field| {
-                        !field.is_static
-                            && aggregate_loans::may_contain_loan(package, &field.value_type, true)
+                    || any_instance_field(package, object, |field| {
+                        aggregate_loans::may_contain_loan(package, &field.value_type, true)
                     })
                 {
                     index.loan_fields.insert(object.identity.nominal_key());
@@ -473,12 +499,13 @@ fn has_result_loans(package: &SemanticPackage, contract: &FunctionContract) -> b
 
 fn has_execution_loan_inputs(package: &SemanticPackage, contract: &FunctionContract) -> bool {
     contract.is_async
-        && contract.parameters.iter().any(|parameter| {
-            parameter
-                .value_type
-                .as_ref()
-                .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
-        })
+        && ((contract.owner.is_some() && !contract.is_static)
+            || contract.parameters.iter().any(|parameter| {
+                parameter
+                    .value_type
+                    .as_ref()
+                    .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
+            }))
 }
 
 fn writer_destinations<'a>(
@@ -651,8 +678,11 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
             .iter()
             .enumerate()
             .filter(|(_, contract)| {
-                contract.span.file == unit.source.id()
-                    && needs_loan_summary(package, contract, &classes)
+                if contract.span.file != unit.source.id() {
+                    return false;
+                }
+                summaries.has_async_execution_loans |= has_execution_loan_inputs(package, contract);
+                needs_loan_summary(package, contract, &classes)
             })
             .map(|(index, contract)| {
                 if contract.is_anonymous && contract.is_async {
@@ -666,8 +696,6 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
         }
     }
     for (_, _, contract) in &functions {
-        summaries.has_async_execution_loans =
-            summaries.has_async_execution_loans || has_execution_loan_inputs(package, contract);
         summaries.bodies.insert(
             contract.span,
             HelperLoans {
@@ -755,6 +783,16 @@ pub(super) struct HelperArgument<'a> {
     pub(super) lends_result: bool,
 }
 
+fn list_items<'a>(unit: &SemanticUnit, value: &'a SyntaxNode) -> Option<&'a [SyntaxNode]> {
+    let [_, arguments] = value.children.as_slice() else {
+        return None;
+    };
+    (value.kind == SyntaxKind::CallExpression
+        && collection_constructor_identity(unit, value, &unit.typed_bindings)
+            .is_some_and(|identity| matches!(identity, "list" | "/core/collections::list")))
+    .then_some(arguments.children.as_slice())
+}
+
 // The initializer alone cannot identify a callable after reassignment. Follow
 // every reaching producer, including aliases that took an earlier snapshot.
 fn async_value_origins<'a>(
@@ -762,21 +800,32 @@ fn async_value_origins<'a>(
     unit: &'a SemanticUnit,
     value: &SyntaxNode,
     summaries: &HelperLoanSummaries,
-) -> BTreeMap<Span, &'a FunctionContract> {
-    let mut pending = vec![value];
+) -> (BTreeMap<Span, &'a FunctionContract>, BTreeSet<usize>) {
+    let mut pending = vec![(value, false)];
     let mut visited = BTreeSet::new();
     let mut origins = BTreeMap::new();
-    while let Some(value) = pending.pop() {
+    let mut element_lenders = BTreeSet::new();
+    while let Some((value, element)) = pending.pop() {
         let Some(value) = call_base_designator(value) else {
             continue;
         };
-        if !visited.insert(value.span) {
+        if !visited.insert((value.span, element)) {
             continue;
         }
         if value.kind == SyntaxKind::UnaryExpression
             && unary_operator_text(unit, value).as_deref() == Some("move")
         {
-            pending.extend(value.children.last());
+            pending.extend(value.children.last().map(|operand| (operand, element)));
+            continue;
+        }
+        if value.kind == SyntaxKind::IndexExpression && !element {
+            if let Ok(Some(ValueType::AsyncFunction(_, _, _, effects))) =
+                infer_value_type(unit, value, &unit.typed_bindings)
+                && let Some(lenders) = effects.async_result_lenders
+            {
+                element_lenders.extend(lenders);
+            }
+            pending.extend(value.children.first().map(|receiver| (receiver, true)));
             continue;
         }
         if value.kind == SyntaxKind::Name && super::binding_identity_at(unit, value).is_some() {
@@ -784,10 +833,22 @@ fn async_value_origins<'a>(
                 unit.flow_read_bindings
                     .get(&(value.span.file, value.span.start, value.span.end))
             {
+                pending.extend(reaching.iter().filter_map(|&producer| {
+                    find_binding_initializer(&unit.tree.root, producer)
+                        .map(|initializer| (initializer, element))
+                }));
+            }
+            continue;
+        }
+        if element {
+            // A homogeneous list uses one element ABI. Its possible result
+            // lenders come from the items stored in it, not the list binding.
+            if let Some(items) = list_items(unit, value) {
                 pending.extend(
-                    reaching.iter().filter_map(|&producer| {
-                        find_binding_initializer(&unit.tree.root, producer)
-                    }),
+                    items
+                        .iter()
+                        .filter_map(|argument| argument.children.last())
+                        .map(|item| (item, false)),
                 );
             }
             continue;
@@ -806,7 +867,43 @@ fn async_value_origins<'a>(
             origins.insert(contract.span, contract);
         }
     }
-    origins
+    (origins, element_lenders)
+}
+
+fn direct_callee<'a, 'n>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    callee: &'n SyntaxNode,
+) -> Option<(&'a FunctionContract, Option<&'n SyntaxNode>)> {
+    let designator = call_base_designator(callee)?;
+    if indirect_designator(unit, designator) {
+        return None;
+    }
+    let contract =
+        function_contract_for_call_with_safety(package, unit, designator, call_is_unsafe(callee))?;
+    let receiver = (designator.kind == SyntaxKind::MemberExpression && !contract.is_static)
+        .then(|| designator.children.first())
+        .flatten();
+    Some((contract, receiver))
+}
+
+fn direct_summary<'a>(
+    unit: &SemanticUnit,
+    summaries: &'a HelperLoanSummaries,
+    contract: &FunctionContract,
+    receiver: Option<&SyntaxNode>,
+) -> Option<&'a HelperLoans> {
+    if let Some(receiver) =
+        receiver.filter(|_| contract.owner_identity.is_some() && !summaries.slots.is_empty())
+    {
+        let identity = instance_call_identity(unit, receiver);
+        summaries.dispatch(
+            identity.as_ref().or(contract.owner_identity.as_ref())?,
+            contract.span,
+        )
+    } else {
+        summaries.bodies.get(&contract.span)
+    }
 }
 
 pub(super) fn lookup<'a, 's, 'n>(
@@ -822,32 +919,16 @@ pub(super) fn lookup<'a, 's, 'n>(
     if summaries.bodies.is_empty() && summaries.slots.is_empty() {
         return None;
     }
-    let designator = call_base_designator(callee)?;
-    if indirect_designator(unit, designator) {
-        return None;
-    }
-    let contract =
-        function_contract_for_call_with_safety(package, unit, designator, call_is_unsafe(callee))?;
-    let receiver = (designator.kind == SyntaxKind::MemberExpression)
-        .then(|| designator.children.first())
-        .flatten();
-    let summary = if let Some(receiver) = receiver.filter(|_| {
-        !contract.is_static && contract.owner_identity.is_some() && !summaries.slots.is_empty()
-    }) {
-        let identity = instance_call_identity(unit, receiver);
-        summaries.dispatch(
-            identity.as_ref().or(contract.owner_identity.as_ref())?,
-            contract.span,
-        )?
-    } else {
-        summaries.bodies.get(&contract.span)?
-    };
+    let (contract, receiver) = direct_callee(package, unit, callee)?;
+    let summary = direct_summary(unit, summaries, contract, receiver)?;
     Some((contract, summary, receiver))
 }
 
 fn indirect_designator(unit: &SemanticUnit, value: &SyntaxNode) -> bool {
-    value.kind == SyntaxKind::AnonymousFunction
-        || (value.kind == SyntaxKind::Name && super::binding_identity_at(unit, value).is_some())
+    matches!(
+        value.kind,
+        SyntaxKind::AnonymousFunction | SyntaxKind::IndexExpression
+    ) || (value.kind == SyntaxKind::Name && super::binding_identity_at(unit, value).is_some())
         || (value.kind == SyntaxKind::UnaryExpression
             && unary_operator_text(unit, value).as_deref() == Some("move"))
 }
@@ -862,40 +943,61 @@ pub(super) fn resolve<'a>(
     let [callee, _] = call.children.as_slice() else {
         return None;
     };
-    if let Some((contract, summary, receiver)) = lookup(package, unit, callee, summaries) {
-        let needs_inputs = if contract.is_async {
-            !symbolic
+    if let Some((contract, receiver)) = direct_callee(package, unit, callee) {
+        let summary = direct_summary(unit, summaries, contract, receiver);
+        let execution = contract.is_async && !symbolic;
+        if summary.is_none()
+            && (!execution
+                || !has_execution_loan_inputs(package, contract)
+                || crate::semantics::bindings::projected_function_for_call(
+                    package,
+                    unit,
+                    callee,
+                    call_is_unsafe(call),
+                )
+                .is_some())
+        {
+            return None;
+        }
+        // Construction retains the inputs of a coroutine independently of
+        // whether its body admits a result or writer summary.
+        let empty = HelperLoans::default();
+        let arguments = if execution
+            || summary.is_some_and(|summary| {
+                !summary.result.is_empty() || (!contract.is_async && !summary.writes.is_empty())
+            }) {
+            resolve_arguments(
+                package,
+                unit,
+                call,
+                (contract, summary.unwrap_or(&empty), receiver),
+                symbolic,
+            )?
         } else {
-            !summary.writes.is_empty()
+            Vec::new()
         };
         return Some(HelperCall {
-            writes: (!contract.is_async).then_some(summary),
+            writes: summary.filter(|_| !contract.is_async),
             is_async: contract.is_async,
             receiver,
-            arguments: if summary.result.is_empty() && !needs_inputs {
-                Vec::new()
-            } else {
-                resolve_arguments(package, unit, call, (contract, summary, receiver), symbolic)?
-            },
+            arguments,
         });
     }
-    if summaries.bodies.is_empty()
-        || !indirect_designator(unit, call_base_designator(callee)?)
-        || !matches!(
-            infer_value_type(unit, callee, &unit.typed_bindings),
-            Ok(Some(ValueType::AsyncFunction(..)))
-        )
-    {
+    if summaries.bodies.is_empty() || !indirect_designator(unit, call_base_designator(callee)?) {
         return None;
     }
-    let mut origins = async_value_origins(package, unit, callee, summaries)
-        .into_values()
-        .filter_map(|contract| {
-            let summary = summaries.bodies.get(&contract.span)?;
-            resolve_arguments(package, unit, call, (contract, summary, None), symbolic)
-        });
+    let ValueType::AsyncFunction(..) =
+        infer_value_type(unit, callee, &unit.typed_bindings).ok()??
+    else {
+        return None;
+    };
+    let (origins, element_lenders) = async_value_origins(package, unit, callee, summaries);
+    let mut origins = origins.into_values().filter_map(|contract| {
+        let summary = summaries.bodies.get(&contract.span)?;
+        resolve_arguments(package, unit, call, (contract, summary, None), symbolic)
+    });
     let first = origins.next()?;
-    let arguments = if let Some(second) = origins.next() {
+    let mut arguments = if let Some(second) = origins.next() {
         let mut actuals = BTreeMap::new();
         for argument in first.into_iter().chain(second).chain(origins.flatten()) {
             // Resolve each body's lender positions against its own actuals.
@@ -915,6 +1017,14 @@ pub(super) fn resolve<'a>(
     } else {
         first
     };
+    // An indexed callable is a snapshot of the list's uniform element
+    // carrier. Its ABI can keep other possible items' lenders live even
+    // when the source body for a particular element returns only one.
+    for argument in &mut arguments {
+        if let HelperLoanInput::Parameter(index) = argument.input {
+            argument.lends_result |= element_lenders.contains(&index);
+        }
+    }
     Some(HelperCall {
         writes: None,
         is_async: true,
@@ -956,22 +1066,22 @@ fn resolve_arguments<'a>(
     let mut named_seen = false;
     let mut actuals = Vec::new();
     if let Some(receiver) = receiver {
-        actuals.extend([
-            HelperArgument {
-                input: HelperLoanInput::ReceiverContents,
-                value: receiver,
-                reference_parameter: false,
-                snapshot_contents: false,
-                lends_result: summary.result.contains(&HelperLoanInput::ReceiverContents),
-            },
-            HelperArgument {
+        actuals.push(HelperArgument {
+            input: HelperLoanInput::ReceiverContents,
+            value: receiver,
+            reference_parameter: false,
+            snapshot_contents: false,
+            lends_result: summary.result.contains(&HelperLoanInput::ReceiverContents),
+        });
+        if contract.written_invocation_mode != InvocationMode::Consuming {
+            actuals.push(HelperArgument {
                 input: HelperLoanInput::ReceiverPlace,
                 value: receiver,
                 reference_parameter: true,
                 snapshot_contents: false,
                 lends_result: summary.result.contains(&HelperLoanInput::ReceiverPlace),
-            },
-        ]);
+            });
+        }
     }
     for argument in &arguments.children {
         let name = argument

@@ -56,9 +56,10 @@ fn trial(flag: bool) {
     );
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({ let
-        __terrane_value = bag.lock().expect("reference lock poisoned").clone();
-        __terrane_value } .length()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_0 = &bag; let
+        __terrane_read_guard_1 = __terrane_owner_0.lock()
+        .expect("reference lock poisoned");
+        terrane_int_support::Int::from(__terrane_read_guard_1.length()) })
     );
     if flag {
         moved = source;

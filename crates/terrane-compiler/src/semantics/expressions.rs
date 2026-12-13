@@ -1260,30 +1260,7 @@ fn infer_nonbinary_value_type(
                     object_member_type(unit, &identity, node_text(&unit.source, member), true)
                         .ok_or_else(|| missing_static_member_failure(unit, &identity, member))?;
                 return match member_type {
-                    ValueType::Function(_, result, _) => {
-                        let result = result.value_type();
-                        let result = object_method_contract(
-                            unit,
-                            &identity,
-                            node_text(&unit.source, member),
-                            true,
-                        )
-                        .filter(|method| {
-                            matches!(
-                                &result,
-                                ValueType::Object(returned)
-                                    if method.owner.as_deref() == Some(returned.name.as_str())
-                            )
-                        })
-                        .map_or(result, |_| {
-                            ValueType::Object(
-                                super::member_inference::selected_descriptor_identity(
-                                    unit, &identity,
-                                ),
-                            )
-                        });
-                        Ok(Some(result))
-                    }
+                    ValueType::Function(_, result, _) => Ok(Some(result.value_type())),
                     ValueType::AsyncFunction(_, result, transferability, _) => {
                         Ok(Some(ValueType::Task(result, transferability)))
                     }

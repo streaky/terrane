@@ -75,17 +75,18 @@ fn trial(flag: bool) {
         };
         owned.remember(handle.clone());
         println!(
-            "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
-            let __terrane_value = __terrane_raised(owned.items
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            0 /* terrane-site: case.trn:28:16-28:30 */)), 0 /* terrane-site: case.trn:28:16-28:30 */).lock().expect("shared reference lock poisoned")
-            .clone(); __terrane_value } .length()))
-        );
-        println!(
-            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 =
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_0 =
             __terrane_raised(owned.items
             .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            1 /* terrane-site: case.trn:29:16-29:30 */)), 1 /* terrane-site: case.trn:29:16-29:30 */); __terrane_raised(__terrane_owner_0.lock()
+            0 /* terrane-site: case.trn:28:16-28:30 */)), 0 /* terrane-site: case.trn:28:16-28:30 */); let __terrane_read_guard_1 = __terrane_owner_0
+            .lock().expect("shared reference lock poisoned");
+            terrane_int_support::Int::from(__terrane_read_guard_1.length()) })
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 =
+            __terrane_raised(owned.items
+            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            1 /* terrane-site: case.trn:29:16-29:30 */)), 1 /* terrane-site: case.trn:29:16-29:30 */); __terrane_raised(__terrane_owner_2.lock()
             .expect("shared reference lock poisoned")
             .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
             2 /* terrane-site: case.trn:29:16-29:33 */)), 2 /* terrane-site: case.trn:29:16-29:33 */) })

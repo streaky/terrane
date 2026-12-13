@@ -34,7 +34,7 @@ fn nested_finalizers(depth: usize, with_moves: bool) -> String {
 #[test]
 fn nested_finalizers_share_compatible_routes() {
     for with_moves in [false, true] {
-        let lines = [2, 6].map(|depth| {
+        let lines = [3, 10].map(|depth| {
             let compilation = terrane_compiler::compile(
                 "nested-finalizers.trn",
                 nested_finalizers(depth, with_moves),

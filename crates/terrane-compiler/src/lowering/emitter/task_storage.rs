@@ -1,45 +1,42 @@
 use super::super::prelude::*;
 
-impl Emitter<'_> {
-    fn task_binding_writes(&self, binding: &TypedBinding) -> Vec<&SyntaxNode> {
-        fn collect<'a>(
-            node: &'a SyntaxNode,
-            unit: &SemanticUnit,
-            identity: crate::Span,
-            writes: &mut Vec<&'a SyntaxNode>,
-        ) {
+pub(super) type TaskWrites<'a> = BTreeMap<crate::Span, Vec<&'a SyntaxNode>>;
+
+impl<'a> Emitter<'a> {
+    fn task_binding_writes(&self, binding: &TypedBinding) -> &[&'a SyntaxNode] {
+        fn collect<'a>(node: &'a SyntaxNode, unit: &SemanticUnit, writes: &mut TaskWrites<'a>) {
             let key = (node.span.file, node.span.start, node.span.end);
-            if node.kind == SyntaxKind::Binding
-                && unit.flow_binding_ids.get(&key) == Some(&identity)
-                && unit
-                    .flow_types
-                    .get(&key)
-                    .is_some_and(|value_type| matches!(value_type, ValueType::Task(_, _)))
-                && let Some(value) = node.children.last()
-            {
-                writes.push(value);
-            } else if node.kind == SyntaxKind::Assignment
-                && let [target, value] = node.children.as_slice()
-                && target.kind == SyntaxKind::Name
-                && unit.flow_binding_ids.get(&(
-                    target.span.file,
-                    target.span.start,
-                    target.span.end,
-                )) == Some(&identity)
+            let assignment = match (node.kind, node.children.as_slice()) {
+                (SyntaxKind::Binding, [.., value]) => Some((key, value)),
+                (SyntaxKind::Assignment, [target, value]) if target.kind == SyntaxKind::Name => {
+                    Some((
+                        (target.span.file, target.span.start, target.span.end),
+                        value,
+                    ))
+                }
+                _ => None,
+            };
+            if let Some((target, value)) = assignment
+                && let Some(&identity) = unit.flow_binding_ids.get(&target)
                 && unit
                     .flow_types
                     .get(&key)
                     .is_some_and(|value_type| matches!(value_type, ValueType::Task(_, _)))
             {
-                writes.push(value);
+                writes.entry(identity).or_default().push(value);
             }
             for child in &node.children {
-                collect(child, unit, identity, writes);
+                collect(child, unit, writes);
             }
         }
-        let mut writes = Vec::new();
-        collect(&self.unit.tree.root, self.unit, binding.span, &mut writes);
-        writes
+        self.task_writes
+            .get_or_init(|| {
+                let mut writes = TaskWrites::new();
+                collect(&self.unit.tree.root, self.unit, &mut writes);
+                writes
+            })
+            .get(&binding.span)
+            .map_or(&[], Vec::as_slice)
     }
 
     // Storage ABI is uniform across all writes, unlike the flow-sensitive error set
@@ -61,7 +58,7 @@ impl Emitter<'_> {
         {
             return self
                 .task_binding_writes(binding)
-                .into_iter()
+                .iter()
                 .any(|write| self.task_value_throws_inner(write, visited));
         }
         if value.kind == SyntaxKind::CallExpression
@@ -89,7 +86,7 @@ impl Emitter<'_> {
     fn task_binding_throws(&self, binding: &TypedBinding) -> bool {
         let mut visited = BTreeSet::from([binding.span]);
         self.task_binding_writes(binding)
-            .into_iter()
+            .iter()
             .any(|value| self.task_value_throws_inner(value, &mut visited))
     }
     pub(super) fn task_binding_rust_type(&self, binding: &TypedBinding) -> String {
@@ -104,11 +101,7 @@ impl Emitter<'_> {
         };
         format!(
             "std::pin::Pin<Box<dyn Future<Output = {output}>{} + '_>>",
-            if transferability == TaskTransferability::Local {
-                ""
-            } else {
-                " + Send"
-            }
+            future_send_bound(transferability)
         )
     }
     pub(super) fn task_binding_is_heterogeneous(&self, binding: &TypedBinding) -> bool {

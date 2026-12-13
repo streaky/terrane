@@ -183,7 +183,17 @@ fn trial(worker: Picker) {
     first = &one;
     second = &two;
     ignored = &spare;
-    chosen = worker.choose(first, second, ignored);
+    chosen = {
+        let __terrane_shared_argument_0 = second;
+        let __terrane_shared_argument_1 = ignored;
+        let __terrane_shared_argument_2 = first;
+        worker
+            .choose(
+                __terrane_shared_argument_2,
+                __terrane_shared_argument_0,
+                __terrane_shared_argument_1,
+            )
+    };
     saved = terrane_collection_support::List::<&String>::new(Vec::new());
     worker.keep(&mut saved, first, second, ignored);
     moved = spare;

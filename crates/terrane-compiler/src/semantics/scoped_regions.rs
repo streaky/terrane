@@ -16,7 +16,8 @@ pub(super) use field_observations::record as record_field_observations;
 mod helper_loans;
 pub(super) use helper_loans::HelperLoanSummaries;
 pub(crate) use helper_loans::{
-    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, retains_shared_loan,
+    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, has_invariant_loans,
+    retains_shared_loan,
 };
 pub(super) use helper_loans::{record_async_callable_storage, record_async_result_lenders};
 

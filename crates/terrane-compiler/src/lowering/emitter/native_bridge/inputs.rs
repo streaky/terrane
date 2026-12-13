@@ -253,6 +253,18 @@ impl Emitter<'_> {
         // not first emit a discarded, destination-free copy of every subtree.
         let mut values;
         if let Some(contract) = contract {
+            // Assign slots only after evaluating each supplied value, including
+            // its destination conversion. Plain positional calls already have
+            // this order; a permutation or an omitted earlier default does not.
+            let reorder = !checked_native && !is_macro && arguments.children.iter().enumerate().any(|(position, argument)| {
+                matches!(argument.children.as_slice(), [name, .., _]
+                    if name.kind == SyntaxKind::Name
+                        && contract.parameters.get(position).is_none_or(|parameter| parameter.name != self.text(name)))
+            });
+            let stage_explicit = reorder
+                || guarded_method_receiver.is_some()
+                || shared_async_method
+                || projected_function.is_some_and(|function| function.scoped_await.is_some());
             let mut ordered = vec![None; contract.parameters.len()];
             if native_struct_construction {
                 native_field_converted.resize(contract.parameters.len(), false);
@@ -396,7 +408,7 @@ impl Emitter<'_> {
                             )
                         })
                     });
-                let expression = if !borrowed_expression
+                let stage_native_input = !borrowed_expression
                     && !snapshot_expression
                     && !has_invocation_callback
                     && guarded_method_receiver.is_none()
@@ -413,7 +425,8 @@ impl Emitter<'_> {
                         || projected_function.is_some_and(|function| {
                             function.native_execution() == NativeExecution::Immediate
                                 && function.chain_role.is_none()
-                        })) {
+                        }));
+                let expression = if stage_native_input {
                     // Source completion/await belongs to the caller, not the
                     // native conversion Result closure or panic catcher.
                     let source = format!("__terrane_conversion_input_{index}");
@@ -514,14 +527,18 @@ impl Emitter<'_> {
                         _ => None,
                     };
                     sequence_conversion.unwrap_or_else(|| {
-                        if projected_function.is_some_and(|function| {
+                        // A staged source already has a lexical slot. Complete
+                        // fallible ABI adaptation there too, before staging
+                        // the next operand, not inside the eventual call.
+                        let before_next = stage_native_input
+                            && arguments.children.len() > 1
+                            && !projected.ty.has_identity_representation();
+                        if before_next || (projected_function.is_some_and(|function| {
                             function.native_execution() == NativeExecution::Immediate && function.error.is_some()
                         }) && guarded_method_receiver.is_none()
                             && !shared_async_method
-                            && matches!(projected.ty, crate::rust_interop::projection::ProjectedType::RustInt(_))
+                            && matches!(projected.ty, crate::rust_interop::projection::ProjectedType::RustInt(_)))
                         {
-                            // Checked scalar conversion raises a source error, not
-                            // the dependency's Result error. Finish it before invocation.
                             let converted = projected_argument_expression(&expression, &projected.ty, self.package);
                             let fallible = self.fallible(format!(
                                 "(|| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }})()"
@@ -603,10 +620,7 @@ impl Emitter<'_> {
                 } else {
                     expression
                 };
-                let expression = if guarded_method_receiver.is_some()
-                    || shared_async_method
-                    || projected_function.is_some_and(|function| function.scoped_await.is_some())
-                {
+                let expression = if stage_explicit && !stage_native_input {
                     let name = format!("__terrane_shared_argument_{shared_argument_index}");
                     shared_argument_index += 1;
                     write!(shared_argument_setup, "let {name} = {expression}; ").unwrap();

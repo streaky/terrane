@@ -5,7 +5,86 @@ mod class_dispatch;
 mod native_associated;
 mod native_factories;
 mod native_scoped_await;
-pub(super) use class_dispatch::{ClassDispatch, ClassUpcasts, record_class_upcast};
+pub(super) use class_dispatch::{
+    ClassDispatch, ClassUpcasts, override_effect_edges, record_class_upcast,
+};
+
+impl FunctionContract {
+    pub(crate) fn substitute_source_signature(
+        &mut self,
+        substitutions: &BTreeMap<String, ValueType>,
+    ) {
+        if substitutions.is_empty() {
+            return;
+        }
+        for value_type in self
+            .parameters
+            .iter_mut()
+            .filter_map(|parameter| parameter.value_type.as_mut())
+            .chain(self.return_type.iter_mut())
+            .chain(self.thrown_types.iter_mut())
+        {
+            *value_type = substitute_value_type(value_type, substitutions);
+        }
+    }
+
+    pub(crate) fn effective_static_result(&self, receiver: &ObjectIdentity) -> Option<ValueType> {
+        (self.static_class_result == StaticClassResult::Effective)
+            .then(|| ValueType::Object(receiver.clone()))
+    }
+}
+
+pub(super) fn class_factory_result(
+    unit: &SemanticUnit,
+    function: &SyntaxNode,
+) -> StaticClassResult {
+    fn visit(unit: &SemanticUnit, node: &SyntaxNode, has_self: &mut bool, has_other: &mut bool) {
+        match node.kind {
+            SyntaxKind::ReturnStatement => {
+                let constructs_self = node.children.first().is_some_and(|value| {
+                    let value = super::types::ungrouped_expression(value);
+                    value.kind == SyntaxKind::CallExpression
+                        && value.children.first().is_some_and(|callee| {
+                            callee.kind == SyntaxKind::ConstructionExpression
+                                && callee.children.first().is_some_and(|designator| {
+                                    designator.kind == SyntaxKind::Name
+                                        && node_text(&unit.source, designator) == "self"
+                                })
+                        })
+                });
+                if constructs_self {
+                    *has_self = true;
+                } else {
+                    *has_other = true;
+                }
+            }
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => {}
+            _ => {
+                for child in &node.children {
+                    visit(unit, child, has_self, has_other);
+                    if *has_self && *has_other {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut has_self = false;
+    let mut has_other = false;
+    if let Some(body) = function
+        .children
+        .iter()
+        .find(|child| child.kind == SyntaxKind::Block)
+    {
+        visit(unit, body, &mut has_self, &mut has_other);
+    }
+    match (has_self, has_other) {
+        (true, true) => StaticClassResult::Mixed,
+        (true, false) => StaticClassResult::Effective,
+        (false, _) => StaticClassResult::Declared,
+    }
+}
 
 pub(crate) fn effective_object_methods<'a>(
     unit: &'a SemanticUnit,
@@ -2302,6 +2381,7 @@ fn validate_object_conformance(
                         captures: Vec::new(),
                         parameters: Vec::new(),
                         is_static: false,
+                        static_class_result: StaticClassResult::Declared,
                         return_type: Some(ValueType::Scalar(ScalarType::String)),
                         exported: true,
                         thrown_types: Vec::new(),
@@ -2381,16 +2461,7 @@ fn validate_object_conformance(
                     {
                         let mut requirement =
                             bind_projected_requirement(method, identity.application.as_deref());
-                        for parameter in &mut requirement.parameters {
-                            parameter.value_type =
-                                parameter.value_type.as_ref().map(|value_type| {
-                                    substitute_value_type(value_type, &substitutions)
-                                });
-                        }
-                        requirement.return_type = requirement
-                            .return_type
-                            .as_ref()
-                            .map(|value_type| substitute_value_type(value_type, &substitutions));
+                        requirement.substitute_source_signature(&substitutions);
                         requirements.push(requirement);
                     }
                     pending.extend(owner.interfaces.iter().map(|inherited| {
@@ -3667,6 +3738,35 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
     }
 }
 
+fn visible_descriptor_names(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+) -> BTreeMap<String, ObjectIdentity> {
+    package
+        .namespaces
+        .get(&unit.namespace)
+        .into_iter()
+        .flat_map(|namespace| &namespace.symbols)
+        .filter(|(_, symbol)| {
+            matches!(
+                symbol.kind,
+                SymbolKind::Class
+                    | SymbolKind::Enum
+                    | SymbolKind::Interface
+                    | SymbolKind::Trait
+                    | SymbolKind::ErrorObject
+            )
+        })
+        .map(|(name, symbol)| {
+            (
+                name.clone(),
+                ObjectIdentity::new(&symbol.namespace, &symbol.name)
+                    .with_safety(name.starts_with("unsafe::")),
+            )
+        })
+        .collect()
+}
+
 pub(super) fn prepare_type_declarations(
     package: &mut SemanticPackage,
 ) -> Result<(), SemanticFailure> {
@@ -3677,28 +3777,7 @@ pub(super) fn prepare_type_declarations(
                 continue;
             }
             let alias_history = descriptor_construct_alias_history(package, unit);
-            let visible_objects = package
-                .namespaces
-                .get(&unit.namespace)
-                .into_iter()
-                .flat_map(|namespace| &namespace.symbols)
-                .filter(|(_, symbol)| {
-                    matches!(
-                        symbol.kind,
-                        SymbolKind::Class
-                            | SymbolKind::Enum
-                            | SymbolKind::Interface
-                            | SymbolKind::Trait
-                    )
-                })
-                .map(|(visible_name, symbol)| {
-                    (
-                        visible_name.clone(),
-                        ObjectIdentity::new(&symbol.namespace, &symbol.name)
-                            .with_safety(visible_name.starts_with("unsafe::")),
-                    )
-                })
-                .collect::<BTreeMap<_, _>>();
+            let visible_objects = visible_descriptor_names(package, unit);
             analyze_descriptor_contracts(unit, &alias_history, &visible_objects)?
         };
         package.units[index].descriptors = descriptors;
@@ -3789,6 +3868,7 @@ pub(super) fn analyze_types(
         }
     }
     let bindings = crate::compilation_progress::start("inferring initial bindings", &target);
+    link_imported_constants(package)?;
     collect_initial_typed_bindings(package)?;
     bindings.finish();
     let projected = crate::compilation_progress::start("inferring projected call results", &target);
@@ -3881,6 +3961,121 @@ fn rebuild_typed_bindings(package: &mut SemanticPackage) -> Result<(), SemanticF
         super::scope_flow::validate_definite_assignment(package)?;
         first_pass = false;
     }
+}
+
+fn external_constant_reads(package: &SemanticPackage) -> BTreeMap<Span, Vec<Span>> {
+    fn reads(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+        imports: &mut BTreeMap<Span, Vec<Span>>,
+    ) {
+        if matches!(
+            node.kind,
+            SyntaxKind::NamespaceDeclaration
+                | SyntaxKind::ImportDeclaration
+                | SyntaxKind::TypeExpression
+        ) {
+            return;
+        }
+        if node.kind == SyntaxKind::Name
+            && let Some(symbol) =
+                package.resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
+            && symbol.kind == SymbolKind::Binding
+            && symbol.constant
+            && !symbol.global
+            && let Some(span) = symbol.declaration_span
+            && span.file != unit.source.id()
+        {
+            imports.entry(span).or_default().push(node.span);
+        }
+        for (index, child) in node.children.iter().enumerate() {
+            // Binding names and initializers may both be bare Name nodes.
+            if node.kind == SyntaxKind::Binding && index + 1 == node.children.len()
+                || !matches!(node.kind.child_field(index, child.kind), "name" | "member")
+            {
+                reads(package, unit, child, imports);
+            }
+        }
+    }
+
+    let mut imports = BTreeMap::new();
+    if package.units.len() < 2
+        || !package.namespaces.values().any(|namespace| {
+            namespace.symbols.values().any(|symbol| {
+                symbol.kind == SymbolKind::Binding
+                    && symbol.constant
+                    && symbol.declaration_span.is_some()
+            })
+        })
+    {
+        return imports;
+    }
+    for unit in &package.units {
+        let imported = |symbol: &Symbol| {
+            symbol.kind == SymbolKind::Binding
+                && symbol.constant
+                && symbol
+                    .declaration_span
+                    .is_some_and(|span| span.file != unit.source.id())
+        };
+        if package
+            .namespaces
+            .get(&unit.namespace)
+            .is_some_and(|namespace| namespace.symbols.values().any(imported))
+            || unit
+                .scopes
+                .iter()
+                .any(|scope| scope.symbols.values().flatten().any(imported))
+        {
+            reads(package, unit, &unit.tree.root, &mut imports);
+        }
+    }
+    imports
+}
+
+// A consumer's first binding can already call a method with a constant from
+// another unit. Resolve those reads before worker-local inference, using the
+// declaring unit's types, not the importer spelling or a same-named local.
+fn link_imported_constants(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
+    let imports = external_constant_reads(package);
+    if imports.is_empty() {
+        return Ok(());
+    }
+    let mut types = BTreeMap::<_, Vec<_>>::new();
+    for unit in &package.units {
+        let nodes = &unit.tree.root.children;
+        let Some(last) = nodes
+            .iter()
+            .rposition(|node| imports.contains_key(&node.span))
+        else {
+            continue;
+        };
+        let mut bindings = Vec::new();
+        for node in &nodes[..=last] {
+            if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment) {
+                analyze_binding_node(unit, node, &mut bindings, None)?;
+            }
+        }
+        for binding in bindings {
+            if let ValueType::Scalar(scalar) = binding.value_type
+                && let Some(uses) = imports.get(&binding.span)
+            {
+                for &site in uses {
+                    types
+                        .entry(site.file)
+                        .or_default()
+                        .push((span_key(site), ValueType::Scalar(scalar)));
+                }
+            }
+        }
+    }
+    for unit in &mut package.units {
+        if let Some(additions) = types.remove(&unit.source.id()) {
+            unit.selected_expression_types.extend(additions);
+        }
+    }
+    Ok(())
 }
 
 fn link_program_global_types(package: &mut SemanticPackage) -> bool {

@@ -1515,6 +1515,7 @@ fn enum_constructor_contract(
         async_result_lenders: None,
         execution_requirements: crate::execution::ExecutionRequirements::default(),
         is_static: true,
+        static_class_result: StaticClassResult::Declared,
         written_invocation_mode: InvocationMode::Shared,
         exact_invocation_mode: InvocationMode::Shared,
     }

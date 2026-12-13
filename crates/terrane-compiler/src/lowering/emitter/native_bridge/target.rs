@@ -476,6 +476,7 @@ impl Emitter<'_> {
             let contract = contract.as_ref().expect("method contract exists");
             let projected_receiver =
                 projected_function.and_then(ProjectedFunction::native_receiver);
+            let mut receiver_setup = String::new();
             let receiver_expression = if let Some((_, receiver)) = &guarded_method_receiver {
                 receiver.clone()
             } else if !contract.is_async
@@ -524,19 +525,46 @@ impl Emitter<'_> {
                 && receiver.kind == SyntaxKind::IndexExpression
                 && let Some((setup, place)) = self.borrowed_index_place_parts(receiver)
             {
-                shared_argument_setup.push_str(&setup);
+                receiver_setup = setup;
                 place
             } else if contract.written_invocation_mode == InvocationMode::Mutable {
                 if projected_function.is_none() && contract.owner.is_some() {
                     let (setup, place) =
                         self.receiver_place_parts(receiver, true, GuardScope::Expression);
-                    shared_argument_setup.push_str(&setup);
+                    receiver_setup = setup;
                     place
                 } else {
                     self.native_receiver_expression(receiver, true)
                 }
             } else {
                 self.receiver_expression(receiver)
+            };
+            // Argument setup must not move a computed receiver past an
+            // argument effect. Guarded receivers already capture their handle
+            // before setup, and a bare local is already a stable place.
+            let receiver_expression = if !receiver_setup.is_empty() {
+                // A checked place (e.g. items[i]) already binds the receiver.
+                // Its setup must precede both the use and any argument setup.
+                shared_argument_setup.insert_str(0, &receiver_setup);
+                receiver_expression
+            } else if projected_function.is_none()
+                && guarded_method_receiver.is_none()
+                && !shared_argument_setup.is_empty()
+                && crate::semantics::ungrouped_expression(receiver).kind != SyntaxKind::Name
+            {
+                let borrow = match contract.written_invocation_mode {
+                    InvocationMode::Shared => "&",
+                    InvocationMode::Mutable => "&mut ",
+                    InvocationMode::Consuming => "",
+                };
+                let name = self.fresh_read_binding_name("call_receiver");
+                shared_argument_setup.insert_str(
+                    0,
+                    &format!("let {name} = {borrow}({receiver_expression}); "),
+                );
+                name
+            } else {
+                receiver_expression
             };
             let receiver = if self.text(receiver) == "this" && self.closure_depth == 0 {
                 receiver_expression

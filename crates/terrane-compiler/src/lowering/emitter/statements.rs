@@ -365,6 +365,20 @@ impl Emitter<'_> {
             .flatten()
     }
 
+    fn binding_write_type(&self, binding: &TypedBinding, storage: &TypedBinding) -> ValueType {
+        // The physical lender layout also applies to callable list elements.
+        // Keep the declared destination for unrelated kinds of flow refinement.
+        match &binding.value_type {
+            ValueType::AsyncFunction(..) => self.flow_binding_type(storage),
+            ValueType::List(item)
+                if matches!(item.value_type_ref(), ValueType::AsyncFunction(..)) =>
+            {
+                self.flow_binding_type(storage)
+            }
+            value_type => value_type.clone(),
+        }
+    }
+
     pub(super) fn assign_static_field(&mut self, left: &SyntaxNode, value: &str) -> bool {
         let [receiver, member] = left.children.as_slice() else {
             return false;
@@ -451,13 +465,7 @@ impl Emitter<'_> {
             .cloned();
         let value_type = assigned_binding
             .as_ref()
-            .map(|binding| {
-                if matches!(binding.value_type, ValueType::AsyncFunction(..)) {
-                    self.flow_binding_type(binding)
-                } else {
-                    binding.value_type.clone()
-                }
-            })
+            .map(|binding| self.binding_write_type(binding, binding))
             .or_else(|| self.value_type(left));
         let native_field_type = self.native_field_type(left);
         let field_value_type = match left.children.as_slice() {
@@ -1106,6 +1114,32 @@ impl Emitter<'_> {
     }
 
     fn try_needs_inline_borrows(&self, node: &SyntaxNode) -> bool {
+        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+            && let Some(target) = node.assignment_target()
+            && let Some(value) = node
+                .children
+                .last()
+                .map(crate::semantics::ungrouped_expression)
+            && let Some(binding) = self.local_typed_binding(value)
+            && self.is_reference_owner_span(binding.span)
+            && let Some(actual) = self.value_type(value)
+            && let Some(destination) = self
+                .active_function_bindings
+                .get(&node.span)
+                .map(|binding| binding.value_type.clone())
+                .or_else(|| self.value_type(target))
+            && crate::semantics::destination_read_transfers(
+                self.package,
+                self.unit,
+                value,
+                binding,
+                &actual,
+                &destination,
+                self.binding_may_be_unassigned(binding),
+            )
+        {
+            return true;
+        }
         let operand = match node.kind {
             SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => return false,
             // A closure ties a retargeted reference to its previous lifetime
@@ -1331,8 +1365,8 @@ impl Emitter<'_> {
 
     fn inline_try(&mut self, attempt: CheckedTry<'_>, index: usize, result: &str) {
         let catches = attempt.catches().next().is_some();
-        let normal = attempt.body.may_fall_through()
-            || attempt.catches().any(|catch| catch.body.may_fall_through());
+        let body_normal = attempt.body.may_fall_through();
+        let normal = body_normal || attempt.catches().any(|catch| catch.body.may_fall_through());
         let finally_falls_through = attempt.finally.is_none_or(CheckedBlock::may_fall_through);
         let split_routes = finally_falls_through && !self.inline_routes_can_join(attempt);
         self.line("#[allow(unused_labels, unreachable_code)]");
@@ -1380,7 +1414,7 @@ impl Emitter<'_> {
             routes: std::cell::Cell::new(0),
         });
         let outer_catch = std::mem::replace(&mut self.catch_label, catches.then_some(index));
-        self.inline_try_body(attempt, index, catches);
+        self.inline_try_body(attempt, index, catches, body_normal);
         self.in_loop = outer_loop;
         self.break_label = outer_break;
         self.continue_label = outer_continue;
@@ -1429,13 +1463,19 @@ impl Emitter<'_> {
         self.line("}");
     }
 
-    fn inline_try_body(&mut self, attempt: CheckedTry<'_>, index: usize, catches: bool) {
+    fn inline_try_body(
+        &mut self,
+        attempt: CheckedTry<'_>,
+        index: usize,
+        catches: bool,
+        body_normal: bool,
+    ) {
         self.block(attempt.body);
         self.catch_label = None;
         if !catches {
             return;
         }
-        if attempt.body.may_fall_through() {
+        if body_normal {
             self.line(&format!("break '__terrane_normal_{index};"));
         }
         self.indent -= 1;
@@ -1868,11 +1908,7 @@ impl Emitter<'_> {
             } else if let Some(storage_type) = storage_type {
                 self.expression_as(initializer, ValueType::Scalar(storage_type))
             } else if let Some(binding) = binding {
-                let expected = if matches!(binding.value_type, ValueType::AsyncFunction(..)) {
-                    self.flow_binding_type(storage_binding.unwrap_or(binding))
-                } else {
-                    binding.value_type.clone()
-                };
+                let expected = self.binding_write_type(binding, storage_binding.unwrap_or(binding));
                 self.expression_as(initializer, expected)
             } else {
                 self.expression(initializer)

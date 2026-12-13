@@ -40,10 +40,13 @@ fn main() {
     observer = &callbacks;
     observers = store(observer);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        __terrane_raised(observers
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:16:12-16:24 */)), 0 /* terrane-site: case.trn:16:12-16:24 */)).length()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_0 =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:16:12-16:24 */); let __terrane_index_place_1 =
+        __terrane_raised(observers.get(__terrane_index_0).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_index_0)),
+        0 /* terrane-site: case.trn:16:12-16:24 */);
+        terrane_int_support::Int::from(__terrane_index_place_1.length()) })
     );
     drop(callbacks);
     moved = source;

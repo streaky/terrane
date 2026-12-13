@@ -1090,43 +1090,71 @@ fn flow_try(
     merge_into_paths(unit, statement.span, paths, joined);
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static FINALIZER_TRANSFERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn transfer_finalizer(unit: &mut SemanticUnit, finally: &SyntaxNode, entry: FlowEnv) -> FlowStates {
+    #[cfg(test)]
+    FINALIZER_TRANSFERS.with(|count| count.set(count.get() + 1));
+    flow_block(unit, finally, entry)
+}
+
 fn flow_finally(
     unit: &mut SemanticUnit,
     finally: &SyntaxNode,
     outcomes: Vec<FlowStates>,
 ) -> Vec<FlowStates> {
-    let distinct_entries = {
-        let mut entries = outcomes.iter().flat_map(BTreeMap::values);
-        entries
-            .next()
-            .is_some_and(|first| entries.any(|entry| entry != first))
-    };
-    let shared_entries = distinct_entries.then(|| {
-        outcomes
-            .iter()
-            .flat_map(BTreeMap::values)
-            .cloned()
-            .collect()
-    });
-    let mut finalized = Vec::new();
+    // Analyze one transfer per distinct reaching environment, not per pending
+    // completion. Otherwise a normal/return pair with identical storage facts
+    // recursively repeats the same analysis at every nested finalizer.
+    let mut entries: Vec<(FlowEnv, usize)> = Vec::new();
+    let mut pending = Vec::new();
     for outcome in outcomes {
         for (exit, env) in outcome {
-            for (final_exit, final_env) in flow_block(unit, finally, env) {
-                let actual_exit = if final_exit == FlowExit::Normal {
-                    exit
-                } else {
-                    final_exit
-                };
-                finalized.push(FlowStates::from([(actual_exit, final_env)]));
-            }
+            let entry = if let Some(index) = entries.iter().position(|(entry, _)| *entry == env) {
+                entries[index].1 += 1;
+                index
+            } else {
+                entries.push((env, 1));
+                entries.len() - 1
+            };
+            pending.push((exit, entry));
         }
+    }
+    let shared_entries =
+        (entries.len() > 1).then(|| entries.iter().map(|(env, _)| env.clone()).collect());
+    let mut transfers = entries
+        .into_iter()
+        .map(|(entry, count)| (transfer_finalizer(unit, finally, entry), count))
+        .collect::<Vec<_>>();
+    let mut finalized = Vec::new();
+    // Replay in the original route order, including overrides. Equal inputs
+    // share the transfer, not the continuation or the order of the join.
+    for (exit, entry) in pending {
+        let (states, remaining) = &mut transfers[entry];
+        *remaining -= 1;
+        let states = if *remaining == 0 {
+            std::mem::take(states)
+        } else {
+            states.clone()
+        };
+        finalized.extend(states.into_iter().map(|(final_exit, env)| {
+            let actual_exit = if final_exit == FlowExit::Normal {
+                exit
+            } else {
+                final_exit
+            };
+            FlowStates::from([(actual_exit, env)])
+        }));
     }
     if let Some(entries) = shared_entries {
         // Preserve each completion's outgoing facts above, but this one
         // emitted finalizer executes on every incoming completion. Its
         // source-point facts must not retain only the last path's narrowing.
         let entry = merge_envs(unit, finally.span, entries);
-        let _ = flow_block(unit, finally, entry);
+        let _ = transfer_finalizer(unit, finally, entry);
     }
     finalized
 }
@@ -1900,4 +1928,35 @@ fn record_assignment_origin(
         .or_default()
         .extend(&origins);
     next.origins.insert(name.to_owned(), origins);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FINALIZER_TRANSFERS;
+    use std::fmt::Write;
+
+    #[test]
+    fn compatible_finalizer_transfers_scale() {
+        let [shallow, deep] = [3, 8].map(|depth| {
+            let mut source = String::from("namespace app\n\nfunction trial; stop bool\n");
+            for level in 1..=depth {
+                let indent = "    ".repeat(level);
+                writeln!(
+                    source,
+                    "{indent}try\n{indent}    if stop\n{indent}        return\n{indent}finally",
+                )
+                .unwrap();
+            }
+            writeln!(source, "{}print; 'cleanup'", "    ".repeat(depth + 1)).unwrap();
+            source.push_str("\nfunction main;\n    trial; false\n");
+
+            FINALIZER_TRANSFERS.set(0);
+            crate::compile("finalizer-transfers.trn", source).unwrap();
+            FINALIZER_TRANSFERS.get()
+        });
+        assert!(
+            shallow > 0 && deep > shallow && deep <= 3 * shallow,
+            "{shallow} vs {deep} transfers"
+        );
+    }
 }

@@ -20,8 +20,8 @@ fn main() {
         writer.append(__terrane_collection_argument_0);
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        writer).length()))
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(writer
+        .length()))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(bag

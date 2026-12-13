@@ -1,0 +1,17 @@
+namespace app
+from /core/errors import coercion-error
+
+async function worker int; count int
+    return count
+
+async function forward int; n int
+    text = 'x'
+    try
+        return await (worker; (text.radix; 16))
+    catch coercion-error
+        throw
+    return n
+
+async function main;
+    callback async function from int to int = forward
+    print; await (callback; 42)

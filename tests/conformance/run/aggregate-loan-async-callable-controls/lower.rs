@@ -384,12 +384,9 @@ async fn switching(alternate: bool, early: bool) {
                                 > + 'run,
                             >,
                         > + Send + Sync,
-                > = std::sync::Arc::new(move |
-                    argument_0,
-                    argument_1,
-                    argument_2,
-                    __terrane_loan|
-                { callable(argument_0, argument_1, argument_2, __terrane_loan) });
+                > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
+                    callable(argument_0, argument_1, argument_2, None)
+                });
                 __terrane_callable
             }
         }
@@ -409,12 +406,9 @@ async fn switching(alternate: bool, early: bool) {
                                 > + 'run,
                             >,
                         > + Send + Sync,
-                > = std::sync::Arc::new(move |
-                    argument_0,
-                    argument_1,
-                    argument_2,
-                    __terrane_loan|
-                { callable(argument_0, argument_1, argument_2, __terrane_loan) });
+                > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
+                    callable(argument_0, argument_1, argument_2, None)
+                });
                 __terrane_callable
             }
         }
@@ -871,13 +865,9 @@ fn main() {
                                 > + 'run,
                             >,
                         > + Send + Sync,
-                > = std::sync::Arc::new(move |argument_0, argument_1, __terrane_loan| {
+                > = std::sync::Arc::new(move |argument_0, argument_1, _| {
                     {
-                        let callable_future = callable(
-                            argument_0,
-                            argument_1,
-                            __terrane_loan,
-                        );
+                        let callable_future = callable(argument_0, argument_1, None);
                         Box::pin(async move { Ok(callable_future.await) }) as _
                     }
                 });
@@ -930,13 +920,9 @@ fn main() {
                                 > + 'run,
                             >,
                         > + Send + Sync,
-                > = std::sync::Arc::new(move |argument_0, argument_1, __terrane_loan| {
+                > = std::sync::Arc::new(move |argument_0, argument_1, _| {
                     {
-                        let callable_future = callable(
-                            argument_0,
-                            argument_1,
-                            __terrane_loan,
-                        );
+                        let callable_future = callable(argument_0, argument_1, None);
                         Box::pin(async move { Ok(callable_future.await) }) as _
                     }
                 });

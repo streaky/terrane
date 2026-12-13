@@ -494,28 +494,32 @@ mod __terrane_trace {
         "/core/time::sleep-until",
         "/core/time::interval",
     ];
-    pub static SITES: [Site; 11] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:10:30-10:55) */
+    pub static SITES: [Site; 13] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:6:9-6:21) */
+        { Site { function: 0, file: 0, line: 6, column: 9, end_line: 6, end_column: 21 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:10:30-10:55) */
         { Site { function: 0, file: 0, line: 10, column: 30, end_line: 10, end_column: 55 } },
-        /* terrane-site-row: site 1: /worker::reset (src/worker/worker.trn:4:28-4:53) */
+        /* terrane-site-row: site 2: /app::main (src/main.trn:12:9-12:18) */
+        { Site { function: 0, file: 0, line: 12, column: 9, end_line: 12, end_column: 18 } },
+        /* terrane-site-row: site 3: /worker::reset (src/worker/worker.trn:4:28-4:53) */
         { Site { function: 1, file: 1, line: 4, column: 28, end_line: 4, end_column: 53 } },
-        /* terrane-site-row: site 2: /core/time::multiply (core/time.trn:62:13-62:45) */
+        /* terrane-site-row: site 4: /core/time::multiply (core/time.trn:62:13-62:45) */
         { Site { function: 2, file: 2, line: 62, column: 13, end_line: 62, end_column: 45 } },
-        /* terrane-site-row: site 3: /core/time::seconds (core/time.trn:38:13-38:45) */
+        /* terrane-site-row: site 5: /core/time::seconds (core/time.trn:38:13-38:45) */
         { Site { function: 3, file: 2, line: 38, column: 13, end_line: 38, end_column: 45 } },
-        /* terrane-site-row: site 4: /core/time::milliseconds (core/time.trn:43:13-43:45) */
+        /* terrane-site-row: site 6: /core/time::milliseconds (core/time.trn:43:13-43:45) */
         { Site { function: 4, file: 2, line: 43, column: 13, end_line: 43, end_column: 45 } },
-        /* terrane-site-row: site 5: /core/time::microseconds (core/time.trn:48:13-48:45) */
+        /* terrane-site-row: site 7: /core/time::microseconds (core/time.trn:48:13-48:45) */
         { Site { function: 5, file: 2, line: 48, column: 13, end_line: 48, end_column: 45 } },
-        /* terrane-site-row: site 6: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
+        /* terrane-site-row: site 8: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
         { Site { function: 6, file: 2, line: 53, column: 13, end_line: 53, end_column: 45 } },
-        /* terrane-site-row: site 7: /core/time::duration-until (core/time.trn:76:13-76:45) */
+        /* terrane-site-row: site 9: /core/time::duration-until (core/time.trn:76:13-76:45) */
         { Site { function: 7, file: 2, line: 76, column: 13, end_line: 76, end_column: 45 } },
-        /* terrane-site-row: site 8: /core/time::at (core/time.trn:105:13-105:45) */
+        /* terrane-site-row: site 10: /core/time::at (core/time.trn:105:13-105:45) */
         { Site { function: 8, file: 2, line: 105, column: 13, end_line: 105, end_column: 45 } },
-        /* terrane-site-row: site 9: /core/time::sleep-until (core/time.trn:161:13-161:45) */
+        /* terrane-site-row: site 11: /core/time::sleep-until (core/time.trn:161:13-161:45) */
         { Site { function: 9, file: 2, line: 161, column: 13, end_line: 161, end_column: 45 } },
-        /* terrane-site-row: site 10: /core/time::interval (core/time.trn:172:13-172:45) */
+        /* terrane-site-row: site 12: /core/time::interval (core/time.trn:172:13-172:45) */
         { Site { function: 10, file: 2, line: 172, column: 13, end_line: 172, end_column: 45 } },
     ];
     #[cold]
@@ -1113,7 +1117,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    2 /* terrane-site: core/time.trn:62:13-62:45 */,
+                    4 /* terrane-site: core/time.trn:62:13-62:45 */,
                 )
             });
         }
@@ -1142,7 +1146,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    3 /* terrane-site: core/time.trn:38:13-38:45 */,
+                    5 /* terrane-site: core/time.trn:38:13-38:45 */,
                 )
             });
         }
@@ -1170,7 +1174,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    4 /* terrane-site: core/time.trn:43:13-43:45 */,
+                    6 /* terrane-site: core/time.trn:43:13-43:45 */,
                 )
             });
         }
@@ -1199,7 +1203,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    5 /* terrane-site: core/time.trn:48:13-48:45 */,
+                    7 /* terrane-site: core/time.trn:48:13-48:45 */,
                 )
             });
         }
@@ -1228,7 +1232,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    6 /* terrane-site: core/time.trn:53:13-53:45 */,
+                    8 /* terrane-site: core/time.trn:53:13-53:45 */,
                 )
             });
         }
@@ -1299,7 +1303,7 @@ impl MonotonicInstant {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    7 /* terrane-site: core/time.trn:76:13-76:45 */,
+                    9 /* terrane-site: core/time.trn:76:13-76:45 */,
                 )
             });
         }
@@ -1406,7 +1410,7 @@ impl Deadline {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    8 /* terrane-site: core/time.trn:105:13-105:45 */,
+                    10 /* terrane-site: core/time.trn:105:13-105:45 */,
                 )
             });
         }
@@ -1707,7 +1711,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    9 /* terrane-site: core/time.trn:161:13-161:45 */,
+                    11 /* terrane-site: core/time.trn:161:13-161:45 */,
                 )
             });
         }
@@ -1743,7 +1747,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(0)),
                     message,
                     rendered,
-                    10 /* terrane-site: core/time.trn:172:13-172:45 */,
+                    12 /* terrane-site: core/time.trn:172:13-172:45 */,
                 )
             });
         }

@@ -263,23 +263,15 @@ impl<'a, 'facts> CheckedCall<'a, 'facts> {
         {
             application = inner;
         }
-        let source_method_application = (!projected
-            && application.kind == K::AppliedType
-            && application
-                .children
-                .first()
-                .is_some_and(|base| base.kind == K::MemberExpression))
-        .then_some(application);
-        let mut target = self.source_callee;
-        if projected || source_method_application.is_some() {
-            while matches!(
-                target.kind,
-                K::GroupExpression | K::TypeExpression | K::AppliedType
-            ) && let Some(inner) = target.children.first()
-            {
-                target = inner;
-            }
-        }
+        let head = application.type_designator_head().unwrap_or(application);
+        let source_method_application =
+            (!projected && application.kind == K::AppliedType && head.kind == K::MemberExpression)
+                .then_some(application);
+        let target = if projected || source_method_application.is_some() {
+            head
+        } else {
+            application
+        };
         let symbol = (target.kind == K::Name)
             .then(|| package.resolve_name_at(unit, target.span.start, text(unit, target)))
             .flatten();

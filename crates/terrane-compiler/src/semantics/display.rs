@@ -52,31 +52,51 @@ pub(crate) fn supports_display(unit: &SemanticUnit, value_type: &ValueType, at: 
     }
 }
 
-pub(super) fn implicit_display_methods<'a>(
+pub(super) fn implicit_display_methods(
     package: &SemanticPackage,
-    unit: &'a SemanticUnit,
+    unit: &SemanticUnit,
     node: &SyntaxNode,
-) -> Vec<&'a FunctionContract> {
-    fn collect<'a>(
-        unit: &'a SemanticUnit,
+    mut visit: impl FnMut(crate::Span, &FunctionContract),
+) {
+    fn collect(
+        unit: &SemanticUnit,
         value: &ValueType,
-        at: usize,
-        methods: &mut Vec<&'a FunctionContract>,
+        operand: crate::Span,
         interpolation: bool,
+        visit: &mut impl FnMut(crate::Span, &FunctionContract),
     ) {
         match value {
             ValueType::Union(arms) => {
                 for arm in arms {
-                    collect(unit, arm, at, methods, interpolation);
+                    collect(unit, arm, operand, interpolation, visit);
                 }
             }
-            ValueType::Optional(inner) => collect(unit, inner, at, methods, interpolation),
-            _ if interpolation => methods.extend(super::interpolatable::method(unit, value, at)),
-            _ => methods.extend(display_method(unit, value, at)),
+            ValueType::Optional(inner) => collect(unit, inner, operand, interpolation, visit),
+            _ => {
+                let method = if interpolation {
+                    super::interpolatable::method(unit, value, operand.start)
+                } else {
+                    display_method(unit, value, operand.start)
+                };
+                if let Some(method) = method {
+                    visit(operand, method);
+                }
+            }
         }
     }
-    let operands: Vec<&SyntaxNode> = match node.kind {
-        SyntaxKind::Interpolation if !node.interpolation_renderer => vec![&node.children[0]],
+    let mut display = |operand: &SyntaxNode| {
+        if let Some(value) = unit.inferred_value_type(operand) {
+            collect(
+                unit,
+                &value,
+                operand.span,
+                node.kind == SyntaxKind::Interpolation,
+                &mut visit,
+            );
+        }
+    };
+    match node.kind {
+        SyntaxKind::Interpolation if !node.interpolation_renderer => display(&node.children[0]),
         SyntaxKind::BinaryExpression if node.children.len() == 2 => {
             let left = &node.children[0];
             let right = &node.children[1];
@@ -86,13 +106,14 @@ pub(super) fn implicit_display_methods<'a>(
                     .flatten()
                     != Some(ValueType::Scalar(ScalarType::String))
             {
-                return Vec::new();
+                return;
             }
-            vec![left, right]
+            display(left);
+            display(right);
         }
         SyntaxKind::CallExpression => {
             let [callee, arguments] = node.children.as_slice() else {
-                return Vec::new();
+                return;
             };
             let print = callee.kind == SyntaxKind::Name
                 && package
@@ -113,30 +134,12 @@ pub(super) fn implicit_display_methods<'a>(
             } else {
                 false
             };
-            if !print && !composition {
-                return Vec::new();
+            if print || composition {
+                for argument in &arguments.children {
+                    display(argument.children.last().unwrap_or(argument));
+                }
             }
-            arguments
-                .children
-                .iter()
-                .map(|argument| argument.children.last().unwrap_or(argument))
-                .collect()
         }
-        _ => return Vec::new(),
-    };
-    let mut methods = Vec::new();
-    for operand in operands {
-        if let Ok(Some(value)) =
-            super::expressions::infer_value_type(unit, operand, &unit.typed_bindings)
-        {
-            collect(
-                unit,
-                &value,
-                operand.span.start,
-                &mut methods,
-                node.kind == SyntaxKind::Interpolation,
-            );
-        }
+        _ => {}
     }
-    methods
 }

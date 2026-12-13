@@ -1,0 +1,18 @@
+namespace app
+from /core/collections import list
+
+class bag of (T)
+    storage list of T = list
+
+    async function inspect;
+        print; this.storage.length
+
+async function main;
+    owner = 'hello'
+    loan = ref owner
+    item = instance bag of (ref string);
+    item.storage.append; loan
+    task = item.inspect;
+    moved = move owner
+    print; moved
+    await task

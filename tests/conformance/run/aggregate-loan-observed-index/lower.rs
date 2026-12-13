@@ -57,12 +57,14 @@ fn trial(flag: bool) {
         handle = bag.clone();
         alias = bag.clone();
         println!(
-            "{}{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
-            let __terrane_value = alias.lock().expect("shared reference lock poisoned")
-            .clone(); __terrane_value } .length())),
-            terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({ let
-            __terrane_value = handle.lock().expect("shared reference lock poisoned")
-            .clone(); __terrane_value } .length()))
+            "{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_1 =
+            &alias; let __terrane_read_guard_2 = __terrane_owner_1.lock()
+            .expect("shared reference lock poisoned");
+            terrane_int_support::Int::from(__terrane_read_guard_2.length()) }),
+            terrane_scalar_support::scalar_text(&{ let __terrane_owner_3 = &handle; let
+            __terrane_read_guard_4 = __terrane_owner_3.lock()
+            .expect("shared reference lock poisoned");
+            terrane_int_support::Int::from(__terrane_read_guard_4.length()) })
         );
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
@@ -88,10 +90,10 @@ fn trial(flag: bool) {
         };
         owned.remember(handle.clone());
         println!(
-            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_1 =
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_5 =
             __terrane_raised(owned.items
             .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            1 /* terrane-site: case.trn:27:16-27:30 */)), 1 /* terrane-site: case.trn:27:16-27:30 */); __terrane_raised(__terrane_owner_1.lock()
+            1 /* terrane-site: case.trn:27:16-27:30 */)), 1 /* terrane-site: case.trn:27:16-27:30 */); __terrane_raised(__terrane_owner_5.lock()
             .expect("shared reference lock poisoned")
             .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
             2 /* terrane-site: case.trn:27:16-27:33 */)), 2 /* terrane-site: case.trn:27:16-27:33 */) })

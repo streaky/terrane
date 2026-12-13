@@ -157,7 +157,7 @@ fn join(branches: impl IntoIterator<Item = Moves>) -> Moves {
     branches.into_iter().flatten().collect()
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct FieldFlow {
     normal: bool,
     breaks: Moves,
@@ -392,9 +392,30 @@ fn visit_try(
         .find(|child| child.kind == SyntaxKind::FinallyClause)
         .and_then(|clause| clause.children.first())
     {
+        // This cache lives only as long as this attempt. Keep the whole
+        // transfer, since a normal path needs both the updated move set and
+        // the finalizer's own exits, while a pending exit needs the move set.
+        let mut transfers = BTreeMap::<Moves, (Moves, FieldFlow)>::new();
+        let mut apply_finally = |state: &mut Moves| -> Result<FieldFlow, SemanticFailure> {
+            use std::collections::btree_map::Entry;
+            match transfers.entry(state.clone()) {
+                Entry::Occupied(entry) => {
+                    let (next, outcome) = entry.get();
+                    if *state != *next {
+                        state.clone_from(next);
+                    }
+                    Ok(outcome.clone())
+                }
+                Entry::Vacant(entry) => {
+                    let outcome = visit(package, unit, finally, state)?;
+                    entry.insert((state.clone(), outcome.clone()));
+                    Ok(outcome)
+                }
+            }
+        };
         let mut normal = Vec::new();
         for mut branch in branches {
-            let outcome = visit(package, unit, finally, &mut branch)?;
+            let outcome = apply_finally(&mut branch)?;
             if outcome.normal {
                 normal.push(branch);
             }
@@ -404,7 +425,7 @@ fn visit_try(
         // Finally also runs on return, throw, break and continue paths.
         for paths in [&mut flow.breaks, &mut flow.continues, &mut flow.terminated] {
             if !paths.is_empty() {
-                visit(package, unit, finally, paths)?;
+                apply_finally(paths)?;
             }
         }
     }

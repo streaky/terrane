@@ -545,6 +545,7 @@ impl<'a> Producer<'a> {
             task_transferability: TaskTransferability::Local,
             async_result_lenders: None,
             is_static: matches!(kind, CallableKind::Static(_)),
+            static_class_result: StaticClassResult::Declared,
             written_invocation_mode: InvocationMode::Shared,
             exact_invocation_mode: InvocationMode::Shared,
             execution_requirements: crate::execution::ExecutionRequirements::default(),

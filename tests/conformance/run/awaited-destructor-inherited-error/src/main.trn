@@ -1,0 +1,17 @@
+namespace app
+from /resources import base
+from /core/time import clock, duration
+
+class resource extends base
+    function destruct;
+        await clock::sleep; (duration::milliseconds; 1)
+        print; 'derived'
+
+function release;
+    value = instance resource;
+    _ = shared ref value
+    print; 'body'
+
+async function main;
+    release;
+    print; 'unexpected success'

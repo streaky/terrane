@@ -1628,9 +1628,9 @@ fn test_scenario_terrane_native_borrowed_iterator() {
         )
     };
     println!(
-        "{}",
-        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(collected_text(&empty)
-        .length()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_value_11 =
+        &collected_text(&empty);
+        terrane_int_support::Int::from(__terrane_receiver_value_11.length()) })
     );
     let __terrane_iterable_1 = mapped_text();
     let mut __terrane_iterator_1 = terrane_collection_support::slice_iterator(
@@ -10673,8 +10673,8 @@ fn observe_ref(values: &terrane_collection_support::List<CopyView>) {
         );
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        values).length()))
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(values
+        .length()))
     );
 }
 fn test_scenario_terrane_native_view_value_iteration() {

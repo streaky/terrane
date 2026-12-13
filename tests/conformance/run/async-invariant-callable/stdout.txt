@@ -1,0 +1,12 @@
+mutable observer
+2
+mutable observer
+1
+shared observer
+1
+shared observer
+2
+invariant output observer
+0
+invariant output observer
+2

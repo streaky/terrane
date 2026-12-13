@@ -1,0 +1,28 @@
+namespace app
+
+from /core/collections import list
+
+async function pick-first list of ref string; first ref string, second ref string, spare ref string
+    return list; first
+
+async function pick-second list of ref string; first ref string, second ref string, spare ref string
+    return list; second
+
+async function main;
+    first = 'one'
+    second = 'two'
+    spare = 'spare'
+    choices = list; pick-second
+    callback = pick-first
+    if spare == 'spare'
+        callback = choices[0]
+    invoke = async function;
+        a = 'one'
+        b = 'two'
+        c = 'spare'
+        pending = callback; a, b, c
+        result = await pending
+        moved = move b
+        print; moved
+        print; result[0]
+    await invoke;

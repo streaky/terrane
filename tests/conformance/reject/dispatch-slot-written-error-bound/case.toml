@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0027"
+contains = "override of `divide-value` may throw `/core/errors::division-by-zero`, outside the base slot's"
+line = "9"

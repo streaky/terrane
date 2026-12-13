@@ -403,6 +403,10 @@ impl SourceCollector<'_> {
         sources: &mut BTreeSet<Span>,
         owners: &mut BTreeSet<LenderPlace>,
     ) {
+        if argument.input == helper_loans::HelperLoanInput::ReceiverPlace {
+            self.collect_receiver_place(argument.value, sources, owners);
+            return;
+        }
         if argument.snapshot_contents && self.collect_backing_storage(argument.value, sources) {
             return;
         }
@@ -444,6 +448,45 @@ impl SourceCollector<'_> {
                 // a value implicitly borrowed as an argument lends its place.
                 owners.insert(lender);
             }
+        }
+    }
+
+    fn collect_receiver_place(
+        &self,
+        value: &SyntaxNode,
+        sources: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
+    ) {
+        // Shared-cell adapters retain a handle (and thus its contents), not
+        // a borrow of the caller's receiver slot.
+        if matches!(
+            infer_value_type(self.unit, value, &self.unit.typed_bindings),
+            Ok(Some(ValueType::SharedReference(_)))
+        ) {
+            return;
+        }
+        let place = lender_place(self.package, self.unit, value);
+        if place.as_ref().is_some_and(|place| {
+            self.package
+                .reference_owner_uses_shared_storage(self.unit, place.owner)
+        }) {
+            return;
+        }
+        if let Some(root) = super::root_name(value)
+            && matches!(
+                infer_value_type(self.unit, root, &self.unit.typed_bindings),
+                Ok(Some(
+                    ValueType::Reference(_) | ValueType::MutableReference(_)
+                ))
+            )
+        {
+            // A retargeted reference lends its reaching pointee, not the
+            // original declaration's provenance or the reference slot.
+            sources.extend(binding_identity_at(self.unit, root));
+        } else if let Some(place) = place {
+            owners.insert(place);
+        } else {
+            self.collect(value, sources, owners);
         }
     }
 
@@ -621,14 +664,43 @@ pub(super) enum LenderInvalidation {
 }
 
 fn collect_invalidations(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
+    transfers: &ownership::implicit_transfers::ImplicitTransfers<'_>,
     node: &SyntaxNode,
+    direct_lenders: Option<&BTreeSet<Span>>,
     invalidations: &mut BTreeMap<Span, Vec<LenderInvalidation>>,
 ) {
     if is_function(node) {
         return;
     }
+    transfers.at_node(node, &mut |span, owner| {
+        if let Some(lenders) = direct_lenders
+            && !lenders.contains(&owner)
+            && !transfers
+                .unit
+                .reference_owner_spans
+                .contains(&(owner.start, owner.end))
+        {
+            return;
+        }
+        invalidations
+            .entry(span)
+            .or_default()
+            .push(LenderInvalidation::Consume(owner));
+    });
+    if direct_lenders.is_none() {
+        collect_aggregate_invalidations(transfers.package, transfers.unit, node, invalidations);
+    }
+    for child in &node.children {
+        collect_invalidations(transfers, child, direct_lenders, invalidations);
+    }
+}
+
+fn collect_aggregate_invalidations(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    invalidations: &mut BTreeMap<Span, Vec<LenderInvalidation>>,
+) {
     // Scope flow identifies the previous owner, not the new definition, and
     // excludes writes through a mutable reference and writes to projections.
     if let Some(&owner) = unit.flow_replacements.get(&node.span) {
@@ -663,22 +735,23 @@ fn collect_invalidations(
                 .push(LenderInvalidation::Mutate { place, actor });
         }
     });
-    for child in &node.children {
-        collect_invalidations(package, unit, child, invalidations);
-    }
 }
 
 fn visit(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
+    transfers: &ownership::implicit_transfers::ImplicitTransfers<'_>,
     node: &SyntaxNode,
+    direct_lenders: Option<&BTreeSet<Span>>,
 ) -> Result<(), SemanticFailure> {
+    let (package, unit) = (transfers.package, transfers.unit);
     if is_function(node) {
         let mut invalidations = BTreeMap::new();
         for child in &node.children {
-            collect_invalidations(package, unit, child, &mut invalidations);
+            collect_invalidations(transfers, child, direct_lenders, &mut invalidations);
         }
-        if let Some(conflict) = Flow::aggregate_loan_conflict(package, unit, node, &invalidations) {
+        if (direct_lenders.is_none() || !invalidations.is_empty())
+            && let Some(conflict) =
+                Flow::aggregate_loan_conflict(package, unit, node, &invalidations)
+        {
             let (span, owner, escapes) = match conflict {
                 AggregateLoanConflict::Invalidation { span, owner } => (span, owner, false),
                 AggregateLoanConflict::Escape { span, owner } => (span, owner, true),
@@ -710,7 +783,7 @@ fn visit(
         }
     }
     for child in &node.children {
-        visit(package, unit, child)?;
+        visit(transfers, child, direct_lenders)?;
     }
     Ok(())
 }
@@ -731,8 +804,29 @@ pub(in crate::semantics) fn validate(
         };
         may_contain_loan(package, ty, false)
     });
-    if !(loan_carrier || pending && package.aggregate_helper_loans().has_async_execution_loans) {
+    let aggregate =
+        loan_carrier || pending && package.aggregate_helper_loans().has_async_execution_loans;
+    // The implicit-argument inventory does not include owners observed
+    // through an explicit `ref`. Those loans also need CFG liveness at moves.
+    let direct_lenders = (!aggregate).then(|| {
+        unit.reference_provenance
+            .values()
+            .map(|provenance| provenance.owner)
+            .chain(
+                unit.reference_assignment_provenance
+                    .iter()
+                    .map(|version| version.provenance.owner),
+            )
+            .collect::<BTreeSet<_>>()
+    });
+    if direct_lenders.as_ref().is_some_and(BTreeSet::is_empty)
+        && unit.reference_owner_spans.is_empty()
+    {
         return Ok(());
     }
-    visit(package, unit, &unit.tree.root)
+    visit(
+        &ownership::implicit_transfers::ImplicitTransfers::new(package, unit),
+        &unit.tree.root,
+        direct_lenders.as_ref(),
+    )
 }

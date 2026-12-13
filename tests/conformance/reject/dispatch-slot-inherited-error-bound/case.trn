@@ -1,0 +1,13 @@
+namespace app
+from /core/errors import division-by-zero
+
+interface parser of (E)
+    function parse-value int throws E; source string
+
+interface specialized-parser of (F) implements parser of F
+
+class radix-parser
+    function parse-value int; source string
+        return (source.radix; 16)
+
+class inherited-parser extends radix-parser implements specialized-parser of division-by-zero

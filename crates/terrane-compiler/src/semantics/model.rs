@@ -666,6 +666,9 @@ impl CallableEffects {
     pub(crate) fn possible_throwables(&self) -> BTreeSet<String> {
         match self.upper_bound.as_deref() {
             Some(ValueType::Object(identity)) => BTreeSet::from([identity.qualified_base()]),
+            Some(ValueType::TypeParameter(_)) => {
+                BTreeSet::from(["/core/errors::throwable".to_owned()])
+            }
             Some(_) => unreachable!("callable throwable upper bound must be an object"),
             None => self.escaping.clone(),
         }
@@ -1657,6 +1660,14 @@ pub struct DescriptorContract {
     pub associated_types: Vec<AssociatedTypeContract>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum StaticClassResult {
+    #[default]
+    Declared,
+    Effective,
+    Mixed,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "callable contracts retain independent semantic properties"
@@ -1686,6 +1697,8 @@ pub struct FunctionContract {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) async_result_lenders: Option<Vec<usize>>,
     pub is_static: bool,
+    #[serde(skip)]
+    pub(super) static_class_result: StaticClassResult,
     pub written_invocation_mode: InvocationMode,
     pub exact_invocation_mode: InvocationMode,
     pub(crate) execution_requirements: crate::execution::ExecutionRequirements,

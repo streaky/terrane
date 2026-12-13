@@ -433,11 +433,18 @@ pub(super) fn analyze_binding_node(
         // A local callable keeps its borrowed storage ABI, but inferred
         // throws must not grant permissions before checking the declared bound.
         match (&mut value_type, &inferred) {
-            (ValueType::Function(_, _, expected), Some(ValueType::Function(_, _, actual)))
-            | (
-                ValueType::AsyncFunction(_, _, _, expected),
-                Some(ValueType::AsyncFunction(_, _, _, actual)),
-            ) => expected.borrowed_environment = actual.borrowed_environment,
+            (ValueType::Function(_, _, expected), Some(ValueType::Function(_, _, actual))) => {
+                expected.borrowed_environment = actual.borrowed_environment;
+            }
+            (
+                ValueType::AsyncFunction(_, _, transferability, expected),
+                Some(ValueType::AsyncFunction(_, _, actual_transferability, actual)),
+            ) => {
+                expected.borrowed_environment = actual.borrowed_environment;
+                if *actual_transferability == TaskTransferability::Local {
+                    *transferability = TaskTransferability::Local;
+                }
+            }
             _ => {}
         }
         if let (Some(inferred), Some(initializer)) = (inferred.clone(), initializer) {
@@ -670,7 +677,7 @@ pub(super) fn declared_value_type_with_visible_objects(
         return Ok(if has_qualifier("async") {
             let transferability = if parameters
                 .iter()
-                .any(|parameter| parameter.value_type_ref().is_ordinary_reference())
+                .any(|parameter| super::has_explicit_loans(parameter.value_type_ref(), &|_| false))
             {
                 TaskTransferability::Local
             } else {
@@ -2176,7 +2183,10 @@ pub(super) fn value_types_compatible(
                 actual_effects,
             ),
         ) => {
-            expected_transferability == actual_transferability
+            // RustProven and Transferable both supply a Send future. Only
+            // executor-local futures need a different callable representation.
+            (*expected_transferability == TaskTransferability::Local)
+                == (*actual_transferability == TaskTransferability::Local)
                 && callable_types_compatible(
                     objects,
                     expected_parameters,

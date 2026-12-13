@@ -1,0 +1,57 @@
+namespace app
+from /core/collections import list
+
+trait observer
+    storage list of ref string = list
+
+    async function inspect;
+        print; this.storage[0]
+
+class bag uses observer
+
+class child extends bag
+    count int = 0
+
+    mutable async function inspect-mutable;
+        this.count = this.count + 1
+        print; this.storage[0]
+
+    consuming async function consume;
+        print; this.storage[0]
+
+function wrap list of ref string; item ref string
+    return list; item
+
+async function opaque-read; data list of list of ref string
+    rust
+        let _ = 1;
+    print; data[0][0]
+
+async function main;
+    shared-owner = 'shared'
+    shared-loan = ref shared-owner
+    shared = shared ref (instance bag;)
+    shared.storage.append; shared-loan
+    shared-task = shared.inspect;
+    await shared-task
+    moved-shared = shared-owner
+    print; moved-shared
+
+    ordinary-owner = 'ordinary'
+    ordinary-loan = ref ordinary-owner
+    ordinary = instance child;
+    ordinary.storage.append; ordinary-loan
+    ordinary-task = ordinary.inspect-mutable;
+    await ordinary-task
+    moved-item = move ordinary
+    await moved-item.consume;
+    moved-owner = ordinary-owner
+    print; moved-owner
+
+    opaque-owner = 'opaque'
+    inner = wrap; opaque-owner
+    deep = list; inner
+    opaque-task = opaque-read; deep
+    await opaque-task
+    moved-opaque = opaque-owner
+    print; moved-opaque

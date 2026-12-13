@@ -1,0 +1,9 @@
+namespace derived-classes
+from /base-classes import parent
+
+class leaf extends parent
+    function identify string;
+        return 'leaf'
+
+    function leaf-only string;
+        return 'leaf-only'

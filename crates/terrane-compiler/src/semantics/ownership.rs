@@ -7,15 +7,21 @@ mod callable_captures;
 #[cfg(test)]
 mod evaluation_tests;
 mod exclusive_loans;
+pub(super) mod implicit_transfers;
+mod lifetime_ends;
+mod reference_uses;
 use exclusive_loans::{
     OwnerAccessWindow, first_owner_access_between, has_exclusive_lineage, owner_paths_overlap,
     owner_place_path, reference_descends_from,
 };
+use lifetime_ends::LifetimeEnds;
+use reference_uses::ReferenceUses;
 
 fn requires_noncopyable_projection_access(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,
+    snapshot: bool,
 ) -> Result<bool, SemanticFailure> {
     let value = ungrouped_expression(value);
     if !matches!(
@@ -33,19 +39,50 @@ fn requires_noncopyable_projection_access(
     if value.kind == SyntaxKind::IndexExpression {
         return Ok(false);
     }
-    let mut callable_type = &value_type;
-    while let ValueType::Optional(inner) = callable_type {
-        callable_type = inner;
+    let mut payload_type = &value_type;
+    while let ValueType::Optional(inner) = payload_type {
+        payload_type = inner;
     }
-    if super::collection_uses_unique_storage(package, callable_type) {
+    if super::collection_uses_unique_storage(package, payload_type) {
         return is_instance_field(package, unit, value);
     }
     if matches!(
-        callable_type,
+        payload_type,
         ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects)
             if effects.modes.written == InvocationMode::Consuming
     ) {
         return is_instance_field(package, unit, value);
+    }
+    if snapshot
+        && matches!(
+            payload_type,
+            ValueType::List(_)
+                | ValueType::Tuple(_, _)
+                | ValueType::Map(_, _)
+                | ValueType::Set(_)
+                | ValueType::UnorderedMap(_, _)
+                | ValueType::UnorderedSet(_)
+        )
+    {
+        let mut depends_on_parameter = false;
+        super::capabilities::walk_value_type(payload_type, &mut |part| {
+            depends_on_parameter |= matches!(part, ValueType::TypeParameter(_));
+        });
+        // Direct fields of fresh owned receivers can be transferred. Check
+        // snapshots of existing storage, not those transfers or ordinary borrows.
+        if depends_on_parameter
+            && !value_type_is_cloneable(package, unit, payload_type)
+            && let Some(receiver) = value.children.first().map(ungrouped_expression)
+            && (!matches!(
+                receiver.kind,
+                SyntaxKind::CallExpression | SyntaxKind::ConstructionExpression
+            ) || !matches!(
+                infer_value_type(unit, receiver, &unit.typed_bindings)?,
+                Some(ValueType::Object(_))
+            ))
+        {
+            return is_instance_field(package, unit, value);
+        }
     }
     Ok(matches!(value_type, ValueType::MutableReference(_))
         || (!matches!(
@@ -175,7 +212,7 @@ fn validate_field_snapshot(
     value: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
     let value = ungrouped_expression(value);
-    if requires_noncopyable_projection_access(package, unit, value)? {
+    if requires_noncopyable_projection_access(package, unit, value, true)? {
         return Err(failure(
             &unit.source,
             "T0135",
@@ -221,7 +258,7 @@ pub(super) fn validate_async_field_borrow(
     unit: &SemanticUnit,
     value: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
-    if requires_noncopyable_projection_access(package, unit, value)? {
+    if requires_noncopyable_projection_access(package, unit, value, false)? {
         validate_async_receiver_field_borrow(unit, value)?;
     }
     Ok(())
@@ -821,7 +858,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 )
                 && let Some(receiver) = callee.children.first()
                 && ungrouped_expression(receiver).kind == SyntaxKind::IndexExpression
-                && requires_noncopyable_projection_access(package, unit, receiver)?
+                && requires_noncopyable_projection_access(package, unit, receiver, false)?
             {
                 return Err(failure(
                     &unit.source,
@@ -1725,19 +1762,37 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 .and_then(|clause| clause.children.first())
             {
                 let mut finally_exits = LoopMoveExits::default();
+                let mut transferred = BTreeMap::new();
+                let mut apply_finally =
+                    |state: &mut BTreeSet<usize>| -> Result<(), SemanticFailure> {
+                        use std::collections::btree_map::Entry;
+                        match transferred.entry(state.clone()) {
+                            Entry::Occupied(entry) => state.clone_from(entry.get()),
+                            Entry::Vacant(entry) => {
+                                let mut outgoing = LoopMoveExits::default();
+                                visit(
+                                    package,
+                                    unit,
+                                    finally,
+                                    state,
+                                    false,
+                                    resource_objects,
+                                    &mut outgoing,
+                                )?;
+                                // An equal input has the same abrupt outcomes;
+                                // merge the full outcome once (the join is a union).
+                                finally_exits.merge(outgoing);
+                                entry.insert(state.clone());
+                            }
+                        }
+                        Ok(())
+                    };
+                let falls_through = super::scope_validation::block_may_fall_through(finally);
                 for branch in &mut branches {
-                    visit(
-                        package,
-                        unit,
-                        finally,
-                        branch,
-                        false,
-                        resource_objects,
-                        &mut finally_exits,
-                    )?;
+                    apply_finally(branch)?;
                 }
-                // Finally executes on abrupt paths as well as fall-through.
-                // Preserve each continuation after applying its ownership effects.
+                // Equal move sets share the finalizer transfer, but the
+                // surviving states still resume their original continuations.
                 for completion in [
                     &mut completions.breaks,
                     &mut completions.continues,
@@ -1745,22 +1800,14 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     &mut completions.throws,
                 ] {
                     if let Some(state) = completion {
-                        visit(
-                            package,
-                            unit,
-                            finally,
-                            state,
-                            false,
-                            resource_objects,
-                            &mut finally_exits,
-                        )?;
-                        if !super::scope_validation::block_may_fall_through(finally) {
+                        apply_finally(state)?;
+                        if !falls_through {
                             *completion = None;
                         }
                     }
                 }
                 completions.merge(finally_exits);
-                if !super::scope_validation::block_may_fall_through(finally) {
+                if !falls_through {
                     branches.clear();
                 }
             }
@@ -2687,114 +2734,24 @@ fn binding_at<'a>(unit: &'a SemanticUnit, node: &SyntaxNode) -> Option<&'a Typed
 }
 
 fn span_is_parameter(node: &SyntaxNode, span: Span) -> bool {
-    (node.kind == SyntaxKind::Parameter
-        && node.span.start <= span.start
-        && node.span.end >= span.end)
-        || node
+    if node.span.file != span.file || node.span.start > span.start || node.span.end < span.end {
+        return false;
+    }
+    if node.kind == SyntaxKind::Parameter {
+        return true;
+    }
+    if node.kind == SyntaxKind::Block {
+        let index = node
             .children
-            .iter()
-            .any(|child| span_is_parameter(child, span))
-}
-
-fn first_owner_lifetime_end(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-    owner: Span,
-    after: usize,
-    provenances: &BTreeMap<(usize, usize), ReferenceProvenance>,
-    mutations_end_lifetime: bool,
-) -> Option<Span> {
-    fn root_name(mut node: &SyntaxNode) -> Option<&SyntaxNode> {
-        loop {
-            match node.kind {
-                SyntaxKind::MemberExpression | SyntaxKind::IndexExpression => {
-                    node = node.children.first()?;
-                }
-                SyntaxKind::GroupExpression => node = node.children.first()?,
-                _ => return (node.kind == SyntaxKind::Name).then_some(node),
-            }
-        }
+            .partition_point(|child| child.span.end < span.end);
+        return node
+            .children
+            .get(index)
+            .is_some_and(|child| span_is_parameter(child, span));
     }
-
-    let target = match node.kind {
-        SyntaxKind::Binding | SyntaxKind::Assignment | SyntaxKind::PostfixExpression => {
-            node.children.first()
-        }
-        SyntaxKind::UnaryExpression => match unary_operator_text(unit, node).as_deref() {
-            Some("move") => node.children.last(),
-            Some("await") => node
-                .children
-                .last()
-                .and_then(|operand| native_await_consumed_name(unit, node, operand)),
-            _ => None,
-        },
-        SyntaxKind::CallExpression if mutations_end_lifetime => {
-            let lender_reference = unit.typed_bindings.iter().any(|binding| {
-                binding.span == owner
-                    && matches!(
-                        binding.value_type,
-                        ValueType::Reference(_) | ValueType::MutableReference(_)
-                    )
-            });
-            if lender_reference {
-                None
-            } else {
-                node.children.first().and_then(|callee| {
-                    let (receiver, ty, member) = typed_member_call(unit, callee)?;
-                    let family = member
-                        .split_once('.')
-                        .map_or(member.as_str(), |(family, _)| family);
-                    (super::diagnostics::member_invocation_mode_at(
-                        package, unit, receiver, &ty, family,
-                    ) == InvocationMode::Mutable)
-                        .then_some(receiver)
-                })
-            }
-        }
-        _ => None,
-    };
-    let target_root = target.and_then(root_name);
-    let target_declaration = target_root.and_then(|target| {
-        package
-            .resolve_name_at(unit, target.span.start, node_text(&unit.source, target))
-            .and_then(|symbol| symbol.declaration_span)
-    });
-    let target_path =
-        target.and_then(|target| owner_place_path(package, unit, target, owner, provenances));
-    let writes_through_reference = target_declaration
-        .and_then(|declaration| provenances.get(&(declaration.start, declaration.end)))
-        .is_some_and(|provenance| provenance.owner == owner);
-    let replaces_whole_owner = target_declaration == Some(owner)
-        && target_path
-            .as_deref()
-            .is_some_and(<[ReferenceProjection]>::is_empty);
-    let mutates_owner = mutations_end_lifetime
-        && target_root.is_some_and(|target| {
-            unit.flow_binding_ids
-                .get(&(target.span.file, target.span.start, target.span.end))
-                == Some(&owner)
-                || target_declaration == Some(owner)
-        });
-    if node.span.start >= after
-        && !writes_through_reference
-        && (unit.flow_replacements.get(&node.span) == Some(&owner)
-            || replaces_whole_owner
-            || mutates_owner)
-    {
-        return Some(node.span);
-    }
-    node.children.iter().find_map(|child| {
-        first_owner_lifetime_end(
-            package,
-            unit,
-            child,
-            owner,
-            after,
-            provenances,
-            mutations_end_lifetime,
-        )
-    })
+    node.children
+        .iter()
+        .any(|child| span_is_parameter(child, span))
 }
 
 type FunctionKey = (u32, usize, usize);
@@ -4103,6 +4060,15 @@ fn validate_parameter_reference_storage(
     Ok(())
 }
 
+fn shared_reference_declarations(unit: &SemanticUnit) -> BTreeSet<Span> {
+    unit.typed_bindings
+        .iter()
+        .filter_map(|binding| {
+            matches!(binding.value_type, ValueType::SharedReference(_)).then_some(binding.span)
+        })
+        .collect()
+}
+
 pub(super) fn analyze_reference_provenance(
     package: &mut SemanticPackage,
 ) -> Result<(), SemanticFailure> {
@@ -4156,28 +4122,27 @@ pub(super) fn analyze_reference_provenance(
                 &return_lenders,
                 &mut versions,
             )?;
+            let sites = LifetimeEnds::new(package, unit, &proven);
+            let shared = shared_reference_declarations(unit);
             let lifetime_ends = proven
                 .iter()
                 .map(|(&key, provenance)| {
-                    let retained_shared = unit.typed_bindings.iter().any(|binding| {
-                        (binding.span.start, binding.span.end) == key
-                            && matches!(binding.value_type, ValueType::SharedReference(_))
-                    });
                     (
                         key,
-                        (!retained_shared)
-                            .then(|| {
-                                first_owner_lifetime_end(
-                                    package,
-                                    unit,
-                                    &unit.tree.root,
-                                    provenance.owner,
-                                    key.0,
-                                    &proven,
-                                    !has_exclusive_lineage(provenance, &proven),
-                                )
-                            })
-                            .flatten(),
+                        (!shared.contains(&Span {
+                            file: unit.source.id(),
+                            start: key.0,
+                            end: key.1,
+                        }))
+                        .then(|| {
+                            sites.first(
+                                provenance.owner,
+                                key.0,
+                                unit.tree.root.span,
+                                !has_exclusive_lineage(provenance, &proven),
+                            )
+                        })
+                        .flatten(),
                     )
                 })
                 .collect::<Vec<_>>();
@@ -4395,23 +4360,36 @@ fn reference_read_reaches(
         binding_at(unit, node)
     } else {
         let binding = binding_at(unit, node);
-        let origin = binding.map(|binding| binding.span).or_else(|| {
-            package
-                .resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
-                .and_then(|symbol| symbol.declaration_span)
-        });
+        let origin = lexical_reference_declaration(package, unit, node, binding);
         if origin != Some(declaration) {
             return false;
         }
         binding
     };
     // Only check retargeting for a name that reaches this version.
-    !(binding.is_some_and(|binding| {
+    !(retargetable_reference(binding) && is_retarget(&unit.tree.root, node.span))
+}
+
+fn retargetable_reference(binding: Option<&TypedBinding>) -> bool {
+    binding.is_some_and(|binding| {
         matches!(
             binding.value_type,
             ValueType::Reference(_) | ValueType::SharedReference(_)
         )
-    }) && is_retarget(&unit.tree.root, node.span))
+    })
+}
+
+fn lexical_reference_declaration(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    binding: Option<&TypedBinding>,
+) -> Option<Span> {
+    binding.map(|binding| binding.span).or_else(|| {
+        package
+            .resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
+            .and_then(|symbol| symbol.declaration_span)
+    })
 }
 
 // A use later in source order need not follow this lifetime end. In
@@ -4423,6 +4401,7 @@ fn conflicting_lifetime_end(
     declaration: Span,
     provenance: &ReferenceProvenance,
     mutation: Span,
+    ends: &std::cell::OnceCell<LifetimeEnds>,
 ) -> Option<Span> {
     if node.span.end <= mutation.end || node.kind == SyntaxKind::ForTarget {
         return None;
@@ -4438,15 +4417,15 @@ fn conflicting_lifetime_end(
         let end = if sibling {
             // The original mutation cannot reach this clause. Check for
             // an independent mutation here rather than exempting its reads.
-            let Some(end) = first_owner_lifetime_end(
-                package,
-                unit,
-                child,
-                provenance.owner,
-                child.span.start,
-                &unit.reference_provenance,
-                !has_exclusive_lineage(provenance, &unit.reference_provenance),
-            ) else {
+            let Some(end) = ends
+                .get_or_init(|| LifetimeEnds::new(package, unit, &unit.reference_provenance))
+                .first(
+                    provenance.owner,
+                    child.span.start,
+                    child.span,
+                    !has_exclusive_lineage(provenance, &unit.reference_provenance),
+                )
+            else {
                 continue;
             };
             end
@@ -4454,7 +4433,7 @@ fn conflicting_lifetime_end(
             mutation
         };
         if let Some(conflict) =
-            conflicting_lifetime_end(package, unit, child, declaration, provenance, end)
+            conflicting_lifetime_end(package, unit, child, declaration, provenance, end, ends)
         {
             return Some(conflict);
         }
@@ -4475,31 +4454,6 @@ fn conflicting_lifetime_end(
         }
     }
     None
-}
-
-fn last_use_of_binding(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-    declaration: Span,
-    position: usize,
-) -> Option<Span> {
-    if node.kind == SyntaxKind::ForTarget {
-        return None;
-    }
-    if node.kind == SyntaxKind::AnonymousFunction && declaration.start < node.span.start {
-        return None;
-    }
-    if node.kind == SyntaxKind::Name
-        && node.span.start >= position
-        && reference_read_reaches(package, unit, node, declaration)
-    {
-        return Some(node.span);
-    }
-    node.children
-        .iter()
-        .filter_map(|child| last_use_of_binding(package, unit, child, declaration, position))
-        .max_by_key(|span| span.start)
 }
 
 fn callable_storage_at(unit: &SemanticUnit, name: &SyntaxNode) -> Option<Span> {
@@ -4801,36 +4755,24 @@ fn last_reference_dependent_use(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     observer: &TypedBinding,
-    provenances: &BTreeMap<(usize, usize), ReferenceProvenance>,
+    uses: &ReferenceUses<'_>,
     visited: &mut BTreeSet<(usize, usize)>,
 ) -> Option<Span> {
     let key = (observer.span.start, observer.span.end);
     if !visited.insert(key) {
         return None;
     }
-    let mut last = last_use_of_binding(
-        package,
-        unit,
-        &unit.tree.root,
-        observer.span,
-        observer.span.end,
-    );
-    for (&(start, end), provenance) in provenances {
-        if provenance.parent_observer != Some(observer.span) {
-            continue;
-        }
-        if let Some(child) = unit
-            .typed_bindings
-            .iter()
-            .find(|binding| (binding.span.start, binding.span.end) == (start, end))
-        {
-            last = later_span(
-                last,
-                last_reference_dependent_use(package, unit, child, provenances, visited),
-            );
-        }
+    let mut last = uses.last_direct_use(observer.span);
+    for child in uses.dependents(observer.span) {
+        last = later_span(
+            last,
+            last_reference_dependent_use(package, unit, child, uses, visited),
+        );
     }
-    let callable_use = last_closure_carrier_use(package, unit, &unit.tree.root, observer);
+    let callable_use = uses
+        .is_captured(observer.span)
+        .then(|| last_closure_carrier_use(package, unit, &unit.tree.root, observer))
+        .flatten();
     let last_use = later_span(last, callable_use)?;
     if callable_use == Some(last_use)
         && let Some(&(file, _, end)) = unit
@@ -4856,6 +4798,7 @@ fn live_readonly_observer_conflict(
     observer: &TypedBinding,
     provenance: &ReferenceProvenance,
     exclusive_observers: &BTreeMap<Span, Vec<(&TypedBinding, &ReferenceProvenance)>>,
+    uses: &ReferenceUses<'_>,
 ) -> Option<SemanticFailure> {
     if provenance.authority != ReferenceAuthority::ReadOnly
         || matches!(observer.value_type, ValueType::SharedReference(_))
@@ -4876,19 +4819,13 @@ fn live_readonly_observer_conflict(
                         package,
                         unit,
                         observer,
-                        &unit.reference_provenance,
+                        uses,
                         &mut BTreeSet::new(),
                     )
                 })
                 .is_some_and(|last_use| candidate.span.start <= last_use.end)
-            && last_reference_dependent_use(
-                package,
-                unit,
-                candidate,
-                &unit.reference_provenance,
-                &mut BTreeSet::new(),
-            )
-            .is_some()
+            && last_reference_dependent_use(package, unit, candidate, uses, &mut BTreeSet::new())
+                .is_some()
     })?;
     let owner_name = unit
         .typed_bindings
@@ -4908,14 +4845,20 @@ fn expired_reference_use_failure(
     unit: &SemanticUnit,
     observer: &TypedBinding,
     provenance: &ReferenceProvenance,
+    ends: &std::cell::OnceCell<LifetimeEnds>,
+    uses: &ReferenceUses<'_>,
 ) -> Option<SemanticFailure> {
+    let mutation = provenance.lifetime_end?;
+    uses.has_read_at_or_after(observer.span, mutation.end)
+        .then_some(())?;
     let lifetime_end = conflicting_lifetime_end(
         package,
         unit,
         &unit.tree.root,
         observer.span,
         provenance,
-        provenance.lifetime_end?,
+        mutation,
+        ends,
     )?;
     let owner_name = unit
         .typed_bindings
@@ -4948,25 +4891,31 @@ fn expired_reference_use_failure(
 fn validate_reassigned_reference_versions(
     package: &SemanticPackage,
     unit: &SemanticUnit,
+    ends: &std::cell::OnceCell<LifetimeEnds>,
+    uses: &ReferenceUses<'_>,
 ) -> Result<(), SemanticFailure> {
+    if unit.reference_assignment_provenance.is_empty() {
+        return Ok(());
+    }
+    let shared = shared_reference_declarations(unit);
     for version in &unit.reference_assignment_provenance {
-        if unit.typed_bindings.iter().any(|binding| {
-            binding.span == version.assignment
-                && matches!(binding.value_type, ValueType::SharedReference(_))
-        }) {
+        if shared.contains(&version.assignment) {
             continue;
         }
-        let Some(mutation) = first_owner_lifetime_end(
-            package,
-            unit,
-            &unit.tree.root,
-            version.provenance.owner,
-            version.assignment.end,
-            &unit.reference_provenance,
-            !has_exclusive_lineage(&version.provenance, &unit.reference_provenance),
-        ) else {
+        let Some(mutation) = ends
+            .get_or_init(|| LifetimeEnds::new(package, unit, &unit.reference_provenance))
+            .first(
+                version.provenance.owner,
+                version.assignment.end,
+                unit.tree.root.span,
+                !has_exclusive_lineage(&version.provenance, &unit.reference_provenance),
+            )
+        else {
             continue;
         };
+        if !uses.has_read_at_or_after(version.assignment, mutation.end) {
+            continue;
+        }
         let Some(mutation) = conflicting_lifetime_end(
             package,
             unit,
@@ -4974,6 +4923,7 @@ fn validate_reassigned_reference_versions(
             version.assignment,
             &version.provenance,
             mutation,
+            ends,
         ) else {
             continue;
         };
@@ -4994,43 +4944,48 @@ fn validate_reassigned_reference_versions(
     Ok(())
 }
 
+fn exclusive_observers_by_owner(
+    unit: &SemanticUnit,
+) -> BTreeMap<Span, Vec<(&TypedBinding, &ReferenceProvenance)>> {
+    let mut exclusive_observers = BTreeMap::<_, Vec<_>>::new();
+    if unit
+        .reference_provenance
+        .values()
+        .any(|loan| loan.authority == ReferenceAuthority::Exclusive)
+    {
+        // Keep typed-binding order for diagnostics when several loans
+        // would conflict with the same observer.
+        for binding in &unit.typed_bindings {
+            if let Some(loan) = unit
+                .reference_provenance
+                .get(&(binding.span.start, binding.span.end))
+                .filter(|loan| loan.authority == ReferenceAuthority::Exclusive)
+            {
+                exclusive_observers
+                    .entry(loan.owner)
+                    .or_default()
+                    .push((binding, loan));
+            }
+        }
+    }
+    exclusive_observers
+}
+
 pub(super) fn validate_referenced_replacements(
     package: &SemanticPackage,
 ) -> Result<(), SemanticFailure> {
     let return_lenders = std::cell::OnceCell::new();
     for unit in &package.units {
+        let lifetime_ends = std::cell::OnceCell::new();
         callable_captures::validate(package, unit, &unit.tree.root, &return_lenders)?;
         exclusive_loans::validate_shared_iteration_access(package, unit, &unit.tree.root)?;
-        let mut exclusive_observers = BTreeMap::<_, Vec<_>>::new();
-        if unit
-            .reference_provenance
-            .values()
-            .any(|loan| loan.authority == ReferenceAuthority::Exclusive)
-        {
-            // Keep typed-binding order for diagnostics when several loans
-            // would conflict with the same observer.
-            for binding in &unit.typed_bindings {
-                if let Some(loan) = unit
-                    .reference_provenance
-                    .get(&(binding.span.start, binding.span.end))
-                    .filter(|loan| loan.authority == ReferenceAuthority::Exclusive)
-                {
-                    exclusive_observers
-                        .entry(loan.owner)
-                        .or_default()
-                        .push((binding, loan));
-                }
-            }
-        }
+        let reference_uses = ReferenceUses::new(package, unit);
+        let exclusive_observers = exclusive_observers_by_owner(unit);
         for (&observer_key, provenance) in &unit.reference_provenance {
-            let Some(observer) = unit.typed_bindings.iter().find(|binding| {
-                (binding.span.start, binding.span.end) == observer_key
-                    && matches!(
-                        binding.value_type,
-                        ValueType::Reference(_)
-                            | ValueType::MutableReference(_)
-                            | ValueType::SharedReference(_)
-                    )
+            let Some(observer) = reference_uses.binding(Span {
+                file: unit.source.id(),
+                start: observer_key.0,
+                end: observer_key.1,
             }) else {
                 continue;
             };
@@ -5040,6 +4995,7 @@ pub(super) fn validate_referenced_replacements(
                 observer,
                 provenance,
                 &exclusive_observers,
+                &reference_uses,
             ) {
                 return Err(conflict);
             }
@@ -5053,7 +5009,7 @@ pub(super) fn validate_referenced_replacements(
                                 package,
                                 unit,
                                 observer,
-                                &unit.reference_provenance,
+                                &reference_uses,
                                 &mut BTreeSet::new(),
                             )
                             .map(|last_use| last_use.end)
@@ -5088,13 +5044,18 @@ pub(super) fn validate_referenced_replacements(
                     conflict,
                 ));
             }
-            if let Some(failure) =
-                expired_reference_use_failure(package, unit, observer, provenance)
-            {
+            if let Some(failure) = expired_reference_use_failure(
+                package,
+                unit,
+                observer,
+                provenance,
+                &lifetime_ends,
+                &reference_uses,
+            ) {
                 return Err(failure);
             }
         }
-        validate_reassigned_reference_versions(package, unit)?;
+        validate_reassigned_reference_versions(package, unit, &lifetime_ends, &reference_uses)?;
     }
     Ok(())
 }
@@ -5951,7 +5912,7 @@ pub(super) fn validate_initializer_dependencies(
 
 pub(super) fn find_node_by_span(node: &SyntaxNode, span: Span) -> Option<&SyntaxNode> {
     (node.span == span).then_some(node).or_else(|| {
-        node.children
+        node.span_candidates(span)
             .iter()
             .find_map(|child| find_node_by_span(child, span))
     })

@@ -296,20 +296,7 @@ impl<'facts> Emitter<'facts> {
     }
 
     pub(super) fn non_consuming_capture_read(&self, node: &SyntaxNode) -> bool {
-        if node.kind != SyntaxKind::Name {
-            return false;
-        }
-        self.unit
-            .functions_containing(node.span)
-            .filter(|contract| contract.is_anonymous)
-            .min_by_key(|contract| contract.span.end - contract.span.start)
-            .is_some_and(|contract| {
-                contract.written_invocation_mode != InvocationMode::Consuming
-                    && contract
-                        .captures
-                        .iter()
-                        .any(|capture| capture == self.text(node))
-            })
+        crate::semantics::reusable_capture_read(self.unit, node)
     }
 
     pub(super) fn moved_name(&self, operand: &SyntaxNode) -> String {
@@ -1283,11 +1270,16 @@ impl<'facts> Emitter<'facts> {
             return format!("({}).clone()", self.expression(node));
         }
         if let ValueType::AsyncFunction(parameters, result, transferability, effects) = &value_type
-            && let Some(abi) = AsyncLoanAbi::new(self.package, parameters, effects)
+            && let Some(abi) = AsyncLoanAbi::new(self.package, parameters, result, effects)
             && let Some(actual) = self.value_type(node)
-            && let ValueType::AsyncFunction(source_parameters, _, _, source_effects) = &actual
-            && let Some(source_abi) =
-                AsyncLoanAbi::new(self.package, source_parameters, source_effects)
+            && let ValueType::AsyncFunction(source_parameters, source_result, _, source_effects) =
+                &actual
+            && let Some(source_abi) = AsyncLoanAbi::new(
+                self.package,
+                source_parameters,
+                source_result,
+                source_effects,
+            )
         {
             let widen_throws =
                 effects.requires_throwing_abi() && !source_effects.requires_throwing_abi();
@@ -1478,11 +1470,7 @@ impl<'facts> Emitter<'facts> {
                     expected_effects.borrowed_environment,
                     None,
                 );
-                let send = if transferability == TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                };
+                let send = future_send_bound(transferability);
                 let expected_throws = expected_effects.requires_throwing_abi();
                 let actual = self.value_type(node);
                 let (actual_mode, value_requires_throwing_abi) = match &actual {
@@ -1494,6 +1482,22 @@ impl<'facts> Emitter<'facts> {
                 if let Some(call) =
                     self.native_callable_invocation(node, &parameters, expected_throws, true)
                 {
+                    if let Some(abi) =
+                        AsyncLoanAbi::new(self.package, &parameters, &result, &expected_effects)
+                    {
+                        let ty = abi.rust_type(
+                            self.package,
+                            &parameters,
+                            &result,
+                            transferability,
+                            &expected_effects,
+                        );
+                        return abi.closure(
+                            &ty,
+                            (0..parameters.len()).map(|index| format!("argument_{index}")),
+                            &format!("Box::pin(async move {{ {call} }}) as _"),
+                        );
+                    }
                     return format!(
                         "{constructor}(move |{declarations}| -> std::pin::Pin<Box<dyn Future<Output = _>{send}>> {{ Box::pin(async move {{ {call} }}) }})"
                     );
@@ -1507,7 +1511,7 @@ impl<'facts> Emitter<'facts> {
                         function_name(self.package, contract)
                     };
                     if let Some(abi) =
-                        AsyncLoanAbi::new(self.package, &parameters, &expected_effects)
+                        AsyncLoanAbi::new(self.package, &parameters, &result, &expected_effects)
                     {
                         let ty = abi.rust_type(
                             self.package,
@@ -1579,7 +1583,7 @@ impl<'facts> Emitter<'facts> {
                     )
                 }
             }
-            ValueType::AsyncFunction(parameters, _, transferability, expected_effects)
+            ValueType::AsyncFunction(parameters, result, transferability, expected_effects)
                 if node.kind == SyntaxKind::MemberExpression =>
             {
                 let [receiver, member] = node.children.as_slice() else {
@@ -1602,11 +1606,7 @@ impl<'facts> Emitter<'facts> {
                     expected_effects.borrowed_environment,
                     None,
                 );
-                let send = if transferability == TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                };
+                let send = future_send_bound(transferability);
                 let expected_throws = expected_effects.requires_throwing_abi();
                 let value_requires_throwing_abi = matches!(
                     self.value_type(node),
@@ -1645,6 +1645,23 @@ impl<'facts> Emitter<'facts> {
                 } else {
                     call
                 };
+                if let Some(abi) =
+                    AsyncLoanAbi::new(self.package, &parameters, &result, &expected_effects)
+                {
+                    let ty = abi.rust_type(
+                        self.package,
+                        &parameters,
+                        &result,
+                        transferability,
+                        &expected_effects,
+                    );
+                    let closure = abi.closure(
+                        &ty,
+                        (0..parameters.len()).map(|index| format!("argument_{index}")),
+                        &format!("{invocation}Box::pin(async move {{ {body} }}) as _"),
+                    );
+                    return format!("{{ let receiver = {capture}; {closure} }}");
+                }
                 format!(
                     "{{ let receiver = {capture}; {constructor}(move |{declarations}| -> std::pin::Pin<Box<dyn Future<Output = _>{send}>> {{ {invocation}Box::pin(async move {{ {body} }}) }}) }}"
                 )
@@ -1921,11 +1938,7 @@ impl<'facts> Emitter<'facts> {
                     } else {
                         format!("Box::pin({invocation})")
                     };
-                    let send = if transferability == TaskTransferability::Local {
-                        ""
-                    } else {
-                        " + Send"
-                    };
+                    let send = future_send_bound(transferability);
                     format!(
                         "{{ let callable = {capture}; {constructor}(move |{declarations}| -> std::pin::Pin<Box<dyn Future<Output = _>{send}>> {{ {future} }}) }}"
                     )
@@ -2225,7 +2238,13 @@ impl<'facts> Emitter<'facts> {
         }
 
         let may_fail = operation.is_some_and(|operation| {
-            crate::semantics::adaptive_integer_may_fail(self.unit, operation, left, right)
+            crate::semantics::adaptive_integer_may_fail(
+                self.package,
+                self.unit,
+                operation,
+                left,
+                right,
+            )
         });
         let operand = |emitter: &mut Self, operand| {
             if operation.is_some_and(AdaptiveIntegerArithmetic::is_shift) {

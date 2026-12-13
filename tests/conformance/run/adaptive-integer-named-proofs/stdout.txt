@@ -1,0 +1,12 @@
+4
+3
+-4
+2
+72
+9
+0
+-1
+named zero divisor
+zero still rejects a negative shift
+nonzero still rejects an oversized shift
+mutable shadow does not borrow the global proof

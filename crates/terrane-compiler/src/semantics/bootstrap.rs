@@ -1,5 +1,5 @@
 use super::prelude::*;
-pub(super) const BUILTIN_ERROR_NAMES: &[&str] = &[
+pub(crate) const BUILTIN_ERROR_NAMES: &[&str] = &[
     "arithmetic-overflow",
     "division-by-zero",
     "integer-conversion-overflow",

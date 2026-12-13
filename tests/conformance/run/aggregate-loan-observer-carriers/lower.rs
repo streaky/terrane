@@ -32,10 +32,13 @@ fn stored_observer() {
         >,
     >::new(vec![observer]);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        __terrane_raised(observers
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:11:12-11:24 */)), 0 /* terrane-site: case.trn:11:12-11:24 */)).length()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_0 =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:11:12-11:24 */); let __terrane_index_place_1 =
+        __terrane_raised(observers.get(__terrane_index_0).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_index_0)),
+        0 /* terrane-site: case.trn:11:12-11:24 */);
+        terrane_int_support::Int::from(__terrane_index_place_1.length()) })
     );
     drop(callbacks);
 }
@@ -65,7 +68,7 @@ fn captured_observer() {
     read = {
         let observer = observer;
         std::boxed::Box::new(move || -> terrane_int_support::Int {
-            return terrane_int_support::Int::from((*observer).length());
+            return terrane_int_support::Int::from(observer.length());
         })
     };
     println!("{}", terrane_scalar_support::scalar_text(&read()));
@@ -127,17 +130,21 @@ fn stored_lender() {
     );
     let observer = &other;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        __terrane_raised(observers
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:36:12-36:24 */)), 1 /* terrane-site: case.trn:36:12-36:24 */)).length()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_2 =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        1 /* terrane-site: case.trn:36:12-36:24 */); let __terrane_index_place_3 =
+        __terrane_raised(observers.get(__terrane_index_2).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_index_2)),
+        1 /* terrane-site: case.trn:36:12-36:24 */);
+        terrane_int_support::Int::from(__terrane_index_place_3.length()) })
     );
     drop(callbacks);
     moved = source;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        observer).length()))
+        "{}",
+        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(observer
+        .length()))
     );
     drop(other);
 }
@@ -169,7 +176,7 @@ fn captured_lender() {
     read = {
         let observer = &*observer;
         std::boxed::Box::new(move || -> terrane_int_support::Int {
-            return terrane_int_support::Int::from((*observer).length());
+            return terrane_int_support::Int::from(observer.length());
         })
     };
     println!("{}", terrane_scalar_support::scalar_text(&read()));

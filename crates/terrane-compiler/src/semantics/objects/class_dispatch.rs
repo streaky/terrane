@@ -63,6 +63,10 @@ impl ClassDispatch {
             })
             .collect::<BTreeMap<_, _>>();
         let mut children = BTreeMap::<_, BTreeSet<_>>::new();
+        let mixed_factories = package.units.iter().any(|unit| {
+            unit.local_functions()
+                .any(|method| method.static_class_result == StaticClassResult::Mixed)
+        });
         for (&child, &(unit, index)) in &classes {
             let class = &package.units[unit].descriptors[index];
             if let Some(base) = &class.base
@@ -73,6 +77,23 @@ impl ClassDispatch {
                     .entry(base.clone())
                     .or_default()
                     .insert((unit, index));
+            }
+            // A mixed factory returns the nominal base even when a branch
+            // constructs the effective class. Its inherited body supplies a
+            // real upcast even when no caller writes that conversion.
+            if mixed_factories && class.base.is_some() {
+                for method in super::effective_object_methods(&package.units[unit], class) {
+                    if method.static_class_result == StaticClassResult::Mixed
+                        && let Some(owner) = &method.owner_identity
+                        && owner != child
+                        && classes.contains_key(owner)
+                    {
+                        children
+                            .entry(owner.clone())
+                            .or_default()
+                            .insert((unit, index));
+                    }
+                }
             }
         }
         for unit in &package.units {
@@ -139,4 +160,56 @@ impl SemanticPackage {
         descendants.sort_unstable_by(|left, right| left.identity.cmp(&right.identity));
         descendants
     }
+}
+
+/// The declaration selected in a base-class slot must admit every error
+/// produced by an override. Use nominal edges here: the physical carrier
+/// inventory can still gain cross-namespace upcasts during final validation.
+pub(in crate::semantics) fn override_effect_edges(
+    package: &SemanticPackage,
+) -> BTreeSet<(Span, Span)> {
+    let classes = package
+        .units
+        .iter()
+        .flat_map(|unit| {
+            unit.descriptors
+                .iter()
+                .filter(|class| {
+                    class.kind == ObjectKind::Class && class.span.file == unit.source.id()
+                })
+                .map(move |class| (&class.identity, (unit, class)))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut edges = BTreeSet::new();
+    for (unit, class) in classes.values().copied() {
+        if class.traits.is_empty() && class.methods.is_empty() {
+            continue;
+        }
+        let Some((base_unit, base)) = class
+            .base
+            .as_ref()
+            .and_then(|base| classes.get(base))
+            .copied()
+        else {
+            continue;
+        };
+        let methods = super::effective_object_methods(unit, class)
+            .into_iter()
+            .filter(|method| {
+                !method.is_static && !matches!(method.name.as_str(), "construct" | "destruct")
+            })
+            .map(|method| ((method.name.as_str(), method.is_unsafe), method.span))
+            .collect::<BTreeMap<_, _>>();
+        for inherited in super::effective_object_methods(base_unit, base)
+            .into_iter()
+            .filter(|method| !method.is_static)
+        {
+            if let Some(&overriding) = methods.get(&(inherited.name.as_str(), inherited.is_unsafe))
+                && inherited.span != overriding
+            {
+                edges.insert((inherited.span, overriding));
+            }
+        }
+    }
+    edges
 }

@@ -29,28 +29,22 @@ fn count(
     items: std::sync::Arc<TerraneSharedCell<terrane_collection_support::List<&String>>>,
 ) -> terrane_int_support::Int {
     let initial: terrane_int_support::Int;
-    initial = terrane_int_support::Int::from(
-        {
-            let __terrane_value = items
-                .lock()
-                .expect("shared reference lock poisoned")
-                .clone();
-            __terrane_value
-        }
-            .length(),
-    );
+    initial = {
+        let __terrane_owner_0 = &items;
+        let __terrane_read_guard_1 = __terrane_owner_0
+            .lock()
+            .expect("shared reference lock poisoned");
+        terrane_int_support::Int::from(__terrane_read_guard_1.length())
+    };
     println!("{}", String::from("counting"));
     return initial.clone()
-        + terrane_int_support::Int::from(
-            {
-                let __terrane_value = items
-                    .lock()
-                    .expect("shared reference lock poisoned")
-                    .clone();
-                __terrane_value
-            }
-                .length(),
-        );
+        + {
+            let __terrane_owner_2 = &items;
+            let __terrane_read_guard_3 = __terrane_owner_2
+                .lock()
+                .expect("shared reference lock poisoned");
+            terrane_int_support::Int::from(__terrane_read_guard_3.length())
+        };
 }
 fn trial(flag: bool) {
     let source: String;
@@ -99,10 +93,10 @@ fn trial(flag: bool) {
         };
         owned.remember(handle.clone());
         println!(
-            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 =
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_4 =
             __terrane_raised(owned.items
             .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            0 /* terrane-site: case.trn:31:16-31:30 */)), 0 /* terrane-site: case.trn:31:16-31:30 */); __terrane_raised(__terrane_owner_0.lock()
+            0 /* terrane-site: case.trn:31:16-31:30 */)), 0 /* terrane-site: case.trn:31:16-31:30 */); __terrane_raised(__terrane_owner_4.lock()
             .expect("shared reference lock poisoned")
             .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
             1 /* terrane-site: case.trn:31:16-31:33 */)), 1 /* terrane-site: case.trn:31:16-31:33 */) })

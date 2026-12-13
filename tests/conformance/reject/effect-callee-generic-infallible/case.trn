@@ -1,0 +1,15 @@
+namespace app
+
+function convert of (T) int; _data T, text string
+    return (text.radix; 16)
+
+interface parser
+    function parse-int int; text string
+
+class implementation implements parser
+    function parse-int int; text string
+        return ((convert of int); 1, text)
+
+function main;
+    decoder parser = instance implementation;
+    print; (decoder.parse-int; 'x')

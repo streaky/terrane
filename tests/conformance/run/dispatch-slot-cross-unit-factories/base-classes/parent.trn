@@ -1,0 +1,5 @@
+namespace base-classes
+
+class parent extends grand
+    function identify string;
+        return 'parent'

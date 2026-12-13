@@ -92,6 +92,7 @@ impl SourceCallable {
             task_transferability: TaskTransferability::Transferable,
             async_result_lenders: None,
             is_static: false,
+            static_class_result: super::model::StaticClassResult::Declared,
             written_invocation_mode: InvocationMode::Shared,
             exact_invocation_mode: InvocationMode::Shared,
             execution_requirements: crate::execution::ExecutionRequirements::default(),

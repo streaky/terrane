@@ -234,8 +234,7 @@ fn trial(operation: terrane_int_support::Int) {
                                     println!(
                                         "{}",
                                         terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(result
-                                        .as_ref().expect("flow-proven available binding").clone()
-                                        .length()))
+                                        .as_ref().expect("flow-proven available binding").length()))
                                     );
                                 }
                                 if operation == terrane_int_support::Int::from(6_i128) {
@@ -323,8 +322,7 @@ fn trial(operation: terrane_int_support::Int) {
                                 println!(
                                     "{}",
                                     terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(result
-                                    .as_ref().expect("flow-proven available binding").clone()
-                                    .length()))
+                                    .as_ref().expect("flow-proven available binding").length()))
                                 );
                                 break '__terrane_normal_0;
                             };

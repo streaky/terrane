@@ -1286,39 +1286,7 @@ impl<'unit> Emitter<'unit> {
     }
 
     pub(super) fn object_requires_separation(&self, identity: &ObjectIdentity) -> bool {
-        let Some(object) = self
-            .unit
-            .descriptors
-            .iter()
-            .find(|object| object.identity == *identity)
-        else {
-            return false;
-        };
-        if object.resource_owning {
-            return false;
-        }
-        effective_object_methods(self.unit, object)
-            .iter()
-            .any(|method| method.name == "destruct")
-            || self
-                .package
-                .class_dispatch_descendants(identity)
-                .iter()
-                .any(|descendant| object_has_destructor(self.package, &descendant.identity))
-            || (object.kind == ObjectKind::Interface
-                && self.unit.descriptors.iter().any(|candidate| {
-                    candidate.interfaces.contains(&object.identity)
-                        && (effective_object_methods(self.unit, candidate)
-                            .iter()
-                            .any(|method| method.name == "destruct")
-                            || self
-                                .package
-                                .class_dispatch_descendants(&candidate.identity)
-                                .iter()
-                                .any(|descendant| {
-                                    object_has_destructor(self.package, &descendant.identity)
-                                }))
-                }))
+        crate::semantics::object_requires_separation(self.package, self.unit, identity)
     }
 
     pub(super) fn reference_storage_expression(&mut self, operand: &SyntaxNode) -> String {

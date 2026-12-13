@@ -1,0 +1,16 @@
+namespace app
+from /core/collections import list
+
+class bundle of (T)
+    values list of T = list
+
+    async function copy-values list of T;
+        return this.values
+
+async function main;
+    source = 'owned'
+    loan = ref source
+    value = instance bundle of (ref string);
+    value.values.append; loan
+    copied = await value.copy-values;
+    print; copied.length, value.values.length

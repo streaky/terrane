@@ -95,7 +95,8 @@ impl Emitter<'_> {
         if let Some(&verdict) = destinations.get(&key) {
             return verdict;
         }
-        let verdict = prefix.iter().any(|node| node.span == destination.span)
+        let verdict = prefix_site(prefix, destination.span)
+            .is_some_and(|node| node.span == destination.span)
             && self.writer_confined(
                 destination,
                 (root, place),
@@ -263,10 +264,15 @@ impl Emitter<'_> {
                         .assignment_target()
                         .filter(|name| name.kind == SyntaxKind::Name)?;
                     let declared = self
-                        .unit
-                        .typed_bindings
-                        .iter()
-                        .find(|binding| binding.span == site.span);
+                        .active_function_bindings
+                        .get(&site.span)
+                        .copied()
+                        .or_else(|| {
+                            self.unit
+                                .typed_bindings
+                                .iter()
+                                .find(|binding| binding.span == site.span)
+                        });
                     let binding = declared.or_else(|| self.local_typed_binding(name))?;
                     return match binding.value_type {
                         ValueType::Reference(_) => Some(binding),
@@ -276,6 +282,7 @@ impl Emitter<'_> {
                         _ => None,
                     };
                 }
+                SyntaxKind::Block => site = prefix_site(&site.children, target)?,
                 _ => site = site.children.iter().find(|child| contains(child, target))?,
             }
         }

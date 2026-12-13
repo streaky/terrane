@@ -116,7 +116,12 @@ fn main() {
     appended = terrane_collection_support::List::<&String>::new(Vec::new());
     append_writer = &mut appended;
     worker.forward::<&String>(&mut *append_writer, kept_loan, ignored_loan);
-    selected = worker.select::<&String>(kept_loan, ignored_loan);
+    selected = {
+        let __terrane_shared_argument_0 = ignored_loan;
+        let __terrane_shared_argument_1 = kept_loan;
+        worker
+            .select::<&String>(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
     moved_ignored = ignored;
     println!(
         "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(appended

@@ -1,0 +1,14 @@
+namespace app
+from /core/errors import throwable, coercion-error, division-by-zero
+
+function forward int throws coercion-error; callback function from string to int throws throwable
+    try
+        return (callback; 'x')
+    catch coercion-error
+        return 0
+
+function fail int; _text string
+    throw division-by-zero
+
+function main;
+    print; (forward; fail)

@@ -1,0 +1,29 @@
+namespace effect-throw-payload-handled
+from /core/errors import throwable, coercion-error, integer-conversion-overflow
+
+class problem implements throwable
+    message string = 'oops'
+    function construct; n int8
+        print; n
+    function render string;
+        return this.message
+
+interface protocol
+    function run; text string
+
+class implementation implements protocol
+    function run; text string
+        try
+            throw problem; (text.radix; 16)
+        catch problem
+            print; 'problem handler'
+        catch coercion-error
+            print; 'radix handler'
+        catch integer-conversion-overflow
+            print; 'conversion handler'
+
+function test-scenario;
+    test protocol = instance implementation;
+    test.run; '2'
+    test.run; 'x'
+    test.run; '12c'

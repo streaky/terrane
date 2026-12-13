@@ -1,0 +1,69 @@
+namespace finalizer-ownership-routes
+
+function trial int; leave bool, replace bool
+    retained = 'retained'
+    first = 'first'
+    next = 'next'
+    view = ref first
+    print; view
+    try
+        if leave
+            moved = move retained
+            print; moved
+            return 11
+        print; 'work'
+    finally
+        try
+            if replace
+                return 22
+        finally
+            view = ref next
+            print; view
+    print; retained
+    return 33
+
+class record
+    value string = 'field'
+
+function moved-field int; leave bool
+    owned = instance record;
+    taken = move owned.value
+    print; taken
+    try
+        if leave
+            return 44
+        print; 'field work'
+    finally
+        try
+            print; 'field cleanup'
+        finally
+            print; 'field cleanup inner'
+    return 55
+
+class wrapper
+    item record
+
+    function construct; stop bool
+        try
+            if stop
+                return
+        finally
+            try
+                print; 'construct'
+            finally
+                this.item = instance record;
+
+    function observe string;
+        return this.item.value
+
+function test-scenario;
+    print; (trial; true, false)
+    print; (trial; false, false)
+    print; (trial; true, true)
+    print; (trial; false, true)
+    print; (moved-field; true)
+    print; (moved-field; false)
+    first-wrapper = instance wrapper; true
+    print; (first-wrapper.observe;)
+    second-wrapper = instance wrapper; false
+    print; (second-wrapper.observe;)
