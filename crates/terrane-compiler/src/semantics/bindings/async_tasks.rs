@@ -248,6 +248,22 @@ fn value_type_satisfies_auto_trait_with_policy(
                 visiting.remove(&key);
                 result
             }
+            // Endpoints share a mutex-protected queue. Moving or sharing
+            // an endpoint moves items between tasks, never a shared item ref.
+            ValueType::ChannelPair(item)
+            | ValueType::ChannelSender(item)
+            | ValueType::ChannelReceiver(item) => satisfies(
+                package,
+                item.value_type_ref(),
+                match obligation {
+                    AutoTraitObligation::Send | AutoTraitObligation::Sync => {
+                        AutoTraitObligation::Send
+                    }
+                    AutoTraitObligation::Static => AutoTraitObligation::Static,
+                },
+                visiting,
+                context,
+            ),
             ValueType::Optional(inner) => satisfies(package, inner, obligation, visiting, context),
             ValueType::MutableReference(inner)
             | ValueType::Iterator(inner)
@@ -256,6 +272,8 @@ fn value_type_satisfies_auto_trait_with_policy(
             | ValueType::Set(inner)
             | ValueType::Tuple(inner, _)
             | ValueType::UnorderedSet(inner)
+            | ValueType::ChannelSendOutcome(inner)
+            | ValueType::ChannelReceiveOutcome(inner)
             | ValueType::TaskGroup(inner)
             | ValueType::TaskOutcome(inner) => satisfies(
                 package,
@@ -408,6 +426,13 @@ pub(super) fn value_type_is_task_transferable(
                     .projected_type_is_send(&identity.namespace, &identity.name)
             }
         }
+        ValueType::ChannelPair(_)
+        | ValueType::ChannelSender(_)
+        | ValueType::ChannelReceiver(_)
+        | ValueType::ChannelSendOutcome(_)
+        | ValueType::ChannelReceiveOutcome(_) => {
+            value_type_satisfies_auto_trait(package, value_type, AutoTraitObligation::Send)
+        }
         ValueType::Iterator(inner)
         | ValueType::IterationStep(inner)
         | ValueType::List(inner)
@@ -503,7 +528,11 @@ fn concrete_input_transfers(package: &SemanticPackage, ty: &ValueType) -> bool {
             && value_type_satisfies_auto_trait(package, ty, AutoTraitObligation::Send))
 }
 
-fn awaits_local_value(unit: &SemanticUnit, operand: &SyntaxNode) -> bool {
+fn awaits_local_value(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    operand: &SyntaxNode,
+) -> bool {
     let operand = super::super::ungrouped_expression(operand);
     if operand.kind != SyntaxKind::CallExpression {
         return matches!(
@@ -521,15 +550,22 @@ fn awaits_local_value(unit: &SemanticUnit, operand: &SyntaxNode) -> bool {
     {
         return false;
     }
-    matches!(
-        infer_value_type(unit, callee, &unit.typed_bindings),
-        Ok(Some(ValueType::AsyncFunction(
-            _,
-            _,
-            TaskTransferability::Local,
-            _
-        )))
-    )
+    let Ok(Some(ValueType::AsyncFunction(_, _, TaskTransferability::Local, _))) =
+        infer_value_type(unit, callee, &unit.typed_bindings)
+    else {
+        return false;
+    };
+    // Direct channel operations are concrete futures holding the queue and
+    // possibly an item. Their local task contract still forbids spawning
+    // the operation itself; an erased callable has no such concrete proof.
+    if callee.kind == SyntaxKind::MemberExpression
+        && let [receiver, _] = callee.children.as_slice()
+        && let Ok(Some(endpoint @ (ValueType::ChannelSender(_) | ValueType::ChannelReceiver(_)))) =
+            infer_value_type(unit, receiver, &unit.typed_bindings)
+    {
+        return !value_type_is_task_transferable(package, &endpoint);
+    }
+    true
 }
 
 fn async_boundary_transferability(
@@ -558,7 +594,7 @@ fn async_boundary_transferability(
         && node
             .children
             .last()
-            .is_some_and(|operand| awaits_local_value(unit, operand))
+            .is_some_and(|operand| awaits_local_value(package, unit, operand))
     {
         return TaskTransferability::Local;
     }
@@ -649,7 +685,11 @@ fn direct_futures(package: &SemanticPackage) -> DirectFutures {
     // has the body and binding events for the declaration's byte offsets.
     let mut direct = DirectFutures::default();
     for unit in &package.units {
-        if !unit.local_functions().any(|contract| contract.is_async) {
+        // Projected declarations have no source body to infer. Keep their
+        // explicit boundary contract (including Rust-owned callback entry).
+        if unit.namespace.starts_with("/deps/")
+            || !unit.local_functions().any(|contract| contract.is_async)
+        {
             continue;
         }
         let mut nodes = BTreeMap::new();
@@ -708,9 +748,7 @@ fn direct_futures(package: &SemanticPackage) -> DirectFutures {
                     });
                     !live_across_suspension
                 });
-                let transferability = if unit.namespace.starts_with("/deps/")
-                    || boundary == TaskTransferability::Local
-                    || !values_transfer
+                let transferability = if boundary == TaskTransferability::Local || !values_transfer
                 {
                     TaskTransferability::Local
                 } else {

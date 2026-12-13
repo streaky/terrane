@@ -159,6 +159,46 @@ fn threaded_task_transfer_uses_the_declaring_source() {
 }
 
 #[test]
+fn threaded_channel_await_is_not_a_spawn_proof() {
+    let fixture = TempPackage::new();
+    fixture.write(
+        "package.toml",
+        "package = \"example.channels\"\nexecutor = \"threaded\"\n[namespaces]\nexample = \"src\"\n",
+    );
+    let source = "namespace example
+from /core/concurrency import channel, channel-block
+async function exchange;
+  pair = channel; int, 1, channel-block
+  tx = pair.sender
+  rx = pair.receiver
+  sent = await (tx.send; 42)
+  received = await rx.receive;
+  print; sent.accepted, received.available
+async function main;
+  pair = channel; int, 1, channel-block
+  tx = pair.sender
+  rx = pair.receiver
+  scope = task-scope;
+";
+    for operation in ["exchange;", "tx.send; 42", "rx.receive;"] {
+        fixture.write(
+            "src/main.trn",
+            &format!("{source}  child = scope.spawn; ({operation})\n  await scope.join; child\n"),
+        );
+        let result = analyze(&Package::load(&fixture.0).unwrap());
+        if operation == "exchange;" {
+            result.expect("the worker owns both concrete channel futures");
+        } else {
+            let error = result.unwrap_err();
+            assert!(
+                format!("{error:?}").contains("T0104"),
+                "{operation}: {error:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn unchanged_caller_mutability_tracks_an_edited_callee() {
     let fixture = TempPackage::new();
     fixture.write(

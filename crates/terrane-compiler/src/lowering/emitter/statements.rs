@@ -1226,7 +1226,7 @@ impl Emitter<'_> {
         if binding.start < region.start || binding.end > region.end {
             return false;
         }
-        let extents = self.inline_storage_extents.get_or_init(|| {
+        let extents = self.indexes.inline_storage_extents.get_or_init(|| {
             let mut extents = std::collections::HashMap::new();
             for (&(file, start, end), &binding) in &self.unit.flow_binding_ids {
                 let extent = extents.entry(binding).or_insert(binding);

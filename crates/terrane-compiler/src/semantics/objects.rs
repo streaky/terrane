@@ -9621,7 +9621,7 @@ fn close_nongeneric_native_nominal(
     )
 }
 
-pub(super) fn close_written_native_nominal(
+pub(crate) fn close_written_native_nominal(
     package: &SemanticPackage,
     identity: &ObjectIdentity,
 ) -> Option<ObjectIdentity> {
@@ -10286,18 +10286,7 @@ pub(super) fn projected_call_owner_substitutions(
     };
     let mut substitutions = BTreeMap::new();
     for owner_slot in &function.operation_owner_generics {
-        let native_argument = owner
-            .native_arguments
-            .get_key_value(&owner_slot.name)
-            .or_else(|| {
-                let (name, suffix) = owner_slot
-                    .name
-                    .strip_prefix("__TerraneOwner_")?
-                    .rsplit_once("__")?;
-                suffix.parse::<usize>().ok()?;
-                owner.native_arguments.get_key_value(name)
-            });
-        let Some((nominal_name, value_type)) = native_argument else {
+        let Some((nominal_name, value_type)) = owner.native_owner_argument(&owner_slot.name) else {
             continue;
         };
         let projected = destination_projected_type(package, value_type).map_err(|reason| {

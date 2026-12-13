@@ -207,6 +207,14 @@ struct InlineCompletion {
     routes: Cell<u8>,
 }
 
+// An inherited body is emitted for the descendant, but its syntax and
+// reaching-flow facts belong to the declaring unit. Index each unit once.
+#[derive(Default)]
+struct UnitIndexes<'a> {
+    task_writes: std::cell::OnceCell<task_storage::TaskWrites<'a>>,
+    inline_storage_extents: std::cell::OnceCell<HashMap<crate::Span, crate::Span>>,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "these independent lexical control contexts are saved and restored separately"
@@ -254,8 +262,8 @@ pub(super) struct Emitter<'a> {
     branch_initializers: Vec<branch_storage::BranchInitializer>,
     view_lengths: BTreeMap<crate::Span, crate::Span>,
     writer_observations: RefCell<shared_observation::WriterObservations>,
-    task_writes: std::cell::OnceCell<task_storage::TaskWrites<'a>>,
-    inline_storage_extents: std::cell::OnceCell<HashMap<crate::Span, crate::Span>>,
+    indexes: UnitIndexes<'a>,
+    inactive_indexes: HashMap<u32, UnitIndexes<'a>>,
     active_local_functions: std::collections::BTreeSet<crate::Span>,
     debug_information: bool,
 }
@@ -310,10 +318,38 @@ impl<'a> Emitter<'a> {
             branch_initializers: Vec::new(),
             view_lengths: BTreeMap::new(),
             writer_observations: RefCell::default(),
-            task_writes: std::cell::OnceCell::new(),
-            inline_storage_extents: std::cell::OnceCell::new(),
+            indexes: UnitIndexes::default(),
+            inactive_indexes: HashMap::new(),
             active_local_functions: std::collections::BTreeSet::new(),
             debug_information,
         }
+    }
+
+    fn with_source_unit<R>(
+        &mut self,
+        unit: &'a SemanticUnit,
+        emit: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if self.unit.source.id() == unit.source.id() {
+            return emit(self);
+        }
+        let previous = self.unit;
+        self.select_source_unit(unit);
+        let result = emit(self);
+        self.select_source_unit(previous);
+        result
+    }
+
+    fn select_source_unit(&mut self, unit: &'a SemanticUnit) {
+        let indexes = self
+            .inactive_indexes
+            .remove(&unit.source.id())
+            .unwrap_or_default();
+        self.inactive_indexes.insert(
+            self.unit.source.id(),
+            std::mem::replace(&mut self.indexes, indexes),
+        );
+        self.unit = unit;
+        self.source = &unit.source;
     }
 }

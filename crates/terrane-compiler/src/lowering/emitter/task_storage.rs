@@ -29,7 +29,8 @@ impl<'a> Emitter<'a> {
                 collect(child, unit, writes);
             }
         }
-        self.task_writes
+        self.indexes
+            .task_writes
             .get_or_init(|| {
                 let mut writes = TaskWrites::new();
                 collect(&self.unit.tree.root, self.unit, &mut writes);

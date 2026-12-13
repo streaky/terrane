@@ -181,13 +181,9 @@ impl<'a> Emitter<'a> {
         method: &FunctionContract,
     ) {
         let (method_unit, function) = source_method_declaration(self.package, object, method);
-        let previous_unit = self.unit;
-        let previous_source = self.source;
-        self.unit = method_unit;
-        self.source = &method_unit.source;
-        self.object_static_method(function);
-        self.unit = previous_unit;
-        self.source = previous_source;
+        self.with_source_unit(method_unit, |emitter| {
+            emitter.object_static_method(function);
+        });
     }
 
     // The public forwarding signature and each dynamic arm must agree on
@@ -1091,21 +1087,17 @@ impl<'a> Emitter<'a> {
                 for method in &methods {
                     let (method_unit, function) =
                         source_method_declaration(self.package, object, method);
-                    let previous_unit = self.unit;
-                    let previous_source = self.source;
-                    self.unit = method_unit;
-                    self.source = &method_unit.source;
-                    self.object_method(function, None);
-                    if method.is_async
-                        && matches!(
-                            method.written_invocation_mode,
-                            InvocationMode::Shared | InvocationMode::Mutable
-                        )
-                    {
-                        self.object_shared_async_method(function);
-                    }
-                    self.unit = previous_unit;
-                    self.source = previous_source;
+                    self.with_source_unit(method_unit, |emitter| {
+                        emitter.object_method(function, None);
+                        if method.is_async
+                            && matches!(
+                                method.written_invocation_mode,
+                                InvocationMode::Shared | InvocationMode::Mutable
+                            )
+                        {
+                            emitter.object_shared_async_method(function);
+                        }
+                    });
                 }
                 if descendants.is_empty() {
                     for method in &static_methods {
@@ -1120,11 +1112,9 @@ impl<'a> Emitter<'a> {
                 {
                     let (method_unit, function) =
                         source_method_declaration(self.package, object, destructor);
-                    let previous_unit = std::mem::replace(&mut self.unit, method_unit);
-                    let previous_source = std::mem::replace(&mut self.source, &method_unit.source);
-                    self.object_method(function, Some(&format!("terrane_destruct_{index}")));
-                    self.unit = previous_unit;
-                    self.source = previous_source;
+                    self.with_source_unit(method_unit, |emitter| {
+                        emitter.object_method(function, Some(&format!("terrane_destruct_{index}")));
+                    });
                 }
                 self.current_object = previous_object;
                 self.indent -= 1;
@@ -2026,16 +2016,14 @@ impl<'a> Emitter<'a> {
         if let Some(initializer_span) = field.initializer_span {
             let initializer = find_node_by_span(&effective.unit.tree.root, initializer_span)
                 .expect("semantic field initializer span must resolve in its declaration unit");
-            let previous_unit = std::mem::replace(&mut self.unit, effective.unit);
-            let previous_source = std::mem::replace(&mut self.source, &effective.unit.source);
-            let previous_object = self
-                .current_object
-                .replace(effective.owner.identity.clone());
-            let value = self.expression_as(initializer, field.value_type.clone());
-            self.current_object = previous_object;
-            self.source = previous_source;
-            self.unit = previous_unit;
-            return value;
+            return self.with_source_unit(effective.unit, |emitter| {
+                let previous_object = emitter
+                    .current_object
+                    .replace(effective.owner.identity.clone());
+                let value = emitter.expression_as(initializer, field.value_type.clone());
+                emitter.current_object = previous_object;
+                value
+            });
         }
         if let Some(value) = canonical_field_default(self.package, &field.value_type) {
             return value;

@@ -148,7 +148,6 @@ impl Emitter<'_> {
         {
             let applied_identity = crate::semantics::class_designator_identity(self.unit, receiver)
                 .unwrap_or_else(|| object.identity.clone());
-            let rust_type = rust_source_type_application(self.package, &applied_identity);
             if let Some(target) = specialization.and_then(|plan| plan.native_target.as_ref()) {
                 target.clone()
             } else if specialization
@@ -164,70 +163,59 @@ impl Emitter<'_> {
                     self.package,
                     contract,
                 );
-                let selected_identity = match self.value_type(node) {
-                    Some(ValueType::Object(identity))
-                        if contract.owner_identity.as_ref().is_some_and(|owner| {
-                            identity.namespace == owner.namespace && identity.name == owner.name
-                        }) =>
-                    {
-                        Some(identity)
+                // Shim parameters belong to the selected owner. The result
+                // can be another application of that nominal, or not use
+                // the owner parameters at all.
+                let parameters = match operation {
+                    Some(operation) if operation.native_owner.is_some() => {
+                        operation.operation_owner_generics.as_slice()
                     }
-                    _ => None,
+                    _ => match self
+                        .package
+                        .projection
+                        .item(&applied_identity.namespace, &applied_identity.name)
+                        .map(|item| &item.kind)
+                    {
+                        Some(
+                            crate::rust_interop::projection::ProjectedKind::ForeignType {
+                                generic_parameters,
+                                ..
+                            }
+                            | crate::rust_interop::projection::ProjectedKind::Enum {
+                                generic_parameters,
+                                ..
+                            },
+                        ) => generic_parameters.as_slice(),
+                        _ => &[],
+                    },
                 };
-                let arguments = selected_identity
-                    .as_ref()
-                    .and_then(|identity| {
-                        self.package
-                            .projection
-                            .item(&identity.namespace, &identity.name)
-                    })
-                    .and_then(|item| match &item.kind {
-                        crate::rust_interop::projection::ProjectedKind::ForeignType {
-                            generic_parameters,
-                            ..
-                        }
-                        | crate::rust_interop::projection::ProjectedKind::Enum {
-                            generic_parameters,
-                            ..
-                        } if !generic_parameters.is_empty() => {
-                            selected_identity.as_ref().and_then(|identity| {
-                                let generic_parameters = operation
-                                    .filter(|projected| projected.native_owner.is_some())
-                                    .map_or(generic_parameters.as_slice(), |projected| {
-                                        projected.operation_owner_generics.as_slice()
-                                    });
-                                if generic_parameters.is_empty() {
-                                    return None;
-                                }
-                                Some(
-                                    generic_parameters
-                                        .iter()
-                                        .map(|parameter| {
-                                            identity
-                                                .native_arguments
-                                                .get(&parameter.name)
-                                                .and_then(|value| {
-                                                    crate::semantics::destination_projected_type(
-                                                        self.package,
-                                                        value,
-                                                    )
-                                                    .ok()
-                                                })
-                                                .map_or_else(
-                                                    || "_".to_owned(),
-                                                    |projected| projected.rust_type(),
-                                                )
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                            })
-                        }
-                        _ => None,
-                    });
-                arguments.map_or(name.clone(), |arguments| {
+                if !parameters.is_empty()
+                    && let Some(owner) = crate::semantics::close_written_native_nominal(
+                        self.package,
+                        &applied_identity,
+                    )
+                {
+                    let arguments = parameters
+                        .iter()
+                        .map(|parameter| {
+                            owner
+                                .native_owner_argument(&parameter.name)
+                                .and_then(|(_, value)| {
+                                    crate::semantics::destination_projected_type(
+                                        self.package,
+                                        value,
+                                    )
+                                    .ok()
+                                })
+                                .map_or_else(|| "_".to_owned(), |projected| projected.rust_type())
+                        })
+                        .collect::<Vec<_>>();
                     format!("{name}::<{}>", arguments.join(", "))
-                })
+                } else {
+                    name
+                }
             } else {
+                let rust_type = rust_source_type_application(self.package, &applied_identity);
                 format!(
                     "{}::terrane_static_{}",
                     rust_type.replacen('<', "::<", 1),

@@ -1,6 +1,7 @@
 namespace app
 
 from /deps/witness import Builder, DefaultOnly, make_lane as make-lane, bool_builder as bool-builder
+from /deps/witness import flag_value as flag-value
 
 function callback int;
     return 7
@@ -14,3 +15,9 @@ function main;
     selected Builder of bool = bool-builder;
     selected = selected.attach; (make-lane; callback)
     print; (selected.value;)
+    explicit = (Builder of bool)::new;
+    print; (flag-value; explicit)
+    flagged = Builder::flagged;
+    print; (flag-value; flagged)
+    other = (Builder of bool)::flagged;
+    print; (flag-value; other)

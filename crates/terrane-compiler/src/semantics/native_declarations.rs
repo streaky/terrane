@@ -449,10 +449,15 @@ impl<'a> Producer<'a> {
             } => (methods, static_methods),
             ProjectedKind::Interface(interface) => {
                 for method in &interface.methods {
-                    let contract = self.callable(
+                    let mut contract = self.callable(
                         &method.function,
                         CallableKind::Protocol(owner, method.provided),
                     )?;
+                    // Rust-owned callback entry moves the erased invocation
+                    // into the runtime, even in a cooperative package.
+                    if contract.is_async && interface.send {
+                        contract.task_transferability = TaskTransferability::RustProven;
+                    }
                     descriptor.members.insert(contract.name.clone());
                     descriptor.methods.insert(contract.name.clone());
                     self.functions.push(contract);
@@ -666,6 +671,16 @@ impl<'a> Producer<'a> {
         contract.span = self.span(&contract.name);
         contract.owner = owner.map(|owner| owner.name.clone());
         contract.owner_identity = owner.cloned();
+        // An open `Self` result follows the selected owner, including its
+        // defaults. A different application of the same nominal does not.
+        // Restore this checker-only fact on both fresh and cached intake.
+        if contract.is_static
+            && !function.operation_owner_generics.is_empty()
+            && let ProjectedType::Foreign { rust_path, .. } = &function.result
+            && function.native_owner.as_ref() == Some(rust_path)
+        {
+            contract.static_class_result = StaticClassResult::Effective;
+        }
         contract.captures.clear();
         contract.escaping_throwables.clear();
         contract.exact_invocation_mode = contract.written_invocation_mode;

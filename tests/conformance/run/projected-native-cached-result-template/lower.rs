@@ -8,11 +8,14 @@ fn callback() -> terrane_int_support::Int {
 fn main() {
     let defaulted: witness::Builder<()>;
     let attached: witness::Builder<()>;
-    let concrete: DefaultOnly;
+    let concrete: DefaultOnly<Infallible>;
     let mut selected: witness::Builder<bool>;
+    let explicit: witness::Builder<bool>;
+    let flagged: witness::Builder<bool>;
+    let other: witness::Builder<bool>;
     defaulted = __terrane_raised(
         terrane_static_trn_4275696c646572_new::<()>(),
-        0 /* terrane-site: src/main.trn:9:25-9:38 */,
+        0 /* terrane-site: src/main.trn:10:25-10:38 */,
     );
     attached = {
         let __terrane_native_input_0 = defaulted;
@@ -66,7 +69,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                1 /* terrane-site: src/main.trn:10:35-10:54 */,
+                1 /* terrane-site: src/main.trn:11:35-11:54 */,
             )
         };
         __terrane_raised(
@@ -97,7 +100,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            2 /* terrane-site: src/main.trn:10:16-10:55 */,
+            2 /* terrane-site: src/main.trn:11:16-11:55 */,
         )
     };
     println!(
@@ -108,11 +111,11 @@ fn main() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-native-cached-result-witness", "witness::Builder::value")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 3 /* terrane-site: src/main.trn:11:13-11:28 */))
+        } } (), 3 /* terrane-site: src/main.trn:12:13-12:28 */))
     );
     concrete = __terrane_raised(
         terrane_static_trn_44656661756c744f6e6c79_new(),
-        4 /* terrane-site: src/main.trn:12:28-12:45 */,
+        4 /* terrane-site: src/main.trn:13:28-13:45 */,
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
@@ -122,11 +125,11 @@ fn main() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-native-cached-result-witness", "witness::DefaultOnly::value")) }; Ok:: <
         _, crate ::TerraneForeignError >
-        (terrane_int_support::Int::from(i128::from(value))) } } (), 5 /* terrane-site: src/main.trn:13:13-13:28 */))
+        (terrane_int_support::Int::from(i128::from(value))) } } (), 5 /* terrane-site: src/main.trn:14:13-14:28 */))
     );
     selected = __terrane_raised(
         bool_builder(),
-        6 /* terrane-site: src/main.trn:14:32-14:45 */,
+        6 /* terrane-site: src/main.trn:15:32-15:45 */,
     );
     selected = {
         let __terrane_native_input_0 = selected;
@@ -180,7 +183,7 @@ fn main() {
                         Ok::<_, crate::TerraneForeignError>(value)
                     }
                 }(),
-                7 /* terrane-site: src/main.trn:15:34-15:53 */,
+                7 /* terrane-site: src/main.trn:16:34-16:53 */,
             )
         };
         __terrane_raised(
@@ -211,7 +214,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            8 /* terrane-site: src/main.trn:15:16-15:54 */,
+            8 /* terrane-site: src/main.trn:16:16-16:54 */,
         )
     };
     println!(
@@ -222,6 +225,33 @@ fn main() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-native-cached-result-witness", "witness::Builder::value")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 9 /* terrane-site: src/main.trn:16:13-16:28 */))
+        } } (), 9 /* terrane-site: src/main.trn:17:13-17:28 */))
+    );
+    explicit = __terrane_raised(
+        terrane_static_trn_4275696c646572_new::<bool>(),
+        10 /* terrane-site: src/main.trn:18:16-18:39 */,
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
+        explicit; __terrane_raised(flag_value(__terrane_conversion_input_0),
+        11 /* terrane-site: src/main.trn:19:13-19:33 */) })
+    );
+    flagged = __terrane_raised(
+        terrane_static_trn_4275696c646572_flagged::<()>(),
+        12 /* terrane-site: src/main.trn:20:15-20:32 */,
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
+        flagged; __terrane_raised(flag_value(__terrane_conversion_input_0),
+        13 /* terrane-site: src/main.trn:21:13-21:32 */) })
+    );
+    other = __terrane_raised(
+        terrane_static_trn_4275696c646572_flagged::<bool>(),
+        14 /* terrane-site: src/main.trn:22:13-22:40 */,
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
+        other; __terrane_raised(flag_value(__terrane_conversion_input_0),
+        15 /* terrane-site: src/main.trn:23:13-23:30 */) })
     );
 }
