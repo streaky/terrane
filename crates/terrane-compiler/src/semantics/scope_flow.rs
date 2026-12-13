@@ -140,11 +140,15 @@ pub(crate) fn constant_boolean(unit: &SemanticUnit, node: &SyntaxNode) -> Option
     }
 }
 
-pub(super) fn is_flow_value_child(node: &SyntaxNode, index: usize, child: &SyntaxNode) -> bool {
-    !((node.kind == SyntaxKind::Argument
+pub(super) fn is_argument_label(node: &SyntaxNode, index: usize, child: &SyntaxNode) -> bool {
+    node.kind == SyntaxKind::Argument
         && index == 0
         && child.kind == SyntaxKind::Name
-        && node.children.len() > 1)
+        && node.children.len() > 1
+}
+
+pub(super) fn is_flow_value_child(node: &SyntaxNode, index: usize, child: &SyntaxNode) -> bool {
+    !(is_argument_label(node, index, child)
         || (node.kind == SyntaxKind::ConstructionExpression && index == 0)
         || matches!(
             node.kind.child_field(index, child.kind),

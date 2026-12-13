@@ -2833,7 +2833,7 @@ fn package_function_contract<'a>(
     None
 }
 
-pub(super) fn argument_for_parameter<'a>(
+pub(crate) fn argument_for_parameter<'a>(
     unit: &SemanticUnit,
     arguments: &'a SyntaxNode,
     contract: &FunctionContract,

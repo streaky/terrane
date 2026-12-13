@@ -22,6 +22,7 @@ mod scoped_regions;
 mod scopes;
 mod task_groups;
 
+pub(crate) use ownership::argument_for_parameter;
 pub(crate) use scope_flow::constant_boolean;
 pub(crate) use scoped_regions::{
     HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, retains_shared_loan,

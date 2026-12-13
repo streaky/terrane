@@ -912,8 +912,10 @@ pub(super) fn collect_binding_events(
     };
 
     for (index, child) in node.children.iter().enumerate() {
-        // A member selector is not a lexical read of a same-named binding.
-        if node.kind == SyntaxKind::MemberExpression && index == 1 {
+        // Selectors and labels are not lexical reads, even in `stash = stash`.
+        if (node.kind == SyntaxKind::MemberExpression && index == 1)
+            || super::scope_flow::is_argument_label(node, index, child)
+        {
             continue;
         }
         let declares_child = child.kind == SyntaxKind::Name

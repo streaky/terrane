@@ -1,4 +1,4 @@
-//! Prove that a named helper does not retain or change a shared list carrier.
+//! Prove that a shared list is read-only and any retained alias dies before a fork.
 
 use std::collections::HashMap;
 
@@ -8,19 +8,82 @@ use crate::{
     checked_program::walk::find_node_by_span,
     semantics::{
         ClosureWrites, FunctionContract, SemanticPackage, SemanticUnit, SymbolKind, ValueType,
-        binding_reads_confined, binding_span_is_mutated, ungrouped_expression,
+        argument_for_parameter, binding_reads_confined, binding_span_is_mutated,
+        ungrouped_expression,
     },
     syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
 };
 
 impl Emitter<'_> {
-    pub(super) fn observes_shared_list(&self, contract: &FunctionContract) -> bool {
-        SharedListProof {
+    pub(super) fn observes_shared_list(
+        &self,
+        contract: &FunctionContract,
+        args: &SyntaxNode,
+        read: Span,
+        prefix: &[SyntaxNode],
+    ) -> bool {
+        let Some(source) = shared_input(contract) else {
+            return false;
+        };
+        if !argument_for_parameter(self.unit, args, contract, source)
+            .is_some_and(|value| direct_read(value, read))
+        {
+            return false;
+        }
+        let mut proof = SharedListProof {
             package: self.package,
             proven: HashMap::new(),
+        };
+        if !proof.proves(contract) {
+            return false;
         }
-        .proves(contract)
+        if contract.parameters.len() == 1 {
+            return true;
+        }
+        let Some(destination) = argument_for_parameter(self.unit, args, contract, 1 - source)
+            .map(ungrouped_expression)
+            .filter(|node| node.kind == SyntaxKind::Name)
+            .and_then(|node| self.local_typed_binding(node))
+        else {
+            return false;
+        };
+        // No caller-owned writer, captures, or escapes. Check all uses, not
+        // just the last textual occurrence: an earlier alias could outlive it.
+        matches!(destination.value_type, ValueType::List(_))
+            && prefix.iter().any(|node| node.span == destination.span)
+            && binding_reads_confined(self.package, destination.span, |use_site| {
+                prefix
+                    .iter()
+                    .find(|node| contains(node, use_site))
+                    .is_some_and(|node| proof.writer_use(self.unit, node, use_site))
+            })
     }
+}
+
+fn contains(node: &SyntaxNode, span: Span) -> bool {
+    node.span.file == span.file && node.span.start <= span.start && span.end <= node.span.end
+}
+
+fn shared_input(contract: &FunctionContract) -> Option<usize> {
+    let params = &contract.parameters;
+    if !(1..=2).contains(&params.len()) {
+        return None;
+    }
+    let source = params
+        .iter()
+        .position(|p| matches!(p.value_type, Some(ValueType::SharedReference(_))))?;
+    if params.len() == 2 {
+        let ValueType::MutableReference(writer) = params[1 - source].value_type.as_ref()? else {
+            return None;
+        };
+        let ValueType::List(item) = writer.value_type_ref() else {
+            return None;
+        };
+        if Some(item.value_type_ref()) != params[source].value_type.as_ref() {
+            return None;
+        }
+    }
+    Some(source)
 }
 
 struct SharedListProof<'a> {
@@ -28,7 +91,7 @@ struct SharedListProof<'a> {
     proven: HashMap<Span, bool>,
 }
 
-impl SharedListProof<'_> {
+impl<'a> SharedListProof<'a> {
     fn proves(&mut self, contract: &FunctionContract) -> bool {
         if let Some(&proven) = self.proven.get(&contract.span) {
             return proven;
@@ -42,9 +105,10 @@ impl SharedListProof<'_> {
     }
 
     fn proves_body(&mut self, contract: &FunctionContract) -> bool {
-        let [parameter] = contract.parameters.as_slice() else {
+        let Some(source) = shared_input(contract) else {
             return false;
         };
+        let parameter = &contract.parameters[source];
         if contract.owner.is_some()
             || contract.is_anonymous
             || contract.is_async
@@ -52,8 +116,10 @@ impl SharedListProof<'_> {
             || contract.projected_provided
             || !contract.captures.is_empty()
             || parameter.mutable
-            || parameter.optional
-            || parameter.variadic
+            || contract
+                .parameters
+                .iter()
+                .any(|param| param.optional || param.variadic)
             || !matches!(contract.return_type, Some(ValueType::Scalar(_)))
         {
             return false;
@@ -84,6 +150,14 @@ impl SharedListProof<'_> {
         else {
             return false;
         };
+        let writer = (contract.parameters.len() == 2).then(|| contract.parameters[1 - source].span);
+        if let Some(writer) = writer
+            && !binding_reads_confined(self.package, writer, |read| {
+                self.writer_use(unit, body, read)
+            })
+        {
+            return false;
+        }
         !binding_span_is_mutated(
             self.package,
             unit,
@@ -91,8 +165,45 @@ impl SharedListProof<'_> {
             true,
             ClosureWrites::Include,
         ) && binding_reads_confined(self.package, parameter.span, |read| {
-            self.observes_read(unit, body, read, element.value_type_ref())
+            self.observes_read(unit, body, read, element.value_type_ref(), writer)
         })
+    }
+
+    // A writer may accumulate handles and report its length, but must
+    // never extract an alias, mutate through one, or pass it on unchecked.
+    fn writer_use(&mut self, unit: &SemanticUnit, mut node: &SyntaxNode, read: Span) -> bool {
+        loop {
+            match (node.kind, node.children.as_slice()) {
+                (SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction, _) => {
+                    return false;
+                }
+                (SyntaxKind::MemberExpression, [receiver, member])
+                    if direct_read(receiver, read) =>
+                {
+                    return text(unit, member) == "length";
+                }
+                (SyntaxKind::CallExpression, [callee, args]) => {
+                    if let Some(receiver) = append_receiver(unit, callee, args)
+                        && direct_read(receiver, read)
+                    {
+                        return true;
+                    }
+                    if let Some(contract) = self.source_helper(unit, node, callee)
+                        && contract.parameters.len() == 2
+                        && let Some(index) = shared_input(contract)
+                        && argument_for_parameter(unit, args, contract, 1 - index)
+                            .is_some_and(|arg| direct_read(arg, read))
+                    {
+                        return self.proves(contract);
+                    }
+                }
+                _ => {}
+            }
+            let Some(child) = node.children.iter().find(|child| contains(child, read)) else {
+                return false;
+            };
+            node = child;
+        }
     }
 
     fn observes_read(
@@ -101,6 +212,7 @@ impl SharedListProof<'_> {
         mut node: &SyntaxNode,
         read: Span,
         element: &ValueType,
+        writer: Option<Span>,
     ) -> bool {
         loop {
             match (node.kind, node.children.as_slice()) {
@@ -125,20 +237,15 @@ impl SharedListProof<'_> {
                 {
                     return true;
                 }
-                (SyntaxKind::CallExpression, [callee, arguments]) => {
-                    if let Some(proven) =
-                        self.observes_argument(unit, node, callee, arguments, read, element)
+                (SyntaxKind::CallExpression, [_, _]) => {
+                    if let Some(proven) = self.observes_argument(unit, node, read, element, writer)
                     {
                         return proven;
                     }
                 }
                 _ => {}
             }
-            let Some(child) = node.children.iter().find(|child| {
-                child.span.file == read.file
-                    && child.span.start <= read.start
-                    && read.end <= child.span.end
-            }) else {
+            let Some(child) = node.children.iter().find(|child| contains(child, read)) else {
                 return false;
             };
             node = child;
@@ -149,11 +256,19 @@ impl SharedListProof<'_> {
         &mut self,
         unit: &SemanticUnit,
         call: &SyntaxNode,
-        callee: &SyntaxNode,
-        arguments: &SyntaxNode,
         read: Span,
         element: &ValueType,
+        writer: Option<Span>,
     ) -> Option<bool> {
+        let [callee, arguments] = call.children.as_slice() else {
+            return None;
+        };
+        if let Some(receiver) = append_receiver(unit, callee, arguments)
+            && direct_read(arguments.children[0].children.last()?, read)
+        {
+            // Only a writer whose uses we checked is a permitted sink.
+            return Some(self.checked_writer(unit, receiver, writer));
+        }
         let callee = ungrouped_expression(callee);
         if callee.kind != SyntaxKind::Name
             || call_is_unsafe(call)
@@ -174,24 +289,80 @@ impl SharedListProof<'_> {
         {
             return Some(true);
         }
-        let [argument] = arguments.children.as_slice() else {
+        let contract = self.source_helper(unit, call, callee)?;
+        let source = shared_input(contract)?;
+        if !direct_read(
+            argument_for_parameter(unit, arguments, contract, source)?,
+            read,
+        ) {
             return None;
-        };
-        if symbol.kind != SymbolKind::Function
-            || !direct_read(argument.children.last().unwrap_or(argument), read)
+        }
+        if contract.parameters.len() == 2 {
+            let destination = argument_for_parameter(unit, arguments, contract, 1 - source)?;
+            if !self.checked_writer(unit, destination, writer) {
+                return Some(false);
+            }
+        }
+        Some(self.proves(contract))
+    }
+
+    fn checked_writer(
+        &self,
+        unit: &SemanticUnit,
+        receiver: &SyntaxNode,
+        writer: Option<Span>,
+    ) -> bool {
+        let receiver = ungrouped_expression(receiver);
+        receiver.kind == SyntaxKind::Name
+            && self
+                .package
+                .resolve_name_at(unit, receiver.span.start, text(unit, receiver))
+                .and_then(|symbol| symbol.declaration_span)
+                .is_some_and(|span| Some(span) == writer)
+    }
+
+    fn source_helper(
+        &self,
+        unit: &SemanticUnit,
+        call: &SyntaxNode,
+        callee: &SyntaxNode,
+    ) -> Option<&'a FunctionContract> {
+        let callee = ungrouped_expression(callee);
+        if callee.kind != SyntaxKind::Name
+            || call_is_unsafe(call)
+            || call_is_unsafe(callee)
+            || unit.checked_native_call_at(call.span).is_some()
         {
             return None;
         }
-        let span = symbol.declaration_span?;
-        let contract = self
+        let symbol = self
             .package
+            .resolve_name_at(unit, callee.span.start, text(unit, callee))?;
+        if symbol.kind != SymbolKind::Function {
+            return None;
+        }
+        let span = symbol.declaration_span?;
+        self.package
             .units
             .iter()
             .find(|unit| unit.source.id() == span.file)?
             .local_functions()
-            .find(|contract| contract.span == span)?;
-        Some(self.proves(contract))
+            .find(|contract| contract.span == span)
     }
+}
+
+fn append_receiver<'a>(
+    unit: &SemanticUnit,
+    callee: &'a SyntaxNode,
+    args: &SyntaxNode,
+) -> Option<&'a SyntaxNode> {
+    let [receiver, member] = callee.children.as_slice() else {
+        return None;
+    };
+    (callee.kind == SyntaxKind::MemberExpression
+        && args.children.len() == 1
+        && text(unit, member) == "append")
+        .then_some(receiver)
 }
 
 fn text<'a>(unit: &'a SemanticUnit, node: &'a SyntaxNode) -> &'a str {

@@ -74,9 +74,14 @@ fn encloses(outer: Span, inner: Span) -> bool {
     outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
 }
 
-// A value-list parameter receives a snapshot. For a shared parameter we
-// must additionally prove that the callee only observes the cell.
-fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool {
+// A shared argument may also be stored in a local list if that list cannot
+// expose the old handle after the prefix is reconstructed.
+fn observes_value(
+    emitter: &Emitter<'_>,
+    node: &SyntaxNode,
+    read: Span,
+    prefix: &[SyntaxNode],
+) -> bool {
     if node.kind == SyntaxKind::AnonymousFunction
         || (node.kind == SyntaxKind::Assignment
             && node
@@ -89,23 +94,19 @@ fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool 
     if node.kind == SyntaxKind::CallExpression
         && let [callee, args] = node.children.as_slice()
         && callee.kind == SyntaxKind::Name
-        && let [arg] = args.children.as_slice()
-        && ungrouped_expression(arg.children.last().unwrap_or(arg)).span == read
         && let Some(contract) =
             emitter.contract_for_call(callee, crate::syntax::call_is_unsafe(node))
-        && let [parameter] = contract.parameters.as_slice()
-        && !parameter.mutable
-        && !parameter.variadic
-        && matches!(contract.return_type, Some(ValueType::Scalar(_)))
-        && match &parameter.value_type {
-            Some(ValueType::List(_)) => true,
-            Some(ValueType::SharedReference(item))
-                if matches!(item.value_type_ref(), ValueType::List(_)) =>
-            {
-                emitter.unit.checked_native_call_at(node.span).is_none()
-                    && emitter.observes_shared_list(contract)
+        && match (args.children.as_slice(), contract.parameters.as_slice()) {
+            ([arg], [parameter]) if matches!(parameter.value_type, Some(ValueType::List(_))) => {
+                !parameter.mutable
+                    && !parameter.variadic
+                    && matches!(contract.return_type, Some(ValueType::Scalar(_)))
+                    && ungrouped_expression(arg.children.last().unwrap_or(arg)).span == read
             }
-            _ => false,
+            _ => {
+                emitter.unit.checked_native_call_at(node.span).is_none()
+                    && emitter.observes_shared_list(contract, args, read, prefix)
+            }
         }
     {
         return true;
@@ -127,7 +128,7 @@ fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool 
     node.children
         .iter()
         .find(|child| encloses(child.span, read))
-        .is_some_and(|child| observes_value(emitter, child, read))
+        .is_some_and(|child| observes_value(emitter, child, read, prefix))
 }
 
 impl<'unit> Emitter<'unit> {
@@ -367,7 +368,7 @@ impl<'unit> Emitter<'unit> {
                 };
                 if sibling.is_none()
                     && !matches!(carrier.value_type, ValueType::Reference(_))
-                    && !observes_value(self, site, read)
+                    && !observes_value(self, site, read, prefix)
                 {
                     if self.list_append_binding(site) != Some(span) {
                         return false;
