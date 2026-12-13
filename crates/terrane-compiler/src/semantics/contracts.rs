@@ -1157,7 +1157,7 @@ fn native_field_coercion_errors(
     clippy::too_many_lines,
     reason = "Keeps exhaustive local builtin error recognition together."
 )]
-fn local_builtin_errors(
+pub(super) fn local_builtin_errors(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,

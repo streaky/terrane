@@ -211,13 +211,7 @@ impl Emitter<'_> {
 
     pub(super) fn display_call_error(&self, call: &str, node: &SyntaxNode) -> String {
         let site = self.error_site(node);
-        if self.try_completion {
-            format!("__terrane_traced_completion!({call}, {site})")
-        } else if self.propagate_errors {
-            format!("__terrane_traced_err({call}, {site})?")
-        } else {
-            format!("__terrane_traced({call}, {site})")
-        }
+        self.traced_at(call, &site)
     }
 
     fn literal_text_length(&self, mut node: &SyntaxNode) -> Option<usize> {

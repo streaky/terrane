@@ -7,12 +7,30 @@ impl<'a> Emitter<'a> {
 
     pub(super) fn fallible_at(&self, call: &str, site: &str) -> String {
         if self.try_completion {
-            format!("__terrane_raised_completion!({call}, {site})")
+            self.completion_result("raised", "fresh_error", call, site)
         } else if self.propagate_errors {
             format!("__terrane_raised_err({call}, {site})?")
         } else {
             format!("__terrane_raised({call}, {site})")
         }
+    }
+
+    pub(super) fn traced_at(&self, call: &str, site: &str) -> String {
+        if self.try_completion {
+            self.completion_result("traced", "trace_error", call, site)
+        } else if self.propagate_errors {
+            format!("__terrane_traced_err({call}, {site})?")
+        } else {
+            format!("__terrane_traced({call}, {site})")
+        }
+    }
+
+    fn completion_result(&self, macro_stem: &str, map: &str, call: &str, site: &str) -> String {
+        if self.completion_label.is_none() {
+            return format!("__terrane_{macro_stem}_completion!({call}, {site})");
+        }
+        let exit = self.completion_error(&format!("__terrane_{map}(error, {site})"));
+        format!("match {call} {{ Ok(value) => value, Err(error) => {{ {exit}; }} }}")
     }
 
     pub(super) fn error_site(&self, node: &SyntaxNode) -> String {
@@ -579,13 +597,7 @@ impl<'a> Emitter<'a> {
                 return invocation;
             }
             let site = self.error_site(callee);
-            return if self.try_completion {
-                format!("__terrane_traced_completion!({invocation}, {site})")
-            } else if self.propagate_errors {
-                format!("__terrane_traced_err({invocation}, {site})?")
-            } else {
-                format!("__terrane_traced({invocation}, {site})")
-            };
+            return self.traced_at(&invocation, &site);
         }
         let policy = match method.child {
             "default" => CoercionPolicy::Default,

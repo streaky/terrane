@@ -704,17 +704,46 @@ impl Builder<'_> {
         } else {
             exits
         };
-        let mut catches = node
+        let mut catches = Vec::new();
+        let mut exhaustive = false;
+        for clause in node
             .children
             .iter()
             .filter(|child| child.kind == SyntaxKind::CatchClause)
-            .map(|catch| self.build(catch, routed))
-            .collect::<Vec<_>>();
-        catches.push(routed.thrown);
-        let thrown = self.step(Step {
-            next: catches,
-            ..Step::default()
-        });
+        {
+            catches.push(self.build(clause, routed));
+            let mut descriptors = clause
+                .children
+                .iter()
+                .take_while(|child| child.kind == SyntaxKind::Name)
+                .peekable();
+            if self.ordinary
+                && (descriptors.peek().is_none()
+                    || descriptors.any(|descriptor| {
+                        self.package
+                            .resolve_name_at(
+                                self.unit,
+                                descriptor.span.start,
+                                node_text(&self.unit.source, descriptor),
+                            )
+                            .is_some_and(|symbol| symbol.identity == "/core/errors::throwable")
+                    }))
+            {
+                exhaustive = true;
+                break;
+            }
+        }
+        if !exhaustive {
+            catches.push(routed.thrown);
+        }
+        let thrown = if catches.len() == 1 {
+            catches[0]
+        } else {
+            self.step(Step {
+                next: catches,
+                ..Step::default()
+            })
+        };
         let body = node
             .children
             .iter()
@@ -722,8 +751,13 @@ impl Builder<'_> {
             .map_or(routed.normal, |body| {
                 self.build(body, Exits { thrown, ..routed })
             });
-        // Lowering captures the body and catches in one closure. Its access
-        // obligations cover even a statically non-throwing catch.
+        if self.ordinary {
+            // Aggregate storage reaches a handler only by executing an
+            // operation that throws. A closure's capture is not a fork.
+            return body;
+        }
+        // Native loan validation still models the captures of the generated
+        // completion closure, including a statically non-throwing catch.
         let mut reads = BTreeSet::new();
         let mut capture_region = node.span;
         capture_region.end = node.span.start;
@@ -992,16 +1026,23 @@ impl Builder<'_> {
             event.definition = Some(node.span);
             return self.step(event);
         }
-        if node.kind == SyntaxKind::CallExpression
-            && node
-                .children
-                .first()
-                .and_then(|callee| function_contract_for_call(self.package, self.unit, callee))
-                .is_some_and(|contract| contract.throws)
-        {
+        if self.may_throw_here(node) {
             event.next.push(exits.thrown);
         }
         let mut next = self.step(event);
+        // Implicit conversions and builtins can fail after operand evaluation
+        // but before the assignment or call commits its writes. Only a local
+        // handler or finalizer can observe the incoming state on this edge.
+        if self.ordinary
+            && !self.steps[exits.thrown].next.is_empty()
+            && !super::super::contracts::local_builtin_errors(self.package, self.unit, node)
+                .is_empty()
+        {
+            next = self.step(Step {
+                next: vec![next, exits.thrown],
+                ..Step::default()
+            });
+        }
         for (index, child) in node.children.iter().enumerate().rev() {
             if super::super::scope_flow::is_flow_value_child(node, index, child) {
                 next = self.build(
@@ -1014,6 +1055,62 @@ impl Builder<'_> {
             }
         }
         next
+    }
+
+    fn may_throw_here(&self, node: &SyntaxNode) -> bool {
+        if !self.ordinary {
+            return node.kind == SyntaxKind::CallExpression
+                && node
+                    .children
+                    .first()
+                    .and_then(|callee| function_contract_for_call(self.package, self.unit, callee))
+                    .is_some_and(|contract| contract.throws);
+        }
+        match node.kind {
+            SyntaxKind::CallExpression => {
+                let Some(callee) = node.children.first() else {
+                    return false;
+                };
+                let contract = super::super::namespaces::function_contract_for_call_with_safety(
+                    self.package,
+                    self.unit,
+                    callee,
+                    crate::syntax::call_is_unsafe(node),
+                );
+                if let Some(contract) = contract {
+                    if !contract.is_async && contract.throws {
+                        return true;
+                    }
+                } else if matches!(
+                    self.unit.inferred_value_type(callee),
+                    Some(ValueType::Function(_, _, effects)) if effects.requires_throwing_abi()
+                ) {
+                    return true;
+                }
+                self.unit.checked_native_call_at(node.span).is_some_and(|call| {
+                    call.operation.native_execution()
+                        == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
+                        && call.operation.error.is_some()
+                })
+            }
+            SyntaxKind::IndexExpression => true,
+            SyntaxKind::UnaryExpression
+                if unary_operator_text(self.unit, node).as_deref() == Some("await") =>
+            {
+                self.unit
+                    .checked_native_await_at(node.span)
+                    .is_some_and(|plan| plan.result_error.is_some())
+                    || node.children.last().is_some_and(|operand| {
+                        !super::super::contracts::task_expression_throwables(
+                            self.package,
+                            self.unit,
+                            operand,
+                        )
+                        .is_empty()
+                    })
+            }
+            _ => false,
+        }
     }
 }
 

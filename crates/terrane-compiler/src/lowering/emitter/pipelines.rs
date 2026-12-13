@@ -245,13 +245,7 @@ impl Emitter<'_> {
                     };
                     let call = if effects.requires_throwing_abi() {
                         let site = self.error_site(&node.children[*stage_node]);
-                        if self.try_completion {
-                            format!("__terrane_traced_completion!({call}, {site})")
-                        } else if self.propagate_errors {
-                            format!("__terrane_traced_err({call}, {site})?")
-                        } else {
-                            format!("__terrane_traced({call}, {site})")
-                        }
+                        self.traced_at(&call, &site)
                     } else {
                         call
                     };

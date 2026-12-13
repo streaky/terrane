@@ -256,12 +256,8 @@ impl Emitter<'_> {
             }
             if foreign_error || dependency_boundary {
                 self.fallible_at(&call, &site)
-            } else if self.try_completion {
-                format!("__terrane_traced_completion!({call}, {site})")
-            } else if self.propagate_errors {
-                format!("__terrane_traced_err({call}, {site})?")
             } else {
-                format!("__terrane_traced({call}, {site})")
+                self.traced_at(&call, &site)
             }
         };
         let result = if contract.as_ref().is_some_and(|contract| contract.is_async)

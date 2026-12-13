@@ -287,13 +287,7 @@ impl<'facts> Emitter<'facts> {
             return output.to_owned();
         }
         let site = self.error_site(operand);
-        if self.try_completion {
-            format!("__terrane_traced_completion!({output}, {site})")
-        } else if self.propagate_errors {
-            format!("__terrane_traced_err({output}, {site})?")
-        } else {
-            format!("__terrane_traced({output}, {site})")
-        }
+        self.traced_at(output, &site)
     }
 
     fn await_expression(&mut self, node: &SyntaxNode, operand: &SyntaxNode) -> String {

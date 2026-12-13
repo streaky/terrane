@@ -1617,14 +1617,18 @@ impl<'unit> Emitter<'unit> {
     }
 
     pub(super) fn binding_is_reference_owner(&self, binding: &TypedBinding) -> bool {
+        self.is_reference_owner_span(binding.span)
+    }
+
+    pub(super) fn is_reference_owner_span(&self, owner: crate::Span) -> bool {
         self.unit
             .reference_owner_spans
-            .contains(&(binding.span.start, binding.span.end))
+            .contains(&(owner.start, owner.end))
             || self
                 .unit
                 .reference_provenance
                 .values()
-                .any(|provenance| provenance.owner == binding.span)
+                .any(|provenance| provenance.owner == owner)
     }
 
     pub(super) fn text<'a>(&'a self, node: &'a SyntaxNode) -> &'a str {
