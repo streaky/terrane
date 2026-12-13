@@ -184,6 +184,21 @@ fn source_method_declaration<'a>(
 }
 
 impl<'a> Emitter<'a> {
+    fn emit_effective_static_method(
+        &mut self,
+        object: &DescriptorContract,
+        method: &FunctionContract,
+    ) {
+        let (method_unit, function) = source_method_declaration(self.package, object, method);
+        let previous_unit = self.unit;
+        let previous_source = self.source;
+        self.unit = method_unit;
+        self.source = &method_unit.source;
+        self.object_static_method(function);
+        self.unit = previous_unit;
+        self.source = previous_source;
+    }
+
     // The public forwarding signature and each dynamic arm must agree on
     // the slot's lenders, even when a concrete body retains fewer inputs.
     fn dispatch_signature(
@@ -1067,15 +1082,7 @@ impl<'a> Emitter<'a> {
                 }
                 if descendants.is_empty() {
                     for method in &static_methods {
-                        let (method_unit, function) =
-                            source_method_declaration(self.package, object, method);
-                        let previous_unit = self.unit;
-                        let previous_source = self.source;
-                        self.unit = method_unit;
-                        self.source = &method_unit.source;
-                        self.object_static_method(function);
-                        self.unit = previous_unit;
-                        self.source = previous_source;
+                        self.emit_effective_static_method(object, method);
                     }
                 }
                 let destructors = object_destructor_chain(self.unit, object);
@@ -1241,17 +1248,7 @@ impl<'a> Emitter<'a> {
                     }
                     let previous_object = self.current_object.replace(object.identity.clone());
                     for method in &static_methods {
-                        let method_node = find_node(
-                            &self.unit.tree.root,
-                            SyntaxKind::FunctionDeclaration,
-                            method.span,
-                        )
-                        .expect("static object method must have a syntax node");
-                        self.object_static_method(CheckedFunction::with_contract(
-                            method_node,
-                            method,
-                            self.unit,
-                        ));
+                        self.emit_effective_static_method(object, method);
                     }
                     self.current_object = previous_object;
                     let hierarchy_has_destructor = has_destructor

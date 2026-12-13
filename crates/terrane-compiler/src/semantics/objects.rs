@@ -1671,13 +1671,142 @@ fn validate_effective_field_method_collisions(
     Ok(())
 }
 
+pub(super) fn validate_interface_storage(package: &SemanticPackage) -> Result<(), SemanticFailure> {
+    for unit in &package.units {
+        for object in unit.descriptors.iter().filter(|object| {
+            object.kind == ObjectKind::Class
+                && object.span.file == unit.source.id()
+                && (!object.interfaces.is_empty() || object.base.is_some())
+        }) {
+            let interfaces = effective_object_interfaces(package, object);
+            if interfaces.is_empty()
+                || !super::scoped_regions::class_has_concrete_field_loans(package, &object.identity)
+            {
+                continue;
+            }
+            // Throwable and owning native Rust implementations do not create
+            // an erased Terrane interface box. Other protocols erase Self
+            // behind a 'static trait object.
+            if let Some(interface) = interfaces.iter().find(|interface| {
+                !(interface.namespace == "/core/errors" && interface.name == "throwable"
+                    || object.resource_owning
+                        && package
+                            .projection
+                            .item(&interface.namespace, &interface.name)
+                            .is_some_and(|item| {
+                                matches!(
+                                    item.kind,
+                                    crate::rust_interop::projection::ProjectedKind::Interface(_)
+                                )
+                            }))
+            }) {
+                return Err(failure(
+                    &unit.source,
+                    "T0122",
+                    format!(
+                        "class `{}` cannot implement `{}` because its storage has field loans that cannot be erased into an owned interface",
+                        object.name, interface.name
+                    ),
+                    object.span,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn interface_implementation_failure(
+    package: &SemanticPackage,
+    span: Span,
+    message: String,
+) -> SemanticFailure {
+    let unit = package
+        .units
+        .iter()
+        .find(|unit| unit.source.id() == span.file)
+        .expect("interface implementation source must belong to the semantic package");
+    failure(&unit.source, "T0067", message, span)
+}
+
+// One implementation may serve several distinct error contracts. Retain
+// one diagnostic origin per bound, not one copy per inheriting class.
+type InterfaceBounds = BTreeMap<Option<String>, (String, String)>;
+
+#[derive(Default)]
+pub(super) struct InterfaceEffectSlots(BTreeMap<Span, InterfaceBounds>);
+
+impl InterfaceEffectSlots {
+    fn record(
+        &mut self,
+        actual: &FunctionContract,
+        required: &FunctionContract,
+        object: &str,
+        interface: &str,
+    ) {
+        let bound = match required.thrown_types.first() {
+            Some(ValueType::Object(bound)) => {
+                let identity = bound.qualified_base();
+                if identity == "/core/errors::throwable" {
+                    return;
+                }
+                Some(identity)
+            }
+            _ if !required.throws => None,
+            _ => return,
+        };
+        self.0
+            .entry(actual.span)
+            .or_default()
+            .entry(bound)
+            .or_insert_with(|| (object.to_owned(), interface.to_owned()));
+    }
+
+    pub(super) fn validate_effects(self, package: &SemanticPackage) -> Result<(), SemanticFailure> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        for unit in &package.units {
+            for actual in unit.local_functions().filter(|method| method.throws) {
+                let Some(bounds) = self.0.get(&actual.span) else {
+                    continue;
+                };
+                for (bound, (object, interface)) in bounds {
+                    let mismatch = if let Some(bound) = bound {
+                        let Some(error) = actual
+                            .escaping_throwables
+                            .iter()
+                            .find(|error| !throwable_fits_bound(package, error, bound))
+                        else {
+                            continue;
+                        };
+                        format!("`{error}` does not satisfy `throws {bound}`")
+                    } else {
+                        "implementation may throw but the interface does not".to_owned()
+                    };
+                    return Err(failure(
+                        &unit.source,
+                        "T0067",
+                        format!(
+                            "class `{object}` implements `{interface}.{}` with an incompatible signature: {mismatch}",
+                            actual.name
+                        ),
+                        actual.span,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+// Resolve members once, then check their inferred effects after the fixed point.
 #[expect(
     clippy::too_many_lines,
     reason = "object conformance checks inheritance, interfaces, and trait conflicts together"
 )]
-pub(super) fn validate_object_conformance(
+fn validate_object_conformance(
     package: &SemanticPackage,
-) -> Result<(), SemanticFailure> {
+) -> Result<InterfaceEffectSlots, SemanticFailure> {
     fn canonical_type(
         package: &SemanticPackage,
         value_type: Option<&ValueType>,
@@ -1792,6 +1921,7 @@ pub(super) fn validate_object_conformance(
         }
     }
 
+    let mut interface_slots = InterfaceEffectSlots::default();
     let mut checked_classes = BTreeSet::new();
     for unit in &package.units {
         for object in unit
@@ -2188,16 +2318,16 @@ pub(super) fn validate_object_conformance(
                     if let Some(mismatch) =
                         implementation_mismatch(package, &required_render, render)
                     {
-                        return Err(failure(
-                            &declaration_unit.source,
-                            "T0067",
+                        return Err(interface_implementation_failure(
+                            package,
+                            render.span,
                             format!(
                                 "class `{}` implements `throwable.render` with an incompatible signature: {mismatch}",
                                 object.name
                             ),
-                            render.span,
                         ));
                     }
+                    interface_slots.record(render, &required_render, &object.name, "throwable");
                     continue;
                 }
                 let interface_unit = package
@@ -2333,27 +2463,26 @@ pub(super) fn validate_object_conformance(
                             }
                         })
                     {
-                        return Err(failure(
-                            &declaration_unit.source,
-                            "T0067",
+                        return Err(interface_implementation_failure(
+                            package,
+                            actual.span,
                             format!(
                                 "provided member `{}.{}` cannot be overridden: {reason}",
                                 interface.name, required.name
                             ),
-                            actual.span,
                         ));
                     }
                     if let Some(mismatch) = implementation_mismatch(package, required, actual) {
-                        return Err(failure(
-                            &declaration_unit.source,
-                            "T0067",
+                        return Err(interface_implementation_failure(
+                            package,
+                            actual.span,
                             format!(
                                 "class `{}` implements `{}.{}` with an incompatible signature: {mismatch}",
                                 object.name, interface.name, required.name
                             ),
-                            actual.span,
                         ));
                     }
+                    interface_slots.record(actual, required, &object.name, &interface.name);
                 }
             }
 
@@ -2413,7 +2542,7 @@ pub(super) fn validate_object_conformance(
             }
         }
     }
-    Ok(())
+    Ok(interface_slots)
 }
 
 fn validate_none_field_default(
@@ -3643,7 +3772,9 @@ pub(super) fn prepare_type_declarations(
     Ok(())
 }
 
-pub(super) fn analyze_types(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
+pub(super) fn analyze_types(
+    package: &mut SemanticPackage,
+) -> Result<InterfaceEffectSlots, SemanticFailure> {
     let target = crate::compilation_progress::owned_target(package.root.display());
     let stage = crate::compilation_progress::start("preparing type declarations", &target);
     validate_closed_projected_types(package)?;
@@ -3689,10 +3820,10 @@ pub(super) fn analyze_types(package: &mut SemanticPackage) -> Result<(), Semanti
     infer_receiver_consumption(package);
     populate_closure_captures(package);
     infer_and_validate_invocation_modes(package)?;
-    validate_object_conformance(package)?;
+    let interface_slots = validate_object_conformance(package)?;
     validation.finish();
     stage.finish();
-    Ok(())
+    Ok(interface_slots)
 }
 pub(super) fn collect_initial_typed_bindings(
     package: &mut SemanticPackage,

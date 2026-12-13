@@ -1,7 +1,7 @@
 namespace app
 
 from /contracts import parent
-from /implementations import make-parent
+from /implementations import child, make-parent
 
 function trial; receiver parent
     original = 'original'
@@ -12,3 +12,5 @@ function trial; receiver parent
 
 function main;
     trial; (make-parent;)
+    print; (parent::describe;)
+    print; (child::describe;)

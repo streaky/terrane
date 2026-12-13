@@ -1,0 +1,17 @@
+namespace a
+
+from /b import middle
+
+class base
+    title string = 'base'
+
+    function name string;
+        return this.title
+
+class leaf extends middle
+    function name string;
+        return 'leaf'
+
+function main;
+    value base = instance leaf;
+    print; (value.name;)

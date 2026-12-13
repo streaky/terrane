@@ -1,0 +1,12 @@
+namespace app
+
+interface divider
+    function quotient int; value int, divisor int
+
+class plain implements divider
+    function quotient int; value int, divisor int
+        return (value.divide; divisor)
+
+function main;
+    d divider = instance plain;
+    print; (d.quotient; 7, 2)

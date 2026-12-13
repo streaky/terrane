@@ -16,6 +16,20 @@ trait observer
 class child extends parent implements keeper uses observer
 class independent implements keeper uses observer
 
+trait storage
+    items list of ref string = list
+    mutable function remember; value ref string
+        this.items.append; value
+
+class direct uses storage
+class inherited-storage extends direct
+
+trait default-storage
+    items list of ref string = list
+
+class shadow uses default-storage
+    items string = 'overridden'
+
 function trial; receiver keeper
     original = 'original'
     unused = 'unused'
@@ -25,6 +39,18 @@ function trial; receiver keeper
     print; move unused
     print; saved[0]
 
+function trial-storage; receiver inherited-storage
+    owner = 'inherited'
+    receiver.remember; owner
+    print; receiver.items[0]
+
 function main;
     trial; (instance child;)
     trial; (instance independent;)
+    owner = 'composed'
+    composed = instance direct;
+    composed.remember; owner
+    print; composed.items[0]
+    trial-storage; (instance inherited-storage;)
+    overridden = instance shadow;
+    print; overridden.items

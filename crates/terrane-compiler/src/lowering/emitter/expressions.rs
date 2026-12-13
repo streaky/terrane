@@ -209,10 +209,7 @@ impl<'facts> Emitter<'facts> {
     }
 
     pub(super) fn expression_throws_synchronously(&self, node: &SyntaxNode) -> bool {
-        if node.kind == SyntaxKind::IndexExpression
-            || crate::semantics::checks_list_bounds(self.unit, node)
-            || crate::semantics::operation_may_fail_before_commit(self.package, self.unit, node)
-        {
+        if crate::semantics::operation_may_fail_before_commit(self.package, self.unit, node) {
             return true;
         }
         if node.kind == SyntaxKind::CallExpression
@@ -316,6 +313,9 @@ impl<'facts> Emitter<'facts> {
     }
 
     pub(super) fn moved_name(&self, operand: &SyntaxNode) -> String {
+        if let Some(value) = self.joined_async_callable_value(operand, true) {
+            return value;
+        }
         let source_name = self.text(operand);
         let narrowed = narrowed_value_type(self.unit, operand, &self.unit.typed_bindings)
             .or_else(|| {
@@ -578,6 +578,11 @@ impl<'facts> Emitter<'facts> {
                 self.descriptor_expression(&ValueType::Object(identity.clone()))
             }
             CheckedExpr::Read { node, name } => {
+                if !self.assignment_target
+                    && let Some(value) = self.joined_async_callable_value(node, false)
+                {
+                    return value;
+                }
                 if self.async_mutable_captures.contains(name) {
                     let name = self.local_storage_name(node);
                     if self.assignment_target {
@@ -1276,6 +1281,45 @@ impl<'facts> Emitter<'facts> {
             })
         {
             return format!("({}).clone()", self.expression(node));
+        }
+        if let ValueType::AsyncFunction(parameters, result, transferability, effects) = &value_type
+            && let Some(abi) = AsyncLoanAbi::new(self.package, parameters, effects)
+            && let Some(actual) = self.value_type(node)
+            && let ValueType::AsyncFunction(source_parameters, _, _, source_effects) = &actual
+            && let Some(source_abi) =
+                AsyncLoanAbi::new(self.package, source_parameters, source_effects)
+        {
+            let widen_throws =
+                effects.requires_throwing_abi() && !source_effects.requires_throwing_abi();
+            if (widen_throws || abi != source_abi)
+                && !(matches!(
+                    node.kind,
+                    SyntaxKind::Name
+                        | SyntaxKind::StaticMemberExpression
+                        | SyntaxKind::MemberExpression
+                ) && self.contract_for_call(node, false).is_some())
+            {
+                let ty = abi.rust_type(self.package, parameters, result, *transferability, effects);
+                let closure = abi.forwarding_closure(
+                    &ty,
+                    parameters.len(),
+                    &source_abi,
+                    widen_throws,
+                    effects.requires_throwing_abi(),
+                    || rust_element_type(self.package, result.clone()),
+                );
+                let capture = self.expression_as(node, actual);
+                return format!("{{ let callable = {capture}; {closure} }}");
+            }
+        }
+        if self
+            .unit
+            .async_callable_joined_reads
+            .contains_key(&node.span)
+            && self.value_type(node).as_ref() == Some(&value_type)
+            && let Some(value) = self.joined_async_callable_value(node, false)
+        {
+            return value;
         }
         match value_type {
             ValueType::List(item)
@@ -2180,6 +2224,9 @@ impl<'facts> Emitter<'facts> {
             return format!("({left} {token} {right})");
         }
 
+        let may_fail = operation.is_some_and(|operation| {
+            crate::semantics::adaptive_integer_may_fail(self.unit, operation, left, right)
+        });
         let operand = |emitter: &mut Self, operand| {
             if operation.is_some_and(AdaptiveIntegerArithmetic::is_shift) {
                 emitter.shift_operand(operand, ScalarType::Int)
@@ -2202,7 +2249,11 @@ impl<'facts> Emitter<'facts> {
         let right = right_place.unwrap_or_else(|| operand(self, right));
         if let Some(operation) = operation {
             let helper = operation.helper();
-            self.fallible(format!("({left}).{helper}(&({right}))"), node)
+            self.adaptive_arithmetic_result(
+                format!("({left}).{helper}(&({right}))"),
+                node,
+                may_fail,
+            )
         } else if borrow_left || borrow_right {
             format!("(&({left}) {token} &({right}))")
         } else {

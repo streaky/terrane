@@ -1,0 +1,20 @@
+namespace app
+
+from /core/collections import list
+
+interface keeper
+    mutable function keep; value ref string
+
+trait observer
+    items list of ref string = list
+
+    mutable function keep; value ref string
+        this.items.append; value
+
+class independent implements keeper uses observer
+
+function main;
+    k = instance independent;
+    owner = 'owner'
+    k.keep; owner
+    print; k.items[0]

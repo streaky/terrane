@@ -1,0 +1,10 @@
+namespace app
+
+interface talker
+    function speak string;
+
+class person implements talker uses helper
+
+function main;
+    t talker = instance person;
+    print; (t.speak;)

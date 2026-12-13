@@ -18,6 +18,7 @@ pub(super) fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool 
 /// A repeatable callable owns its environment, but each invocation can lend
 /// from its arguments. A future's execution borrow need not survive in its
 /// completed value.
+#[derive(PartialEq)]
 pub(super) struct AsyncLoanAbi<'a> {
     lenders: &'a [usize],
     split: bool,
@@ -116,8 +117,94 @@ impl<'a> AsyncLoanAbi<'a> {
         parameters: impl Iterator<Item = String>,
         body: &str,
     ) -> String {
+        self.closure_with_witness(rust_type, parameters, "_", body)
+    }
+
+    pub(super) fn forwarding_closure(
+        &self,
+        rust_type: &str,
+        arity: usize,
+        source: &Self,
+        widen_throws: bool,
+        destination_throws: bool,
+        render_payload: impl FnOnce() -> String,
+    ) -> String {
+        let parameters = || (0..arity).map(|index| format!("argument_{index}"));
+        // The short execution lifetime and the result lender lifetime must
+        // reach the original carrier together. If the destination has one
+        // lifetime, the original's witness can specialize both to that one.
+        let witness = if source.split && self.split {
+            "__terrane_loan"
+        } else {
+            "_"
+        };
+        let arguments = parameters()
+            .chain(
+                source
+                    .split
+                    .then(|| if self.split { witness } else { "None" }.to_owned()),
+            )
+            .collect::<Vec<_>>()
+            .join(", ");
+        let invocation = format!("callable({arguments})");
+        let body = self.adapt_future(
+            invocation,
+            source,
+            widen_throws,
+            destination_throws,
+            render_payload,
+        );
+        self.closure_with_witness(rust_type, parameters(), witness, &body)
+    }
+
+    pub(super) fn adapt_future(
+        &self,
+        invocation: String,
+        source: &Self,
+        widen_throws: bool,
+        destination_throws: bool,
+        render_payload: impl FnOnce() -> String,
+    ) -> String {
+        let shorten = source.lenders.is_empty() && !self.lenders.is_empty();
+        if shorten || widen_throws {
+            // Future::Output is invariant in the erased future. Coerce the
+            // completed value, not the original boxed future.
+            let (coercion, value) = if shorten {
+                let payload = render_payload();
+                let ty = if destination_throws && !widen_throws {
+                    format!("Result<{payload}, TerraneError>")
+                } else {
+                    payload
+                };
+                (
+                    format!("let value: {ty} = callable_future.await; "),
+                    "value",
+                )
+            } else {
+                (String::new(), "callable_future.await")
+            };
+            let output = if widen_throws {
+                format!("Ok({value})")
+            } else {
+                value.to_owned()
+            };
+            format!(
+                "{{ let callable_future = {invocation}; Box::pin(async move {{ {coercion}{output} }}) as _ }}"
+            )
+        } else {
+            invocation
+        }
+    }
+
+    fn closure_with_witness(
+        &self,
+        rust_type: &str,
+        parameters: impl Iterator<Item = String>,
+        witness: &str,
+        body: &str,
+    ) -> String {
         let parameters = parameters
-            .chain(self.split.then(|| "_".to_owned()))
+            .chain(self.split.then(|| witness.to_owned()))
             .collect::<Vec<_>>()
             .join(", ");
         format!(

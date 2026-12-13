@@ -1,0 +1,5 @@
+namespace app
+
+trait helper
+    function speak string; loud bool
+        return 'hello'

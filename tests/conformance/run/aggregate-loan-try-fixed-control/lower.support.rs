@@ -463,18 +463,22 @@ mod __terrane_trace {
         pub end_column: u32,
     }
     pub static FILES: [&str; 1] = ["case.trn"];
-    pub static FUNCTIONS: [&str; 2] = ["/app::add-one", "/app::trial"];
+    pub static FUNCTIONS: [&str; 3] = [
+        "/app::failing-parser",
+        "/app::add-one",
+        "/app::trial",
+    ];
     pub static SITES: [Site; 5] = [
-        /* terrane-site-row: site 0: /app::add-one (case.trn:12:12-12:21) */
-        { Site { function: 0, file: 0, line: 12, column: 12, end_line: 12, end_column: 21 } },
-        /* terrane-site-row: site 1: /app::trial (case.trn:25:13-25:20) */
-        { Site { function: 1, file: 0, line: 25, column: 13, end_line: 25, end_column: 20 } },
-        /* terrane-site-row: site 2: /app::trial (case.trn:28:20-28:29) */
-        { Site { function: 1, file: 0, line: 28, column: 20, end_line: 28, end_column: 29 } },
-        /* terrane-site-row: site 3: /app::trial (case.trn:30:20-30:33) */
-        { Site { function: 1, file: 0, line: 30, column: 20, end_line: 30, end_column: 33 } },
-        /* terrane-site-row: site 4: /app::trial (case.trn:41:16-41:29) */
-        { Site { function: 1, file: 0, line: 41, column: 16, end_line: 41, end_column: 29 } },
+        /* terrane-site-row: site 0: /app::failing-parser (case.trn:24:5-24:25) */
+        { Site { function: 0, file: 0, line: 24, column: 5, end_line: 24, end_column: 25 } },
+        /* terrane-site-row: site 1: /app::add-one (case.trn:27:12-27:21) */
+        { Site { function: 1, file: 0, line: 27, column: 12, end_line: 27, end_column: 21 } },
+        /* terrane-site-row: site 2: /app::trial (case.trn:45:13-45:20) */
+        { Site { function: 2, file: 0, line: 45, column: 13, end_line: 45, end_column: 20 } },
+        /* terrane-site-row: site 3: /app::trial (case.trn:48:20-48:29) */
+        { Site { function: 2, file: 0, line: 48, column: 20, end_line: 48, end_column: 29 } },
+        /* terrane-site-row: site 4: /app::trial (case.trn:50:20-50:33) */
+        { Site { function: 2, file: 0, line: 50, column: 20, end_line: 50, end_column: 33 } },
     ];
     #[cold]
     #[inline(never)]

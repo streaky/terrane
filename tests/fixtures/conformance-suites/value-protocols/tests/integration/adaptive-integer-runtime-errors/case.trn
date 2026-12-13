@@ -1,0 +1,41 @@
+namespace adaptive-integer-runtime-errors
+
+from /core/errors import division-by-zero, negative-shift-count, resource-error
+
+function test-scenario;
+  value int = -9
+  zero int = 0
+  try
+    print; value / zero
+  catch division-by-zero
+    print; 'infix zero divisor'
+  try
+    print; (value.remainder; 3 - 3)
+  catch division-by-zero
+    print; 'computed zero divisor'
+  try
+    parts = value.div-rem; zero
+    print; parts.quotient, ' ', parts.remainder
+  catch division-by-zero
+    print; 'div-rem zero divisor'
+  print; (value.divide.checked; zero) == none
+  count int8 = -1
+  try
+    print; value >> count
+  catch negative-shift-count
+    print; 'signed negative count'
+  try
+    print; ((3 - 3).shift-left; 1 - 2)
+  catch negative-shift-count
+    print; 'zero still rejects a negative count'
+  limit uint32 = 1_048_576
+  print; (value << limit) >> limit
+  try
+    print; (value.shift-left; 1_048_576 + 1)
+  catch resource-error
+    print; 'computed count over budget'
+  too-far uint32 = 1_048_577
+  try
+    print; value << too-far
+  catch resource-error
+    print; 'unsigned count over budget'

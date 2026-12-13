@@ -442,12 +442,12 @@ negative_shift: throws negative-shift-count
 ```yaml
 policy_children: checked | wrap | saturate | overflowing
 policy_receiver: wrap/saturate/overflowing attach to fixed-integer ONLY; int has no bounds to wrap or clamp
-int_children: throwing default always; checked only where genuinely fallible (divide, remainder, div-rem by zero)
+int_children: default on every family; checked variants only for divide, remainder, div-rem (zero divisor)
 overflowing: returns 'overflow-result of T' with value T and overflowed bool
 div_rem: returns 'div-rem-result of T' with quotient T and remainder T; default and checked only, never wrap/saturate
 div_rem_reason: a wrapped quotient breaks the quotient/remainder identity the result object exists to guarantee
 shift_fixed: default and checked reject counts outside the width; wrap reduces count modulo width; saturate absent
-shift_int: shift-left unbounded and total; shift-right arithmetic; no count-policy children
+shift_int: exact left shift with no integer width bound, but a per-operation count limit for nonzero values (resource-error); zero is exempt for nonnegative counts; right shift is arithmetic with no count limit; both reject negative counts and have no count-policy children
 postfix: '++' and '--' are STATEMENTS, never expressions; they produce no value
 postfix_rationale: expression-valued increment is the source of C read-modify-write sequencing problems and buys nothing; write the two operations
 postfix_policy: they select the default add/subtract child only; other policies need explicit assignment

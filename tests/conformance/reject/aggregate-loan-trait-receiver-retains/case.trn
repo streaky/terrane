@@ -1,0 +1,18 @@
+namespace app
+
+from /core/collections import list
+
+trait storage
+    items list of ref string = list
+    mutable function remember; value ref string
+        this.items.append; value
+
+class direct uses storage
+
+function main;
+    owner = 'owner'
+    receiver = instance direct;
+    receiver.remember; owner
+    moved = move owner
+    print; receiver.items[0]
+    print; moved

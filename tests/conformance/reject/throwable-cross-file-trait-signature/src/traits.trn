@@ -1,0 +1,7 @@
+namespace app
+
+trait wrong-renderer
+    message string = 'failure'
+
+    function render string; verbose bool
+        return this.message

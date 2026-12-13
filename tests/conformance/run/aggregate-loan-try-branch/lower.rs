@@ -47,25 +47,28 @@ fn trial(flag: bool) {
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_0: {
-        let __terrane_completion_0: TerraneCompletion<()> = '__terrane_completion_0: {
-            if flag {
-                let _ = moved.insert(source);
-                println!(
-                    "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
-                    .expect("flow-proven available binding"))
-                );
-                break '__terrane_completion_0 TerraneCompletion::Return(());
-            } else {
-                owned.remember(handle.clone());
-            }
-            println!("{}", terrane_scalar_support::scalar_text(&7));
-            break '__terrane_after_0;
+        '__terrane_pending_continue_0: {
+            '__terrane_pending_break_0: {
+                let __terrane_pending_value: () = '__terrane_pending_return_0: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_0: {
+                        if flag {
+                            let _ = moved.insert(source);
+                            println!(
+                                "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
+                                .expect("flow-proven available binding"))
+                            );
+                            break '__terrane_pending_return_0 ();
+                        } else {
+                            owned.remember(handle.clone());
+                        }
+                        println!("{}", terrane_scalar_support::scalar_text(&7));
+                        break '__terrane_after_0;
+                    };
+                };
+                println!("{}", terrane_scalar_support::scalar_text(&7));
+                return __terrane_pending_value;
+            };
         };
-        println!("{}", terrane_scalar_support::scalar_text(&7));
-        match __terrane_completion_0 {
-            TerraneCompletion::Return(value) => return value,
-            _ => __terrane_generated_defect("unexpected inline try completion"),
-        }
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

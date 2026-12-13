@@ -109,6 +109,9 @@ fn trial(flag: bool) {
     >;
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let mut b: Outer<'_>;
+    let __terrane_field_994;
+    let __terrane_field_1146;
+    let __terrane_field_810;
     let moved: String;
     source = String::from("direct");
     loan = &source;
@@ -119,9 +122,9 @@ fn trial(flag: bool) {
     );
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     b = Outer::terrane_construct();
-    let __terrane_field_994 = &b.__trn_696e.marker;
-    let __terrane_field_1146 = &b.__trn_696e.sibling;
-    let __terrane_field_810 = &b.other;
+    __terrane_field_994 = &b.__trn_696e.marker;
+    __terrane_field_1146 = &b.__trn_696e.sibling;
+    __terrane_field_810 = &b.other;
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
         __terrane_field_810).length()))
@@ -177,7 +180,7 @@ fn trial(flag: bool) {
         .items.length()))
     );
 }
-fn direct_store() {
+fn direct_store(flag: bool) {
     let source: String;
     let loan: &String;
     let bag: std::sync::Arc<
@@ -187,6 +190,9 @@ fn direct_store() {
         TerraneSharedCell<terrane_collection_support::List<&String>>,
     >;
     let mut b: Outer<'_>;
+    let __terrane_field_1537;
+    let __terrane_field_1564;
+    let __terrane_field_1501;
     let moved: String;
     let message: String;
     source = String::from("stored");
@@ -197,10 +203,14 @@ fn direct_store() {
         ),
     );
     handle = bag.clone();
-    b = Outer::terrane_construct();
-    let __terrane_field_1487 = &b.__trn_696e.marker;
-    let __terrane_field_1514 = &b.__trn_696e.sibling;
-    let __terrane_field_1451 = &b.__trn_696e.title;
+    if flag {
+        b = Outer::terrane_construct();
+        __terrane_field_1537 = &b.__trn_696e.marker;
+        __terrane_field_1564 = &b.__trn_696e.sibling;
+        __terrane_field_1501 = &b.__trn_696e.title;
+    } else {
+        return ();
+    }
     {
         let __terrane_collection_argument_0 = handle.clone();
         b.__trn_696e.stash.append(__terrane_collection_argument_0);
@@ -209,26 +219,27 @@ fn direct_store() {
         "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_1 =
         __terrane_raised(b.__trn_696e.stash
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: case.trn:55:12-55:25 */)), 2 /* terrane-site: case.trn:55:12-55:25 */); __terrane_raised(__terrane_owner_1.lock()
+        2 /* terrane-site: case.trn:58:12-58:25 */)), 2 /* terrane-site: case.trn:58:12-58:25 */); __terrane_raised(__terrane_owner_1.lock()
         .expect("shared reference lock poisoned")
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        3 /* terrane-site: case.trn:55:12-55:28 */)), 3 /* terrane-site: case.trn:55:12-55:28 */) })
+        3 /* terrane-site: case.trn:58:12-58:28 */)), 3 /* terrane-site: case.trn:58:12-58:28 */) })
     );
     moved = source;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
-    message = (*__terrane_field_1451).clone();
+    message = (*__terrane_field_1501).clone();
     println!(
         "{}{}{}", terrane_scalar_support::scalar_text(&message), String::from(" "),
-        terrane_scalar_support::scalar_text(&((* __terrane_field_1487).clone() +
+        terrane_scalar_support::scalar_text(&((* __terrane_field_1537).clone() +
         terrane_int_support::Int::from(1_i128)))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        __terrane_field_1514).length()))
+        __terrane_field_1564).length()))
     );
 }
 fn main() {
     trial(true);
     trial(false);
-    direct_store();
+    direct_store(false);
+    direct_store(true);
 }

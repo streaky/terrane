@@ -1,0 +1,18 @@
+namespace app
+
+from /core/collections import list
+
+function wrap list of ref string; value ref string
+    return list; value
+
+async function inspect; values list of ref string
+    print; values[0]
+
+async function main;
+    owner = 'borrowed while polling'
+    wrapped = wrap; owner
+    pending = inspect; wrapped
+    task = move pending
+    moved = move owner
+    print; moved
+    await task

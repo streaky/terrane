@@ -873,9 +873,16 @@ pub(super) fn contextual_constant_value(
                 .and_then(|child| contextual_constant_value(source, child, destination));
         }
         SyntaxKind::UnaryExpression => {
+            let operator = node.unary_operator_text(source.text())?;
+            if operator != "-" && !(operator == "~" && destination.is_integer()) {
+                return None;
+            }
             let operand = node.children.last()?;
             let value = contextual_constant_value(source, operand, destination)?;
             value.map(|value| match value {
+                ContextualConstant::Integer(value) if operator == "~" => {
+                    ContextualConstant::Integer(!value)
+                }
                 ContextualConstant::Integer(value) => ContextualConstant::Integer(-value),
                 ContextualConstant::Float32(value) => ContextualConstant::Float32(-value),
                 ContextualConstant::Float64(value) => ContextualConstant::Float64(-value),

@@ -1,0 +1,29 @@
+namespace aggregate-loan-try-conversion-order
+
+from /core/collections import list
+
+function fill int8; writer mutable ref list of ref string, item ref string
+    writer.append; item
+    return 1
+
+function accept; first int8, second int8
+    print; first, second
+
+function ordered; mode int
+    source = 'retained'
+    saved list of ref string = list
+    wide int16 = 300
+    try
+        if mode == 0
+            values list of int8 = list; wide, (fill; saved, source)
+            print; values.length
+        else
+            accept; wide, (fill; saved, source)
+    catch
+        moved = move source
+        print; moved
+        print; saved.length
+
+function test-scenario;
+    ordered; 0
+    ordered; 1

@@ -193,27 +193,40 @@ impl Emitter<'_> {
         );
         self.try_completion = caller_try_completion;
         self.propagate_errors = caller_propagate_errors;
+        let joined_async = contract
+            .is_none()
+            .then(|| self.joined_async_callable_invocation(callee, &values))
+            .flatten();
         let InvocationTarget {
             name,
             mut native_input_setup,
             native_receiver_setup,
             native_member_receiver,
-        } = self.invocation_target(
-            site,
-            &TargetContext {
-                contract,
-                native_macro_path,
-                callable_field,
-                operation: bridge.operation,
-                projected_function,
-                target_path: bridge.target_path,
-                specialization,
-                shared_async_receiver: shared_async_receiver.is_some(),
-                guarded_method_receiver: guarded_method_receiver.as_ref(),
-                native_owned_argument_future,
-            },
-            &mut shared_argument_setup,
-        );
+        } = if joined_async.is_some() {
+            InvocationTarget {
+                name: String::new(),
+                native_input_setup: String::new(),
+                native_receiver_setup: String::new(),
+                native_member_receiver: None,
+            }
+        } else {
+            self.invocation_target(
+                site,
+                &TargetContext {
+                    contract,
+                    native_macro_path,
+                    callable_field,
+                    operation: bridge.operation,
+                    projected_function,
+                    target_path: bridge.target_path,
+                    specialization,
+                    shared_async_receiver: shared_async_receiver.is_some(),
+                    guarded_method_receiver: guarded_method_receiver.as_ref(),
+                    native_owned_argument_future,
+                },
+                &mut shared_argument_setup,
+            )
+        };
         if let Some(handle_setup) = &shared_async_receiver {
             values.insert(0, "__terrane_shared_call_handle".to_owned());
             shared_argument_setup.insert_str(0, handle_setup);
@@ -256,7 +269,8 @@ impl Emitter<'_> {
                 }
                 _ => None,
             });
-        if (contract.is_none() || callable_field.is_some())
+        if joined_async.is_none()
+            && (contract.is_none() || callable_field.is_some())
             && let Some(ValueType::AsyncFunction(parameters, _, _, effects)) = &callable_type
             && crate::lowering::borrowed_input_callable::AsyncLoanAbi::new(
                 self.package,
@@ -267,7 +281,9 @@ impl Emitter<'_> {
         {
             values.push("None".to_owned());
         }
-        let call = if let Some(record) = native_struct {
+        let call = if let Some(joined) = joined_async {
+            joined
+        } else if let Some(record) = native_struct {
             self.render_struct_invocation(
                 site,
                 &StructConstruction {

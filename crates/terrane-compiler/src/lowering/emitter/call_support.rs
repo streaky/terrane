@@ -435,6 +435,21 @@ impl<'a> Emitter<'a> {
             format!("{{ {setup}{result} }}")
         })
     }
+
+    pub(super) fn adaptive_arithmetic_result(
+        &self,
+        expression: String,
+        node: &SyntaxNode,
+        may_fail: bool,
+    ) -> String {
+        if may_fail {
+            self.fallible(expression, node)
+        } else {
+            // The semantic proof excludes a source-level completion edge.
+            format!("({expression}).expect(\"proved infallible integer arithmetic\")")
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(super) fn arithmetic_family(
         &mut self,
@@ -458,23 +473,21 @@ impl<'a> Emitter<'a> {
         } else {
             Self::unwrapped_expression(self.receiver_expression(receiver_node))
         };
-        let argument = arguments
+        let argument_node = arguments
             .children
             .first()
-            .and_then(|argument| argument.children.last())
-            .map(|argument| {
-                if shift {
-                    if receiver_type == ScalarType::Int {
-                        self.shift_operand(argument, ScalarType::Int)
-                    } else {
-                        self.fixed_shift_count_operand(argument)
-                    }
-                } else if receiver_type == ScalarType::Int {
-                    self.adaptive_expression(argument)
+            .and_then(|argument| argument.children.last());
+        let argument = argument_node.map(|argument| {
+            if shift {
+                if receiver_type == ScalarType::Int {
+                    self.shift_operand(argument, ScalarType::Int)
                 } else {
-                    self.expression_as(argument, ValueType::Scalar(receiver_type))
+                    self.fixed_shift_count_operand(argument)
                 }
-            });
+            } else {
+                self.expression_as(argument, ValueType::Scalar(receiver_type))
+            }
+        });
         if receiver_type == ScalarType::Int {
             if let Some(operation) = AdaptiveIntegerArithmetic::for_family(family) {
                 let helper = operation.helper();
@@ -482,7 +495,13 @@ impl<'a> Emitter<'a> {
                 return if child == "checked" {
                     format!("({expression}).ok()")
                 } else {
-                    self.fallible(expression, call)
+                    let may_fail = crate::semantics::adaptive_integer_may_fail(
+                        self.unit,
+                        operation,
+                        receiver_node,
+                        argument_node.unwrap(),
+                    );
+                    self.adaptive_arithmetic_result(expression, call, may_fail)
                 };
             }
             return match family {

@@ -1,5 +1,32 @@
 // Generated deterministically by Terrane <version>.
 include!("lower.support.rs");
+// Source: contracts/grand.trn
+// Namespace: contracts
+#[derive(Clone)]
+pub struct GrandStorage<'loan_fields> {
+    __terrane_loan: std::marker::PhantomData<&'loan_fields ()>,
+}
+impl<'loan_fields> GrandStorage<'loan_fields> {
+    pub fn terrane_construct() -> Self {
+        Self {
+            __terrane_loan: std::marker::PhantomData,
+        }
+    }
+}
+#[derive(Clone)]
+pub enum Grand<'loan_fields> {
+    Own(GrandStorage<'loan_fields>),
+    Parent(Parent<'loan_fields>),
+    Child(Child<'loan_fields>),
+}
+impl<'loan_fields> Grand<'loan_fields> {
+    pub fn terrane_construct() -> Self {
+        Self::Own(GrandStorage::terrane_construct())
+    }
+    pub fn terrane_static_describe() -> String {
+        return String::from("grand");
+    }
+}
 // Source: contracts/model.trn
 // Namespace: contracts
 #[derive(Clone)]
@@ -25,6 +52,9 @@ pub enum Parent<'loan_fields> {
 impl<'loan_fields> Parent<'loan_fields> {
     pub fn terrane_construct() -> Self {
         Self::Own(ParentStorage::terrane_construct())
+    }
+    pub fn terrane_static_describe() -> String {
+        return String::from("grand");
     }
     pub fn keep<'loan_arg0: 'loan_fields>(
         &mut self,
@@ -76,6 +106,9 @@ impl<'loan_fields> Child<'loan_fields> {
             self.items.append(__terrane_collection_argument_0);
         };
     }
+    pub fn terrane_static_describe() -> String {
+        return String::from("grand");
+    }
 }
 fn make_parent<'loan_result>() -> Parent<'loan_result> {
     return Parent::Child(Child::terrane_construct());
@@ -99,4 +132,10 @@ fn trial(receiver: Parent<'_>) {
 }
 fn main() {
     trial(make_parent());
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&Parent::terrane_static_describe())
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&Child::terrane_static_describe())
+    );
 }

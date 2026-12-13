@@ -47,51 +47,47 @@ fn trial(flag: bool) {
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_0: {
-        let __terrane_completion_0: TerraneCompletion<()> = '__terrane_completion_0: {
-            #[allow(unused_labels, unreachable_code)]
-            '__terrane_after_1: {
-                '__terrane_pending_continue_1: {
-                    let __terrane_completion_1: TerraneCompletion<()> = '__terrane_completion_1: {
-                        if flag {
-                            let _ = moved.insert(source);
-                            println!(
-                                "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
-                                .expect("flow-proven available binding"))
-                            );
-                            break '__terrane_completion_1 TerraneCompletion::Return(());
+        '__terrane_pending_continue_0: {
+            '__terrane_pending_break_0: {
+                let __terrane_pending_value: () = '__terrane_pending_return_0: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_0: {
+                        #[allow(unused_labels, unreachable_code)]
+                        '__terrane_after_1: {
+                            '__terrane_pending_continue_1: {
+                                '__terrane_pending_break_1: {
+                                    let __terrane_pending_value: () = '__terrane_pending_return_1: {
+                                        let __terrane_pending_error: TerraneError = '__terrane_pending_error_1: {
+                                            if flag {
+                                                let _ = moved.insert(source);
+                                                println!(
+                                                    "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
+                                                    .expect("flow-proven available binding"))
+                                                );
+                                                break '__terrane_pending_return_1 ();
+                                            }
+                                            owned.remember(handle.clone());
+                                            println!("{}", terrane_scalar_support::scalar_text(&7));
+                                            break '__terrane_after_1;
+                                        };
+                                    };
+                                    println!("{}", terrane_scalar_support::scalar_text(&7));
+                                    break '__terrane_pending_return_0 __terrane_pending_value;
+                                };
+                            };
                         }
-                        owned.remember(handle.clone());
-                        println!("{}", terrane_scalar_support::scalar_text(&7));
-                        break '__terrane_after_1;
+                        println!(
+                            "{}",
+                            terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+                            .items.length()))
+                        );
+                        println!("{}", terrane_scalar_support::scalar_text(&8));
+                        break '__terrane_after_0;
                     };
-                    println!("{}", terrane_scalar_support::scalar_text(&7));
-                    match __terrane_completion_1 {
-                        TerraneCompletion::Return(value) => {
-                            break '__terrane_completion_0 TerraneCompletion::Return(
-                                value,
-                            );
-                        }
-                        _ => {
-                            __terrane_generated_defect(
-                                "unexpected inline try completion",
-                            )
-                        }
-                    }
-                }
-            }
-            println!(
-                "{}",
-                terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
-                .items.length()))
-            );
-            println!("{}", terrane_scalar_support::scalar_text(&8));
-            break '__terrane_after_0;
+                };
+                println!("{}", terrane_scalar_support::scalar_text(&8));
+                return __terrane_pending_value;
+            };
         };
-        println!("{}", terrane_scalar_support::scalar_text(&8));
-        match __terrane_completion_0 {
-            TerraneCompletion::Return(value) => return value,
-            _ => __terrane_generated_defect("unexpected inline try completion"),
-        }
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 =

@@ -34,8 +34,7 @@ pub(in crate::semantics) fn record_class_upcast(
         (ValueType::Object(base), ValueType::Object(child))
             // Aliases and re-exports can name the same native storage from
             // different namespaces without following any inheritance edge.
-            if base.namespace != child.namespace
-                && !value_types_compatible(&[], expected, actual) =>
+            if !value_types_compatible(&[], expected, actual) =>
         {
             unit.class_upcasts
                 .get_or_init(Arc::default)

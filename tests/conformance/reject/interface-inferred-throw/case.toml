@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0067"
+contains = "implementation may throw but the interface does not"
+line = "7"

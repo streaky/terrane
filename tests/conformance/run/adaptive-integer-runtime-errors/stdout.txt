@@ -1,0 +1,9 @@
+infix zero divisor
+computed zero divisor
+div-rem zero divisor
+true
+signed negative count
+zero still rejects a negative count
+-9
+computed count over budget
+unsigned count over budget

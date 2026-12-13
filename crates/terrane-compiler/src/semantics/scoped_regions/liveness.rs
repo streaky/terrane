@@ -15,7 +15,11 @@ use super::{
 };
 use std::rc::Rc;
 
-#[derive(Clone, Copy)]
+#[path = "live_sets.rs"]
+mod live_sets;
+use live_sets::LiveSets;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Exits {
     normal: usize,
     returned: usize,
@@ -195,19 +199,22 @@ impl Step {
     ) {
         self.definition = Some(span);
         self.helper_result = true;
-        let mut execution = None;
+        let mut execution = LoanInputs::default();
         for argument in &call.arguments {
-            if call.summary.result.contains(&argument.input) {
+            if argument.lends_result {
                 collector.collect_argument(argument, &mut self.sources, &mut self.value_origins);
-            } else if call.is_async && !collector.symbolic && argument.reference_parameter {
-                // The future still borrows these inputs, but the completed
-                // result does not. A move of the task transfers both sets.
-                let inputs = execution.get_or_insert_with(Box::<LoanInputs>::default);
-                collector.collect_argument(argument, &mut inputs.sources, &mut inputs.origins);
+            } else if call.is_async && !collector.symbolic {
+                // Both an argument-place borrow and loans contained in a
+                // by-value argument survive until this task finishes.
+                collector.collect_argument(
+                    argument,
+                    &mut execution.sources,
+                    &mut execution.origins,
+                );
             }
         }
-        if let Some(inputs) = execution {
-            self.task = TaskLoans::Pending(inputs);
+        if !execution.sources.is_empty() || !execution.origins.is_empty() {
+            self.task = TaskLoans::Pending(Box::new(execution));
         }
     }
 
@@ -285,26 +292,62 @@ impl Step {
 pub(super) struct Flow {
     steps: Vec<Step>,
     entry: usize,
-    live_after: Vec<BTreeSet<LenderPlace>>,
+    live_after: LiveSets,
     aliases: Vec<Option<StorageAliases>>,
 }
 
-/// Classifies local view reads against one destination place. A lexical use
-/// without a point fact (such as a capture or inline Rust) is not exonerated.
-pub(crate) struct ReachingViewReads<'a> {
-    unit: &'a SemanticUnit,
-    follows: BTreeMap<(Span, Span), bool>,
+/// Function-wide point facts. A lexical use without a fact (such as a
+/// capture or inline Rust) is not exonerated against any destination.
+#[derive(Default)]
+pub(crate) struct ReachingViewReads {
+    reads: BTreeMap<(Span, Span), ViewRead>,
 }
 
-impl<'a> ReachingViewReads<'a> {
+enum ViewRead {
+    Unknown,
+    Known(Rc<BTreeSet<StoredLoan>>),
+}
+
+impl ViewRead {
+    fn merge(&mut self, extra: Self) {
+        match (self, extra) {
+            (fact, Self::Unknown) => *fact = Self::Unknown,
+            (Self::Known(current), Self::Known(extra)) if !Rc::ptr_eq(current, &extra) => {
+                if current.is_subset(&extra) {
+                    *current = extra;
+                } else if !extra.is_subset(current) {
+                    Rc::make_mut(current).extend(extra.iter().cloned());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn excludes(&self, destination: &LenderPlace) -> bool {
+        let Self::Known(loans) = self else {
+            return false;
+        };
+        let first = StoredLoan::whole(LenderPlace::whole(destination.owner));
+        !loans
+            .range(first..)
+            .take_while(|loan| loan.lender.owner == destination.owner)
+            .any(|loan| loan.lender.overlaps(destination))
+    }
+}
+
+pub(crate) struct DestinationViewReads<'a> {
+    unit: &'a SemanticUnit,
+    reads: &'a ReachingViewReads,
+    destination: LenderPlace,
+}
+
+impl ReachingViewReads {
     pub(crate) fn new(
         package: &SemanticPackage,
-        unit: &'a SemanticUnit,
-        scope: Span,
-        destination: &SyntaxNode,
-    ) -> Option<Self> {
-        let destination = aggregate_loans::lender_place(package, unit, destination)?;
-        let function = crate::checked_program::walk::find_node_by_span(&unit.tree.root, scope)?;
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+    ) -> Self {
+        let scope = function.span;
         let views: BTreeSet<_> = unit
             .typed_bindings
             .iter()
@@ -323,7 +366,7 @@ impl<'a> ReachingViewReads<'a> {
             function,
             Some(package.aggregate_helper_loans()),
         );
-        let mut follows = BTreeMap::new();
+        let mut facts = Self::default();
         walk_lenders(&steps, entry, Lenders::new(), |_, step, state| {
             if let Some(read) = step.span {
                 let key = span_key(read);
@@ -334,18 +377,36 @@ impl<'a> ReachingViewReads<'a> {
                     && views.contains(&view)
                     && step.reads.contains(&view)
                 {
-                    let reaches_destination = state.get(&view).is_none_or(|lenders| {
-                        lenders
-                            .iter()
-                            .any(|loan| loan.lender.overlaps(&destination))
-                    });
-                    // A later iteration or another continuation can bring
-                    // this loan back to the same occurrence.
-                    *follows.entry((view, read)).or_insert(false) |= reaches_destination;
+                    facts.record(view, read, state.get(&view));
                 }
             }
         });
-        Some(Self { unit, follows })
+        facts
+    }
+
+    fn record(&mut self, view: Span, read: Span, loans: Option<&Rc<BTreeSet<StoredLoan>>>) {
+        let extra = loans.map_or(ViewRead::Unknown, |loans| ViewRead::Known(Rc::clone(loans)));
+        // A later iteration or another continuation can bring a different
+        // loan (or an unknown one) back to the same lexical occurrence.
+        match self.reads.entry((view, read)) {
+            std::collections::btree_map::Entry::Occupied(mut fact) => fact.get_mut().merge(extra),
+            std::collections::btree_map::Entry::Vacant(fact) => {
+                fact.insert(extra);
+            }
+        }
+    }
+
+    pub(crate) fn for_destination<'a>(
+        &'a self,
+        package: &SemanticPackage,
+        unit: &'a SemanticUnit,
+        place: &SyntaxNode,
+    ) -> Option<DestinationViewReads<'a>> {
+        Some(DestinationViewReads {
+            unit,
+            reads: self,
+            destination: aggregate_loans::lender_place(package, unit, place)?,
+        })
     }
 
     fn storage(unit: &SemanticUnit, declaration: Span) -> Span {
@@ -354,21 +415,27 @@ impl<'a> ReachingViewReads<'a> {
             .copied()
             .unwrap_or(declaration)
     }
+}
 
+impl DestinationViewReads<'_> {
     pub(crate) fn confined(
         &self,
         package: &SemanticPackage,
         declaration: Span,
         mut accepts: impl FnMut(Span) -> bool,
     ) -> bool {
-        let view = Self::storage(self.unit, declaration);
+        let view = ReachingViewReads::storage(self.unit, declaration);
         package
             .binding_events
             .get(&span_key(view))
             .is_some_and(|events| {
                 events.iter().all(|event| match event {
                     BindingEvent::Read { span, .. } => {
-                        self.follows.get(&(view, *span)) == Some(&false) || accepts(*span)
+                        self.reads
+                            .reads
+                            .get(&(view, *span))
+                            .is_some_and(|fact| fact.excludes(&self.destination))
+                            || accepts(*span)
                     }
                     // Writes through a view are reads of the handle (above).
                     // Ordinary assignment retargets only this local storage.
@@ -389,6 +456,13 @@ struct Builder<'a> {
     ordinary: bool,
     summaries: Option<&'a HelperLoanSummaries>,
     symbolic_result: Option<Span>,
+    // Filled by the enclosing destination, consumed while descending into
+    // each operand. Only conversions inside protected regions need edges.
+    operand_checks: BTreeSet<Span>,
+    // Nested finalizers can arrive here from many enclosing routes. Reuse
+    // the same graph only when *all* continuations (including overrides)
+    // agree. Distinct pending exits still keep their own lender histories.
+    finalizers: BTreeMap<(Span, Exits), usize>,
     // Inspect only the outermost try: if it is synchronous, so are all
     // nested attempts; otherwise its async capture encloses them all.
     outer_try: Option<(usize, bool)>,
@@ -589,21 +663,21 @@ impl Builder<'_> {
             return;
         };
         let collector = self.source_collector();
-        if (!call.summary.result.is_empty() || (call.is_async && !symbolic))
+        if (call.arguments.iter().any(|argument| argument.lends_result)
+            || (call.is_async && !symbolic))
             && self.carries_loan(node)
         {
             event.record_call_result(node.span, &call, &collector);
         }
         // The pending value carries the result's lender edges forward to
         // await, but constructing the task does not execute its stores.
-        if call.is_async {
+        let Some(summary) = call.writes else {
             return;
-        }
-        for (&writer, stored) in &call.summary.writes {
+        };
+        for (&writer, stored) in &summary.writes {
             let writer_input = writer.previous_contents();
             let receiver = writer == HelperLoanWriter::Receiver;
-            let additional_stores = call
-                .summary
+            let additional_stores = summary
                 .stored
                 .get(&writer)
                 .filter(|ever_stored| !ever_stored.is_subset(stored));
@@ -828,17 +902,15 @@ impl Builder<'_> {
             .iter()
             .find(|child| child.kind == SyntaxKind::FinallyClause);
         let routed = if let Some(finally) = finally {
-            let mut continuations = BTreeMap::new();
-            let mut route = |target| {
-                *continuations.entry(target).or_insert_with(|| {
-                    self.build(
-                        finally,
-                        Exits {
-                            normal: target,
-                            ..exits
-                        },
-                    )
-                })
+            let mut route = |normal| {
+                let exits = Exits { normal, ..exits };
+                let key = (finally.span, exits);
+                if let Some(&entry) = self.finalizers.get(&key) {
+                    return entry;
+                }
+                let entry = self.build(finally, exits);
+                self.finalizers.insert(key, entry);
+                entry
             };
             Exits {
                 normal: route(exits.normal),
@@ -968,7 +1040,10 @@ impl Builder<'_> {
         clippy::too_many_lines,
         reason = "CFG node construction keeps syntax dispatch and value events together"
     )]
-    fn build(&mut self, node: &SyntaxNode, exits: Exits) -> usize {
+    fn build(&mut self, node: &SyntaxNode, mut exits: Exits) -> usize {
+        if self.operand_checks.remove(&node.span) {
+            exits.normal = self.fallible_step(exits.normal, exits.thrown);
+        }
         if node.kind == SyntaxKind::BinaryExpression
             && let [left, right] = node.children.as_slice()
         {
@@ -1229,50 +1304,21 @@ impl Builder<'_> {
             event.next.push(exits.thrown);
         }
         let mut next = self.step(event);
-        // Implicit conversions and builtins can fail after operand evaluation
-        // but before the assignment or call commits its writes. Only a local
-        // handler or finalizer can observe the incoming state on this edge.
-        let handled = self.ordinary && !self.steps[exits.thrown].next.is_empty();
-        let bounds = handled && super::super::contracts::checks_list_bounds(self.unit, node);
-        if bounds
-            || (handled
-                && super::super::contracts::operation_may_fail_before_commit(
-                    self.package,
-                    self.unit,
-                    node,
-                ))
+        // Build backwards. Final checks happen after all operands but
+        // before committing a store; argument conversions happen between
+        // operands, including inside nested contextual constructors.
+        if self.ordinary
+            && !self.steps[exits.thrown].next.is_empty()
+            && super::super::contracts::precommit_failures(
+                self.package,
+                self.unit,
+                node,
+                &mut |span| {
+                    self.operand_checks.insert(span);
+                },
+            )
         {
             next = self.fallible_step(next, exits.thrown);
-        }
-        // Build backwards: set checks bounds after both arguments, but
-        // converts the index before even starting the value expression.
-        if bounds
-            && node.kind == SyntaxKind::CallExpression
-            && let [callee, args] = node.children.as_slice()
-            && let [index, value] = args.children.as_slice()
-        {
-            let rhs = self.build(
-                value,
-                Exits {
-                    normal: next,
-                    ..exits
-                },
-            );
-            let conversion = self.fallible_step(rhs, exits.thrown);
-            let first = self.build(
-                index,
-                Exits {
-                    normal: conversion,
-                    ..exits
-                },
-            );
-            return self.build(
-                callee,
-                Exits {
-                    normal: first,
-                    ..exits
-                },
-            );
         }
         for (index, child) in node.children.iter().enumerate().rev() {
             if super::super::scope_flow::is_flow_value_child(node, index, child) {
@@ -1296,9 +1342,6 @@ impl Builder<'_> {
                 SyntaxKind::MemberExpression => &target.children[..1],
                 _ => return next,
             };
-            if bounds {
-                next = self.fallible_step(next, exits.thrown);
-            }
             next = self.sequence(
                 operands,
                 Exits {
@@ -1353,7 +1396,6 @@ impl Builder<'_> {
                         && call.operation.error.is_some()
                 })
             }
-            SyntaxKind::IndexExpression => true,
             SyntaxKind::UnaryExpression
                 if unary_operator_text(self.unit, node).as_deref() == Some("await") =>
             {
@@ -1673,9 +1715,9 @@ impl Flow {
                 })
         };
         step.live_reads().any(|read| overlaps(&read))
-            || self.live_after[index]
-                .iter()
-                .any(|read| step.definition != Some(read.owner) && overlaps(read))
+            || self.live_after.any(index, |read| {
+                step.definition != Some(read.owner) && overlaps(read)
+            })
     }
 
     fn incoming_storage(&self, unit: &SemanticUnit, function: &SyntaxNode) -> BTreeSet<Span> {
@@ -1781,11 +1823,7 @@ impl Flow {
             return;
         }
         let step = &self.steps[index];
-        for read in self.live_after[index]
-            .iter()
-            .cloned()
-            .chain(step.live_reads())
-        {
+        let mut record = |read: &LenderPlace| {
             let binding = read.owner;
             if step.definition != Some(binding)
                 && let Some(owners) = state.get(&binding)
@@ -1793,7 +1831,7 @@ impl Flow {
                 let mut previous = None;
                 for owner in owners
                     .iter()
-                    .filter(|loan| loan.reaches(&read))
+                    .filter(|loan| loan.reaches(read))
                     .map(|loan| loan.lender.owner)
                     .filter(|owner| consumed.contains(owner))
                 {
@@ -1806,6 +1844,10 @@ impl Flow {
                     }
                 }
             }
+        };
+        self.live_after.for_each(index, &mut record);
+        for read in step.live_reads() {
+            record(&read);
         }
     }
 
@@ -1873,7 +1915,7 @@ impl Flow {
                             continue;
                         }
                     };
-                    if flow.live_after[index].iter().any(|read| {
+                    if flow.live_after.any(index, |read| {
                         // A definition's future reads refer to the new value.
                         step.definition != Some(read.owner)
                             && state.get(&read.owner).is_some_and(|loans| {
@@ -1927,6 +1969,8 @@ impl Flow {
                 ordinary: true,
                 summaries: Some(summaries),
                 symbolic_result: Some(function.span),
+                operand_checks: BTreeSet::new(),
+                finalizers: BTreeMap::new(),
                 outer_try: None,
             },
             function,
@@ -2065,6 +2109,8 @@ impl Flow {
             ordinary,
             summaries,
             symbolic_result: None,
+            operand_checks: BTreeSet::new(),
+            finalizers: BTreeMap::new(),
             outer_try: None,
         };
         let exits = Exits {
@@ -2085,36 +2131,11 @@ impl Flow {
     ) -> Self {
         let (steps, entry) = Self::steps_with_mode(package, unit, function, summaries);
         let mut flow = Self {
-            live_after: vec![BTreeSet::new(); steps.len()],
+            live_after: LiveSets::new(&steps),
             steps,
             entry,
             aliases: Vec::new(),
         };
-        let mut live_before = vec![BTreeSet::new(); flow.steps.len()];
-        loop {
-            let mut changed = false;
-            for (index, step) in flow.steps.iter().enumerate() {
-                let mut live = BTreeSet::new();
-                for &next in &step.next {
-                    live.extend(live_before[next].iter().cloned());
-                }
-                if live != flow.live_after[index] {
-                    flow.live_after[index].clone_from(&live);
-                    changed = true;
-                }
-                if let Some(definition) = step.definition {
-                    live.retain(|read| read.owner != definition);
-                }
-                live.extend(step.live_reads());
-                if live != live_before[index] {
-                    live_before[index] = live;
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
         if summaries.is_none() {
             flow.aliases = flow.storage_aliases(package, unit);
         }
@@ -2399,9 +2420,9 @@ impl Flow {
             let Some(values) = &reaching[index] else {
                 continue;
             };
-            if self.live_after[index]
-                .iter()
-                .any(|read| values.contains(&read.owner))
+            if self
+                .live_after
+                .any(index, |read| values.contains(&read.owner))
                 || !values.is_disjoint(&step.reads)
             {
                 live.extend(step.span);
@@ -2419,4 +2440,81 @@ impl Flow {
         }
         live
     }
+}
+
+#[cfg(test)]
+#[test]
+fn view_reads_at_joins() {
+    let span = |start| Span {
+        file: 0,
+        start,
+        end: start + 1,
+    };
+    let owner = span(0);
+    let field = |name: &str| -> LenderPlace {
+        ReferenceProvenance {
+            owner,
+            authority: ReferenceAuthority::ReadOnly,
+            external_lender: false,
+            lender_parameter: None,
+            parent_observer: None,
+            path: vec![ReferenceProjection::Field(name.into())],
+            lifetime_end: None,
+        }
+        .into()
+    };
+    let initial = field("initial");
+    let alternate = field("alternate");
+    let later = field("later");
+    let replacement = LenderPlace::whole(span(1));
+    let view = span(2);
+    let joined = span(3);
+    let overwritten = span(4);
+    let store = |place: &LenderPlace, next| Step {
+        definition: Some(view),
+        value_origins: BTreeSet::from([place.clone()]),
+        next,
+        ..Step::default()
+    };
+    let read = |span, next, previous| Step {
+        span: Some(span),
+        next,
+        previous,
+        ..Step::default()
+    };
+    let steps = [
+        store(&initial, vec![1, 2]),
+        store(&alternate, vec![3]),
+        Step {
+            next: vec![3],
+            ..Step::default()
+        },
+        read(joined, vec![4], vec![1, 2, 6]),
+        store(&replacement, vec![5]),
+        read(overwritten, vec![6], vec![4]),
+        store(&later, vec![3]),
+    ];
+    let mut reads = ReachingViewReads::default();
+    walk_lenders(&steps, 0, Lenders::new(), |_, step, state| {
+        if let Some(read) = step.span {
+            reads.record(view, read, state.get(&view));
+        }
+    });
+    let fact = &reads.reads[&(view, joined)];
+    for place in [&initial, &alternate, &later, &LenderPlace::whole(owner)] {
+        assert!(!fact.excludes(place));
+    }
+    assert!(fact.excludes(&replacement));
+    assert!(fact.excludes(&field("untouched")));
+    let fact = &reads.reads[&(view, overwritten)];
+    assert!(fact.excludes(&LenderPlace::whole(owner)));
+    assert!(!fact.excludes(&replacement));
+
+    reads.record(view, overwritten, None);
+    reads.record(
+        view,
+        overwritten,
+        Some(&Rc::new(BTreeSet::from([StoredLoan::whole(initial)]))),
+    );
+    assert!(!reads.reads[&(view, overwritten)].excludes(&field("untouched")));
 }

@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0067"
+contains = "`/core/errors::division-by-zero` does not satisfy `throws /core/errors::coercion-error`"
+line = "12"

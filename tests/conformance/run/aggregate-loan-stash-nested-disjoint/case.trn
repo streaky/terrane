@@ -45,12 +45,15 @@ function trial; flag bool
     print; (b.in.sibling).length
     print; owned.items.length
 
-function direct-store;
+function direct-store; flag bool
     source = 'stored'
     loan = ref source
     bag = list; loan
     handle = shared ref bag
-    b = instance outer;
+    if flag
+        b = instance outer;
+    else
+        return
     b.in.stash.append; handle
     print; b.in.stash[0][0]
     moved = move source
@@ -62,4 +65,5 @@ function direct-store;
 function main;
     trial; true
     trial; false
-    direct-store;
+    direct-store; false
+    direct-store; true

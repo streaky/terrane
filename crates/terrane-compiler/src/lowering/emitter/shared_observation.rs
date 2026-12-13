@@ -14,12 +14,13 @@ use crate::{
     syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
 };
 
-// A fork fixes the prefix and every use that has to be confined. Keep only
-// its verdict per local place, not a whole function's flow graph per call.
+// Cache the fork-specific verdict per place, and share reaching-read facts
+// across all forks and places within the same callable.
 #[derive(Default)]
 pub(super) struct WriterObservations {
     helpers: HashMap<Span, bool>,
     destinations: HashMap<(Span, Span, Vec<Span>), bool>,
+    view_reads: HashMap<Span, ReachingViewReads>,
 }
 
 pub(super) fn prefix_site(prefix: &[SyntaxNode], read: Span) -> Option<&SyntaxNode> {
@@ -47,6 +48,7 @@ impl Emitter<'_> {
         let WriterObservations {
             helpers,
             destinations,
+            view_reads,
         } = &mut *self.writer_observations.borrow_mut();
         let mut proof = SharedListProof {
             package: self.package,
@@ -94,7 +96,14 @@ impl Emitter<'_> {
             return verdict;
         }
         let verdict = prefix.iter().any(|node| node.span == destination.span)
-            && self.writer_confined(destination, root, place, prefix, branch, &mut proof);
+            && self.writer_confined(
+                destination,
+                (root, place),
+                prefix,
+                branch,
+                &mut proof,
+                view_reads,
+            );
         destinations.insert(key, verdict);
         verdict
     }
@@ -102,11 +111,11 @@ impl Emitter<'_> {
     fn writer_confined(
         &self,
         destination: &TypedBinding,
-        root: &SyntaxNode,
-        place: &SyntaxNode,
+        (root, place): (&SyntaxNode, &SyntaxNode),
         prefix: &[SyntaxNode],
         branch: &SyntaxNode,
         proof: &mut SharedListProof<'_, '_>,
+        view_reads: &mut HashMap<Span, ReachingViewReads>,
     ) -> bool {
         // An independent plain field observation neither exposes the retained
         // cell nor keeps its storage live across the fork. A view still needs
@@ -173,14 +182,25 @@ impl Emitter<'_> {
         if views.is_empty() {
             return true;
         }
-        #[cfg(test)]
-        VIEW_ANALYSES.set(VIEW_ANALYSES.get() + 1);
-        let Some(reads) = destination
-            .scope
-            .and_then(|scope| ReachingViewReads::new(self.package, self.unit, scope, place))
-        else {
+        let Some(scope) = destination.scope else {
             return false;
         };
+        let reads = match view_reads.entry(scope) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let Some(function) = find_node_by_span(&self.unit.tree.root, scope) else {
+                    return false;
+                };
+                #[cfg(test)]
+                VIEW_ANALYSES.set(VIEW_ANALYSES.get() + 1);
+                entry.insert(ReachingViewReads::new(self.package, self.unit, function))
+            }
+        };
+        let Some(reads) = reads.for_destination(self.package, self.unit, place) else {
+            return false;
+        };
+        #[cfg(test)]
+        VIEW_QUERIES.set(VIEW_QUERIES.get() + 1);
         let mut checked = HashSet::new();
         while let Some(view) = views.pop() {
             if checked.insert(view)
@@ -680,21 +700,52 @@ fn scalar_element(element: &ValueType) -> Option<ScalarType> {
 #[cfg(test)]
 thread_local! {
     static VIEW_ANALYSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static VIEW_QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+const VIEW_FIXTURE: &str =
+    include_str!("../../../../../tests/conformance/run/aggregate-loan-view-mutable/case.trn");
+
+#[cfg(test)]
+fn view_work(source: String) -> (usize, usize) {
+    VIEW_ANALYSES.set(0);
+    VIEW_QUERIES.set(0);
+    crate::compile("view-work.trn", source).unwrap();
+    (VIEW_ANALYSES.get(), VIEW_QUERIES.get())
 }
 
 #[test]
 fn repeated_keeps_share_view_flow() {
-    let fixture =
-        include_str!("../../../../../tests/conformance/run/aggregate-loan-view-mutable/case.trn");
+    let fixture = VIEW_FIXTURE;
     let keep = "    print; (keep; bag, stash)\n";
     let analyses = |calls| {
         let source = fixture.replace(keep, &keep.repeat(calls));
         assert_eq!(source.matches(keep).count(), calls);
-        VIEW_ANALYSES.set(0);
-        crate::compile("view-work.trn", source).unwrap();
-        VIEW_ANALYSES.get()
+        view_work(source)
     };
     let small = analyses(2);
-    assert!(small > 0);
+    assert!(small.0 > 0 && small.1 > 0);
     assert_eq!(analyses(32), small);
+}
+
+#[test]
+fn distinct_views_share_flow() {
+    let (prefix, remainder) = VIEW_FIXTURE.split_once("    stash ").unwrap();
+    let (stores, suffix) = remainder.split_once("    if flag").unwrap();
+    let work = |count| {
+        let mut source = prefix.to_owned();
+        for index in 0..count {
+            source.push_str(
+                &format!("    stash {stores}")
+                    .replace("stash", &format!("stash{index}"))
+                    .replace("view", &format!("view{index}")),
+            );
+        }
+        source.push_str("    if flag");
+        source.push_str(suffix);
+        view_work(source)
+    };
+    assert_eq!(work(4), (1, 4));
+    assert_eq!(work(32), (1, 32));
 }

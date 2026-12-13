@@ -2089,6 +2089,8 @@ pub struct SemanticUnit {
     pub(crate) flow_replacements: BTreeMap<Span, Span>,
     pub flow_availability: BTreeMap<(u32, usize, usize), FlowAvailability>,
     pub(crate) flow_read_bindings: BTreeMap<(u32, usize, usize), BTreeSet<Span>>,
+    /// Reachable arms of a physically heterogeneous async callable at a joined read.
+    pub(crate) async_callable_joined_reads: BTreeMap<Span, BTreeSet<usize>>,
     /// Values rebound across completion closures need address-stable take/insert storage.
     pub(crate) completion_capture_slots: BTreeSet<Span>,
     /// Owner bindings used by declaration-directed implicit source-reference arguments.

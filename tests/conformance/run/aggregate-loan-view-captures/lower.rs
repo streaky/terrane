@@ -357,23 +357,29 @@ fn sink_try(flag: bool) {
     } else {
         #[allow(unused_labels, unreachable_code)]
         '__terrane_after_0: {
-            let __terrane_completion_0: TerraneCompletion<()> = '__terrane_completion_0: {
-                owned = {
-                    let __terrane_empty = owned;
-                    let mut owned = Holder::<
-                        terrane_collection_support::List<&String>,
-                    >::terrane_construct();
-                    owned.remember(handle.clone());
-                    println!(
-                        "{}",
-                        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
-                        .items.length()))
-                    );
-                    drop(owned);
-                    __terrane_empty
+            '__terrane_pending_continue_0: {
+                '__terrane_pending_break_0: {
+                    let __terrane_pending_value: () = '__terrane_pending_return_0: {
+                        let __terrane_pending_error: TerraneError = '__terrane_pending_error_0: {
+                            owned = {
+                                let __terrane_empty = owned;
+                                let mut owned = Holder::<
+                                    terrane_collection_support::List<&String>,
+                                >::terrane_construct();
+                                owned.remember(handle.clone());
+                                println!(
+                                    "{}",
+                                    terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+                                    .items.length()))
+                                );
+                                drop(owned);
+                                __terrane_empty
+                            };
+                            println!("{}", terrane_scalar_support::scalar_text(&4));
+                            break '__terrane_after_0;
+                        };
+                    };
                 };
-                println!("{}", terrane_scalar_support::scalar_text(&4));
-                break '__terrane_after_0;
             };
         }
     }
@@ -403,49 +409,52 @@ fn interrupted_reset(count: terrane_int_support::Int) -> Result<(), TerraneError
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_1: {
-        let __terrane_completion_1: TerraneCompletion<()> = '__terrane_completion_1: {
-            '__terrane_normal_1: {
-                let __terrane_error_1: TerraneError = '__terrane_catch_1: {
-                    owned.remember(handle.clone());
+        '__terrane_pending_continue_1: {
+            '__terrane_pending_break_1: {
+                let __terrane_pending_value: () = '__terrane_pending_return_1: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_1: {
+                        '__terrane_normal_1: {
+                            let __terrane_error_1: TerraneError = '__terrane_catch_1: {
+                                owned.remember(handle.clone());
+                                println!(
+                                    "{}", terrane_scalar_support::scalar_text(&match
+                                    terrane_int_support::Int::from(1_i128).shift_left(&count) {
+                                    Ok(value) => value, Err(error) => { break '__terrane_catch_1
+                                    __terrane_fresh_error(error, 7 /* terrane-site: case.trn:122:17-122:27 */); } })
+                                );
+                                owned = Holder::<
+                                    terrane_collection_support::List<&String>,
+                                >::terrane_construct();
+                                break '__terrane_normal_1;
+                            };
+                            if __terrane_error_1.kind
+                                == TerraneErrorKind::NegativeShiftCount
+                            {
+                                println!(
+                                    "{}{}", String::from("before reset "),
+                                    terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+                                    .items.length()))
+                                );
+                                break '__terrane_normal_1;
+                            }
+                            break '__terrane_pending_error_1 __terrane_error_1;
+                        }
+                        println!(
+                            "{}{}", String::from("final "),
+                            terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+                            .items.length()))
+                        );
+                        break '__terrane_after_1;
+                    };
                     println!(
-                        "{}", terrane_scalar_support::scalar_text(&match
-                        terrane_int_support::Int::from(1_i128).shift_left(&count) {
-                        Ok(value) => value, Err(error) => { break '__terrane_catch_1
-                        __terrane_fresh_error(error, 7 /* terrane-site: case.trn:122:17-122:27 */); } })
-                    );
-                    owned = Holder::<
-                        terrane_collection_support::List<&String>,
-                    >::terrane_construct();
-                    break '__terrane_normal_1;
-                };
-                if __terrane_error_1.kind == TerraneErrorKind::NegativeShiftCount {
-                    println!(
-                        "{}{}", String::from("before reset "),
+                        "{}{}", String::from("final "),
                         terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
                         .items.length()))
                     );
-                    break '__terrane_normal_1;
-                }
-                break '__terrane_completion_1 TerraneCompletion::Error(
-                    __terrane_error_1,
-                );
-            }
-            println!(
-                "{}{}", String::from("final "),
-                terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
-                .items.length()))
-            );
-            break '__terrane_after_1;
+                    return Err(__terrane_pending_error);
+                };
+            };
         };
-        println!(
-            "{}{}", String::from("final "),
-            terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
-            .items.length()))
-        );
-        match __terrane_completion_1 {
-            TerraneCompletion::Error(error) => return Err(error),
-            _ => __terrane_generated_defect("unexpected inline try completion"),
-        }
     }
     Ok(())
 }
@@ -470,42 +479,44 @@ fn interrupted_writer() {
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_2: {
-        let __terrane_completion_2: TerraneCompletion<()> = '__terrane_completion_2: {
-            '__terrane_normal_2: {
-                let __terrane_error_2: TerraneError = '__terrane_catch_2: {
-                    match owned.remember_then_fail(handle.clone()) {
-                        Ok(value) => value,
-                        Err(error) => {
-                            break '__terrane_catch_2 __terrane_trace_error(
-                                error,
-                                8 /* terrane-site: case.trn:136:9-136:41 */,
-                            );
+        '__terrane_pending_continue_2: {
+            '__terrane_pending_break_2: {
+                let __terrane_pending_value: () = '__terrane_pending_return_2: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_2: {
+                        '__terrane_normal_2: {
+                            let __terrane_error_2: TerraneError = '__terrane_catch_2: {
+                                match owned.remember_then_fail(handle.clone()) {
+                                    Ok(value) => value,
+                                    Err(error) => {
+                                        break '__terrane_catch_2 __terrane_trace_error(
+                                            error,
+                                            8 /* terrane-site: case.trn:136:9-136:41 */,
+                                        );
+                                    }
+                                };
+                                owned = Holder::<
+                                    terrane_collection_support::List<&String>,
+                                >::terrane_construct();
+                                let _ = &owned;
+                                break '__terrane_normal_2;
+                            };
+                            if __terrane_error_2.kind == TerraneErrorKind::CoercionError
+                            {
+                                println!(
+                                    "{}{}", String::from("writer "),
+                                    terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+                                    .items.length()))
+                                );
+                                break '__terrane_normal_2;
+                            }
+                            break '__terrane_pending_error_2 __terrane_error_2;
                         }
+                        break '__terrane_after_2;
                     };
-                    owned = Holder::<
-                        terrane_collection_support::List<&String>,
-                    >::terrane_construct();
-                    let _ = &owned;
-                    break '__terrane_normal_2;
+                    __terrane_uncaught(__terrane_pending_error);
                 };
-                if __terrane_error_2.kind == TerraneErrorKind::CoercionError {
-                    println!(
-                        "{}{}", String::from("writer "),
-                        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
-                        .items.length()))
-                    );
-                    break '__terrane_normal_2;
-                }
-                break '__terrane_completion_2 TerraneCompletion::Error(
-                    __terrane_error_2,
-                );
-            }
-            break '__terrane_after_2;
+            };
         };
-        match __terrane_completion_2 {
-            TerraneCompletion::Error(error) => __terrane_uncaught(error),
-            _ => __terrane_generated_defect("unexpected inline try completion"),
-        }
     }
 }
 fn main() {

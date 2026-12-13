@@ -469,10 +469,10 @@ mod __terrane_trace {
         { Site { function: 0, file: 0, line: 35, column: 12, end_line: 35, end_column: 25 } },
         /* terrane-site-row: site 1: /app::trial (case.trn:35:12-35:28) */
         { Site { function: 0, file: 0, line: 35, column: 12, end_line: 35, end_column: 28 } },
-        /* terrane-site-row: site 2: /app::direct-store (case.trn:55:12-55:25) */
-        { Site { function: 1, file: 0, line: 55, column: 12, end_line: 55, end_column: 25 } },
-        /* terrane-site-row: site 3: /app::direct-store (case.trn:55:12-55:28) */
-        { Site { function: 1, file: 0, line: 55, column: 12, end_line: 55, end_column: 28 } },
+        /* terrane-site-row: site 2: /app::direct-store (case.trn:58:12-58:25) */
+        { Site { function: 1, file: 0, line: 58, column: 12, end_line: 58, end_column: 25 } },
+        /* terrane-site-row: site 3: /app::direct-store (case.trn:58:12-58:28) */
+        { Site { function: 1, file: 0, line: 58, column: 12, end_line: 58, end_column: 28 } },
     ];
     #[cold]
     #[inline(never)]

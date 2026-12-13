@@ -722,6 +722,8 @@ impl Emitter<'_> {
                 }
             } else if method.child == "checked" {
                 format!("({call}).ok()")
+            } else if callback_throws {
+                self.traced_at(&call, &self.error_site(node))
             } else {
                 self.fallible(call, node)
             };

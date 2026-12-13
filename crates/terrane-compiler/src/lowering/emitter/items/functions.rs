@@ -417,6 +417,25 @@ impl Emitter<'_> {
             && matches!(ty, ValueType::Object(id) if class_has_concrete_field_loans(self.package, id))
     }
 
+    fn mutable_parameter_storage(
+        &self,
+        parameter: &ParameterContract,
+        binding_type: Option<&ValueType>,
+    ) -> bool {
+        parameter.mutable
+            && !binding_type.is_some_and(|ty| self.local_loan_carrier(parameter, ty))
+            && !self.parameter_needs_shared_storage(parameter)
+            && !self.unit.completion_capture_slots.contains(&parameter.span)
+            && (!matches!(binding_type, Some(ValueType::SharedReference(_)))
+                || binding_storage_is_replaced(
+                    self.package,
+                    self.unit,
+                    parameter.span,
+                    ClosureWrites::Include,
+                    false,
+                ))
+    }
+
     fn emit_parameter_carriers(&mut self, contract: &FunctionContract) {
         for parameter in &contract.parameters {
             let shared = self.parameter_needs_shared_storage(parameter);
@@ -577,6 +596,7 @@ impl Emitter<'_> {
             .unwrap_or_default();
         let loan_signature = LoanSignature::new(
             self.package,
+            receiver.and(self.current_object.as_ref()),
             contract,
             return_type.as_ref(),
             reference_lender,
@@ -643,20 +663,7 @@ impl Emitter<'_> {
             let binding_type = parameter.binding_value_type();
             let native_mutable_reference =
                 matches!(binding_type, Some(ValueType::MutableReference(_)));
-            let mutable_storage = parameter.mutable
-                && !binding_type
-                    .as_ref()
-                    .is_some_and(|ty| self.local_loan_carrier(parameter, ty))
-                && !self.parameter_needs_shared_storage(parameter)
-                && !self.unit.completion_capture_slots.contains(&parameter.span)
-                && (!matches!(binding_type, Some(ValueType::SharedReference(_)))
-                    || binding_storage_is_replaced(
-                        self.package,
-                        self.unit,
-                        parameter.span,
-                        ClosureWrites::Include,
-                        false,
-                    ));
+            let mutable_storage = self.mutable_parameter_storage(parameter, binding_type.as_ref());
             let outer_lifetime = if reference_lender == Some(index) {
                 "'a "
             } else if scoped_lifetime == Some("'view") {
@@ -953,6 +960,22 @@ impl Emitter<'_> {
                     self.line(&format!("let {mutable}{name};"));
                 }
             }
+            // A holder may be initialized on the only arm that reaches a
+            // later read. Give each split borrow its owner's lexical scope,
+            // but initialize it only when the owner is actually stored.
+            if let Some(fields) = unit.field_observations.borrows.get(&binding.span) {
+                let repeated = binding_storage_is_replaced(
+                    self.package,
+                    unit,
+                    binding.span,
+                    self.local_binding_closure_writes(),
+                    true,
+                );
+                let mutable = if repeated { "mut " } else { "" };
+                for (field, _) in fields {
+                    self.line(&format!("let {mutable}__terrane_field_{};", field.start));
+                }
+            }
         }
     }
 
@@ -973,17 +996,8 @@ impl Emitter<'_> {
                 let binding_type = parameter.binding_value_type();
                 let native_mutable_reference =
                     matches!(binding_type, Some(ValueType::MutableReference(_)));
-                let mutable_storage = parameter.mutable
-                    && !self.parameter_needs_shared_storage(parameter)
-                    && !self.unit.completion_capture_slots.contains(&parameter.span)
-                    && (!matches!(binding_type, Some(ValueType::SharedReference(_)))
-                        || binding_storage_is_replaced(
-                            self.package,
-                            self.unit,
-                            parameter.span,
-                            ClosureWrites::Include,
-                            false,
-                        ));
+                let mutable_storage =
+                    self.mutable_parameter_storage(parameter, binding_type.as_ref());
                 let ty = match binding_type {
                     Some(ValueType::MutableReference(item)) if native_mutable_reference => {
                         format!("&mut {}", rust_reference_element_type(self.package, &item))

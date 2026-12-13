@@ -1,0 +1,4 @@
+package = "interface-inherited-inferred-throw"
+
+[namespaces]
+app = "src"

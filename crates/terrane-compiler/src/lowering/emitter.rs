@@ -1,5 +1,6 @@
 mod enums;
 
+mod async_callables;
 mod branch_storage;
 mod call_support;
 mod calls;
@@ -202,7 +203,7 @@ pub(super) struct IteratorListBuilder<'a> {
 
 struct InlineCompletion {
     index: usize,
-    split_continue: bool,
+    split_routes: bool,
     routes: Cell<u8>,
 }
 
@@ -253,6 +254,7 @@ pub(super) struct Emitter<'a> {
     branch_initializers: Vec<branch_storage::BranchInitializer>,
     view_lengths: BTreeMap<crate::Span, crate::Span>,
     writer_observations: RefCell<shared_observation::WriterObservations>,
+    inline_storage_extents: std::cell::OnceCell<HashMap<crate::Span, crate::Span>>,
     active_local_functions: std::collections::BTreeSet<crate::Span>,
     debug_information: bool,
 }
@@ -307,6 +309,7 @@ impl<'a> Emitter<'a> {
             branch_initializers: Vec::new(),
             view_lengths: BTreeMap::new(),
             writer_observations: RefCell::default(),
+            inline_storage_extents: std::cell::OnceCell::new(),
             active_local_functions: std::collections::BTreeSet::new(),
             debug_information,
         }

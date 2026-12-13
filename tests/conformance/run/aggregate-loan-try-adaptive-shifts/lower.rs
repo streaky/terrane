@@ -54,44 +54,49 @@ fn trial(count: i8) {
     result = terrane_int_support::Int::from(9_i128);
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_0: {
-        let __terrane_completion_0: TerraneCompletion<()> = '__terrane_completion_0: {
-            '__terrane_normal_0: {
-                let __terrane_error_0: TerraneError = '__terrane_catch_0: {
-                    result = terrane_int_support::Int::from(3_i128)
-                        * (match terrane_int_support::Int::from(1_i128)
-                            .shift_left(&terrane_int_support::Int::from(count as i128))
-                        {
-                            Ok(value) => value,
-                            Err(error) => {
-                                break '__terrane_catch_0 __terrane_fresh_error(
-                                    error,
-                                    0 /* terrane-site: case.trn:23:24-23:34 */,
+        '__terrane_pending_continue_0: {
+            '__terrane_pending_break_0: {
+                let __terrane_pending_value: () = '__terrane_pending_return_0: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_0: {
+                        '__terrane_normal_0: {
+                            let __terrane_error_0: TerraneError = '__terrane_catch_0: {
+                                result = terrane_int_support::Int::from(3_i128)
+                                    * (match terrane_int_support::Int::from(1_i128)
+                                        .shift_left(&terrane_int_support::Int::from(count as i128))
+                                    {
+                                        Ok(value) => value,
+                                        Err(error) => {
+                                            break '__terrane_catch_0 __terrane_fresh_error(
+                                                error,
+                                                0 /* terrane-site: case.trn:23:24-23:34 */,
+                                            );
+                                        }
+                                    } + terrane_int_support::Int::from(2_i128));
+                                owned.remember(handle.clone());
+                                break '__terrane_normal_0;
+                            };
+                            if __terrane_error_0.kind
+                                == TerraneErrorKind::NegativeShiftCount
+                            {
+                                println!(
+                                    "{}", terrane_scalar_support::scalar_text(&result)
                                 );
+                                let _ = moved.insert(source);
+                                println!(
+                                    "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
+                                    .expect("flow-proven available binding"))
+                                );
+                                break '__terrane_pending_return_0 ();
                             }
-                        } + terrane_int_support::Int::from(2_i128));
-                    owned.remember(handle.clone());
-                    break '__terrane_normal_0;
+                            break '__terrane_pending_error_0 __terrane_error_0;
+                        }
+                        break '__terrane_after_0;
+                    };
+                    __terrane_uncaught(__terrane_pending_error);
                 };
-                if __terrane_error_0.kind == TerraneErrorKind::NegativeShiftCount {
-                    println!("{}", terrane_scalar_support::scalar_text(&result));
-                    let _ = moved.insert(source);
-                    println!(
-                        "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
-                        .expect("flow-proven available binding"))
-                    );
-                    break '__terrane_completion_0 TerraneCompletion::Return(());
-                }
-                break '__terrane_completion_0 TerraneCompletion::Error(
-                    __terrane_error_0,
-                );
-            }
-            break '__terrane_after_0;
+                return __terrane_pending_value;
+            };
         };
-        match __terrane_completion_0 {
-            TerraneCompletion::Return(value) => return value,
-            TerraneCompletion::Error(error) => __terrane_uncaught(error),
-            _ => __terrane_generated_defect("unexpected inline try completion"),
-        }
     }
     println!(
         "{}{}{}", terrane_scalar_support::scalar_text(&result), String::from(" "),
@@ -100,10 +105,9 @@ fn trial(count: i8) {
     );
 }
 fn shift(value: terrane_int_support::Int, count: u8) -> terrane_int_support::Int {
-    return __terrane_raised(
-        value.shift_left(&terrane_int_support::Int::from(count as i128)),
-        1 /* terrane-site: case.trn:33:12-33:26 */,
-    );
+    return value
+        .shift_left(&terrane_int_support::Int::from(count as i128))
+        .expect("proved infallible integer arithmetic");
 }
 fn apply(
     operation: std::sync::Arc<
@@ -153,49 +157,48 @@ fn main() {
     println!("{}", terrane_scalar_support::scalar_text(&exact));
     previous = 129;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&(__terrane_raised(exact
-        .shift_right(&terrane_int_support::Int::from(previous as i128)),
-        2 /* terrane-site: case.trn:57:13-57:30 */) +
+        "{}", terrane_scalar_support::scalar_text(&(exact
+        .shift_right(&terrane_int_support::Int::from(previous as i128))
+        .expect("proved infallible integer arithmetic") +
         terrane_int_support::Int::from(1_i128)))
     );
     odd = -9;
     far = 340282366920938463463374607431768211455;
     println!(
-        "{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(odd
-        as i128).shift_right(&terrane_int_support::adaptive(&far)), 3 /* terrane-site: case.trn:60:12-60:22 */))
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(odd as
+        i128).shift_right(&terrane_int_support::adaptive(&far))
+        .expect("proved infallible integer arithmetic"))
     );
     println!(
-        "{}",
-        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(odd
-        as i128).shift_right(&terrane_int_support::Int::from(previous as i128)),
-        4 /* terrane-site: case.trn:61:13-61:38 */))
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(odd as
+        i128).shift_right(&terrane_int_support::Int::from(previous as i128))
+        .expect("proved infallible integer arithmetic"))
     );
     tiny = -9;
     step = 2;
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_shift_right(tiny,
-        &step), 5 /* terrane-site: case.trn:64:12-64:24 */))
+        &step), 1 /* terrane-site: case.trn:64:12-64:24 */))
     );
     signed = 1;
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_shift_left(tiny,
-        &signed), 6 /* terrane-site: case.trn:66:12-66:26 */))
+        &signed), 2 /* terrane-site: case.trn:66:12-66:26 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(exact.clone()
         .shift_right(&terrane_int_support::Int::from(__terrane_raised(terrane_int_support::fixed_addition(__terrane_raised(terrane_int_support::fixed_shift_left(tiny,
-        &signed), 7 /* terrane-site: case.trn:67:23-67:37 */), 19),
-        8 /* terrane-site: case.trn:67:22-67:43 */) as i128)), 9 /* terrane-site: case.trn:67:12-67:44 */))
+        &signed), 3 /* terrane-site: case.trn:67:23-67:37 */), 19),
+        4 /* terrane-site: case.trn:67:22-67:43 */) as i128)), 5 /* terrane-site: case.trn:67:12-67:44 */))
     );
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::fixed_shift_right(tiny,
-                &count), 10 /* terrane-site: case.trn:69:16-69:29 */))
+                &count), 6 /* terrane-site: case.trn:69:16-69:29 */))
             );
             TerraneCompletion::Normal
         })();
@@ -243,7 +246,7 @@ fn main() {
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::Int::from(odd
                 as i128).shift_left(&terrane_int_support::adaptive(&far)),
-                11 /* terrane-site: case.trn:73:16-73:26 */))
+                7 /* terrane-site: case.trn:73:16-73:26 */))
             );
             TerraneCompletion::Normal
         })();
@@ -290,23 +293,23 @@ fn main() {
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::Int::from(odd
         as i128).shift_right(&terrane_int_support::Int::from(borrowed.clone() as i128)),
-        12 /* terrane-site: case.trn:77:12-77:27 */))
+        8 /* terrane-site: case.trn:77:12-77:27 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised((*
         __TERRANE_F0_ADAPTIVE_COUNT).shift_left(&terrane_int_support::Int::from(*
-        __TERRANE_F0_FIXED_COUNT as i128)), 13 /* terrane-site: case.trn:78:12-78:41 */))
+        __TERRANE_F0_FIXED_COUNT as i128)), 9 /* terrane-site: case.trn:78:12-78:41 */))
     );
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_shift_right_wrap(tiny,
-        &* __TERRANE_F0_ADAPTIVE_COUNT), 14 /* terrane-site: case.trn:79:13-79:50 */))
+        &* __TERRANE_F0_ADAPTIVE_COUNT), 10 /* terrane-site: case.trn:79:13-79:50 */))
     );
     changing = terrane_int_support::Int::from(3_i128);
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(changing.clone()
         .shift_left(&terrane_int_support::Int::from(reset_count(&mut changing) as i128)),
-        15 /* terrane-site: case.trn:81:12-81:47 */))
+        11 /* terrane-site: case.trn:81:12-81:47 */))
     );
     println!("{}", terrane_scalar_support::scalar_text(&changing));
     let __terrane_completion_3: TerraneCompletion<()> = (|| {
@@ -316,7 +319,7 @@ fn main() {
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::Int::from(odd
                 as i128)
                 .shift_right(&terrane_int_support::Int::from(observed_count(String::from("negative adaptive count"),
-                - 1) as i128)), 16 /* terrane-site: case.trn:84:16-84:70 */))
+                - 1) as i128)), 12 /* terrane-site: case.trn:84:16-84:70 */))
             );
             TerraneCompletion::Normal
         })();
@@ -354,7 +357,7 @@ fn main() {
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::fixed_shift_left(tiny,
                 &observed_int(String::from("negative fixed count"),
-                terrane_int_support::Int::from(- 1_i128))), 17 /* terrane-site: case.trn:88:16-88:66 */))
+                terrane_int_support::Int::from(- 1_i128))), 13 /* terrane-site: case.trn:88:16-88:66 */))
             );
             TerraneCompletion::Normal
         })();
@@ -391,7 +394,7 @@ fn main() {
         terrane_scalar_support::scalar_text(&__terrane_raised(observed_int(String::from("left"),
         terrane_int_support::Int::from(3_i128))
         .shift_left(&terrane_int_support::Int::from(observed_count(String::from("right"),
-        2) as i128)), 18 /* terrane-site: case.trn:91:12-91:69 */))
+        2) as i128)), 14 /* terrane-site: case.trn:91:12-91:69 */))
     );
     let __terrane_completion_5: TerraneCompletion<()> = (|| {
         let __terrane_try_5: TerraneCompletion<()> = (|| {
@@ -400,7 +403,7 @@ fn main() {
                 terrane_scalar_support::scalar_text(&(__terrane_raised_completion!(observed_int(String::from("first"),
                 terrane_int_support::Int::from(3_i128))
                 .shift_left(&terrane_int_support::Int::from(observed_count(String::from("second"),
-                - 1) as i128)), 19 /* terrane-site: case.trn:93:17-93:77 */) +
+                - 1) as i128)), 15 /* terrane-site: case.trn:93:17-93:77 */) +
                 observed_int(String::from("too late"),
                 terrane_int_support::Int::from(1_i128))))
             );

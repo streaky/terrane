@@ -10,6 +10,17 @@ use crate::{
     syntax::SyntaxNode,
 };
 
+fn async_lenders(ty: &ValueType) -> Option<&[usize]> {
+    let ValueType::AsyncFunction(_, _, _, effects) = ty else {
+        return None;
+    };
+    effects.async_result_lenders.as_deref()
+}
+
+fn async_callable_arms(arms: &[ValueType]) -> bool {
+    arms.iter().all(|arm| async_lenders(arm).is_some())
+}
+
 impl Emitter<'_> {
     pub(in crate::lowering::emitter) fn flow_binding_type(
         &self,
@@ -84,6 +95,12 @@ impl Emitter<'_> {
             .and_then(|actual| arms.iter().find(|arm| *arm == actual))
             .cloned()
             .or_else(|| {
+                let lenders = actual.as_ref().and_then(async_lenders)?;
+                arms.iter()
+                    .find(|arm| async_lenders(arm) == Some(lenders))
+                    .cloned()
+            })
+            .or_else(|| {
                 // Function-owned storage may span several typed declarations. Contextual
                 // literals (for example an empty list) take the active declaration's
                 // type, not the union of every value stored in the slot.
@@ -116,6 +133,26 @@ impl Emitter<'_> {
         )
     }
 
+    pub(in crate::lowering::emitter) fn union_storage_type(
+        &self,
+        binding: &TypedBinding,
+        flow_type: &ValueType,
+    ) -> String {
+        let name = union_type_name(binding);
+        if let ValueType::Union(arms) = flow_type
+            && async_callable_arms(arms)
+        {
+            let types = arms
+                .iter()
+                .map(|arm| rust_value_type(self.package, arm.clone()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{name}<{types}>")
+        } else {
+            name
+        }
+    }
+
     pub(in crate::lowering::emitter) fn emit_union_types(&mut self) {
         let mut emitted = std::collections::BTreeSet::new();
         let unit = self.unit;
@@ -130,6 +167,24 @@ impl Emitter<'_> {
                 continue;
             }
             let arms = self.union_arms(binding);
+            if async_callable_arms(&arms) {
+                // The payload types bind their own lifetimes and can mention
+                // type parameters of the enclosing source function.
+                let parameters = (0..arms.len())
+                    .map(|index| format!("A{index}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.line("#[allow(dead_code)]");
+                self.line("#[derive(Clone)]");
+                self.line(&format!("enum {name}<{parameters}> {{"));
+                self.indent += 1;
+                for index in 0..arms.len() {
+                    self.line(&format!("Arm{index}(A{index}),"));
+                }
+                self.indent -= 1;
+                self.line("}");
+                continue;
+            }
             let arm_types = arms
                 .iter()
                 .map(|arm| rust_value_type(self.package, arm.clone()))

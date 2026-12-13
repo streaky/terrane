@@ -131,7 +131,7 @@ pub(crate) use calls::selected_callable_contract;
 pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
 pub(crate) use collections::{collection_member_call, empty_collection_identity};
 pub(crate) use contracts::{
-    checks_list_bounds, descriptor_expression_category, descriptor_expression_type,
+    adaptive_integer_may_fail, descriptor_expression_category, descriptor_expression_type,
     operation_may_fail_before_commit, task_expression_throwables, task_transfer_source,
 };
 pub(crate) use descriptors::{

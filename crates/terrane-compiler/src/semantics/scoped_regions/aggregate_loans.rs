@@ -164,9 +164,11 @@ fn contains_loan_in(package: Option<&SemanticPackage>, ty: &ValueType, symbolic:
         }
         ValueType::Optional(inner) => contains(inner),
         ValueType::Union(arms) => arms.iter().any(contains),
-        // In source flow, the task carries lenders of its completion, not
-        // every borrow held while pending. This is not a capture ABI rule.
-        ValueType::Task(result, _) if package.is_some() => contains(result.value_type_ref()),
+        // Pending tasks may hold execution-only loans even if their result is
+        // owned. Symbolic helper summaries track only the completion's loans.
+        ValueType::Task(result, _) if package.is_some() => {
+            !symbolic || contains(result.value_type_ref())
+        }
         ValueType::List(item)
         | ValueType::Tuple(item, _)
         | ValueType::Set(item)
@@ -401,6 +403,9 @@ impl SourceCollector<'_> {
         sources: &mut BTreeSet<Span>,
         owners: &mut BTreeSet<LenderPlace>,
     ) {
+        if argument.snapshot_contents && self.collect_backing_storage(argument.value, sources) {
+            return;
+        }
         // A reference carries a loan of the receiver itself. For a result
         // taken from its fields, read the lenders in the backing storage
         // instead. ReceiverPlace, if also present, records the separate loan.
@@ -515,8 +520,8 @@ impl SourceCollector<'_> {
             }
             SyntaxKind::CallExpression => {
                 if matches!(ty, ValueType::Task(..)) {
-                    // Only a resolved source helper can describe its
-                    // completion. Don't infer it from the task's operands.
+                    // Read the separate task value defined by call resolution.
+                    // Its operands alone cannot describe the result's lenders.
                     sources.insert(value.span);
                     return;
                 }
@@ -714,13 +719,19 @@ pub(in crate::semantics) fn validate(
     package: &SemanticPackage,
     unit: &SemanticUnit,
 ) -> Result<(), SemanticFailure> {
-    if !unit.typed_bindings.iter().any(|binding| {
+    let mut pending = false;
+    let loan_carrier = unit.typed_bindings.iter().any(|binding| {
         let ty = match &binding.value_type {
             ValueType::Reference(item) | ValueType::MutableReference(item) => item.value_type_ref(),
+            ValueType::Task(result, _) => {
+                pending = true;
+                result.value_type_ref()
+            }
             ty => ty,
         };
         may_contain_loan(package, ty, false)
-    }) {
+    });
+    if !(loan_carrier || pending && package.aggregate_helper_loans().has_async_execution_loans) {
         return Ok(());
     }
     visit(package, unit, &unit.tree.root)

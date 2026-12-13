@@ -1,0 +1,20 @@
+namespace app
+
+from /core/collections import list
+
+function wrap list of ref string; value ref string
+    return list; value
+
+async function keep-last list of ref string; observed list of ref string, kept ref string
+    print; observed[0]
+    return list; kept
+
+async function main;
+    owner = 'borrowed while polling'
+    kept = 'completion lender'
+    wrapped = wrap; owner
+    task = keep-last; wrapped, kept
+    moved = move owner
+    print; moved
+    result = await task
+    print; result[0]

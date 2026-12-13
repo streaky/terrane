@@ -1798,6 +1798,13 @@ impl<'unit> Emitter<'unit> {
     }
 
     fn storage_refinement(&self, node: &SyntaxNode) -> Option<(&ValueType, String)> {
+        if self
+            .unit
+            .async_callable_joined_reads
+            .contains_key(&node.span)
+        {
+            return None;
+        }
         let key = (node.span.file, node.span.start, node.span.end);
         let identity = *self.unit.flow_binding_ids.get(&key)?;
         let physical = self.unit.flow_binding_types.get(&identity).or_else(|| {

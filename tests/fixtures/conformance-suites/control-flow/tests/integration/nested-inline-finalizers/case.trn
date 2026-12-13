@@ -1,0 +1,59 @@
+namespace nested-inline-finalizers
+
+from /core/errors import arithmetic-overflow
+
+function trial int throws arithmetic-overflow; mode int
+    first = 'first'
+    next = 'next'
+    view = ref first
+    print; view
+    for index = 0; index < 3; index = index + 1
+        try
+            if index == 0
+                continue
+            if mode == 0
+                break
+            if mode == 1
+                return 11
+            throw arithmetic-overflow
+        catch arithmetic-overflow
+            if mode < 4
+                throw
+        finally
+            try
+                print; 'step ', index
+                if mode == 3 and index == 1
+                    return 33
+            finally
+                view = ref next
+                print; view
+        print; 'after body'
+    return 100 + index
+
+function separate int; terminal bool
+    retained = 'retained'
+    first = 'first'
+    next = 'next'
+    view = ref first
+    print; view
+    while true
+        try
+            if terminal
+                moved = move retained
+                print; moved
+                return 6
+            break
+        finally
+            view = ref next
+            print; view
+    print; retained
+    return 7
+
+function test-scenario;
+    for mode = 0; mode < 5; mode = mode + 1
+        try
+            print; (trial; mode)
+        catch arithmetic-overflow
+            print; 'escaped'
+    print; (separate; true)
+    print; (separate; false)

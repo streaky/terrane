@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0122"
+contains = "its storage has field loans that cannot be erased into an owned interface"
+line = "14"

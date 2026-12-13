@@ -1,0 +1,8 @@
+namespace app
+
+function divide int; value int, divisor int
+  return (value.divide; divisor)
+
+function main;
+  operation function from int, int to int = divide
+  print; (operation; 9, 0)

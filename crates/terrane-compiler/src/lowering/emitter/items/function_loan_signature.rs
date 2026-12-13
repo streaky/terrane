@@ -23,11 +23,12 @@ pub(in crate::lowering::emitter::items) struct LoanSignature {
 impl LoanSignature {
     pub(super) fn new(
         package: &SemanticPackage,
+        receiver: Option<&ObjectIdentity>,
         contract: &FunctionContract,
         result: Option<&ValueType>,
         reference_lender: Option<usize>,
     ) -> Self {
-        Self::plan(package, None, contract, result, reference_lender)
+        Self::plan(package, receiver, false, contract, result, reference_lender)
     }
 
     pub(in crate::lowering::emitter::items) fn new_dispatch(
@@ -37,12 +38,20 @@ impl LoanSignature {
         result: Option<&ValueType>,
         reference_lender: Option<usize>,
     ) -> Self {
-        Self::plan(package, Some(receiver), contract, result, reference_lender)
+        Self::plan(
+            package,
+            Some(receiver),
+            true,
+            contract,
+            result,
+            reference_lender,
+        )
     }
 
     fn plan(
         package: &SemanticPackage,
-        dispatch_receiver: Option<&ObjectIdentity>,
+        receiver: Option<&ObjectIdentity>,
+        dispatch: bool,
         contract: &FunctionContract,
         result: Option<&ValueType>,
         reference_lender: Option<usize>,
@@ -58,7 +67,7 @@ impl LoanSignature {
                     if has_source_reference(item.value_type_ref()))
         });
         let receiver_has_field_lifetime = !contract.is_static
-            && dispatch_receiver
+            && receiver
                 .or(contract.owner_identity.as_ref())
                 .is_some_and(|identity| class_has_concrete_field_loans(package, identity));
         let aggregate_result = result.is_some_and(|result| {
@@ -84,7 +93,7 @@ impl LoanSignature {
         {
             return plan;
         }
-        let summary = if let Some(receiver) = dispatch_receiver {
+        let summary = if dispatch && let Some(receiver) = receiver {
             package.aggregate_dispatch_loan_summary(receiver, contract.span)
         } else {
             package.aggregate_helper_loan_summary(contract.span)

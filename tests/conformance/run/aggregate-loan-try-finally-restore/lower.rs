@@ -47,78 +47,74 @@ fn trial(fail: bool) {
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_0: {
-        let __terrane_completion_0: TerraneCompletion<()> = '__terrane_completion_0: {
-            '__terrane_normal_0: {
-                let __terrane_error_0: TerraneError = '__terrane_catch_0: {
-                    #[allow(unused_labels, unreachable_code)]
-                    '__terrane_after_1: {
-                        '__terrane_pending_continue_1: {
-                            let __terrane_completion_1: TerraneCompletion<()> = '__terrane_completion_1: {
-                                owned.remember(handle.clone());
-                                if fail {
-                                    break '__terrane_completion_1 TerraneCompletion::Error(
-                                        TerraneError::raised(
-                                            TerraneErrorKind::ArithmeticOverflow,
-                                            0 /* terrane-site: case.trn:22:17-22:42 */,
-                                        ),
-                                    );
+        '__terrane_pending_continue_0: {
+            '__terrane_pending_break_0: {
+                let __terrane_pending_value: () = '__terrane_pending_return_0: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_0: {
+                        '__terrane_normal_0: {
+                            let __terrane_error_0: TerraneError = '__terrane_catch_0: {
+                                #[allow(unused_labels, unreachable_code)]
+                                '__terrane_after_1: {
+                                    '__terrane_pending_continue_1: {
+                                        '__terrane_pending_break_1: {
+                                            let __terrane_pending_value: () = '__terrane_pending_return_1: {
+                                                let __terrane_pending_error: TerraneError = '__terrane_pending_error_1: {
+                                                    owned.remember(handle.clone());
+                                                    if fail {
+                                                        break '__terrane_pending_error_1 TerraneError::raised(
+                                                            TerraneErrorKind::ArithmeticOverflow,
+                                                            0 /* terrane-site: case.trn:22:17-22:42 */,
+                                                        );
+                                                    }
+                                                    println!(
+                                                        "{}",
+                                                        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+                                                        .items.length()))
+                                                    );
+                                                    owned = Holder::<
+                                                        terrane_collection_support::List<&String>,
+                                                    >::terrane_construct();
+                                                    break '__terrane_after_1;
+                                                };
+                                                println!(
+                                                    "{}",
+                                                    terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
+                                                    .items.length()))
+                                                );
+                                                owned = Holder::<
+                                                    terrane_collection_support::List<&String>,
+                                                >::terrane_construct();
+                                                break '__terrane_catch_0 __terrane_pending_error;
+                                            };
+                                        };
+                                    };
                                 }
+                                break '__terrane_normal_0;
+                            };
+                            if __terrane_error_0.kind
+                                == TerraneErrorKind::ArithmeticOverflow
+                            {
+                                let _ = moved.insert(source);
+                                println!(
+                                    "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
+                                    .expect("flow-proven available binding"))
+                                );
                                 println!(
                                     "{}",
                                     terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
                                     .items.length()))
                                 );
-                                owned = Holder::<
-                                    terrane_collection_support::List<&String>,
-                                >::terrane_construct();
-                                break '__terrane_after_1;
-                            };
-                            println!(
-                                "{}",
-                                terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
-                                .items.length()))
-                            );
-                            owned = Holder::<
-                                terrane_collection_support::List<&String>,
-                            >::terrane_construct();
-                            match __terrane_completion_1 {
-                                TerraneCompletion::Error(error) => {
-                                    break '__terrane_catch_0 error;
-                                }
-                                _ => {
-                                    __terrane_generated_defect(
-                                        "unexpected inline try completion",
-                                    )
-                                }
+                                break '__terrane_pending_return_0 ();
                             }
+                            break '__terrane_pending_error_0 __terrane_error_0;
                         }
-                    }
-                    break '__terrane_normal_0;
+                        break '__terrane_after_0;
+                    };
+                    __terrane_uncaught(__terrane_pending_error);
                 };
-                if __terrane_error_0.kind == TerraneErrorKind::ArithmeticOverflow {
-                    let _ = moved.insert(source);
-                    println!(
-                        "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
-                        .expect("flow-proven available binding"))
-                    );
-                    println!(
-                        "{}",
-                        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
-                        .items.length()))
-                    );
-                    break '__terrane_completion_0 TerraneCompletion::Return(());
-                }
-                break '__terrane_completion_0 TerraneCompletion::Error(
-                    __terrane_error_0,
-                );
-            }
-            break '__terrane_after_0;
+                return __terrane_pending_value;
+            };
         };
-        match __terrane_completion_0 {
-            TerraneCompletion::Return(value) => return value,
-            TerraneCompletion::Error(error) => __terrane_uncaught(error),
-            _ => __terrane_generated_defect("unexpected inline try completion"),
-        }
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

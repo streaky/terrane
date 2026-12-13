@@ -98,22 +98,28 @@ fn trial(flag: bool) {
     >::new(Vec::new());
     #[allow(unused_labels, unreachable_code)]
     '__terrane_after_0: {
-        let __terrane_completion_0: TerraneCompletion<()> = '__terrane_completion_0: {
-            '__terrane_normal_0: {
-                let __terrane_error_0: TerraneError = '__terrane_catch_0: {
-                    view = &spare;
-                    break '__terrane_normal_0;
+        '__terrane_pending_continue_0: {
+            '__terrane_pending_break_0: {
+                let __terrane_pending_value: () = '__terrane_pending_return_0: {
+                    let __terrane_pending_error: TerraneError = '__terrane_pending_error_0: {
+                        '__terrane_normal_0: {
+                            let __terrane_error_0: TerraneError = '__terrane_catch_0: {
+                                view = &spare;
+                                break '__terrane_normal_0;
+                            };
+                            {
+                                println!(
+                                    "{}",
+                                    terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
+                                    view).length()))
+                                );
+                                break '__terrane_normal_0;
+                            }
+                        }
+                        break '__terrane_after_0;
+                    };
                 };
-                {
-                    println!(
-                        "{}",
-                        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-                        view).length()))
-                    );
-                    break '__terrane_normal_0;
-                }
-            }
-            break '__terrane_after_0;
+            };
         };
     }
     if flag {

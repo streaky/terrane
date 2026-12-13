@@ -2,7 +2,7 @@ namespace contracts
 
 from /core/collections import list
 
-class parent
+class parent extends grand
     items list of ref string = list
 
     mutable function keep; value ref string, unused ref string
