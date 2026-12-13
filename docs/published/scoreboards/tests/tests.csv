@@ -3800,3 +3800,16 @@ id,target,kind,name,active
 3799,conformance cases [terrane_compiler],nested,run/aggregate-loan-prefix-nested,1
 3800,conformance cases [terrane_compiler],nested,run/aggregate-loan-reassign-controls,1
 3801,conformance cases [terrane_compiler],nested,run/aggregate-loan-reassign-loop,1
+3802,conformance cases [terrane_compiler],nested,reject/aggregate-loan-mutation-append,1
+3803,conformance cases [terrane_compiler],nested,reject/aggregate-loan-mutation-authored,1
+3804,conformance cases [terrane_compiler],nested,reject/aggregate-loan-mutation-nested,1
+3805,conformance cases [terrane_compiler],nested,reject/aggregate-loan-mutation-set,1
+3806,conformance cases [terrane_compiler],nested,reject/aggregate-loan-prefix-appended-live,1
+3807,conformance cases [terrane_compiler],nested,run/aggregate-loan-mutation-dead,1
+3808,conformance cases [terrane_compiler],nested,run/aggregate-loan-mutation-disjoint,1
+3809,conformance cases [terrane_compiler],nested,run/aggregate-loan-mutation-writer,1
+3810,conformance cases [terrane_compiler],nested,run/aggregate-loan-prefix-distinct,1
+3811,conformance cases [terrane_compiler],nested,run/aggregate-loan-prefix-multi-owner,1
+3812,conformance cases [terrane_compiler],nested,run/aggregate-loan-shared-observer-bag,1
+3813,conformance cases [terrane_compiler],nested,run/aggregate-loan-shared-observer-forward,1
+3814,conformance cases [terrane_compiler],nested,run/aggregate-loan-shared-observer-handle,1
