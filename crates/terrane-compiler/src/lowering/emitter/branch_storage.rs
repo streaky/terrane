@@ -74,13 +74,14 @@ fn encloses(outer: Span, inner: Span) -> bool {
     outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
 }
 
-// A shared argument may also be stored in a local list if that list cannot
-// expose the old handle after the prefix is reconstructed.
+// A retained handle may still be observed on either path, but it must not
+// escape the fork or expose mutations through a reconstructed cell.
 fn observes_value(
     emitter: &Emitter<'_>,
     node: &SyntaxNode,
     read: Span,
     prefix: &[SyntaxNode],
+    branch: &SyntaxNode,
 ) -> bool {
     if node.kind == SyntaxKind::AnonymousFunction
         || (node.kind == SyntaxKind::Assignment
@@ -105,7 +106,7 @@ fn observes_value(
             }
             _ => {
                 emitter.unit.checked_native_call_at(node.span).is_none()
-                    && emitter.observes_shared_list(contract, args, read, prefix)
+                    && emitter.observes_shared_list(contract, args, read, prefix, branch)
             }
         }
     {
@@ -128,7 +129,7 @@ fn observes_value(
     node.children
         .iter()
         .find(|child| encloses(child.span, read))
-        .is_some_and(|child| observes_value(emitter, child, read, prefix))
+        .is_some_and(|child| observes_value(emitter, child, read, prefix, branch))
 }
 
 impl<'unit> Emitter<'unit> {
@@ -368,7 +369,7 @@ impl<'unit> Emitter<'unit> {
                 };
                 if sibling.is_none()
                     && !matches!(carrier.value_type, ValueType::Reference(_))
-                    && !observes_value(self, site, read, prefix)
+                    && !observes_value(self, site, read, prefix, branch)
                 {
                     if self.list_append_binding(site) != Some(span) {
                         return false;
@@ -605,7 +606,7 @@ impl<'unit> Emitter<'unit> {
         Some(index + 1)
     }
 
-    fn inert_initial_holder(&self, identity: &ObjectIdentity) -> bool {
+    pub(super) fn inert_initial_holder(&self, identity: &ObjectIdentity) -> bool {
         let Some(class) = self
             .package
             .find_nominal_descriptor(identity, |descriptor| {

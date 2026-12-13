@@ -1,0 +1,14 @@
+namespace app
+
+from /core/collections import map
+
+function fill; stash mutable ref map of string, ref string
+    writer = mutable ref stash
+    source = 'map value'
+    loan = ref source
+    writer.set; 'key', loan
+
+function main;
+    stash map of string, ref string = map
+    fill; stash
+    print; stash.length

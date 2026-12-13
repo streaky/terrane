@@ -1,4 +1,4 @@
-//! Prove that a shared list is read-only and any retained alias dies before a fork.
+//! Prove that a shared list is read-only and retained aliases cannot escape the fork.
 
 use std::collections::HashMap;
 
@@ -21,6 +21,7 @@ impl Emitter<'_> {
         args: &SyntaxNode,
         read: Span,
         prefix: &[SyntaxNode],
+        branch: &SyntaxNode,
     ) -> bool {
         let Some(source) = shared_input(contract) else {
             return false;
@@ -40,22 +41,45 @@ impl Emitter<'_> {
         if contract.parameters.len() == 1 {
             return true;
         }
-        let Some(destination) = argument_for_parameter(self.unit, args, contract, 1 - source)
-            .map(ungrouped_expression)
-            .filter(|node| node.kind == SyntaxKind::Name)
-            .and_then(|node| self.local_typed_binding(node))
+        let Some(place) =
+            argument_for_parameter(self.unit, args, contract, 1 - source).map(ungrouped_expression)
         else {
             return false;
         };
-        // No caller-owned writer, captures, or escapes. Check all uses, not
-        // just the last textual occurrence: an earlier alias could outlive it.
-        matches!(destination.value_type, ValueType::List(_))
+        let (root, field) = match (place.kind, place.children.as_slice()) {
+            (SyntaxKind::Name, _) => (place, None),
+            (SyntaxKind::MemberExpression, [base, name]) => {
+                (ungrouped_expression(base), Some(text(self.unit, name)))
+            }
+            _ => return false,
+        };
+        let Some(destination) = self.local_typed_binding(root) else {
+            return false;
+        };
+        // Check the whole owner, not just the selected field. An earlier
+        // alias, capture or destructor could expose the original cell.
+        let local = match (&destination.value_type, field) {
+            (ValueType::List(_), None) => true,
+            (ValueType::Object(identity), Some(name)) => {
+                self.object_field(root, name) && self.inert_initial_holder(identity)
+            }
+            _ => false,
+        };
+        local
             && prefix.iter().any(|node| node.span == destination.span)
-            && binding_reads_confined(self.package, destination.span, |use_site| {
-                prefix
-                    .iter()
-                    .find(|node| contains(node, use_site))
-                    .is_some_and(|node| proof.writer_use(self.unit, node, use_site))
+            && binding_reads_confined(self.package, destination.span, |read| {
+                let in_branch = contains(branch, read);
+                let site = if in_branch {
+                    branch
+                } else if let Some(site) = prefix.iter().find(|node| contains(node, read)) {
+                    site
+                } else {
+                    return false;
+                };
+                let Some(place) = writer_place(self.unit, site, read, field) else {
+                    return false;
+                };
+                proof.writer_use(self.unit, site, place, !in_branch)
             })
     }
 }
@@ -153,7 +177,7 @@ impl<'a> SharedListProof<'a> {
         let writer = (contract.parameters.len() == 2).then(|| contract.parameters[1 - source].span);
         if let Some(writer) = writer
             && !binding_reads_confined(self.package, writer, |read| {
-                self.writer_use(unit, body, read)
+                self.writer_use(unit, body, read, true)
             })
         {
             return false;
@@ -169,32 +193,60 @@ impl<'a> SharedListProof<'a> {
         })
     }
 
-    // A writer may accumulate handles and report its length, but must
-    // never extract an alias, mutate through one, or pass it on unchecked.
-    fn writer_use(&mut self, unit: &SemanticUnit, mut node: &SyntaxNode, read: Span) -> bool {
+    // Only observe the old destination inside the fork. In particular,
+    // don't mix newly reconstructed handles into it.
+    fn writer_use(
+        &mut self,
+        unit: &SemanticUnit,
+        mut node: &SyntaxNode,
+        read: Span,
+        allow_store: bool,
+    ) -> bool {
         loop {
             match (node.kind, node.children.as_slice()) {
                 (SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction, _) => {
                     return false;
                 }
                 (SyntaxKind::MemberExpression, [receiver, member])
-                    if direct_read(receiver, read) =>
+                    if indexed_from(receiver, read) =>
                 {
                     return text(unit, member) == "length";
                 }
                 (SyntaxKind::CallExpression, [callee, args]) => {
-                    if let Some(receiver) = append_receiver(unit, callee, args)
-                        && direct_read(receiver, read)
+                    if callee.kind == SyntaxKind::Name
+                        && !call_is_unsafe(node)
+                        && !call_is_unsafe(callee)
+                        && unit.checked_native_call_at(node.span).is_none()
+                        && args.children.iter().any(|arg| {
+                            let value = ungrouped_expression(arg.children.last().unwrap_or(arg));
+                            indexed_from(value, read)
+                                && unit
+                                    .inferred_value_type(value)
+                                    .as_ref()
+                                    .and_then(scalar_element)
+                                    .is_some()
+                        })
+                        && self
+                            .package
+                            .resolve_name_at(unit, callee.span.start, text(unit, callee))
+                            .is_some_and(|symbol| {
+                                symbol.compiler_identity() == "/core/output::print"
+                            })
                     {
                         return true;
+                    }
+                    if let Some(receiver) = append_receiver(unit, callee, args)
+                        && ungrouped_expression(receiver).span == read
+                    {
+                        return allow_store;
                     }
                     if let Some(contract) = self.source_helper(unit, node, callee)
                         && contract.parameters.len() == 2
                         && let Some(index) = shared_input(contract)
                         && argument_for_parameter(unit, args, contract, 1 - index)
-                            .is_some_and(|arg| direct_read(arg, read))
+                            .is_some_and(|arg| ungrouped_expression(arg).span == read)
                     {
-                        return self.proves(contract);
+                        return allow_store && self.proves(contract);
                     }
                 }
                 _ => {}
@@ -369,6 +421,41 @@ fn text<'a>(unit: &'a SemanticUnit, node: &'a SyntaxNode) -> &'a str {
     node.name_override
         .as_deref()
         .unwrap_or_else(|| &unit.source.text()[node.span.start..node.span.end])
+}
+
+// Resolve a field separately at each lexical use of its root. A whole-owner
+// use or a different projection is not a use of this destination.
+fn writer_place(
+    unit: &SemanticUnit,
+    mut node: &SyntaxNode,
+    read: Span,
+    field: Option<&str>,
+) -> Option<Span> {
+    let Some(field) = field else {
+        return Some(read);
+    };
+    loop {
+        if node.kind == SyntaxKind::MemberExpression
+            && let [base, name] = node.children.as_slice()
+            && direct_read(base, read)
+        {
+            return (text(unit, name) == field).then_some(node.span);
+        }
+        node = node.children.iter().find(|child| contains(child, read))?;
+    }
+}
+
+// Only traverse receivers: using the destination to compute an index is
+// not evidence about what happens to it.
+fn indexed_from(node: &SyntaxNode, read: Span) -> bool {
+    let mut value = ungrouped_expression(node);
+    while value.kind == SyntaxKind::IndexExpression {
+        let Some(receiver) = value.children.first() else {
+            return false;
+        };
+        value = ungrouped_expression(receiver);
+    }
+    value.span == read
 }
 
 fn direct_read(node: &SyntaxNode, read: Span) -> bool {

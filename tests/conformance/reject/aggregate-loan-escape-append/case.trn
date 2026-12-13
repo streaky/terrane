@@ -1,0 +1,13 @@
+namespace app
+
+from /core/collections import list
+
+function fill; stash mutable ref list of ref string
+    source = 'direct'
+    loan = ref source
+    stash.append; loan
+
+function main;
+    stash list of ref string = list
+    fill; stash
+    print; stash.length

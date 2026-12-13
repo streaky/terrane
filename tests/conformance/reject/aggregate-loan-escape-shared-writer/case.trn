@@ -1,0 +1,15 @@
+namespace app
+
+from /core/collections import list
+
+function remember; stash shared ref list of ref string, item ref string
+    stash.append; item
+
+function fill; stash shared ref list of ref string
+    source = 'shared writer'
+    remember; stash, source
+
+function main;
+    stash list of ref string = list
+    fill; stash
+    print; stash.length

@@ -249,7 +249,9 @@ fn direct_instance_classes(package: &SemanticPackage) -> DirectClasses<'_> {
 
 pub(super) fn writer_item(parameter: &ParameterContract) -> Option<&ValueType> {
     match parameter.value_type.as_ref()? {
-        ValueType::MutableReference(item) => Some(item.value_type_ref()),
+        ValueType::MutableReference(item) | ValueType::SharedReference(item) => {
+            Some(item.value_type_ref())
+        }
         _ => None,
     }
 }

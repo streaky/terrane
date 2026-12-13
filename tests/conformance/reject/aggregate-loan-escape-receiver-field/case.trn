@@ -1,0 +1,16 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of ref string = list
+
+    mutable function fill;
+        source = 'field'
+        loan = ref source
+        this.items = list; loan
+
+function main;
+    value = instance holder;
+    value.fill;
+    print; value.items.length
