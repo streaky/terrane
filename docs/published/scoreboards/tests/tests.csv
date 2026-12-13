@@ -3817,3 +3817,17 @@ id,target,kind,name,active
 3816,conformance cases [terrane_compiler],nested,run/aggregate-loan-shared-stash,1
 3817,conformance cases [terrane_compiler],nested,run/aggregate-loan-shared-stash-forward,1
 3818,conformance cases [terrane_compiler],nested,run/aggregate-loan-shared-stash-return,1
+3819,conformance cases [terrane_compiler],nested,reject/aggregate-loan-escape-append,1
+3820,conformance cases [terrane_compiler],nested,reject/aggregate-loan-escape-forwarded-shared,1
+3821,conformance cases [terrane_compiler],nested,reject/aggregate-loan-escape-map,1
+3822,conformance cases [terrane_compiler],nested,reject/aggregate-loan-escape-receiver-field,1
+3823,conformance cases [terrane_compiler],nested,reject/aggregate-loan-escape-replace,1
+3824,conformance cases [terrane_compiler],nested,reject/aggregate-loan-escape-shared-writer,1
+3825,conformance cases [terrane_compiler],nested,reject/aggregate-loan-stash-branch-live,1
+3826,conformance cases [terrane_compiler],nested,reject/aggregate-loan-stash-read-field-live,1
+3827,conformance cases [terrane_compiler],nested,run/aggregate-loan-escape-local,1
+3828,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-branch,1
+3829,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-branch-forward,1
+3830,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-read-arms,1
+3831,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-read-field,1
+3832,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-read-prior,1
