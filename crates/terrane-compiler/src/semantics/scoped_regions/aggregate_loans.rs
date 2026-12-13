@@ -2,6 +2,52 @@
 use super::super::{ownership, prelude::*, types::ungrouped_expression};
 use super::helper_loans::{self, HelperLoanSummaries};
 use super::{binding_identity_at, liveness::Flow};
+use std::rc::Rc;
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct LenderPlace {
+    pub(super) owner: Span,
+    path: Option<Rc<[ReferenceProjection]>>,
+}
+
+impl LenderPlace {
+    fn new<P: AsRef<[ReferenceProjection]> + Into<Rc<[ReferenceProjection]>>>(
+        owner: Span,
+        path: P,
+    ) -> Self {
+        Self {
+            owner,
+            path: (!path.as_ref().is_empty()).then(|| path.into()),
+        }
+    }
+
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        self.owner == other.owner
+            && super::super::calls::reference_paths_overlap(
+                self.path.as_deref().unwrap_or_default(),
+                other.path.as_deref().unwrap_or_default(),
+            )
+    }
+
+    pub(super) fn whole(owner: Span) -> Self {
+        Self { owner, path: None }
+    }
+}
+
+impl From<ReferenceProvenance> for LenderPlace {
+    fn from(provenance: ReferenceProvenance) -> Self {
+        Self::new(provenance.owner, provenance.path)
+    }
+}
+
+fn lender_place(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+) -> Option<LenderPlace> {
+    let (owner, path) = super::super::calls::call_reference_origin(package, unit, value)?;
+    Some(LenderPlace::new(owner, path))
+}
 
 pub(in crate::semantics) fn contains_loan(ty: &ValueType) -> bool {
     contains_loan_in(None, ty, false)
@@ -173,7 +219,7 @@ impl SourceCollector<'_> {
         &self,
         argument: &helper_loans::HelperArgument<'_>,
         sources: &mut BTreeSet<Span>,
-        owners: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
     ) {
         // A reference carries a loan of the receiver itself. For a result
         // taken from its fields, read the lenders in the backing storage
@@ -218,10 +264,10 @@ impl SourceCollector<'_> {
                 ))
             ) {
                 sources.insert(place);
-            } else {
+            } else if let Some(lender) = lender_place(self.package, self.unit, argument.value) {
                 // In addition to any loans already carried by its contents,
                 // a value implicitly borrowed as an argument lends its place.
-                owners.insert(place);
+                owners.insert(lender);
             }
         }
     }
@@ -230,7 +276,7 @@ impl SourceCollector<'_> {
         &self,
         value: &SyntaxNode,
         sources: &mut BTreeSet<Span>,
-        owners: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
     ) {
         let Self {
             package,
@@ -264,27 +310,7 @@ impl SourceCollector<'_> {
                     Some("ref" | "mutable ref")
                 ) =>
             {
-                let operand = value.children.last().map(ungrouped_expression);
-                if let Some(operand) = operand {
-                    self.collect(operand, sources, owners);
-                }
-                let observer = operand.and_then(super::root_name).filter(|root| {
-                    matches!(
-                        infer_value_type(unit, root, &unit.typed_bindings),
-                        Ok(Some(
-                            ValueType::Reference(_) | ValueType::MutableReference(_)
-                        ))
-                    )
-                });
-                if let Some(root) = observer {
-                    // A projected field may be owned even though its root is a reborrow.
-                    sources.extend(binding_identity_at(unit, root));
-                } else if let Some(provenance) = unit
-                    .reference_provenance
-                    .get(&(value.span.start, value.span.end))
-                {
-                    owners.insert(provenance.owner);
-                }
+                self.collect_reference(value, sources, owners);
             }
             SyntaxKind::UnaryExpression
                 if matches!(
@@ -314,7 +340,7 @@ impl SourceCollector<'_> {
                     &unit.reference_provenance,
                     &unit.reference_return_lenders,
                 ) {
-                    owners.insert(provenance.owner);
+                    owners.insert(provenance.into());
                 }
                 if let Some(callee) = value.children.first()
                     && helper_loans::lookup(package, unit, callee, summaries).is_some()
@@ -338,6 +364,39 @@ impl SourceCollector<'_> {
             _ => {}
         }
     }
+
+    fn collect_reference(
+        &self,
+        value: &SyntaxNode,
+        sources: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
+    ) {
+        let unit = self.unit;
+        let operand = value.children.last().map(ungrouped_expression);
+        if let Some(operand) = operand {
+            self.collect(operand, sources, owners);
+        }
+        let observer = operand.and_then(super::root_name).filter(|root| {
+            matches!(
+                infer_value_type(unit, root, &unit.typed_bindings),
+                Ok(Some(
+                    ValueType::Reference(_) | ValueType::MutableReference(_)
+                ))
+            )
+        });
+        if let Some(root) = observer {
+            // A projected field may be owned even though its root is a reborrow.
+            sources.extend(binding_identity_at(unit, root));
+        } else if let Some(provenance) = unit
+            .reference_provenance
+            .get(&(value.span.start, value.span.end))
+        {
+            owners.insert(LenderPlace::new(
+                provenance.owner,
+                provenance.path.as_slice(),
+            ));
+        }
+    }
 }
 
 fn is_function(node: &SyntaxNode) -> bool {
@@ -347,16 +406,20 @@ fn is_function(node: &SyntaxNode) -> bool {
     )
 }
 
-#[derive(Clone, Copy)]
 pub(super) enum LenderInvalidation {
     Consume(Span),
     Replace(Span),
+    Mutate {
+        place: LenderPlace,
+        actor: Option<Span>,
+    },
 }
 
 fn collect_invalidations(
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    invalidations: &mut BTreeMap<Span, LenderInvalidation>,
+    invalidations: &mut BTreeMap<Span, Vec<LenderInvalidation>>,
 ) {
     if is_function(node) {
         return;
@@ -364,7 +427,10 @@ fn collect_invalidations(
     // Scope flow identifies the previous owner, not the new definition, and
     // excludes writes through a mutable reference and writes to projections.
     if let Some(&owner) = unit.flow_replacements.get(&node.span) {
-        invalidations.insert(node.span, LenderInvalidation::Replace(owner));
+        invalidations
+            .entry(node.span)
+            .or_default()
+            .push(LenderInvalidation::Replace(owner));
     }
     if node.kind == SyntaxKind::UnaryExpression
         && let Some(operand) = node.children.last()
@@ -377,11 +443,23 @@ fn collect_invalidations(
         if let Some(place) = place.filter(|place| place.kind == SyntaxKind::Name)
             && let Some(owner) = binding_identity_at(unit, place)
         {
-            invalidations.insert(node.span, LenderInvalidation::Consume(owner));
+            invalidations
+                .entry(node.span)
+                .or_default()
+                .push(LenderInvalidation::Consume(owner));
         }
     }
+    super::super::mutation::for_each_mutation_place(package, unit, node, |target| {
+        let actor = super::root_name(target).and_then(|root| binding_identity_at(unit, root));
+        if let Some(place) = lender_place(package, unit, target) {
+            invalidations
+                .entry(node.span)
+                .or_default()
+                .push(LenderInvalidation::Mutate { place, actor });
+        }
+    });
     for child in &node.children {
-        collect_invalidations(unit, child, invalidations);
+        collect_invalidations(package, unit, child, invalidations);
     }
 }
 
@@ -393,7 +471,7 @@ fn visit(
     if is_function(node) {
         let mut invalidations = BTreeMap::new();
         for child in &node.children {
-            collect_invalidations(unit, child, &mut invalidations);
+            collect_invalidations(package, unit, child, &mut invalidations);
         }
         if !invalidations.is_empty()
             && let Some((invalidation, owner)) =

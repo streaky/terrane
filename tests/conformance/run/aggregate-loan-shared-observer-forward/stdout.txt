@@ -1,0 +1,10 @@
+forwarding
+direct
+6
+direct
+0
+forwarding
+direct
+6
+direct
+1

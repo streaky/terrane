@@ -74,8 +74,8 @@ fn encloses(outer: Span, inner: Span) -> bool {
     outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
 }
 
-// A value-list parameter receives a snapshot, not the caller's shared cell.
-// Keep the call (including any effects) at its authored site.
+// A value-list parameter receives a snapshot. For a shared parameter we
+// must additionally prove that the callee only observes the cell.
 fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool {
     if node.kind == SyntaxKind::AnonymousFunction
         || (node.kind == SyntaxKind::Assignment
@@ -96,8 +96,17 @@ fn observes_value(emitter: &Emitter<'_>, node: &SyntaxNode, read: Span) -> bool 
         && let [parameter] = contract.parameters.as_slice()
         && !parameter.mutable
         && !parameter.variadic
-        && matches!(parameter.value_type, Some(ValueType::List(_)))
         && matches!(contract.return_type, Some(ValueType::Scalar(_)))
+        && match &parameter.value_type {
+            Some(ValueType::List(_)) => true,
+            Some(ValueType::SharedReference(item))
+                if matches!(item.value_type_ref(), ValueType::List(_)) =>
+            {
+                emitter.unit.checked_native_call_at(node.span).is_none()
+                    && emitter.observes_shared_list(contract)
+            }
+            _ => false,
+        }
     {
         return true;
     }
@@ -191,23 +200,64 @@ impl<'unit> Emitter<'unit> {
         .then(|| item.children.last().unwrap_or(item))
     }
 
-    // Only reconstruct a builtin append of the very same reference. An
-    // arbitrary argument could have effects or introduce a second lender.
-    fn extends_loan_list(&self, site: &SyntaxNode, list: Span, init: &SyntaxNode) -> bool {
-        if self.list_append_binding(site) != Some(list) {
-            return false;
+    // Rebuild only straight-line builtin appends of stable, single-definition
+    // references. A different lender needs its own branch-local borrow: using
+    // the old one can reconnect the new cell to the pre-fork lifetime.
+    fn plan_list_appends(
+        &mut self,
+        prefix: &[SyntaxNode],
+        branch: &SyntaxNode,
+        target: Span,
+        init: &SyntaxNode,
+        mut updates: Vec<&SyntaxNode>,
+    ) -> Option<bool> {
+        let original = self
+            .local_typed_binding(self.singleton_list_item(init)?)?
+            .span;
+        let mut consumed = false;
+        // Plans are reversed before emission. Put every new borrow before
+        // every append, even when several appends use the same binding.
+        updates.sort_unstable_by_key(|site| site.span.start);
+        self.branch_initializers
+            .extend(updates.iter().rev().map(|site| BranchInitializer {
+                target,
+                statement: site.span,
+                observer: Observation::Original,
+            }));
+        let base = self.branch_initializers.len();
+        for site in updates {
+            let argument = &site.children[1].children[0];
+            let value = ungrouped_expression(argument.children.last().unwrap_or(argument));
+            if value.kind != SyntaxKind::Name {
+                return None;
+            }
+            let binding = self.local_typed_binding(value)?;
+            let span = binding.span;
+            if span == original
+                || self.branch_initializers[base..]
+                    .iter()
+                    .any(|step| step.statement == span)
+            {
+                continue;
+            }
+            if !matches!(binding.value_type, ValueType::Reference(_))
+                || !self.active_function_bindings.contains(&span)
+                || !crate::semantics::binding_reads_confined(self.package, span, |_| true)
+            {
+                return None;
+            }
+            let index = prefix.iter().rposition(|node| node.span == span)?;
+            let (_, init) = whole_store(CheckedStmt::new(&prefix[index], self.unit))?;
+            let owner =
+                self.stable_loan_origin(ungrouped_expression(init), &prefix[index + 1..], branch)?;
+            consumed |= self.initializer_consumes_binding(branch, owner);
+            self.branch_initializers.push(BranchInitializer {
+                target,
+                statement: span,
+                observer: Observation::Original,
+            });
         }
-        let Some(original) = self.singleton_list_item(init) else {
-            return false;
-        };
-        let appended = &site.children[1].children[0];
-        let value = appended.children.last().unwrap_or(appended);
-        original.kind == SyntaxKind::Name
-            && value.kind == SyntaxKind::Name
-            && self.local_typed_binding(original).is_some_and(|binding| {
-                matches!(binding.value_type, ValueType::Reference(_))
-                    && self.local_binding_identity(value) == Some(binding.span)
-            })
+        Some(consumed)
     }
 
     // Check writes only over the interval crossed by the initializer. A
@@ -215,19 +265,19 @@ impl<'unit> Emitter<'unit> {
     // invalidate that borrow. Writes in sibling bodies are disjoint.
     fn stable_loan_origin(
         &self,
-        owner: &SyntaxNode,
+        loan: &SyntaxNode,
         intervening: &[SyntaxNode],
         branch: &SyntaxNode,
-        observed: Observation,
-    ) -> Option<()> {
+    ) -> Option<Span> {
+        if loan.unary_operator_text(self.unit.source.text()) != Some("ref") {
+            return None;
+        }
+        let owner = loan.children.last()?;
         if owner.kind != SyntaxKind::Name {
             return None;
         }
         let binding = self.local_typed_binding(owner)?;
-        if self.reference_backed(binding)
-            || (!matches!(observed, Observation::None)
-                && !self.initializer_consumes_binding(branch, binding.span))
-        {
+        if self.reference_backed(binding) {
             return None;
         }
         if binding_span_is_mutated(
@@ -259,7 +309,7 @@ impl<'unit> Emitter<'unit> {
                 return None;
             }
         }
-        Some(())
+        Some(binding.span)
     }
 
     fn plan_borrow_chain<'a>(
@@ -273,6 +323,7 @@ impl<'unit> Emitter<'unit> {
         let mut region = target;
         let prefix = before;
         let mut observer = Observation::None;
+        let mut appended_owner_consumed = false;
         let mut input = argument;
         loop {
             if input.kind != SyntaxKind::Name {
@@ -318,39 +369,33 @@ impl<'unit> Emitter<'unit> {
                     && !matches!(carrier.value_type, ValueType::Reference(_))
                     && !observes_value(self, site, read)
                 {
-                    if !self.extends_loan_list(site, span, ungrouped_expression(init)) {
+                    if self.list_append_binding(site) != Some(span) {
                         return false;
                     }
-                    updates.push(site.span);
+                    updates.push(site);
                 }
                 observer.include(sibling);
                 true
             }) {
                 return None;
             }
-            // The chain is accumulated backwards, then reversed as a unit.
-            updates.sort_unstable_by_key(|site| site.start);
-            for statement in updates.into_iter().rev() {
-                self.branch_initializers.push(BranchInitializer {
-                    target,
-                    statement,
-                    observer: Observation::Original,
-                });
+            let value = ungrouped_expression(init);
+            if !updates.is_empty() {
+                appended_owner_consumed |=
+                    self.plan_list_appends(prefix, branch, target, value, updates)?;
             }
             self.branch_initializers.push(BranchInitializer {
                 target,
                 statement: span,
                 observer,
             });
-            let value = ungrouped_expression(init);
             input = match value.unary_operator_text(self.unit.source.text()) {
                 Some("ref") => {
-                    return self.stable_loan_origin(
-                        value.children.last()?,
-                        &prefix[index + 1..],
-                        branch,
-                        observer,
-                    );
+                    let owner = self.stable_loan_origin(value, &prefix[index + 1..], branch)?;
+                    return (matches!(observer, Observation::None)
+                        || appended_owner_consumed
+                        || self.initializer_consumes_binding(branch, owner))
+                    .then_some(());
                 }
                 Some("shared ref") => value.children.last()?,
                 _ => self.singleton_list_item(value)?,

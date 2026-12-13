@@ -1,0 +1,7 @@
+counting
+1
+direct
+0
+counting
+1
+1

@@ -335,7 +335,7 @@ impl std::fmt::Display for ElementType {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ReferenceProjection {
     Field(String),
     Element,

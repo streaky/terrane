@@ -17,6 +17,7 @@ mod native_region;
 pub(super) mod pipeline;
 mod pipelines;
 mod read_access;
+mod shared_observation;
 mod statements;
 mod task_storage;
 
