@@ -3831,3 +3831,7 @@ id,target,kind,name,active
 3830,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-read-arms,1
 3831,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-read-field,1
 3832,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-read-prior,1
+3833,conformance cases [terrane_compiler],nested,reject/aggregate-loan-stash-nested-view-live,1
+3834,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-nested,1
+3835,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-nested-view,1
+3836,conformance cases [terrane_compiler],nested,run/aggregate-loan-stash-view,1

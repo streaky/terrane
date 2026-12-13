@@ -6,32 +6,8 @@
     "timing_mode": "cargo test with bounded --test-threads; scheduler-inferred active durations plus nested timing records",
     "history_limit": 8
   },
-  "next_test_id": 3833,
+  "next_test_id": 3837,
   "runs": [
-    {
-      "measured_at": "2026-12-12T16:50:30Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.0-4-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
-        "revision": "00ccb3a67"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 733.620418,
-      "test_seconds": 3536.908603,
-      "measured_tests": 3765,
-      "passed": 3765,
-      "failed": 0,
-      "ignored": 0,
-      "id": 12
-    },
     {
       "id": 13,
       "measured_at": "2026-12-12T18:08:55Z",
@@ -78,8 +54,7 @@
       "measured_tests": 3772,
       "passed": 3772,
       "failed": 0,
-      "ignored": 0,
-      "samples": 3772
+      "ignored": 0
     },
     {
       "id": 15,
@@ -305,6 +280,31 @@
       "failed": 0,
       "ignored": 0,
       "samples": 3832
+    },
+    {
+      "id": 24,
+      "measured_at": "2026-12-13T03:33:59Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.0-4-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+        "revision": "8f1784e7a"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 705.766015,
+      "test_seconds": 3343.853515,
+      "measured_tests": 3836,
+      "passed": 3836,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 3836
     }
   ]
 }
