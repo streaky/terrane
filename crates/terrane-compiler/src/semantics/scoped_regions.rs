@@ -16,6 +16,7 @@ pub(crate) use helper_loans::{
 
 #[path = "scoped_regions/liveness.rs"]
 mod liveness;
+pub(crate) use liveness::ReachingViewReads;
 #[path = "scoped_regions/native_loans.rs"]
 mod native_loans;
 #[path = "scoped_regions/try_captures.rs"]

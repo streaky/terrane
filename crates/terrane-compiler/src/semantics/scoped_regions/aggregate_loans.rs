@@ -40,7 +40,7 @@ impl From<ReferenceProvenance> for LenderPlace {
     }
 }
 
-fn lender_place(
+pub(super) fn lender_place(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,

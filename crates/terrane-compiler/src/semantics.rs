@@ -25,7 +25,8 @@ mod task_groups;
 pub(crate) use ownership::argument_for_parameter;
 pub(crate) use scope_flow::constant_boolean;
 pub(crate) use scoped_regions::{
-    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, retains_shared_loan,
+    HelperLoanInput, ReachingViewReads, class_has_concrete_field_loans, has_explicit_loans,
+    retains_shared_loan,
 };
 // Type contracts and expression-family inference.
 mod calls;

@@ -2,7 +2,10 @@
 //! not source offsets. Rebinding kills the old value; aliases and closures retain
 //! its origin only while a reachable use needs them. Finally blocks are routed
 //! through each continuation, including loop exits.
-use super::super::prelude::*;
+use super::super::{
+    bindings::{BindingEvent, span_key},
+    prelude::*,
+};
 use super::{
     aggregate_loans::{
         self, AggregateLoanConflict, LenderInvalidation, LenderPlace, SourceCollector,
@@ -149,6 +152,97 @@ pub(super) struct Flow {
     entry: usize,
     live_after: Vec<BTreeSet<Span>>,
     aliases: Vec<Option<StorageAliases>>,
+}
+
+/// Classifies local view reads against one destination place. A lexical use
+/// without a point fact (such as a capture or inline Rust) is not exonerated.
+pub(crate) struct ReachingViewReads<'a> {
+    unit: &'a SemanticUnit,
+    follows: BTreeMap<(Span, Span), bool>,
+}
+
+impl<'a> ReachingViewReads<'a> {
+    pub(crate) fn new(
+        package: &SemanticPackage,
+        unit: &'a SemanticUnit,
+        scope: Span,
+        destination: &SyntaxNode,
+    ) -> Option<Self> {
+        let destination = aggregate_loans::lender_place(package, unit, destination)?;
+        let function = crate::checked_program::walk::find_node_by_span(&unit.tree.root, scope)?;
+        let views: BTreeSet<_> = unit
+            .typed_bindings
+            .iter()
+            .filter(|binding| {
+                binding.scope == Some(scope)
+                    && matches!(
+                        binding.value_type,
+                        ValueType::Reference(_) | ValueType::MutableReference(_)
+                    )
+            })
+            .map(|binding| Self::storage(unit, binding.span))
+            .collect();
+        let (steps, entry) = Flow::steps_with_mode(
+            package,
+            unit,
+            function,
+            Some(package.aggregate_helper_loans()),
+        );
+        let mut follows = BTreeMap::new();
+        walk_lenders(&steps, entry, Lenders::new(), |_, step, state| {
+            if let Some(read) = step.span {
+                let key = span_key(read);
+                // Call/capture steps also contain binding-level reads for
+                // liveness; these are not exact lexical read occurrences.
+                if unit.flow_read_bindings.contains_key(&key)
+                    && let Some(&view) = unit.flow_binding_ids.get(&key)
+                    && views.contains(&view)
+                    && step.reads.contains(&view)
+                {
+                    let reaches_destination = state.get(&view).is_none_or(|lenders| {
+                        lenders.iter().any(|loan| loan.overlaps(&destination))
+                    });
+                    // A later iteration or another continuation can bring
+                    // this loan back to the same occurrence.
+                    *follows.entry((view, read)).or_insert(false) |= reaches_destination;
+                }
+            }
+        });
+        Some(Self { unit, follows })
+    }
+
+    fn storage(unit: &SemanticUnit, declaration: Span) -> Span {
+        unit.flow_binding_ids
+            .get(&span_key(declaration))
+            .copied()
+            .unwrap_or(declaration)
+    }
+
+    pub(crate) fn confined(
+        &self,
+        package: &SemanticPackage,
+        declaration: Span,
+        mut accepts: impl FnMut(Span) -> bool,
+    ) -> bool {
+        let view = Self::storage(self.unit, declaration);
+        package
+            .binding_events
+            .get(&span_key(view))
+            .is_some_and(|events| {
+                events.iter().all(|event| match event {
+                    BindingEvent::Read { span, .. } => {
+                        self.follows.get(&(view, *span)) == Some(&false) || accepts(*span)
+                    }
+                    // Writes through a view are reads of the handle (above).
+                    // Ordinary assignment retargets only this local storage.
+                    BindingEvent::Write {
+                        span,
+                        declaration_store,
+                        ..
+                    } => *span == declaration || !*declaration_store,
+                })
+            })
+    }
 }
 
 struct Builder<'a> {

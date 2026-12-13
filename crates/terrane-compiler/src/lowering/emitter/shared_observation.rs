@@ -1,15 +1,15 @@
 //! Prove that a shared list is read-only and retained aliases cannot escape the fork.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::Emitter;
 use crate::{
     ScalarType, Span,
     checked_program::walk::find_node_by_span,
     semantics::{
-        ClosureWrites, FunctionContract, SemanticPackage, SemanticUnit, SymbolKind, ValueType,
-        argument_for_parameter, binding_reads_confined, binding_span_is_mutated,
-        ungrouped_expression,
+        ClosureWrites, FunctionContract, ReachingViewReads, SemanticPackage, SemanticUnit,
+        SymbolKind, TypedBinding, ValueType, argument_for_parameter, binding_reads_confined,
+        binding_span_is_mutated, ungrouped_expression,
     },
     syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
 };
@@ -69,36 +69,88 @@ impl Emitter<'_> {
         {
             return false;
         }
-        // Check the whole owner, then every local reborrow by binding
-        // identity. A read through a view never authorizes another store.
+        // The owner must still be used only through this field path. A view
+        // needs the same observation proof only while this loan reaches it.
+        let mut observe = |read, original, views: &mut Vec<Span>| {
+            let in_branch = contains(branch, read);
+            let site = if in_branch {
+                branch
+            } else if let Some(site) = prefix.iter().find(|node| contains(node, read)) {
+                site
+            } else {
+                return false;
+            };
+            let Some(target) =
+                writer_place(self.unit, site, read, if original { place } else { root })
+            else {
+                return false;
+            };
+            if let Some(view) = self.local_view(site, target)
+                && view.scope == destination.scope
+            {
+                views.push(view.span);
+                return true;
+            }
+            proof.writer_use(self.unit, site, target, original && !in_branch)
+        };
         let mut views = Vec::new();
-        let mut binding = destination.span;
-        loop {
-            let original = binding == destination.span;
-            if !binding_reads_confined(self.package, binding, |read| {
-                let in_branch = contains(branch, read);
-                let site = if in_branch {
-                    branch
-                } else if let Some(site) = prefix.iter().find(|node| contains(node, read)) {
-                    site
-                } else {
-                    return false;
-                };
-                let Some(target) =
-                    writer_place(self.unit, site, read, if original { place } else { root })
-                else {
-                    return false;
-                };
-                if let Some(view) = local_view(self.unit, site, target) {
-                    views.push(view);
-                    return true;
-                }
-                proof.writer_use(self.unit, site, target, original && !in_branch)
-            }) {
+        if !binding_reads_confined(self.package, destination.span, |read| {
+            observe(read, true, &mut views)
+        }) {
+            return false;
+        }
+        if views.is_empty() {
+            return true;
+        }
+        let Some(reads) = destination
+            .scope
+            .and_then(|scope| ReachingViewReads::new(self.package, self.unit, scope, place))
+        else {
+            return false;
+        };
+        let mut checked = HashSet::new();
+        while let Some(view) = views.pop() {
+            if checked.insert(view)
+                && !reads.confined(self.package, view, |read| observe(read, false, &mut views))
+            {
                 return false;
             }
-            let Some(view) = views.pop() else { return true };
-            binding = view;
+        }
+        true
+    }
+
+    fn local_view(&self, mut site: &SyntaxNode, target: Span) -> Option<&TypedBinding> {
+        loop {
+            match site.kind {
+                SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => return None,
+                SyntaxKind::Binding | SyntaxKind::Assignment => {
+                    let value = ungrouped_expression(site.children.last()?);
+                    if !matches!(
+                        value.unary_operator_text(self.source.text()),
+                        Some("ref" | "mutable ref")
+                    ) || ungrouped_expression(value.children.last()?).span != target
+                    {
+                        return None;
+                    }
+                    let name = site
+                        .assignment_target()
+                        .filter(|name| name.kind == SyntaxKind::Name)?;
+                    let declared = self
+                        .unit
+                        .typed_bindings
+                        .iter()
+                        .find(|binding| binding.span == site.span);
+                    let binding = declared.or_else(|| self.local_typed_binding(name))?;
+                    return match binding.value_type {
+                        ValueType::Reference(_) => Some(binding),
+                        // Assigning to an existing mutable reference writes
+                        // through it; it does not establish a new view.
+                        ValueType::MutableReference(_) if declared.is_some() => Some(binding),
+                        _ => None,
+                    };
+                }
+                _ => site = site.children.iter().find(|child| contains(child, target))?,
+            }
         }
     }
 }
@@ -450,6 +502,9 @@ fn writer_place(
     path: &SyntaxNode,
 ) -> Option<Span> {
     if path.kind == SyntaxKind::Name {
+        while !direct_read(node, read) {
+            node = node.children.iter().find(|child| contains(child, read))?;
+        }
         return Some(read);
     }
     loop {
@@ -474,25 +529,6 @@ fn writer_place(
             }
         }
         node = node.children.iter().find(|child| contains(child, read))?;
-    }
-}
-
-fn local_view(unit: &SemanticUnit, mut site: &SyntaxNode, target: Span) -> Option<Span> {
-    loop {
-        match site.kind {
-            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => return None,
-            SyntaxKind::Binding | SyntaxKind::Assignment => {
-                let value = ungrouped_expression(site.children.last()?);
-                return (value.unary_operator_text(unit.source.text()) == Some("ref")
-                    && ungrouped_expression(value.children.last()?).span == target
-                    && unit.typed_bindings.iter().any(|binding| {
-                        binding.span == site.span
-                            && matches!(binding.value_type, ValueType::Reference(_))
-                    }))
-                .then_some(site.span);
-            }
-            _ => site = site.children.iter().find(|child| contains(child, target))?,
-        }
     }
 }
 
