@@ -583,9 +583,7 @@ impl<'a> BinaryExpr<'a> {
                 }
                 "remainder"
             }
-            Op::ShiftLeft => "shift_left",
-            Op::ShiftRight => "shift_right",
-            _ => return None,
+            operator => operator.shift_helper()?,
         }))
     }
 }
@@ -628,6 +626,14 @@ impl BinaryOperator {
             "%" => Self::Remainder,
             _ => return None,
         })
+    }
+
+    pub(crate) fn shift_helper(self) -> Option<&'static str> {
+        match self {
+            Self::ShiftLeft => Some("shift_left"),
+            Self::ShiftRight => Some("shift_right"),
+            _ => None,
+        }
     }
 
     pub(crate) fn is_comparison(self) -> bool {

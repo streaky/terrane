@@ -668,15 +668,6 @@ impl Emitter<'_> {
         {
             let receiver_node = find_node_by_span(&self.unit.tree.root, method.receiver)
                 .expect("validated bound method receiver");
-            let receiver = if method.family == MemberFamily::Parse {
-                self.expression_as(
-                    receiver_node,
-                    self.receiver_value_type(receiver_node)
-                        .expect("validated scalar parser input"),
-                )
-            } else {
-                self.expression(receiver_node)
-            };
             if method.family == MemberFamily::Coerce {
                 return self.numeric_coercion(&method, receiver_node, callee, arguments);
             }
@@ -689,6 +680,15 @@ impl Emitter<'_> {
                     node,
                 );
             }
+            let receiver = if method.family == MemberFamily::Parse {
+                self.expression_as(
+                    receiver_node,
+                    self.receiver_value_type(receiver_node)
+                        .expect("validated scalar parser input"),
+                )
+            } else {
+                self.expression(receiver_node)
+            };
             let argument = arguments
                 .children
                 .first()

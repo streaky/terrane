@@ -1,10 +1,30 @@
 use super::super::prelude::*;
+use super::InlineCompletion;
 use crate::checked_program::CheckedStmt;
 use crate::checked_program::stmt::{
     CheckedBinding, CheckedBlock, CheckedCatch, CheckedForClauses, CheckedIf,
     CheckedIterationTarget, CheckedPlace, CheckedRegion, CheckedSelect, CheckedSwitch, CheckedTry,
     StmtKind,
 };
+
+#[derive(Clone, Copy)]
+enum CompletionRoute {
+    Return = 1,
+    Error = 2,
+    Break = 4,
+    Continue = 8,
+}
+
+impl CompletionRoute {
+    fn variant(self) -> &'static str {
+        match self {
+            Self::Return => "Return",
+            Self::Error => "Error",
+            Self::Break => "Break",
+            Self::Continue => "Continue",
+        }
+    }
+}
 
 impl Emitter<'_> {
     fn awaited_statement(&mut self, node: &SyntaxNode, discarded_call: Option<crate::Span>) {
@@ -91,34 +111,29 @@ impl Emitter<'_> {
             StmtKind::Return(value) => self.return_statement(value),
             StmtKind::Throw(value) => self.throw_statement(node, value),
             StmtKind::Try(checked) => self.try_statement(node, checked),
-            StmtKind::Break if self.try_completion && !self.in_loop => {
-                let exit = self.completion_exit("Break");
-                self.line(&format!("{exit};"));
-            }
             StmtKind::Break => {
-                if let Some(label) = &self.break_label {
-                    self.line(&format!("break '{label};"));
-                } else {
-                    self.line("break;");
-                }
-            }
-            StmtKind::Continue if self.try_completion && !self.in_loop => {
-                let exit = self.completion_exit("Continue");
+                let exit = self.break_exit();
                 self.line(&format!("{exit};"));
             }
             StmtKind::Continue => {
-                if let Some(label) = &self.continue_label {
-                    self.line(&format!("break '{label};"));
-                } else if let Some(label) = &self.break_label {
-                    self.line(&format!("continue '{label};"));
-                } else {
-                    self.line("continue;");
-                }
+                let exit = self.continue_exit();
+                self.line(&format!("{exit};"));
             }
             StmtKind::Discard { .. } | StmtKind::Declaration => {}
             StmtKind::LocalFunction(_) => {
                 unreachable!("local functions are handled before executable statements")
             }
+        }
+        if let Some(&view) = self.view_lengths.get(&node.span) {
+            let name = self.storage_name_at(
+                self.text(node.assignment_target().expect("view store")),
+                view,
+            );
+            let declare = if node.span == view { "let mut " } else { "" };
+            self.line(&format!(
+                "{declare}__terrane_length_{} = {name}.length();",
+                view.start
+            ));
         }
         self.emit_callable_drops_after(statement.original);
         self.invalidate_fresh_lists(&referenced_fresh_lists);
@@ -136,16 +151,8 @@ impl Emitter<'_> {
                 Self::unwrapped_expression(value)
             },
         );
-        if self.try_completion {
-            let exit = self.completion_exit(&format!("Return({value})"));
-            self.line(&format!("{exit};"));
-        } else if self.function_errors {
-            self.line(&format!("return Ok({value});"));
-        } else if self.propagate_errors {
-            self.line(&format!("return Ok(Some({value}));"));
-        } else {
-            self.line(&format!("return {value};"));
-        }
+        let exit = self.return_exit(&value);
+        self.line(&format!("{exit};"));
     }
 
     fn with_region_statement(&mut self, region: CheckedRegion<'_>) {
@@ -446,8 +453,10 @@ impl Emitter<'_> {
             let annotation = source_field_type
                 .as_ref()
                 .map_or(String::new(), |ty| format!(": {ty}"));
+            // The source can exit the enclosing try. Only native conversion
+            // belongs inside the foreign Result / `?` boundary.
             self.fallible(
-                format!("(|| -> Result<_, crate::TerraneForeignError> {{ let __terrane_field_value{annotation} = {value}; Ok({converted}) }})()"),
+                format!("{{ let __terrane_field_value{annotation} = {value}; (|| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }})() }}"),
                 node,
             )
         } else {
@@ -819,7 +828,7 @@ impl Emitter<'_> {
                     && !binding_store_value_is_read(self.package, span, span)
                 {
                     self.line(&format!("let _ = {output};"));
-                } else if self.active_function_bindings.contains(&storage.span) {
+                } else if self.active_function_bindings.contains_key(&storage.span) {
                     if self.binding_may_be_unassigned(storage) {
                         self.line(&format!("let _ = {name}.insert({output});"));
                     } else {
@@ -921,11 +930,54 @@ impl Emitter<'_> {
         crate::syntax::contains_await(node, self.unit.source.text())
     }
 
-    fn completion_exit(&self, variant: &str) -> String {
-        if let Some(index) = self.completion_label {
-            format!("break '__terrane_completion_{index} TerraneCompletion::{variant}")
+    fn completion_exit(&self, route: CompletionRoute, value: Option<&str>) -> String {
+        let (open, value, close) = value.map_or(("", "", ""), |value| ("(", value, ")"));
+        let variant = route.variant();
+        if let Some(label) = &self.completion_label {
+            label.routes.set(label.routes.get() | route as u8);
+            let index = label.index;
+            if label.split_continue && matches!(route, CompletionRoute::Continue) {
+                return format!("break '__terrane_pending_continue_{index}");
+            }
+            format!(
+                "break '__terrane_completion_{index} TerraneCompletion::{variant}{open}{value}{close}"
+            )
         } else {
-            format!("return TerraneCompletion::{variant}")
+            format!("return TerraneCompletion::{variant}{open}{value}{close}")
+        }
+    }
+
+    fn return_exit(&self, value: &str) -> String {
+        if self.try_completion {
+            self.completion_exit(CompletionRoute::Return, Some(value))
+        } else if self.function_errors {
+            format!("return Ok({value})")
+        } else if self.propagate_errors {
+            format!("return Ok(Some({value}))")
+        } else {
+            format!("return {value}")
+        }
+    }
+
+    fn break_exit(&self) -> String {
+        if self.try_completion && !self.in_loop {
+            self.completion_exit(CompletionRoute::Break, None)
+        } else if let Some(label) = &self.break_label {
+            format!("break '{label}")
+        } else {
+            "break".to_owned()
+        }
+    }
+
+    fn continue_exit(&self) -> String {
+        if self.try_completion && !self.in_loop {
+            self.completion_exit(CompletionRoute::Continue, None)
+        } else if let Some(label) = &self.continue_label {
+            format!("break '{label}")
+        } else if let Some(label) = &self.break_label {
+            format!("continue '{label}")
+        } else {
+            "continue".to_owned()
         }
     }
 
@@ -933,7 +985,7 @@ impl Emitter<'_> {
         if let Some(index) = self.catch_label {
             format!("break '__terrane_catch_{index} {error}")
         } else {
-            self.completion_exit(&format!("Error({error})"))
+            self.completion_exit(CompletionRoute::Error, Some(error))
         }
     }
 
@@ -977,7 +1029,8 @@ impl Emitter<'_> {
             // Keep the handler's reassignable/function-owned binding independent:
             // replacement throws must still attach the original envelope as cause.
             let value = format!("__terrane_error_{index}.clone()");
-            if binding.is_some_and(|binding| self.active_function_bindings.contains(&binding.span))
+            if binding
+                .is_some_and(|binding| self.active_function_bindings.contains_key(&binding.span))
             {
                 if binding.is_some_and(|binding| self.binding_may_be_unassigned(binding)) {
                     self.line(&format!("let _ = {name}.insert({value});"));
@@ -1021,6 +1074,16 @@ impl Emitter<'_> {
             }
             SyntaxKind::UnaryExpression if self.unary_operator(node).as_deref() == Some("move") => {
                 node.children.last()
+            }
+            // Isolating a discarded receiver moves its empty storage out
+            // and restores it at reset. Do not capture it by value in a
+            // completion closure when the caller still needs the receiver.
+            SyntaxKind::CallExpression
+                if self
+                    .loan_writer(CheckedStmt::new(node, self.unit))
+                    .is_some() =>
+            {
+                return true;
             }
             SyntaxKind::CallExpression => node.children.first().and_then(|callee| {
                 (callee.kind == SyntaxKind::MemberExpression)
@@ -1066,18 +1129,22 @@ impl Emitter<'_> {
         }
     }
 
-    // Express the source fork in Rust instead of eagerly capturing both
-    // arms into two closures. Normal paths bypass the abrupt continuation:
-    // matching a single completion after reconverging would keep the
-    // successful arm's loans live through a sibling move and return.
+    // Do not merge recurring paths with terminal paths before finalization.
+    // Rust cannot correlate a move before the join with a completion tag
+    // after it and would see a backedge from a move that only exits the loop.
     fn inline_try(&mut self, attempt: CheckedTry<'_>, index: usize, result: &str) {
         let catches = attempt.catches().next().is_some();
         let normal = attempt.body.may_fall_through()
             || attempt.catches().any(|catch| catch.body.may_fall_through());
         let finally_falls_through = attempt.finally.is_none_or(CheckedBlock::may_fall_through);
+        let split_continue = finally_falls_through && (self.in_loop || self.try_completion);
         self.line("#[allow(unused_labels, unreachable_code)]");
         self.line(&format!("'__terrane_after_{index}: {{"));
         self.indent += 1;
+        if split_continue {
+            self.line(&format!("'__terrane_pending_continue_{index}: {{"));
+            self.indent += 1;
+        }
         self.line(&format!(
             "let __terrane_completion_{index}: TerraneCompletion<{result}> = '__terrane_completion_{index}: {{"
         ));
@@ -1096,51 +1163,23 @@ impl Emitter<'_> {
         let outer_completion = std::mem::replace(&mut self.try_completion, true);
         let outer_propagation = std::mem::replace(&mut self.propagate_errors, true);
         let outer_function_errors = std::mem::replace(&mut self.function_errors, false);
-        let outer_label = self.completion_label.replace(index);
+        let outer_label = self.completion_label.replace(InlineCompletion {
+            index,
+            split_continue,
+            routes: std::cell::Cell::new(0),
+        });
         let outer_catch = std::mem::replace(&mut self.catch_label, catches.then_some(index));
-        self.block(attempt.body);
-        self.catch_label = None;
-        if catches {
-            if attempt.body.may_fall_through() {
-                self.line(&format!("break '__terrane_normal_{index};"));
-            }
-            self.indent -= 1;
-            self.line("};");
-            let mut exhaustive = false;
-            for clause in attempt.catches() {
-                let condition = self.catch_condition(index, clause.descriptors);
-                if let Some(condition) = condition {
-                    self.line(&format!("if {condition} {{"));
-                } else {
-                    self.line("{");
-                    exhaustive = true;
-                }
-                self.indent += 1;
-                let falls_through = clause.body.may_fall_through();
-                self.catch_body(index, &clause);
-                if falls_through {
-                    self.line(&format!("break '__terrane_normal_{index};"));
-                }
-                self.indent -= 1;
-                self.line("}");
-                if exhaustive {
-                    break;
-                }
-            }
-            if !exhaustive {
-                let exit = self.completion_error(&format!("__terrane_error_{index}"));
-                self.line(&format!("{exit};"));
-            }
-            self.indent -= 1;
-            self.line("}");
-        }
+        self.inline_try_body(attempt, index, catches);
         self.in_loop = outer_loop;
         self.break_label = outer_break;
         self.continue_label = outer_continue;
         self.try_completion = outer_completion;
         self.propagate_errors = outer_propagation;
         self.function_errors = outer_function_errors;
-        self.completion_label = outer_label;
+        let routes = std::mem::replace(&mut self.completion_label, outer_label)
+            .expect("inline try owns the current completion")
+            .routes
+            .get();
         self.catch_label = outer_catch;
         if normal && finally_falls_through {
             if let Some(finally) = attempt.finally {
@@ -1154,13 +1193,72 @@ impl Emitter<'_> {
         }
         self.indent -= 1;
         self.line("};");
-        // Either copy of the finalizer can replace the pending completion; at
-        // most one executes. Keeping it on both paths preserves Rust liveness.
-        if let Some(finally) = attempt.finally {
-            self.block(finally);
+        let continued = split_continue && routes & CompletionRoute::Continue as u8 != 0;
+        let terminal = if split_continue {
+            routes & !(CompletionRoute::Continue as u8)
+        } else {
+            routes
+        };
+        // Only emit copies for represented exits. In particular a normally
+        // completing nested try does not duplicate a nested finalizer.
+        if terminal != 0 || (normal && !finally_falls_through) {
+            if let Some(finally) = attempt.finally {
+                self.block(finally);
+            }
+            if finally_falls_through {
+                self.dispatch_inline_completion(index, terminal);
+            }
         }
-        if finally_falls_through {
-            self.dispatch_completion(attempt, index, false);
+        if split_continue {
+            self.indent -= 1;
+            self.line("}");
+            if continued {
+                if let Some(finally) = attempt.finally {
+                    self.block(finally);
+                }
+                let exit = self.continue_exit();
+                self.line(&format!("{exit};"));
+            }
+        }
+        self.indent -= 1;
+        self.line("}");
+    }
+
+    fn inline_try_body(&mut self, attempt: CheckedTry<'_>, index: usize, catches: bool) {
+        self.block(attempt.body);
+        self.catch_label = None;
+        if !catches {
+            return;
+        }
+        if attempt.body.may_fall_through() {
+            self.line(&format!("break '__terrane_normal_{index};"));
+        }
+        self.indent -= 1;
+        self.line("};");
+        let mut exhaustive = false;
+        for clause in attempt.catches() {
+            let condition = self.catch_condition(index, clause.descriptors);
+            if let Some(condition) = condition {
+                self.line(&format!("if {condition} {{"));
+            } else {
+                self.line("{");
+                exhaustive = true;
+            }
+            self.indent += 1;
+            let falls_through = clause.body.may_fall_through();
+            self.catch_body(index, &clause);
+            if falls_through {
+                self.line(&format!("break '__terrane_normal_{index};"));
+            }
+            self.indent -= 1;
+            self.line("}");
+            if exhaustive {
+                break;
+            }
+        }
+        if !exhaustive {
+            let exit = self.completion_error(&format!("__terrane_error_{index}"));
+            self.line(&format!("{exit};"));
         }
         self.indent -= 1;
         self.line("}");
@@ -1332,6 +1430,36 @@ impl Emitter<'_> {
         self.dispatch_completion(attempt, index, attempt.may_fall_through());
     }
 
+    fn dispatch_inline_completion(&mut self, index: usize, routes: u8) {
+        self.line(&format!("match __terrane_completion_{index} {{"));
+        self.indent += 1;
+        for (route, payload) in [
+            (CompletionRoute::Return, "(value)"),
+            (CompletionRoute::Error, "(error)"),
+            (CompletionRoute::Break, ""),
+            (CompletionRoute::Continue, ""),
+        ] {
+            if routes & route as u8 == 0 {
+                continue;
+            }
+            let exit = match route {
+                CompletionRoute::Return => self.return_exit("value"),
+                CompletionRoute::Error if self.try_completion => self.completion_error("error"),
+                CompletionRoute::Error if self.function_errors || self.propagate_errors => {
+                    "return Err(error)".to_owned()
+                }
+                CompletionRoute::Error => "__terrane_uncaught(error)".to_owned(),
+                CompletionRoute::Break => self.break_exit(),
+                CompletionRoute::Continue => self.continue_exit(),
+            };
+            let variant = route.variant();
+            self.line(&format!("TerraneCompletion::{variant}{payload} => {exit},"));
+        }
+        self.line("_ => __terrane_generated_defect(\"unexpected inline try completion\"),");
+        self.indent -= 1;
+        self.line("}");
+    }
+
     fn dispatch_completion(&mut self, attempt: CheckedTry<'_>, index: usize, normal: bool) {
         self.line(&format!("match __terrane_completion_{index} {{"));
         self.indent += 1;
@@ -1341,7 +1469,7 @@ impl Emitter<'_> {
             self.line("TerraneCompletion::Normal => __terrane_generated_defect(\"non-fallthrough try completed normally\"),");
         }
         if self.try_completion {
-            let returned = self.completion_exit("Return(value)");
+            let returned = self.return_exit("value");
             let thrown = self.completion_error("error");
             self.line(&format!("TerraneCompletion::Return(value) => {returned},"));
             self.line(&format!("TerraneCompletion::Error(error) => {thrown},"));
@@ -1355,28 +1483,15 @@ impl Emitter<'_> {
             self.line("TerraneCompletion::Return(value) => return value,");
             self.line("TerraneCompletion::Error(error) => __terrane_uncaught(error),");
         }
-        if self.in_loop {
-            if let Some(label) = &self.break_label {
-                self.line(&format!("TerraneCompletion::Break => break '{label},"));
-            } else {
-                self.line("TerraneCompletion::Break => break,");
-            }
-            if !attempt.may_continue() {
-                self.line("TerraneCompletion::Continue => __terrane_generated_defect(\"non-continuing try produced continue\"),");
-            } else if let Some(label) = &self.continue_label {
-                self.line(&format!("TerraneCompletion::Continue => break '{label},"));
-            } else if let Some(label) = &self.break_label {
-                self.line(&format!(
-                    "TerraneCompletion::Continue => continue '{label},"
-                ));
-            } else {
-                self.line("TerraneCompletion::Continue => continue,");
-            }
-        } else if self.try_completion {
-            let broken = self.completion_exit("Break");
-            let continued = self.completion_exit("Continue");
+        if self.in_loop || self.try_completion {
+            let broken = self.break_exit();
             self.line(&format!("TerraneCompletion::Break => {broken},"));
-            self.line(&format!("TerraneCompletion::Continue => {continued},"));
+            if attempt.may_continue() {
+                let continued = self.continue_exit();
+                self.line(&format!("TerraneCompletion::Continue => {continued},"));
+            } else {
+                self.line("TerraneCompletion::Continue => __terrane_generated_defect(\"non-continuing try produced continue\"),");
+            }
         } else {
             self.line("TerraneCompletion::Break | TerraneCompletion::Continue => __terrane_generated_defect(\"loop control escaped a non-loop try\"),");
         }
@@ -1505,7 +1620,7 @@ impl Emitter<'_> {
                 )
             });
         let deferred = storage_binding
-            .is_some_and(|binding| self.active_function_bindings.contains(&binding.span));
+            .is_some_and(|binding| self.active_function_bindings.contains_key(&binding.span));
         let mut release_previous = None;
         if let Some(previous_identity) = self.unit.flow_replacements.get(&node.span).copied()
             && storage_binding.is_none_or(|binding| binding.span != previous_identity)
@@ -2325,7 +2440,7 @@ impl Emitter<'_> {
                         |binding| self.binding_storage_name(binding).to_owned(),
                     );
                     let active = storage.is_some_and(|binding| {
-                        self.active_function_bindings.contains(&binding.span)
+                        self.active_function_bindings.contains_key(&binding.span)
                     });
                     let mut assigned = format!("{item}.{field}");
                     if let (Some(storage), Some(binding)) = (storage, binding)
@@ -2413,8 +2528,8 @@ impl Emitter<'_> {
             || rust_name(self.text(name)),
             |binding| self.binding_storage_name(binding).to_owned(),
         );
-        let active =
-            storage.is_some_and(|binding| self.active_function_bindings.contains(&binding.span));
+        let active = storage
+            .is_some_and(|binding| self.active_function_bindings.contains_key(&binding.span));
         let next = if native_iterator {
             format!("match {iterator}.next() {{ Some(item) => item, None => break }}")
         } else {

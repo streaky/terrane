@@ -1,0 +1,1 @@
+case.trn:137:9: warning[W4002]: value assigned to `owned` is never read

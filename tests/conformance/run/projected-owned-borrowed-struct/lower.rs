@@ -253,38 +253,42 @@ fn main() {
     );
     {
         let __terrane_value: usize = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
+            {
                 let __terrane_field_value: terrane_int_support::Int = terrane_int_support::Int::from(
                     9_i128,
                 );
-                Ok(
-                    terrane_int_support::coerce::<usize>(&__terrane_field_value)
-                        .map_err(|error| crate::TerraneForeignError(
-                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                        ))?,
-                )
-            }(),
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<usize>(&__terrane_field_value)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }()
+            },
             15 /* terrane-site: src/main.trn:23:5-23:20 */,
         );
         sizes.count = __terrane_value;
     }
     {
         let __terrane_value: Option<usize> = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
+            {
                 let __terrane_field_value: Option<terrane_int_support::Int> = None;
-                Ok(
-                    __terrane_field_value
-                        .map(|value| -> Result<usize, crate::TerraneForeignError> {
-                            Ok(
-                                terrane_int_support::coerce::<usize>(&value)
-                                    .map_err(|error| crate::TerraneForeignError(
-                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                    ))?,
-                            )
-                        })
-                        .transpose()?,
-                )
-            }(),
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        __terrane_field_value
+                            .map(|value| -> Result<usize, crate::TerraneForeignError> {
+                                Ok(
+                                    terrane_int_support::coerce::<usize>(&value)
+                                        .map_err(|error| crate::TerraneForeignError(
+                                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                        ))?,
+                                )
+                            })
+                            .transpose()?,
+                    )
+                }()
+            },
             16 /* terrane-site: src/main.trn:24:5-24:26 */,
         );
         sizes.optional = __terrane_value;
@@ -310,23 +314,25 @@ fn main() {
     println!("{}", terrane_scalar_support::scalar_text(&(&optional).is_none()));
     {
         let __terrane_value: Option<usize> = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
+            {
                 let __terrane_field_value: Option<terrane_int_support::Int> = Some(
                     terrane_int_support::Int::from(12_i128),
                 );
-                Ok(
-                    __terrane_field_value
-                        .map(|value| -> Result<usize, crate::TerraneForeignError> {
-                            Ok(
-                                terrane_int_support::coerce::<usize>(&value)
-                                    .map_err(|error| crate::TerraneForeignError(
-                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                    ))?,
-                            )
-                        })
-                        .transpose()?,
-                )
-            }(),
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        __terrane_field_value
+                            .map(|value| -> Result<usize, crate::TerraneForeignError> {
+                                Ok(
+                                    terrane_int_support::coerce::<usize>(&value)
+                                        .map_err(|error| crate::TerraneForeignError(
+                                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                        ))?,
+                                )
+                            })
+                            .transpose()?,
+                    )
+                }()
+            },
             18 /* terrane-site: src/main.trn:30:5-30:24 */,
         );
         sizes.optional = __terrane_value;
@@ -345,7 +351,7 @@ fn main() {
     );
     {
         let __terrane_value: Vec<isize> = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
+            {
                 let __terrane_field_value: terrane_collection_support::List<
                     terrane_int_support::Int,
                 > = terrane_collection_support::List::<
@@ -356,20 +362,22 @@ fn main() {
                         terrane_int_support::Int::from(- 14_i128)
                     ],
                 );
-                Ok(
-                    __terrane_field_value
-                        .into_iter()
-                        .map(|item| -> Result<_, crate::TerraneForeignError> {
-                            Ok(
-                                terrane_int_support::coerce::<isize>(&item)
-                                    .map_err(|error| crate::TerraneForeignError(
-                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                    ))?,
-                            )
-                        })
-                        .collect::<Result<Vec<isize>, _>>()?,
-                )
-            }(),
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        __terrane_field_value
+                            .into_iter()
+                            .map(|item| -> Result<_, crate::TerraneForeignError> {
+                                Ok(
+                                    terrane_int_support::coerce::<isize>(&item)
+                                        .map_err(|error| crate::TerraneForeignError(
+                                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                        ))?,
+                                )
+                            })
+                            .collect::<Result<Vec<isize>, _>>()?,
+                    )
+                }()
+            },
             19 /* terrane-site: src/main.trn:33:5-33:36 */,
         );
         sizes.offsets = __terrane_value;
@@ -383,13 +391,12 @@ fn main() {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             {
                 let __terrane_value: usize = __terrane_raised_completion!(
-                    | | -> Result < _, crate ::TerraneForeignError > { let
-                    __terrane_field_value : terrane_int_support::Int =
-                    terrane_int_support::Int::from(- 1_i128);
-                    Ok(terrane_int_support::coerce:: < usize > (&__terrane_field_value)
-                    .map_err(| error | crate ::TerraneForeignError(crate
-                    ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) } (),
-                    21 /* terrane-site: src/main.trn:36:9-36:25 */
+                    { let __terrane_field_value : terrane_int_support::Int =
+                    terrane_int_support::Int::from(- 1_i128); | | -> Result < _, crate
+                    ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < usize >
+                    (&__terrane_field_value).map_err(| error | crate
+                    ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
+                    ::TERRANE_NO_SITE))) ?) } () }, 21 /* terrane-site: src/main.trn:36:9-36:25 */
                 );
                 sizes.count = __terrane_value;
             }
@@ -471,38 +478,42 @@ fn main() {
     }
     {
         let __terrane_value: usize = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
+            {
                 let __terrane_field_value: terrane_int_support::Int = terrane_int_support::Int::from(
                     11_i128,
                 );
-                Ok(
-                    terrane_int_support::coerce::<usize>(&__terrane_field_value)
-                        .map_err(|error| crate::TerraneForeignError(
-                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                        ))?,
-                )
-            }(),
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<usize>(&__terrane_field_value)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }()
+            },
             24 /* terrane-site: src/main.trn:47:5-47:30 */,
         );
         borrowed_sizes.count = __terrane_value;
     }
     {
         let __terrane_value: Option<isize> = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
+            {
                 let __terrane_field_value: Option<terrane_int_support::Int> = None;
-                Ok(
-                    __terrane_field_value
-                        .map(|value| -> Result<isize, crate::TerraneForeignError> {
-                            Ok(
-                                terrane_int_support::coerce::<isize>(&value)
-                                    .map_err(|error| crate::TerraneForeignError(
-                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                    ))?,
-                            )
-                        })
-                        .transpose()?,
-                )
-            }(),
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        __terrane_field_value
+                            .map(|value| -> Result<isize, crate::TerraneForeignError> {
+                                Ok(
+                                    terrane_int_support::coerce::<isize>(&value)
+                                        .map_err(|error| crate::TerraneForeignError(
+                                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                        ))?,
+                                )
+                            })
+                            .transpose()?,
+                    )
+                }()
+            },
             25 /* terrane-site: src/main.trn:48:5-48:32 */,
         );
         borrowed_sizes.delta = __terrane_value;
@@ -519,4 +530,334 @@ fn main() {
         ))
         .clone();
     println!("{}", terrane_scalar_support::scalar_text(&(&borrowed_delta).is_none()));
+    __terrane_traced(field_errors(), 27 /* terrane-site: src/main.trn:52:5-52:18 */);
+    __terrane_traced(
+        retarget_and_write(),
+        28 /* terrane-site: src/main.trn:53:5-53:24 */,
+    );
+}
+fn field_errors() -> Result<(), TerraneError> {
+    let mut sizes: NativeSizes;
+    let numbers: terrane_collection_support::List<terrane_int_support::Int>;
+    sizes = {
+        let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
+        let __terrane_conversion_input_1 = terrane_int_support::Int::from(0_i128);
+        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(3_i128));
+        let __terrane_conversion_input_2 = terrane_collection_support::List::<
+            terrane_int_support::Int,
+        >::new(vec![terrane_int_support::Int::from(5_i128)]);
+        __terrane_raised_err(
+            || -> Result<_, crate::TerraneForeignError> {
+                Ok(terrane_borrowed_struct_witness::NativeSizes {
+                    count: terrane_int_support::coerce::<
+                        usize,
+                    >(&__terrane_conversion_input_0)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                    delta: terrane_int_support::coerce::<
+                        isize,
+                    >(&__terrane_conversion_input_1)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                    offsets: __terrane_conversion_input_2
+                        .into_iter()
+                        .map(|item| -> Result<_, crate::TerraneForeignError> {
+                            Ok(
+                                terrane_int_support::coerce::<isize>(&item)
+                                    .map_err(|error| crate::TerraneForeignError(
+                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                    ))?,
+                            )
+                        })
+                        .collect::<Result<Vec<isize>, _>>()?,
+                    optional: {
+                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
+                        __terrane_field_argument
+                    }
+                        .map(|value| -> Result<usize, crate::TerraneForeignError> {
+                            Ok(
+                                terrane_int_support::coerce::<usize>(&value)
+                                    .map_err(|error| crate::TerraneForeignError(
+                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                    ))?,
+                            )
+                        })
+                        .transpose()?
+                        .into(),
+                })
+            }(),
+            29 /* terrane-site: src/main.trn:56:13-56:90 */,
+        )?
+    };
+    numbers = terrane_collection_support::List::<
+        terrane_int_support::Int,
+    >::new(
+        vec![
+            terrane_int_support::Int::from(2_i128), terrane_int_support::Int::from(-
+            1_i128)
+        ],
+    );
+    let __terrane_completion_1: TerraneCompletion<()> = (|| {
+        let __terrane_try_1: TerraneCompletion<()> = (|| {
+            {
+                let __terrane_value: usize = __terrane_raised_completion!(
+                    { let __terrane_field_value : terrane_int_support::Int =
+                    __terrane_raised_completion!(numbers
+                    .get_or_error(__terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(4_i128)),
+                    30 /* terrane-site: src/main.trn:59:23-59:33 */)),
+                    30 /* terrane-site: src/main.trn:59:23-59:33 */); | | -> Result <
+                    _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce:: <
+                    usize > (&__terrane_field_value).map_err(| error | crate
+                    ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
+                    ::TERRANE_NO_SITE))) ?) } () }, 31 /* terrane-site: src/main.trn:59:9-59:33 */
+                );
+                sizes.count = __terrane_value;
+            }
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_1 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_1) => {
+                let mut __terrane_handled_1 = false;
+                if !__terrane_handled_1
+                    && __terrane_error_1.kind == TerraneErrorKind::IndexError
+                {
+                    __terrane_handled_1 = true;
+                    println!("{}", String::from("index"));
+                }
+                if !__terrane_handled_1 {
+                    return TerraneCompletion::Error(__terrane_error_1);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    match __terrane_completion_1 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return Ok(value),
+        TerraneCompletion::Error(error) => return Err(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+    println!("{}", terrane_scalar_support::scalar_text(&sizes.count));
+    let __terrane_completion_2: TerraneCompletion<()> = (|| {
+        let __terrane_try_2: TerraneCompletion<()> = (|| {
+            {
+                let __terrane_value: usize = __terrane_raised_completion!(
+                    { let __terrane_field_value : terrane_int_support::Int =
+                    __terrane_raised_completion!(numbers
+                    .get_or_error(__terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+                    32 /* terrane-site: src/main.trn:64:23-64:33 */)),
+                    32 /* terrane-site: src/main.trn:64:23-64:33 */); | | -> Result <
+                    _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce:: <
+                    usize > (&__terrane_field_value).map_err(| error | crate
+                    ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
+                    ::TERRANE_NO_SITE))) ?) } () }, 33 /* terrane-site: src/main.trn:64:9-64:33 */
+                );
+                sizes.count = __terrane_value;
+            }
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_2 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_2) => {
+                let mut __terrane_handled_2 = false;
+                if !__terrane_handled_2
+                    && __terrane_error_2.kind
+                        == TerraneErrorKind::IntegerConversionOverflow
+                {
+                    __terrane_handled_2 = true;
+                    println!("{}", String::from("conversion"));
+                }
+                if !__terrane_handled_2 {
+                    return TerraneCompletion::Error(__terrane_error_2);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    match __terrane_completion_2 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return Ok(value),
+        TerraneCompletion::Error(error) => return Err(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+    println!("{}", terrane_scalar_support::scalar_text(&sizes.count));
+    {
+        let __terrane_value: usize = __terrane_raised_err(
+            {
+                let __terrane_field_value: terrane_int_support::Int = __terrane_raised_err(
+                    numbers
+                        .get_or_error(
+                            __terrane_raised_err(
+                                terrane_collection_support::index_from_int(
+                                    &terrane_int_support::Int::from(0_i128),
+                                ),
+                                34 /* terrane-site: src/main.trn:68:19-68:29 */,
+                            )?,
+                        ),
+                    34 /* terrane-site: src/main.trn:68:19-68:29 */,
+                )?;
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<usize>(&__terrane_field_value)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }()
+            },
+            35 /* terrane-site: src/main.trn:68:5-68:29 */,
+        )?;
+        sizes.count = __terrane_value;
+    }
+    println!("{}", terrane_scalar_support::scalar_text(&sizes.count));
+    Ok(())
+}
+fn retarget_and_write() -> Result<(), TerraneError> {
+    let old: terrane_int_support::Int;
+    let next: terrane_int_support::Int;
+    let mut view: &terrane_int_support::Int;
+    let mut sizes: NativeSizes;
+    let numbers: terrane_collection_support::List<terrane_int_support::Int>;
+    old = terrane_int_support::Int::from(1_i128);
+    next = terrane_int_support::Int::from(2_i128);
+    view = &old;
+    sizes = {
+        let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
+        let __terrane_conversion_input_1 = terrane_int_support::Int::from(0_i128);
+        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(3_i128));
+        let __terrane_conversion_input_2 = terrane_collection_support::List::<
+            terrane_int_support::Int,
+        >::new(vec![terrane_int_support::Int::from(5_i128)]);
+        __terrane_raised_err(
+            || -> Result<_, crate::TerraneForeignError> {
+                Ok(terrane_borrowed_struct_witness::NativeSizes {
+                    count: terrane_int_support::coerce::<
+                        usize,
+                    >(&__terrane_conversion_input_0)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                    delta: terrane_int_support::coerce::<
+                        isize,
+                    >(&__terrane_conversion_input_1)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                    offsets: __terrane_conversion_input_2
+                        .into_iter()
+                        .map(|item| -> Result<_, crate::TerraneForeignError> {
+                            Ok(
+                                terrane_int_support::coerce::<isize>(&item)
+                                    .map_err(|error| crate::TerraneForeignError(
+                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                    ))?,
+                            )
+                        })
+                        .collect::<Result<Vec<isize>, _>>()?,
+                    optional: {
+                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
+                        __terrane_field_argument
+                    }
+                        .map(|value| -> Result<usize, crate::TerraneForeignError> {
+                            Ok(
+                                terrane_int_support::coerce::<usize>(&value)
+                                    .map_err(|error| crate::TerraneForeignError(
+                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                    ))?,
+                            )
+                        })
+                        .transpose()?
+                        .into(),
+                })
+            }(),
+            36 /* terrane-site: src/main.trn:75:13-75:90 */,
+        )?
+    };
+    numbers = terrane_collection_support::List::<
+        terrane_int_support::Int,
+    >::new(vec![terrane_int_support::Int::from(0_i128)]);
+    #[allow(unused_labels, unreachable_code)]
+    '__terrane_after_3: {
+        let __terrane_completion_3: TerraneCompletion<()> = '__terrane_completion_3: {
+            '__terrane_normal_3: {
+                let __terrane_error_3: TerraneError = '__terrane_catch_3: {
+                    println!("{}", terrane_scalar_support::scalar_text(&* view));
+                    view = &next;
+                    {
+                        let __terrane_value: usize = match {
+                            let __terrane_field_value: terrane_int_support::Int = match numbers
+                                .get_or_error(
+                                    match terrane_collection_support::index_from_int(
+                                        &terrane_int_support::Int::from(4_i128),
+                                    ) {
+                                        Ok(value) => value,
+                                        Err(error) => {
+                                            break '__terrane_catch_3 __terrane_fresh_error(
+                                                error,
+                                                37 /* terrane-site: src/main.trn:80:23-80:33 */,
+                                            );
+                                        }
+                                    },
+                                )
+                            {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    break '__terrane_catch_3 __terrane_fresh_error(
+                                        error,
+                                        37 /* terrane-site: src/main.trn:80:23-80:33 */,
+                                    );
+                                }
+                            };
+                            || -> Result<_, crate::TerraneForeignError> {
+                                Ok(
+                                    terrane_int_support::coerce::<usize>(&__terrane_field_value)
+                                        .map_err(|error| crate::TerraneForeignError(
+                                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                        ))?,
+                                )
+                            }()
+                        } {
+                            Ok(value) => value,
+                            Err(error) => {
+                                break '__terrane_catch_3 __terrane_fresh_error(
+                                    error,
+                                    38 /* terrane-site: src/main.trn:80:9-80:33 */,
+                                );
+                            }
+                        };
+                        sizes.count = __terrane_value;
+                    }
+                    break '__terrane_normal_3;
+                };
+                if __terrane_error_3.kind == TerraneErrorKind::IndexError {
+                    println!("{}", String::from("retargeted"));
+                    break '__terrane_normal_3;
+                }
+                break '__terrane_completion_3 TerraneCompletion::Error(
+                    __terrane_error_3,
+                );
+            }
+            break '__terrane_after_3;
+        };
+        match __terrane_completion_3 {
+            TerraneCompletion::Error(error) => return Err(error),
+            _ => __terrane_generated_defect("unexpected inline try completion"),
+        }
+    }
+    println!("{}", terrane_scalar_support::scalar_text(&sizes.count));
+    println!("{}", terrane_scalar_support::scalar_text(&* view));
+    Ok(())
 }

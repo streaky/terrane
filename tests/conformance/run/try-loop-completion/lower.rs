@@ -287,7 +287,9 @@ impl Worker {
                                 }
                                 TerraneCompletion::Break => return TerraneCompletion::Break,
                                 TerraneCompletion::Continue => {
-                                    return TerraneCompletion::Continue;
+                                    __terrane_generated_defect(
+                                        "non-continuing try produced continue",
+                                    )
                                 }
                             }
                             if index == terrane_int_support::Int::from(1_i128) {
@@ -624,7 +626,9 @@ impl Worker {
                                 }
                                 TerraneCompletion::Break => return TerraneCompletion::Break,
                                 TerraneCompletion::Continue => {
-                                    return TerraneCompletion::Continue;
+                                    __terrane_generated_defect(
+                                        "non-continuing try produced continue",
+                                    )
                                 }
                             }
                             if index == terrane_int_support::Int::from(1_i128) {

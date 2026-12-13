@@ -452,6 +452,11 @@ impl Builder<'_> {
                 }
             }
         }
+        // The pending value carries the result's lender edges forward to
+        // await, but constructing the task does not execute its stores.
+        if call.is_async {
+            return;
+        }
         for (&writer, stored) in &call.summary.writes {
             let writer_input = writer.previous_contents();
             let receiver = writer == HelperLoanWriter::Receiver;

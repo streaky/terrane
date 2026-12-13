@@ -355,10 +355,13 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_int_support::fixed_shift_left_wrap(small,
-        &1), 3 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:17:11-17:35 */))
+        &terrane_int_support::Int::from(1_i128)), 3 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:17:11-17:35 */))
     );
     __terrane_raised(
-        terrane_int_support::fixed_shift_right_checked(small, &2),
+        terrane_int_support::fixed_shift_right_checked(
+            small,
+            &terrane_int_support::Int::from(2_i128),
+        ),
 
             4 /* terrane-site: tests/integration/bounded-arithmetic-families/case.trn:18:3-18:31 */,
     );
@@ -9733,7 +9736,7 @@ fn test_scenario_terrane_negative_wrapped_shift() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::fixed_shift_left_wrap(value,
-                &- terrane_int_support::Int::from(1_i128)), 197 /* terrane-site: tests/integration/negative-wrapped-shift/case.trn:6:13-6:38 */))
+                &terrane_int_support::Int::from(- 1_i128)), 197 /* terrane-site: tests/integration/negative-wrapped-shift/case.trn:6:13-6:38 */))
             );
             TerraneCompletion::Normal
         })();
@@ -15633,7 +15636,9 @@ fn test_scenario_terrane_typed_catch_bindings() -> Result<(), TerraneError> {
                 }
                 TerraneCompletion::Error(error) => return TerraneCompletion::Error(error),
                 TerraneCompletion::Break => return TerraneCompletion::Break,
-                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Continue => {
+                    __terrane_generated_defect("non-continuing try produced continue")
+                }
             }
         })();
         match __terrane_try_0 {
@@ -15722,7 +15727,9 @@ fn test_scenario_terrane_typed_catch_bindings() -> Result<(), TerraneError> {
                 }
                 TerraneCompletion::Error(error) => return TerraneCompletion::Error(error),
                 TerraneCompletion::Break => return TerraneCompletion::Break,
-                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Continue => {
+                    __terrane_generated_defect("non-continuing try produced continue")
+                }
             }
         })();
         match __terrane_try_2 {

@@ -1,0 +1,74 @@
+namespace app
+
+from /core/collections import list
+from /core/errors import coercion-error
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function trial; store bool
+    source = 'moved'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    index = 0
+    while index < 4
+        index = index + 1
+        try
+            if index == 1
+                continue
+            if index > 2
+                if not store
+                    moved = move source
+                    print; moved
+                    break
+                owned.remember; handle
+                print; 'stored ', owned.items.length
+                return
+            print; 'normal'
+        finally
+            print; 'finally ', index
+        print; 'after try ', index
+    print; 'after loop ', index
+
+function nested int; mode int
+    source = 'nested move'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    for index = 0; index < 3; index = index + 1
+        try
+            try
+                if index == 0
+                    throw coercion-error
+                if index == 1
+                    moved = move source
+                    print; moved
+                    break
+                owned.remember; handle
+                print; 'nested store ', owned.items.length
+                return 100
+            catch coercion-error
+                print; 'caught'
+                continue
+            finally
+                print; 'inner finally ', index
+        finally
+            print; 'outer finally ', index
+            if mode == 2
+                break
+            if index > 0 and mode == 1
+                return 200 + index
+    return index
+
+function main;
+    trial; false
+    trial; true
+    print; (nested; 0)
+    print; (nested; 1)
+    print; (nested; 2)

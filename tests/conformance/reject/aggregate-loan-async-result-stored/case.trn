@@ -1,0 +1,17 @@
+namespace app
+
+from /core/collections import list
+
+class picker
+    async function pick list of ref string; source ref string
+        return list; source
+
+async function main;
+    text = 'stored'
+    receiver = instance picker;
+    pending = receiver.pick; text
+    transferred = move pending
+    picked = await transferred
+    moved = move text
+    print; moved
+    print; picked.length

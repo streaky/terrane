@@ -208,7 +208,10 @@ impl<'facts> Emitter<'facts> {
     }
 
     pub(super) fn expression_throws_synchronously(&self, node: &SyntaxNode) -> bool {
-        if node.kind == SyntaxKind::IndexExpression {
+        if node.kind == SyntaxKind::IndexExpression
+            || crate::semantics::checks_list_bounds(self.unit, node)
+            || crate::semantics::operation_may_fail_before_commit(self.package, self.unit, node)
+        {
             return true;
         }
         if node.kind == SyntaxKind::CallExpression
@@ -2087,6 +2090,49 @@ impl<'facts> Emitter<'facts> {
         self.expression_as(node, ValueType::Scalar(scalar))
     }
 
+    // A shift count has its own representation, independent of the left operand.
+    // Only the adaptive Int methods require lifting the count to Int.
+    pub(super) fn fixed_shift_count_operand(&mut self, node: &SyntaxNode) -> String {
+        let node = crate::semantics::ungrouped_expression(node);
+        if let Some(place) = self.stable_adaptive_place(node) {
+            return place;
+        }
+        if self.small_int_binding(node).is_some() {
+            return self.expression(node);
+        }
+        let Some(ValueType::Scalar(scalar)) = self.receiver_value_type(node) else {
+            unreachable!("checked shift count is an integer");
+        };
+        self.shift_operand(node, scalar)
+    }
+
+    pub(super) fn shift_operand(&mut self, node: &SyntaxNode, destination: ScalarType) -> String {
+        let node = crate::semantics::ungrouped_expression(node);
+        let value = match self.value_type(node) {
+            Some(ValueType::Scalar(source)) => self
+                .namespace_scalar_place(node)
+                .map(|place| (source, place)),
+            Some(
+                ValueType::Reference(item)
+                | ValueType::MutableReference(item)
+                | ValueType::SharedReference(item),
+            ) => match item.value_type() {
+                ValueType::Scalar(source) => Some((source, self.receiver_expression(node))),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((source, value)) = value {
+            if source == destination {
+                value
+            } else {
+                self.numeric_destination_value(node, &value, source, destination)
+            }
+        } else {
+            self.expression_as(node, ValueType::Scalar(destination))
+        }
+    }
+
     fn adaptive_binary(
         &mut self,
         BinaryExpr {
@@ -2098,22 +2144,32 @@ impl<'facts> Emitter<'facts> {
     ) -> String {
         use BinaryOperator as Op;
         let token = binary_token(operator);
-        if !matches!(
-            operator,
-            Op::Add
-                | Op::Subtract
-                | Op::Multiply
-                | Op::BitAnd
-                | Op::BitOr
-                | Op::BitXor
-                | Op::Divide
-                | Op::Remainder
-        ) {
+        let shift = operator.shift_helper();
+        if shift.is_none()
+            && !matches!(
+                operator,
+                Op::Add
+                    | Op::Subtract
+                    | Op::Multiply
+                    | Op::BitAnd
+                    | Op::BitOr
+                    | Op::BitXor
+                    | Op::Divide
+                    | Op::Remainder
+            )
+        {
             let left = self.expression_as(left, ValueType::Scalar(ScalarType::Int));
             let right = self.expression_as(right, ValueType::Scalar(ScalarType::Int));
             return format!("({left} {token} {right})");
         }
 
+        let operand = |emitter: &mut Self, operand| {
+            if shift.is_some() {
+                emitter.shift_operand(operand, ScalarType::Int)
+            } else {
+                emitter.expression_as(operand, ValueType::Scalar(ScalarType::Int))
+            }
+        };
         let right_core = crate::semantics::ungrouped_expression(right);
         // Keep the left-hand snapshot when evaluating the right-hand side might
         // call user code, take a value, suspend or otherwise invalidate the place.
@@ -2123,12 +2179,13 @@ impl<'facts> Emitter<'facts> {
             None
         };
         let borrow_left = left_place.is_some();
-        let left = left_place
-            .unwrap_or_else(|| self.expression_as(left, ValueType::Scalar(ScalarType::Int)));
+        let left = left_place.unwrap_or_else(|| operand(self, left));
         let right_place = self.stable_adaptive_place(right_core);
         let borrow_right = right_place.is_some();
-        let right = right_place
-            .unwrap_or_else(|| self.expression_as(right, ValueType::Scalar(ScalarType::Int)));
+        let right = right_place.unwrap_or_else(|| operand(self, right));
+        if let Some(helper) = shift {
+            return self.fallible(format!("({left}).{helper}(&({right}))"), node);
+        }
         match operator {
             Op::Divide => self.fallible(format!("({left}).euclidean_div(&({right}))"), node),
             Op::Remainder => self.fallible(format!("({left}).modulo(&({right}))"), node),
@@ -2562,17 +2619,16 @@ impl<'facts> Emitter<'facts> {
         if let Some(operation_type) = result_type
             && let Some(arithmetic) = operation.fixed_integer_arithmetic(self.unit, operation_type)
         {
-            let operation_type = ValueType::Scalar(operation_type);
-            let left = Self::unwrapped_expression(self.expression_as(left, operation_type.clone()));
-            let right = if matches!(operator, Op::ShiftLeft | Op::ShiftRight) {
-                self.receiver_expression(right)
+            let (left, right) = if operator.shift_helper().is_some() {
+                let left = self.shift_operand(left, operation_type);
+                let right = self.fixed_shift_count_operand(right);
+                (left, format!("&({right})"))
             } else {
-                Self::unwrapped_expression(self.expression_as(right, operation_type))
-            };
-            let right = if matches!(operator, Op::ShiftLeft | Op::ShiftRight) {
-                format!("&{right}")
-            } else {
-                right
+                let operation_type = ValueType::Scalar(operation_type);
+                let left =
+                    Self::unwrapped_expression(self.expression_as(left, operation_type.clone()));
+                let right = Self::unwrapped_expression(self.expression_as(right, operation_type));
+                (left, right)
             };
             return match arithmetic {
                 FixedIntegerArithmetic::Checked(helper) => {

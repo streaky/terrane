@@ -1,0 +1,48 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of shared ref list of ref string = list
+
+    mutable function remember; value shared ref list of ref string
+        this.items.append; value
+
+trait observer
+    mutable function remember; value shared ref list of ref string
+        return
+
+class child extends holder uses observer
+    mutable function remember; value shared ref list of ref string
+        this.items.append; value
+        this.items.append; value
+
+function keep int; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    print; 'kept'
+    stash.append; items
+    return items.length
+
+function trial; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance child;
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = mutable ref stash
+    print; view.length
+    alias = ref stash
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        print; owned.items.length
+        owned = instance child;
+    print; owned.items.length
+    print; alias.length
+
+function main;
+    trial; true
+    trial; false

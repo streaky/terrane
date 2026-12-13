@@ -446,7 +446,13 @@ impl<'a> Emitter<'a> {
         let Some(ValueType::Scalar(receiver_type)) = self.receiver_value_type(receiver_node) else {
             unreachable!("validated arithmetic receiver");
         };
-        let receiver = if receiver_type == ScalarType::Int {
+        let shift = matches!(
+            family,
+            ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight
+        );
+        let receiver = if shift {
+            self.shift_operand(receiver_node, receiver_type)
+        } else if receiver_type == ScalarType::Int {
             self.expression_as(receiver_node, ValueType::Scalar(ScalarType::Int))
         } else {
             Self::unwrapped_expression(self.receiver_expression(receiver_node))
@@ -456,13 +462,14 @@ impl<'a> Emitter<'a> {
             .first()
             .and_then(|argument| argument.children.last())
             .map(|argument| {
-                if receiver_type == ScalarType::Int {
+                if shift {
+                    if receiver_type == ScalarType::Int {
+                        self.shift_operand(argument, ScalarType::Int)
+                    } else {
+                        self.fixed_shift_count_operand(argument)
+                    }
+                } else if receiver_type == ScalarType::Int {
                     self.adaptive_expression(argument)
-                } else if matches!(
-                    family,
-                    ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight
-                ) {
-                    self.expression(argument)
                 } else {
                     self.expression_as(argument, ValueType::Scalar(receiver_type))
                 }
@@ -522,10 +529,7 @@ impl<'a> Emitter<'a> {
         };
         let expression = if family == ArithmeticFamily::Negate {
             format!("terrane_int_support::{helper}({receiver})")
-        } else if matches!(
-            family,
-            ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight
-        ) {
+        } else if shift {
             format!(
                 "terrane_int_support::{helper}({receiver}, &({}))",
                 argument.unwrap()

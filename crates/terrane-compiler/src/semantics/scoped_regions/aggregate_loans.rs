@@ -67,6 +67,9 @@ fn contains_loan_in(package: Option<&SemanticPackage>, ty: &ValueType, symbolic:
         }
         ValueType::Optional(inner) => contains(inner),
         ValueType::Union(arms) => arms.iter().any(contains),
+        // In source flow, the task carries lenders of its completion, not
+        // every borrow held while pending. This is not a capture ABI rule.
+        ValueType::Task(result, _) if package.is_some() => contains(result.value_type_ref()),
         ValueType::List(item)
         | ValueType::Tuple(item, _)
         | ValueType::Set(item)
@@ -380,7 +383,7 @@ impl SourceCollector<'_> {
             SyntaxKind::UnaryExpression
                 if matches!(
                     unary_operator_text(unit, value).as_deref(),
-                    Some("move" | "shared ref")
+                    Some("move" | "shared ref" | "await")
                 ) =>
             {
                 if let Some(operand) = value.children.last() {
@@ -398,6 +401,12 @@ impl SourceCollector<'_> {
                 }
             }
             SyntaxKind::CallExpression => {
+                if matches!(ty, ValueType::Task(..)) {
+                    // Only a resolved source helper can describe its
+                    // completion. Don't infer it from the task's operands.
+                    sources.insert(value.span);
+                    return;
+                }
                 if let Some(provenance) = ownership::expression_provenance(
                     package,
                     unit,

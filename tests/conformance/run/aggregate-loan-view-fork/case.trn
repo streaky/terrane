@@ -1,0 +1,89 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function keep int; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    print; 'kept'
+    stash.append; items
+    return items.length
+
+function arm-read-then-retarget; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = ref stash
+    spare list of shared ref list of ref string = list
+    if flag
+        print; view.length
+        view = ref spare
+        moved = move source
+        print; moved
+    else
+        print; view.length
+        view = ref spare
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; owned.items.length
+    print; view.length
+
+function one-arm-correlated; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = ref stash
+    print; view[0][0]
+    spare list of shared ref list of ref string = list
+    if flag
+        view = ref spare
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; owned.items.length
+    print; view.length
+
+function one-arm-correlated-discarded; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = ref stash
+    print; view[0][0]
+    spare list of shared ref list of ref string = list
+    if flag
+        view = ref spare
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+    print; owned.items.length
+    print; view.length
+
+function main;
+    arm-read-then-retarget; true
+    arm-read-then-retarget; false
+    one-arm-correlated; true
+    one-arm-correlated; false
+    one-arm-correlated-discarded; true
+    one-arm-correlated-discarded; false

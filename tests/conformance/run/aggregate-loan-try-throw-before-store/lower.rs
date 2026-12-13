@@ -94,14 +94,9 @@ fn trial(flag: terrane_int_support::Int) {
             break '__terrane_after_0;
         };
         match __terrane_completion_0 {
-            TerraneCompletion::Normal => {
-                __terrane_generated_defect("non-fallthrough try completed normally")
-            }
             TerraneCompletion::Return(value) => return value,
             TerraneCompletion::Error(error) => __terrane_uncaught(error),
-            TerraneCompletion::Break | TerraneCompletion::Continue => {
-                __terrane_generated_defect("loop control escaped a non-loop try")
-            }
+            _ => __terrane_generated_defect("unexpected inline try completion"),
         }
     }
     println!(

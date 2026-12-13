@@ -794,29 +794,7 @@ impl Emitter<'_> {
                 .collect(),
         );
         let previous_active_bindings = std::mem::take(&mut self.active_function_bindings);
-        self.active_function_bindings = self
-            .unit
-            .typed_bindings
-            .iter()
-            .filter(|binding| {
-                binding.scope == Some(contract.span)
-                    && !matches!(binding.name.as_str(), "self" | "this")
-                    && !contract
-                        .parameters
-                        .iter()
-                        .any(|parameter| parameter.span == binding.span)
-            })
-            .map(|binding| binding.span)
-            .collect();
-        for parameter in &contract.parameters {
-            if matches!(
-                self.unit.flow_binding_types.get(&parameter.span),
-                Some(ValueType::Union(_))
-            ) || self.unit.completion_capture_slots.contains(&parameter.span)
-            {
-                self.active_function_bindings.insert(parameter.span);
-            }
-        }
+        self.activate_function_bindings(contract);
         let previous_local_functions = std::mem::take(&mut self.active_local_functions);
         let local_functions = function.local_functions();
         self.active_local_functions = local_functions
@@ -879,11 +857,35 @@ impl Emitter<'_> {
         self.line("}");
     }
 
+    // Branch and protected-region planning query the same declaration for
+    // each store. Keep its typed record in the existing active-slot index.
+    fn activate_function_bindings(&mut self, contract: &FunctionContract) {
+        for binding in &self.unit.typed_bindings {
+            if binding.scope != Some(contract.span)
+                || matches!(binding.name.as_str(), "self" | "this")
+            {
+                continue;
+            }
+            if contract.parameters.iter().any(|p| p.span == binding.span)
+                && !matches!(
+                    self.unit.flow_binding_types.get(&binding.span),
+                    Some(ValueType::Union(_))
+                )
+                && !self.unit.completion_capture_slots.contains(&binding.span)
+            {
+                continue;
+            }
+            self.active_function_bindings
+                .entry(binding.span)
+                .or_insert(binding);
+        }
+    }
+
     fn emit_function_storage(&mut self, contract: &FunctionContract) {
         let unit = self.unit;
         for binding in &unit.typed_bindings {
             let key = (binding.span.file, binding.span.start, binding.span.end);
-            if !self.active_function_bindings.contains(&binding.span)
+            if !self.active_function_bindings.contains_key(&binding.span)
                 || contract
                     .parameters
                     .iter()
@@ -1073,29 +1075,7 @@ impl Emitter<'_> {
         self.indent = outer_indent + 1;
         self.emit_select_cursors(contract.span);
         if let Some(block) = function.body {
-            self.active_function_bindings = self
-                .unit
-                .typed_bindings
-                .iter()
-                .filter(|binding| {
-                    binding.scope == Some(contract.span)
-                        && !matches!(binding.name.as_str(), "self" | "this")
-                        && !contract
-                            .parameters
-                            .iter()
-                            .any(|parameter| parameter.span == binding.span)
-                })
-                .map(|binding| binding.span)
-                .collect();
-            for parameter in &contract.parameters {
-                if matches!(
-                    self.unit.flow_binding_types.get(&parameter.span),
-                    Some(ValueType::Union(_))
-                ) || self.unit.completion_capture_slots.contains(&parameter.span)
-                {
-                    self.active_function_bindings.insert(parameter.span);
-                }
-            }
+            self.activate_function_bindings(contract);
             let local_functions = function.local_functions();
             self.active_local_functions = local_functions
                 .iter()

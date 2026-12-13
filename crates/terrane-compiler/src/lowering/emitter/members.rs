@@ -1133,6 +1133,15 @@ impl Emitter<'_> {
         let [receiver, member] = node.children.as_slice() else {
             return String::new();
         };
+        if let Some(view) = self
+            .view_lengths
+            .get(&crate::semantics::ungrouped_expression(receiver).span)
+        {
+            return format!(
+                "terrane_int_support::Int::from(__terrane_length_{})",
+                view.start
+            );
+        }
         let receiver_type = self.receiver_value_type(receiver);
         if self.text(member) != "type" && self.is_throwable_value(receiver) {
             let (setup, receiver) = if owned_snapshot.is_some() {

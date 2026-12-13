@@ -8980,7 +8980,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
     let safe_holder: Holder;
     let safe_k: Holder;
     let mut safe_other: Holder;
-    let mut safe_view: terrane_query_witness::CopyView<'_>;
+    let safe_view: terrane_query_witness::CopyView<'_>;
     let mut safe_alias: terrane_query_witness::CopyView<'_>;
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
@@ -9586,7 +9586,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
     );
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
-            safe_view = __terrane_raised_completion!(
+            let safe_view = __terrane_raised_completion!(
                 | | -> Result < _, crate ::TerraneForeignError > { { let value = match
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
                 crate ::TerraneForeignError > { Ok((&safe_k).copy_view()) })) {
@@ -9595,6 +9595,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
                 "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
                 ::TerraneForeignError > (value) } } (), 452 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:57:21-57:38 */
             );
+            let _ = &safe_view;
             TerraneCompletion::Normal
         })();
         match __terrane_try_1 {

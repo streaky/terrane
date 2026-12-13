@@ -7,7 +7,8 @@ use crate::{
         stmt::{CheckedBlock, StmtKind},
     },
     semantics::{
-        HelperLoanInput, binding_span_is_mutated_in, empty_collection_identity, has_explicit_loans,
+        HelperLoanInput, binding_span_is_mutated_in, binding_storage_is_written_in,
+        class_has_concrete_field_loans, empty_collection_identity, has_explicit_loans,
         ungrouped_expression,
     },
 };
@@ -144,6 +145,12 @@ impl<'unit> Emitter<'unit> {
     /// its own borrow origin, preserving evaluation of all user expressions.
     pub(super) fn plan_branch_initializers(&mut self, block: CheckedBlock<'_>) {
         let nodes = &block.syntax().children;
+        if nodes
+            .iter()
+            .any(|node| node.kind == SyntaxKind::IfStatement)
+        {
+            self.plan_view_lengths(nodes);
+        }
         for (index, node) in nodes.iter().enumerate() {
             if index == 0 || node.kind != SyntaxKind::IfStatement {
                 continue;
@@ -300,7 +307,7 @@ impl<'unit> Emitter<'unit> {
                 continue;
             }
             if !matches!(binding.value_type, ValueType::Reference(_))
-                || !self.active_function_bindings.contains(&span)
+                || !self.active_function_bindings.contains_key(&span)
                 || !crate::semantics::binding_reads_confined(self.package, span, |_| true)
             {
                 return None;
@@ -309,7 +316,7 @@ impl<'unit> Emitter<'unit> {
             let (_, init) = whole_store(CheckedStmt::new(&prefix[index], self.unit))?;
             let owner =
                 self.stable_loan_origin(ungrouped_expression(init), &prefix[index + 1..], branch)?;
-            consumed |= self.initializer_consumes_binding(branch, owner);
+            consumed |= self.invalidates_loan(branch, owner);
             self.branch_initializers.push(BranchInitializer {
                 target,
                 statement: span,
@@ -317,6 +324,11 @@ impl<'unit> Emitter<'unit> {
             });
         }
         Some(consumed)
+    }
+
+    fn invalidates_loan(&self, branch: &SyntaxNode, owner: Span) -> bool {
+        binding_storage_is_written_in(self.package, self.unit, owner, branch.span)
+            || self.initializer_consumes_binding(branch, owner)
     }
 
     // Check writes only over the interval crossed by the initializer. A
@@ -397,7 +409,7 @@ impl<'unit> Emitter<'unit> {
                 .branch_initializers
                 .iter()
                 .any(|planned| planned.statement == span)
-                || !self.active_function_bindings.contains(&span)
+                || !self.active_function_bindings.contains_key(&span)
                 || !has_explicit_loans(&carrier.value_type, &|_| false)
             {
                 return None;
@@ -464,7 +476,7 @@ impl<'unit> Emitter<'unit> {
                     }
                     return (matches!(observer, Observation::None)
                         || appended_owner_consumed
-                        || self.initializer_consumes_binding(branch, owner))
+                        || self.invalidates_loan(branch, owner))
                     .then_some(());
                 }
                 Some("shared ref") => value.children.last()?,
@@ -551,7 +563,10 @@ impl<'unit> Emitter<'unit> {
             .all(|child| self.unchanged_on_entry(child, binding, start, end, repeated))
     }
 
-    fn loan_writer(&self, writer: CheckedStmt<'_>) -> Option<(&'unit TypedBinding, bool)> {
+    pub(super) fn loan_writer(
+        &self,
+        writer: CheckedStmt<'_>,
+    ) -> Option<(&'unit TypedBinding, bool)> {
         let StmtKind::Call { callee, .. } = writer.kind else {
             return None;
         };
@@ -566,17 +581,13 @@ impl<'unit> Emitter<'unit> {
             receiver.span.start,
             receiver.span.end,
         ))?;
-        let binding = self
-            .unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == identity)?;
+        let &binding = self.active_function_bindings.get(&identity)?;
         let ValueType::Object(object) = &binding.value_type else {
             return None;
         };
-        if !has_explicit_loans(&binding.value_type, &|_| false)
-            || !self.active_function_bindings.contains(&identity)
-            || self.binding_may_be_unassigned(binding)
+        if !has_explicit_loans(&binding.value_type, &|id| {
+            class_has_concrete_field_loans(self.package, id)
+        }) || self.binding_may_be_unassigned(binding)
             || self.binding_is_reference_owner(binding)
             || self.reference_backed(binding)
         {
@@ -638,6 +649,18 @@ impl<'unit> Emitter<'unit> {
         if !empty_construction(fresh)
             || self.value_type(fresh).as_ref() != Some(&ty)
             || !self.inert_initial_holder(object)
+        {
+            return None;
+        }
+        // A catch or finally can observe a populated receiver when the
+        // reset is skipped. Keep that write in the original slot. An async
+        // completion closure also cannot move the outer slot out and back.
+        if self.try_completion
+            && (self.completion_label.is_none()
+                || self.expression_throws_synchronously(writer.syntax)
+                || following[..reset]
+                    .iter()
+                    .any(|node| self.expression_throws_synchronously(node)))
         {
             return None;
         }
@@ -770,11 +793,13 @@ impl<'unit> Emitter<'unit> {
             .find_nominal_descriptor(identity, |descriptor| {
                 descriptor.kind == ObjectKind::Class
                     && descriptor.builtin.is_none()
-                    && descriptor.base.is_none()
                     && !descriptor.resource_owning
             })?;
         if identity.native_projection.is_some() {
             return None;
+        }
+        if let Some(base) = &class.base {
+            self.plain_holder(base)?;
         }
         let unit = self
             .package
@@ -788,14 +813,14 @@ impl<'unit> Emitter<'unit> {
     }
 
     fn inert_initial_holder(&self, identity: &ObjectIdentity) -> bool {
-        let Some((unit, class)) = self.plain_holder(identity) else {
+        let Some((_, class)) = self.plain_holder(identity) else {
             return false;
         };
-        class
-            .fields
-            .iter()
+        effective_object_fields(self.package, class)
+            .into_iter()
             .filter(|field| !field.is_static)
             .all(|field| {
+                let unit = field.unit;
                 !field.required
                     && matches!(field.value_type, ValueType::List(_))
                     && field.initializer_span.is_none_or(|span| {

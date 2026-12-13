@@ -1439,7 +1439,7 @@ fn implicit_callbacks<'a>(
 
 // Like indexed reads, list writes and removals have a runtime bounds check
 // that can enter a local handler. This is not a new callable throws bound.
-pub(super) fn checks_list_bounds(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
+pub(crate) fn checks_list_bounds(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
     let receiver = match node.kind {
         SyntaxKind::Assignment => node
             .assignment_target()
@@ -1463,27 +1463,32 @@ pub(super) fn checks_list_bounds(unit: &SemanticUnit, node: &SyntaxNode) -> bool
     })
 }
 
-// Checked fixed-width arithmetic can enter a local handler without becoming
-// part of the enclosing callable's throws contract.
-fn checks_fixed_arithmetic(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
+// Checked fixed-width arithmetic and adaptive shifts can enter a local
+// handler without becoming part of the enclosing callable's throws contract.
+fn checks_integer_arithmetic(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
     match node.kind {
         SyntaxKind::BinaryExpression => scalar_type_at(unit, node).is_some_and(|scalar| {
-            matches!(
-                BinaryExpr::new(node, unit).fixed_integer_arithmetic(unit, scalar),
-                Some(FixedIntegerArithmetic::Checked(_))
-            )
+            let operation = BinaryExpr::new(node, unit);
+            if scalar == ScalarType::Int {
+                operation.operator.shift_helper().is_some()
+            } else {
+                matches!(
+                    operation.fixed_integer_arithmetic(unit, scalar),
+                    Some(FixedIntegerArithmetic::Checked(_))
+                )
+            }
         }),
         SyntaxKind::PostfixExpression => node
             .children
             .first()
             .and_then(|target| scalar_type_at(unit, target))
             .is_some_and(|scalar| scalar.conforms_to(TypeCategory::FixedInteger)),
-        SyntaxKind::CallExpression => checks_fixed_arithmetic_call(unit, node),
+        SyntaxKind::CallExpression => checks_integer_arithmetic_call(unit, node),
         _ => false,
     }
 }
 
-fn checks_fixed_arithmetic_call(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
+fn checks_integer_arithmetic_call(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
     let Some(callee) = node.children.first() else {
         return false;
     };
@@ -1507,20 +1512,24 @@ fn checks_fixed_arithmetic_call(unit: &SemanticUnit, node: &SyntaxNode) -> bool 
     };
     matches!(
         infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
-        Ok(Some(ValueType::Scalar(scalar))) if scalar.conforms_to(TypeCategory::FixedInteger)
+        Ok(Some(ValueType::Scalar(scalar)))
+            if scalar.conforms_to(TypeCategory::FixedInteger)
+                || (scalar == ScalarType::Int
+                    && child == "default"
+                    && matches!(family, ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight))
     )
 }
 
 /// Other failures after operand evaluation, before writes commit. The CFG
 /// handles list bounds separately because index conversion can also fail
 /// between operands, and authored calls can throw after writing.
-pub(super) fn operation_may_fail_before_commit(
+pub(crate) fn operation_may_fail_before_commit(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
 ) -> bool {
     !local_builtin_errors(package, unit, node).is_empty()
-        || checks_fixed_arithmetic(unit, node)
+        || checks_integer_arithmetic(unit, node)
         || implicit_callbacks(unit, node).any(|callback| {
             matches!(
                 unit.inferred_value_type(callback),

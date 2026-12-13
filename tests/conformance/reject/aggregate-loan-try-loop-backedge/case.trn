@@ -1,0 +1,39 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function trial; store bool
+    source = 'moved'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    index = 0
+    while index < 4
+        index = index + 1
+        try
+            if index == 1
+                continue
+            if index > 2
+                if not store
+                    moved = move source
+                    print; moved
+                    continue
+                owned.remember; handle
+                print; 'stored', owned.items.length
+                return
+            print; 'normal'
+        finally
+            print; 'finally', index
+        print; 'after try', index
+    print; 'after loop', index
+
+function main;
+    trial; false
+    trial; true

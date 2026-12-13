@@ -610,7 +610,7 @@ impl<'a> Emitter<'a> {
                     .iter()
                     .find(|candidate| candidate.span == identity)
                     .unwrap_or(binding);
-                if !self.active_function_bindings.contains(&storage.span) {
+                if !self.active_function_bindings.contains_key(&storage.span) {
                     continue;
                 }
                 let mut value =

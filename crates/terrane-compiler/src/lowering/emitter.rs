@@ -20,10 +20,11 @@ mod read_access;
 mod shared_observation;
 mod statements;
 mod task_storage;
+mod view_lengths;
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
 };
 
 use num_bigint::BigInt;
@@ -31,7 +32,7 @@ use num_bigint::BigInt;
 use crate::{
     SourceFile,
     lowering::LoweringFailure,
-    semantics::{ObjectIdentity, SemanticPackage, SemanticUnit, ValueType},
+    semantics::{ObjectIdentity, SemanticPackage, SemanticUnit, TypedBinding, ValueType},
 };
 
 // Bound speculative eager allocation; larger lists continue through ordinary geometric growth.
@@ -199,6 +200,12 @@ pub(super) struct IteratorListBuilder<'a> {
     pub(super) value: &'a crate::syntax::SyntaxNode,
 }
 
+struct InlineCompletion {
+    index: usize,
+    split_continue: bool,
+    routes: Cell<u8>,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "these independent lexical control contexts are saved and restored separately"
@@ -228,7 +235,7 @@ pub(super) struct Emitter<'a> {
     current_object: Option<ObjectIdentity>,
     shared_async_receiver: bool,
     try_completion: bool,
-    completion_label: Option<usize>,
+    completion_label: Option<InlineCompletion>,
     catch_label: Option<usize>,
     in_loop: bool,
     closure_depth: usize,
@@ -242,8 +249,9 @@ pub(super) struct Emitter<'a> {
     read_place_counter: usize,
     direct_await_operand: Option<crate::Span>,
     fresh_empty_lists: Vec<crate::Span>,
-    active_function_bindings: HashSet<crate::Span>,
+    active_function_bindings: HashMap<crate::Span, &'a TypedBinding>,
     branch_initializers: Vec<branch_storage::BranchInitializer>,
+    view_lengths: BTreeMap<crate::Span, crate::Span>,
     writer_observations: RefCell<shared_observation::WriterObservations>,
     active_local_functions: std::collections::BTreeSet<crate::Span>,
     debug_information: bool,
@@ -295,8 +303,9 @@ impl<'a> Emitter<'a> {
             read_place_counter: 0,
             direct_await_operand: None,
             fresh_empty_lists: Vec::new(),
-            active_function_bindings: HashSet::new(),
+            active_function_bindings: HashMap::new(),
             branch_initializers: Vec::new(),
+            view_lengths: BTreeMap::new(),
             writer_observations: RefCell::default(),
             active_local_functions: std::collections::BTreeSet::new(),
             debug_information,

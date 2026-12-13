@@ -275,7 +275,7 @@ impl<'unit> Emitter<'unit> {
                 *availability == crate::semantics::FlowAvailability::MayBeUnassigned
                     // Hoisted storage must be initialized before completion closures
                     // capture it. Inline declarations already initialize their slots.
-                    && (self.active_function_bindings.contains(&binding.span)
+                    && (self.active_function_bindings.contains_key(&binding.span)
                         || (key.1, key.2) != (binding.span.start, binding.span.end))
                     && self.unit.flow_binding_ids.get(key) == Some(&binding.span)
             })
@@ -503,7 +503,7 @@ impl<'unit> Emitter<'unit> {
         {
             reference
         } else if let Some(binding) = self.local_typed_binding(operand)
-            && self.active_function_bindings.contains(&binding.span)
+            && self.active_function_bindings.contains_key(&binding.span)
             && self.binding_may_be_unassigned(binding)
         {
             self.available_storage_reference(binding, operand, mutable)
@@ -550,7 +550,7 @@ impl<'unit> Emitter<'unit> {
     pub(super) fn owned_native_argument(&mut self, node: &SyntaxNode) -> String {
         if node.kind == SyntaxKind::Name
             && let Some(binding) = self.local_typed_binding(node)
-            && self.active_function_bindings.contains(&binding.span)
+            && self.active_function_bindings.contains_key(&binding.span)
             && self.binding_may_be_unassigned(binding)
             && !self.reference_backed(binding)
             && !self.binding_value_is_reused(node)

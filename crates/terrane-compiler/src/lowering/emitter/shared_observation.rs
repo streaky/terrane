@@ -110,7 +110,11 @@ impl Emitter<'_> {
     ) -> bool {
         // The owner must still be used only through this field path. A view
         // needs the same observation proof only while this loan reaches it.
-        let mut observe = |read, original, views: &mut Vec<Span>| {
+        let mut observe = |read, original: bool, views: &mut Vec<Span>| {
+            if !original && self.view_lengths.contains_key(&read) {
+                // Only a scalar crosses the join, not the invariant list.
+                return true;
+            }
             let in_branch = contains(branch, read);
             let site = if in_branch {
                 branch
@@ -119,6 +123,12 @@ impl Emitter<'_> {
             } else {
                 return false;
             };
+            // A capture whose only use is the view's own length cannot
+            // expose a retained cell. Liveness still checks the capture
+            // against the lender at creation and through its last use.
+            if !original && self.direct_length_read(site, read) {
+                return true;
+            }
             let Some(target) =
                 writer_place(self.unit, site, read, if original { place } else { root })
             else {

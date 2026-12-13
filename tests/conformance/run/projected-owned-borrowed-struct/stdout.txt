@@ -16,3 +16,12 @@ view:4:Some(-3)
 borrowed count compared
 view:11:None
 true
+index
+7
+conversion
+7
+2
+1
+retargeted
+7
+2

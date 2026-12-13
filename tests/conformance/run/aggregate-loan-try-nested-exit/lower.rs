@@ -50,37 +50,32 @@ fn trial(flag: bool) {
         let __terrane_completion_0: TerraneCompletion<()> = '__terrane_completion_0: {
             #[allow(unused_labels, unreachable_code)]
             '__terrane_after_1: {
-                let __terrane_completion_1: TerraneCompletion<()> = '__terrane_completion_1: {
-                    if flag {
-                        let _ = moved.insert(source);
-                        println!(
-                            "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
-                            .expect("flow-proven available binding"))
-                        );
-                        break '__terrane_completion_1 TerraneCompletion::Return(());
-                    }
-                    owned.remember(handle.clone());
+                '__terrane_pending_continue_1: {
+                    let __terrane_completion_1: TerraneCompletion<()> = '__terrane_completion_1: {
+                        if flag {
+                            let _ = moved.insert(source);
+                            println!(
+                                "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
+                                .expect("flow-proven available binding"))
+                            );
+                            break '__terrane_completion_1 TerraneCompletion::Return(());
+                        }
+                        owned.remember(handle.clone());
+                        println!("{}", terrane_scalar_support::scalar_text(&7));
+                        break '__terrane_after_1;
+                    };
                     println!("{}", terrane_scalar_support::scalar_text(&7));
-                    break '__terrane_after_1;
-                };
-                println!("{}", terrane_scalar_support::scalar_text(&7));
-                match __terrane_completion_1 {
-                    TerraneCompletion::Normal => {
-                        __terrane_generated_defect(
-                            "non-fallthrough try completed normally",
-                        )
-                    }
-                    TerraneCompletion::Return(value) => {
-                        break '__terrane_completion_0 TerraneCompletion::Return(value);
-                    }
-                    TerraneCompletion::Error(error) => {
-                        break '__terrane_completion_0 TerraneCompletion::Error(error);
-                    }
-                    TerraneCompletion::Break => {
-                        break '__terrane_completion_0 TerraneCompletion::Break;
-                    }
-                    TerraneCompletion::Continue => {
-                        break '__terrane_completion_0 TerraneCompletion::Continue;
+                    match __terrane_completion_1 {
+                        TerraneCompletion::Return(value) => {
+                            break '__terrane_completion_0 TerraneCompletion::Return(
+                                value,
+                            );
+                        }
+                        _ => {
+                            __terrane_generated_defect(
+                                "unexpected inline try completion",
+                            )
+                        }
                     }
                 }
             }
@@ -94,14 +89,8 @@ fn trial(flag: bool) {
         };
         println!("{}", terrane_scalar_support::scalar_text(&8));
         match __terrane_completion_0 {
-            TerraneCompletion::Normal => {
-                __terrane_generated_defect("non-fallthrough try completed normally")
-            }
             TerraneCompletion::Return(value) => return value,
-            TerraneCompletion::Error(error) => __terrane_uncaught(error),
-            TerraneCompletion::Break | TerraneCompletion::Continue => {
-                __terrane_generated_defect("loop control escaped a non-loop try")
-            }
+            _ => __terrane_generated_defect("unexpected inline try completion"),
         }
     }
     println!(

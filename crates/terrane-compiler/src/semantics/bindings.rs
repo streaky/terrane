@@ -589,9 +589,10 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ControlRegion {
-    pub(super) statement: Span,
-    pub(super) arm: Option<usize>,
+pub(super) enum ControlRegion {
+    Conditional(Span),
+    Arm(Span, usize),
+    Protected { attempt: Span, last: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -683,50 +684,39 @@ pub(super) fn binding_event_child_region(
     child: &SyntaxNode,
     index: usize,
 ) -> Option<ControlRegion> {
-    if node.kind == SyntaxKind::ForStatement && child.kind == SyntaxKind::ForTarget {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: None,
-        });
-    }
-    if node.kind == SyntaxKind::IfStatement
-        && matches!(child.kind, SyntaxKind::Block | SyntaxKind::ElseClause)
+    if (node.kind == SyntaxKind::ForStatement && child.kind == SyntaxKind::ForTarget)
+        || node.kind == SyntaxKind::WithRegion
     {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: Some(index),
-        });
+        return Some(ControlRegion::Conditional(node.span));
     }
-    if (node.kind == SyntaxKind::SelectStatement && child.kind == SyntaxKind::SelectCase)
+    if node.kind == SyntaxKind::TryStatement {
+        return match child.kind {
+            SyntaxKind::Block => child.children.last().map(|last| ControlRegion::Protected {
+                attempt: node.span,
+                last: last.span.start,
+            }),
+            SyntaxKind::CatchClause => Some(ControlRegion::Arm(node.span, index)),
+            _ => None,
+        };
+    }
+    if (node.kind == SyntaxKind::IfStatement
+        && matches!(child.kind, SyntaxKind::Block | SyntaxKind::ElseClause))
+        || (node.kind == SyntaxKind::SelectStatement && child.kind == SyntaxKind::SelectCase)
         || (node.kind == SyntaxKind::MatchStatement
             && matches!(child.kind, SyntaxKind::MatchCase | SyntaxKind::ElseClause))
         || (node.kind == SyntaxKind::SwitchStatement && child.kind == SyntaxKind::SwitchCase)
     {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: Some(index),
-        });
-    }
-    if node.kind == SyntaxKind::WithRegion {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: None,
-        });
+        return Some(ControlRegion::Arm(node.span, index));
     }
     if child.kind != SyntaxKind::Block {
         return None;
     }
     let statement = match node.kind {
         SyntaxKind::WhileStatement | SyntaxKind::ForStatement => node.span,
-        SyntaxKind::TryStatement | SyntaxKind::CatchClause | SyntaxKind::FinallyClause => {
-            child.span
-        }
+        SyntaxKind::FinallyClause => child.span,
         _ => return None,
     };
-    Some(ControlRegion {
-        statement,
-        arm: None,
-    })
+    Some(ControlRegion::Conditional(statement))
 }
 
 pub(super) fn node_may_declare_typed_binding(node: &SyntaxNode) -> bool {
@@ -1005,10 +995,8 @@ pub(super) fn record_binding_events(package: &mut SemanticPackage) {
 pub(super) fn regions_conflict(left: &[ControlRegion], right: &[ControlRegion]) -> bool {
     left.iter().any(|left| {
         right.iter().any(|right| {
-            left.statement == right.statement
-                && left.arm.is_some()
-                && right.arm.is_some()
-                && left.arm != right.arm
+            matches!((left, right), (ControlRegion::Arm(a, i), ControlRegion::Arm(b, j))
+                if a == b && i != j)
         })
     })
 }
@@ -1581,6 +1569,17 @@ pub(crate) fn binding_stores_are_independent(
         .is_some_and(|stores| stores > 1)
 }
 
+// The last store in a protected body commits only on its normal exit. Its
+// operands can throw, but a handler then observes the old value. Earlier
+// stores can reach handlers, and a finalizer can see either outcome.
+fn skips_store(store: Span, written: &[ControlRegion], read: &[ControlRegion]) -> bool {
+    written.iter().any(|region| {
+        matches!(region, ControlRegion::Protected { attempt, last }
+            if *last == store.start
+                && read.iter().any(|r| matches!(r, ControlRegion::Arm(owner, _) if owner == attempt)))
+    })
+}
+
 pub(crate) fn binding_store_value_is_read(
     package: &SemanticPackage,
     declaration_span: Span,
@@ -1621,6 +1620,7 @@ pub(crate) fn binding_store_value_is_read(
         match event {
             BindingEvent::Read { regions, .. }
                 if !regions_conflict(store_regions, regions)
+                    && !skips_store(store_span, store_regions, regions)
                     && !intervening_stores
                         .iter()
                         .any(|intervening| later_store_replaces(regions, intervening)) =>

@@ -633,6 +633,7 @@ fn summarize(package: &SemanticPackage) -> HelperLoanSummaries {
 
 pub(super) struct HelperCall<'a> {
     pub(super) summary: &'a HelperLoans,
+    pub(super) is_async: bool,
     pub(super) receiver: Option<&'a SyntaxNode>,
     pub(super) arguments: Vec<HelperArgument<'a>>,
 }
@@ -659,11 +660,6 @@ pub(super) fn lookup<'a, 's, 'n>(
     let designator = call_base_designator(callee)?;
     let contract =
         function_contract_for_call_with_safety(package, unit, designator, call_is_unsafe(callee))?;
-    // Invocation and completion are distinct for async helpers; a queued
-    // task does not yet transfer loans through a writer parameter.
-    if contract.is_async {
-        return None;
-    }
     if designator.kind == SyntaxKind::Name && super::binding_identity_at(unit, designator).is_some()
     {
         // A local value can shadow a declaration with the same spelling.
@@ -697,9 +693,11 @@ pub(super) fn resolve<'a>(
         return None;
     };
     let (contract, summary, receiver) = lookup(package, unit, callee, summaries)?;
-    if summary.result.is_empty() && summary.writes.is_empty() {
+    let is_async = contract.is_async;
+    if summary.result.is_empty() && (is_async || summary.writes.is_empty()) {
         return Some(HelperCall {
             summary,
+            is_async,
             receiver,
             arguments: Vec::new(),
         });
@@ -715,7 +713,10 @@ pub(super) fn resolve<'a>(
         .then(|| {
             let designator = call_base_designator(callee)?;
             match infer_member_call_type(unit, designator, &unit.typed_bindings).ok()? {
-                Some(ValueType::Function(parameters, _, _)) => Some(parameters),
+                Some(
+                    ValueType::Function(parameters, _, _)
+                    | ValueType::AsyncFunction(parameters, _, _, _),
+                ) => Some(parameters),
                 _ => None,
             }
         })
@@ -779,6 +780,7 @@ pub(super) fn resolve<'a>(
     }
     Some(HelperCall {
         summary,
+        is_async,
         receiver,
         arguments: actuals,
     })

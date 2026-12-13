@@ -3226,7 +3226,9 @@ fn test_scenario_terrane_completion_finally_nested_post_read() {
                 }
                 TerraneCompletion::Error(error) => return TerraneCompletion::Error(error),
                 TerraneCompletion::Break => return TerraneCompletion::Break,
-                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Continue => {
+                    __terrane_generated_defect("non-continuing try produced continue")
+                }
             }
             println!(
                 "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(o
