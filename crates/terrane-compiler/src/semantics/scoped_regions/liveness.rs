@@ -875,7 +875,9 @@ impl Builder<'_> {
                         &mut event.sources,
                         &mut event.value_origins,
                     );
-                } else {
+                } else if self.carries_loan(value) {
+                    // Reading an owned result from a native view does not
+                    // transfer the view's lender into the destination.
                     self.record_loan_sources(value, &mut event);
                 }
             }
