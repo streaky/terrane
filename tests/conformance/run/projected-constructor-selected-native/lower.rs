@@ -212,17 +212,19 @@ fn main() {
     );
     {
         let __terrane_value: i64 = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
+            {
                 let __terrane_field_value: terrane_int_support::Int = terrane_int_support::Int::from(
                     i128::from(*&numeric.payload),
                 ) + terrane_int_support::Int::from(2_i128);
-                Ok(
-                    terrane_int_support::coerce::<i64>(&__terrane_field_value)
-                        .map_err(|error| crate::TerraneForeignError(
-                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                        ))?,
-                )
-            }(),
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_field_value)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }()
+            },
             18 /* terrane-site: src/main.trn:30:5-30:42 */,
         );
         numeric.payload = __terrane_value;
@@ -248,12 +250,12 @@ fn main() {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             {
                 let __terrane_value: i64 = __terrane_raised_completion!(
-                    | | -> Result < _, crate ::TerraneForeignError > { let
-                    __terrane_field_value : terrane_int_support::Int =
-                    terrane_int_support::Int::from(9223372036854775808_i128);
+                    { let __terrane_field_value : terrane_int_support::Int =
+                    terrane_int_support::Int::from(9223372036854775808_i128); | | ->
+                    Result < _, crate ::TerraneForeignError > {
                     Ok(terrane_int_support::coerce:: < i64 > (&__terrane_field_value)
                     .map_err(| error | crate ::TerraneForeignError(crate
-                    ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) } (),
+                    ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) } () },
                     20 /* terrane-site: src/main.trn:35:9-35:46 */
                 );
                 numeric.payload = __terrane_value;

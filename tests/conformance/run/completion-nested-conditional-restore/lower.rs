@@ -95,7 +95,9 @@ fn restored(
                 }
                 TerraneCompletion::Error(error) => return TerraneCompletion::Error(error),
                 TerraneCompletion::Break => return TerraneCompletion::Break,
-                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Continue => {
+                    __terrane_generated_defect("non-continuing try produced continue")
+                }
             }
         })();
         match __terrane_try_0 {

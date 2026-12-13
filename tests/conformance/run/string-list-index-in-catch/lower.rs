@@ -97,7 +97,11 @@ fn main() {
                             return TerraneCompletion::Error(error);
                         }
                         TerraneCompletion::Break => return TerraneCompletion::Break,
-                        TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                        TerraneCompletion::Continue => {
+                            __terrane_generated_defect(
+                                "non-continuing try produced continue",
+                            )
+                        }
                     }
                 }
                 if !__terrane_handled_0 {

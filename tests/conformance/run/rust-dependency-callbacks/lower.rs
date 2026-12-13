@@ -447,7 +447,9 @@ impl ProjectedAsyncEntry {
                             }
                             TerraneCompletion::Break => return TerraneCompletion::Break,
                             TerraneCompletion::Continue => {
-                                return TerraneCompletion::Continue;
+                                __terrane_generated_defect(
+                                    "non-continuing try produced continue",
+                                )
                             }
                         }
                     }
@@ -589,7 +591,9 @@ impl ProjectedAsyncEntry {
                             }
                             TerraneCompletion::Break => return TerraneCompletion::Break,
                             TerraneCompletion::Continue => {
-                                return TerraneCompletion::Continue;
+                                __terrane_generated_defect(
+                                    "non-continuing try produced continue",
+                                )
                             }
                         }
                     }
@@ -729,7 +733,9 @@ impl ProjectedAsyncEntry {
                             }
                             TerraneCompletion::Break => return TerraneCompletion::Break,
                             TerraneCompletion::Continue => {
-                                return TerraneCompletion::Continue;
+                                __terrane_generated_defect(
+                                    "non-continuing try produced continue",
+                                )
                             }
                         }
                     }
@@ -871,7 +877,9 @@ impl ProjectedAsyncEntry {
                             }
                             TerraneCompletion::Break => return TerraneCompletion::Break,
                             TerraneCompletion::Continue => {
-                                return TerraneCompletion::Continue;
+                                __terrane_generated_defect(
+                                    "non-continuing try produced continue",
+                                )
                             }
                         }
                     }
@@ -1013,7 +1021,9 @@ impl ProjectedAsyncEntry {
                             }
                             TerraneCompletion::Break => return TerraneCompletion::Break,
                             TerraneCompletion::Continue => {
-                                return TerraneCompletion::Continue;
+                                __terrane_generated_defect(
+                                    "non-continuing try produced continue",
+                                )
                             }
                         }
                     }
