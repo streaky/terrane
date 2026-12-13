@@ -428,3 +428,47 @@ fn cache_read_errors_propagate() {
     assert!(cache_path.is_dir());
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn write_failure_and_recovery() {
+    let root = std::env::temp_dir().join(format!(
+        "terrane-history-write-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let root = std::mem::DropGuard::new(root, |path| {
+        let _ = fs::remove_dir_all(path);
+    });
+    let parent = root.join(".trn");
+    let missing = root.join("missing");
+    let path = parent.join("projection-cache.json");
+    // Reads see a miss, but creating the parent fails even as root.
+    std::os::unix::fs::symlink(&missing, &parent).unwrap();
+    assert_eq!(
+        fs::read(&path).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+    let mut projection = empty_projection();
+    let dependencies = HistoryInventory::from([ProjectionHistoryDependency {
+        name: "fixture".into(),
+        version: "1.0.0".into(),
+        members: BTreeMap::new(),
+    }]);
+    let error =
+        apply_projection_history(&root, &mut projection, Some(dependencies.clone())).unwrap_err();
+    assert!(error.message.contains(path.to_str().unwrap()));
+    assert_eq!(fs::read_link(&parent).unwrap(), missing);
+    assert!(!missing.try_exists().unwrap());
+    assert!(!path.try_exists().unwrap());
+
+    fs::remove_file(&parent).unwrap();
+    fs::create_dir(&parent).unwrap();
+    apply_projection_history(&root, &mut projection, Some(dependencies.clone())).unwrap();
+    let recovered = read_projection_history(&path).unwrap().unwrap();
+    assert_eq!(recovered.dependencies, dependencies);
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
+}
