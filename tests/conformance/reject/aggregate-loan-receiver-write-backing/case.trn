@@ -1,0 +1,23 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+    mutable function forward; value shared ref T
+        this.remember; value
+
+function main;
+    source string = 'backing'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    backing = instance holder of (list of ref string);
+    writer = mutable ref backing
+    writer.forward; handle
+    moved = move source
+    print; backing.items.length, moved

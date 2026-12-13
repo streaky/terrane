@@ -1,0 +1,25 @@
+namespace app
+
+from /core/collections import list
+
+function snapshot; stash mutable ref list of string
+    source = 'copied'
+    loan = ref source
+    stash.append; loan
+
+function remember; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    stash.append; items
+
+function local;
+    source = 'local'
+    loan = ref source
+    bag = list; loan
+    stash list of shared ref list of ref string = list
+    remember; bag, stash
+    print; stash[0][0]
+
+function main;
+    local;
+    stash list of string = list
+    snapshot; stash
+    print; stash[0]

@@ -3,9 +3,7 @@
     "run/projected-expression-macros"
   ],
   "contract": "The variadic expression macro macros/sum accepts zero or multiple expressions and coexists with an ordinary zero-argument sum function.",
-  "model": "unrepresented",
-  "gap": "Function parameters cannot represent a variadic expression-macro invocation or its distinct import namespace.",
-  "omissions": {
-    "macros/sum": "native expression macro expands expression tokens"
-  }
+  "model": "native",
+  "native_macro": "sum",
+  "render_error": "/surface/macros/sum: native expression macros have no authored Terrane declaration"
 }

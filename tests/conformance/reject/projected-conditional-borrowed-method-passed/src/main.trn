@@ -1,0 +1,11 @@
+namespace app
+from /deps/terrane-borrowed-method-witness import builder as new-builder, socket, number_service
+
+function discard of (T); value T
+    print; 0
+
+async function main;
+    builder = new-builder; 20
+    io = socket; 6
+    service = number_service; 11
+    discard; (builder.drive; move io, move service)

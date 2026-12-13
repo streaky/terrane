@@ -573,7 +573,10 @@ impl Descriptor {
                     Ok({
                         let tuple_value = value;
                         if tuple_value.length() != 2 {
-                            return Err(
+                            Err::<
+                                (),
+                                _,
+                            >(
                                 crate::TerraneForeignError(
                                     crate::TerraneError::custom_raised(
                                         crate::TERRANE_DEPENDENCY_ERROR,
@@ -581,7 +584,7 @@ impl Descriptor {
                                         crate::TERRANE_NO_SITE,
                                     ),
                                 ),
-                            );
+                            )?;
                         }
                         let mut tuple_items = tuple_value.into_vec().into_iter();
                         (
@@ -636,7 +639,10 @@ impl Rows {
                     Ok({
                         let tuple_value = item;
                         if tuple_value.length() != 2 {
-                            return Err(
+                            Err::<
+                                (),
+                                _,
+                            >(
                                 crate::TerraneForeignError(
                                     crate::TerraneError::custom_raised(
                                         crate::TERRANE_DEPENDENCY_ERROR,
@@ -644,7 +650,7 @@ impl Rows {
                                         crate::TERRANE_NO_SITE,
                                     ),
                                 ),
-                            );
+                            )?;
                         }
                         let mut tuple_items = tuple_value.into_vec().into_iter();
                         (

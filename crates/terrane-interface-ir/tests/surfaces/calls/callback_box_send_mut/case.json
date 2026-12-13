@@ -3,9 +3,5 @@
     "run/retained-callback-carriers"
   ],
   "contract": "invoke_send_mut moves Box<dyn FnMut(&mut MutableEvent) + Send>; a Send-only callback may mutate the original event without a Sync requirement on its capture.",
-  "model": "unrepresented",
-  "gap": "The model lacks separately expressible Send, local FnMut invocation, and owned erased object carrier facts.",
-  "omissions": {
-    "invoke_send_mut": "Rust `Box<dyn FnMut + Send>` callback carrier with borrowed invocation inputs"
-  }
+  "model": "represented"
 }

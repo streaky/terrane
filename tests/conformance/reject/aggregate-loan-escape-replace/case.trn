@@ -1,0 +1,14 @@
+namespace app
+
+from /core/collections import list
+
+function fill; stash mutable ref list of ref string
+    writer = mutable ref stash
+    source = 'replacement'
+    loan = ref source
+    (writer) = list; loan
+
+function main;
+    stash list of ref string = list
+    fill; stash
+    print; stash.length

@@ -60,63 +60,144 @@ struct Match<'a, 'b> {
     impl_generics: &'a Generics,
     bindings: &'b mut Bindings<'a>,
     bind: bool,
+    index: &'a Index,
     paths: &'b Paths,
+}
+
+// An alias RHS is in the alias declaration's scope, while each supplied
+// argument is in the enclosing application scope. Keep both borrowed.
+#[derive(Clone, Copy)]
+struct Term<'a, 's> {
+    ty: &'a Type,
+    scope: Option<&'s ApplicationScope<'a, 's>>,
+}
+
+impl<'a> Term<'a, '_> {
+    fn child(self, ty: &'a Type) -> Self {
+        Self { ty, ..self }
+    }
 }
 
 impl<'a> Match<'a, '_> {
     fn ty(&mut self, pattern: &'a Type, actual: &'a Type) -> Evidence {
-        match (pattern, actual) {
+        self.terms(
+            Term {
+                ty: pattern,
+                scope: None,
+            },
+            Term {
+                ty: actual,
+                scope: None,
+            },
+            32,
+        )
+    }
+
+    fn match_parameter(&mut self, name: &'a str, actual: Term<'a, '_>) -> Evidence {
+        // A binding used for proof and output must be in the caller's scope.
+        if actual.scope.is_some() {
+            return Unknown;
+        }
+        if let Some((_, previous)) = self.bindings.types.iter().find(|(n, _)| *n == name) {
+            return same_type(previous, actual.ty, self.index, self.paths);
+        }
+        if !self.bind {
+            return Unknown;
+        }
+        self.bindings.types.push((name, actual.ty));
+        Yes
+    }
+
+    fn terms(&mut self, p: Term<'a, '_>, a: Term<'a, '_>, fuel: u8) -> Evidence {
+        let Some(next) = fuel.checked_sub(1) else {
+            return Unknown;
+        };
+        if let (Type::Generic(name), Some(scope)) = (p.ty, p.scope) {
+            return scope
+                .argument(name)
+                .map_or(Unknown, |p| self.terms(p, a, next));
+        }
+        if let (Type::Generic(name), Some(scope)) = (a.ty, a.scope) {
+            return scope
+                .argument(name)
+                .map_or(Unknown, |a| self.terms(p, a, next));
+        }
+        match (p.ty, a.ty) {
             (Type::Generic(name), _)
                 if self.impl_generics.params.iter().any(|parameter| {
                     parameter.name == *name
                         && matches!(parameter.kind, GenericParamDefKind::Type { .. })
                 }) =>
             {
-                if let Some((_, previous)) = self.bindings.types.iter().find(|(n, _)| *n == name) {
-                    // Both terms are already in the caller's scope.
-                    return same_type(previous, actual, self.paths);
-                }
-                if !self.bind {
-                    return Unknown;
-                }
-                self.bindings.types.push((name, actual));
-                Yes
+                self.match_parameter(name, a)
             }
-            (Type::ResolvedPath(pattern), Type::ResolvedPath(actual)) => self.path(pattern, actual),
+            (Type::ResolvedPath(pattern), Type::ResolvedPath(actual))
+                if pattern.id == actual.id && self.is_alias(pattern) =>
+            {
+                // Even an opaque alias is equal when all of its inputs are equal.
+                let evidence = self.alias_terms(p, a, next).unwrap_or(Unknown);
+                if evidence != Unknown {
+                    return evidence;
+                }
+                let mut comparison = Match {
+                    bind: false,
+                    bindings: &mut *self.bindings,
+                    ..*self
+                };
+                if comparison.arguments(pattern, actual, p.scope, a.scope, next) == Yes {
+                    Yes
+                } else {
+                    Unknown
+                }
+            }
+            _ if matches!(p.ty, Type::ResolvedPath(path) if self.is_alias(path))
+                || matches!(a.ty, Type::ResolvedPath(path) if self.is_alias(path)) =>
+            {
+                self.alias_terms(p, a, next).unwrap_or(Unknown)
+            }
+            (Type::ResolvedPath(pattern), Type::ResolvedPath(actual)) => {
+                if pattern.id == actual.id {
+                    self.arguments(pattern, actual, p.scope, a.scope, fuel)
+                } else {
+                    No
+                }
+            }
             (Type::Tuple(pattern), Type::Tuple(actual)) => {
                 if pattern.len() != actual.len() {
                     return No;
                 }
-                all(pattern.iter().zip(actual), |(p, a)| self.ty(p, a))
+                all(pattern.iter().zip(actual), |(l, r)| {
+                    self.terms(p.child(l), a.child(r), fuel)
+                })
             }
-            (Type::Slice(pattern), Type::Slice(actual)) => self.ty(pattern, actual),
-            (Type::Array { type_: p, len: pl }, Type::Array { type_: a, len: al }) => {
-                array_length_equality(pl, al).and(|| self.ty(p, a))
+            (Type::Slice(l), Type::Slice(r)) => self.terms(p.child(l), a.child(r), fuel),
+            (Type::Array { type_: l, len: pl }, Type::Array { type_: r, len: al }) => {
+                array_length_equality(pl, al).and(|| self.terms(p.child(l), a.child(r), fuel))
             }
             (
                 Type::BorrowedRef {
                     lifetime: pl,
                     is_mutable: pm,
-                    type_: p,
+                    type_: l,
                 },
                 Type::BorrowedRef {
                     lifetime: al,
                     is_mutable: am,
-                    type_: a,
+                    type_: r,
                 },
             ) if pm == am => self
-                .lifetime(pl.as_deref(), al.as_deref())
-                .and(|| self.ty(p, a)),
+                .scoped_lifetime(pl.as_deref(), al.as_deref(), p.scope, a.scope)
+                .and(|| self.terms(p.child(l), a.child(r), fuel)),
             (
                 Type::RawPointer {
                     is_mutable: pm,
-                    type_: p,
+                    type_: l,
                 },
                 Type::RawPointer {
                     is_mutable: am,
-                    type_: a,
+                    type_: r,
                 },
-            ) if pm == am => self.ty(p, a),
+            ) if pm == am => self.terms(p.child(l), a.child(r), fuel),
             (Type::Generic(p), Type::Generic(a)) if p == a => Yes,
             (Type::Primitive(p), Type::Primitive(a)) => {
                 if p == a {
@@ -128,6 +209,52 @@ impl<'a> Match<'a, '_> {
             (p, a) if self.unresolved(p) || self.unresolved(a) => Unknown,
             _ => No,
         }
+    }
+
+    fn alias_terms(&mut self, p: Term<'a, '_>, a: Term<'a, '_>, fuel: u8) -> Option<Evidence> {
+        // The first known definition may reduce directly to a caller argument,
+        // a structural type, or an unresolved associated type.
+        if let Some((ty, scope)) = self.alias_body(p) {
+            Some(self.terms(
+                Term {
+                    ty,
+                    scope: Some(&scope),
+                },
+                a,
+                fuel,
+            ))
+        } else if let Some((ty, scope)) = self.alias_body(a) {
+            Some(self.terms(
+                p,
+                Term {
+                    ty,
+                    scope: Some(&scope),
+                },
+                fuel,
+            ))
+        } else {
+            None
+        }
+    }
+
+    fn alias_body<'s>(&self, term: Term<'a, 's>) -> Option<(&'a Type, ApplicationScope<'a, 's>)> {
+        let Type::ResolvedPath(path) = term.ty else {
+            return None;
+        };
+        let ItemEnum::TypeAlias(alias) = &self.index.get(&path.id)?.inner else {
+            return None;
+        };
+        let (args, []) = angle_args(path)? else {
+            return None;
+        };
+        Some((
+            &alias.type_,
+            ApplicationScope {
+                generics: &alias.generics,
+                args,
+                outer: term.scope,
+            },
+        ))
     }
 
     fn unresolved(&self, ty: &Type) -> bool {
@@ -146,19 +273,23 @@ impl<'a> Match<'a, '_> {
     }
 
     fn is_alias(&self, path: &Path) -> bool {
-        self.paths
+        matches!(
+            self.index.get(&path.id).map(|item| &item.inner),
+            Some(ItemEnum::TypeAlias(_))
+        ) || self
+            .paths
             .get(&path.id)
             .is_some_and(|summary| summary.kind == ItemKind::TypeAlias)
     }
 
-    fn path(&mut self, pattern: &'a Path, actual: &'a Path) -> Evidence {
-        if pattern.id != actual.id {
-            return if self.is_alias(pattern) || self.is_alias(actual) {
-                Unknown
-            } else {
-                No
-            };
-        }
+    fn arguments(
+        &mut self,
+        pattern: &'a Path,
+        actual: &'a Path,
+        p_scope: Option<&ApplicationScope<'a, '_>>,
+        a_scope: Option<&ApplicationScope<'a, '_>>,
+        fuel: u8,
+    ) -> Evidence {
         let (Some((pattern, pc)), Some((actual, ac))) = (angle_args(pattern), angle_args(actual))
         else {
             return Unknown;
@@ -167,8 +298,20 @@ impl<'a> Match<'a, '_> {
             return Unknown;
         }
         all(pattern.iter().zip(actual), |(p, a)| match (p, a) {
-            (GenericArg::Type(p), GenericArg::Type(a)) => self.ty(p, a),
-            (GenericArg::Lifetime(p), GenericArg::Lifetime(a)) => self.lifetime(Some(p), Some(a)),
+            (GenericArg::Type(p), GenericArg::Type(a)) => self.terms(
+                Term {
+                    ty: p,
+                    scope: p_scope,
+                },
+                Term {
+                    ty: a,
+                    scope: a_scope,
+                },
+                fuel,
+            ),
+            (GenericArg::Lifetime(p), GenericArg::Lifetime(a)) => {
+                self.scoped_lifetime(Some(p), Some(a), p_scope, a_scope)
+            }
             (GenericArg::Const(p), GenericArg::Const(a)) => {
                 match p.value.as_ref().zip(a.value.as_ref()) {
                     Some((p, a)) if p == a => Yes,
@@ -178,6 +321,25 @@ impl<'a> Match<'a, '_> {
             }
             _ => Unknown,
         })
+    }
+
+    fn scoped_lifetime(
+        &mut self,
+        pattern: Option<&'a str>,
+        actual: Option<&'a str>,
+        p_scope: Option<&ApplicationScope<'a, '_>>,
+        a_scope: Option<&ApplicationScope<'a, '_>>,
+    ) -> Evidence {
+        let resolve = |lifetime: Option<&'a str>, scope: Option<&ApplicationScope<'a, '_>>| {
+            scope.map_or(lifetime, |scope| scope.lifetime(lifetime?))
+        };
+        let p = resolve(pattern, p_scope);
+        let a = resolve(actual, a_scope);
+        if (p_scope.is_some() && p.is_none()) || (a_scope.is_some() && a.is_none()) {
+            Unknown
+        } else {
+            self.lifetime(p, a)
+        }
     }
 
     fn lifetime(&mut self, pattern: Option<&'a str>, actual: Option<&'a str>) -> Evidence {
@@ -239,7 +401,7 @@ fn angle_args(path: &Path) -> Option<(&[GenericArg], &[rustdoc_types::AssocItemC
     }
 }
 
-fn same_type(pattern: &Type, actual: &Type, paths: &Paths) -> Evidence {
+fn same_type(pattern: &Type, actual: &Type, index: &Index, paths: &Paths) -> Evidence {
     Match {
         impl_generics: &Generics {
             params: Vec::new(),
@@ -247,23 +409,36 @@ fn same_type(pattern: &Type, actual: &Type, paths: &Paths) -> Evidence {
         },
         bindings: &mut Bindings::default(),
         bind: false,
+        index,
         paths,
     }
     .ty(pattern, actual)
 }
 
-fn head<'a>(implementation: &'a Impl, actual: &'a Path, paths: &Paths) -> (Evidence, Bindings<'a>) {
+fn head<'a>(
+    implementation: &'a Impl,
+    actual: &'a Path,
+    index: &'a Index,
+    paths: &Paths,
+) -> (Evidence, Bindings<'a>) {
     let Type::ResolvedPath(pattern) = &implementation.for_ else {
         return (Unknown, Bindings::default());
     };
     let mut bindings = Bindings::default();
-    let evidence = Match {
+    let mut matcher = Match {
         impl_generics: &implementation.generics,
         bindings: &mut bindings,
         bind: true,
+        index,
         paths,
-    }
-    .path(pattern, actual);
+    };
+    let evidence = if matcher.is_alias(pattern) || matcher.is_alias(actual) {
+        Unknown
+    } else if pattern.id == actual.id {
+        matcher.arguments(pattern, actual, None, None, 32)
+    } else {
+        No
+    };
     (evidence, bindings)
 }
 
@@ -274,7 +449,7 @@ pub(super) fn applicable<'a>(
     index: &'a Index,
     paths: &Paths,
 ) -> Applicability<'a> {
-    let (head, mut bindings) = head(implementation, actual, paths);
+    let (head, mut bindings) = head(implementation, actual, index, paths);
     if head == No {
         return Applicability::Inapplicable;
     }
@@ -284,6 +459,7 @@ pub(super) fn applicable<'a>(
             impl_generics: generics,
             bindings: &mut bindings,
             bind: false,
+            index,
             paths,
         },
         scopes,
@@ -304,32 +480,65 @@ struct Proof<'a, 'b> {
     paths: &'b Paths,
 }
 
-struct SizedScope<'a, 's> {
+struct ApplicationScope<'a, 's> {
     generics: &'a Generics,
     args: &'a [GenericArg],
-    outer: Option<&'s SizedScope<'a, 's>>,
+    outer: Option<&'s ApplicationScope<'a, 's>>,
 }
 
-impl<'a> SizedScope<'a, '_> {
-    fn argument(&self, name: &str) -> Option<&'a Type> {
+impl<'a> ApplicationScope<'a, '_> {
+    fn argument(&self, name: &str) -> Option<Term<'a, '_>> {
         // Lifetimes may be elided. Consts and inferred arguments still occupy slots.
-        self.generics
+        let (n, parameter) = self
+            .generics
             .params
             .iter()
             .filter(|parameter| !matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }))
-            .zip(
-                self.args
-                    .iter()
-                    .filter(|arg| !matches!(arg, GenericArg::Lifetime(_))),
-            )
-            .find_map(|(parameter, arg)| match (&parameter.kind, arg) {
-                (GenericParamDefKind::Type { .. }, GenericArg::Type(ty))
-                    if parameter.name == name =>
-                {
-                    Some(ty)
-                }
+            .enumerate()
+            .find(|(_, parameter)| parameter.name == name)?;
+        let arg = self
+            .args
+            .iter()
+            .filter(|arg| !matches!(arg, GenericArg::Lifetime(_)))
+            .nth(n);
+        match (&parameter.kind, arg) {
+            (GenericParamDefKind::Type { .. }, Some(GenericArg::Type(ty))) => Some(Term {
+                ty,
+                scope: self.outer,
+            }),
+            (
+                GenericParamDefKind::Type {
+                    default: Some(ty), ..
+                },
+                None,
+            ) => Some(Term {
+                ty,
+                scope: Some(self),
+            }),
+            _ => None,
+        }
+    }
+
+    fn lifetime(&self, name: &'a str) -> Option<&'a str> {
+        if name == "'static" {
+            return Some(name);
+        }
+        let n = self
+            .generics
+            .params
+            .iter()
+            .filter(|parameter| matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }))
+            .position(|parameter| parameter.name == name)?;
+        let actual = self
+            .args
+            .iter()
+            .filter_map(|arg| match arg {
+                GenericArg::Lifetime(name) => Some(name.as_str()),
                 _ => None,
             })
+            .nth(n)?;
+        self.outer
+            .map_or(Some(actual), |outer| outer.lifetime(actual))
     }
 }
 
@@ -392,7 +601,12 @@ impl<'a> Proof<'a, '_> {
         self.sized_in(ty, depth, None)
     }
 
-    fn sized_in(&self, ty: &'a Type, depth: usize, scope: Option<&SizedScope<'a, '_>>) -> Evidence {
+    fn sized_in(
+        &self,
+        ty: &'a Type,
+        depth: usize,
+        scope: Option<&ApplicationScope<'a, '_>>,
+    ) -> Evidence {
         if depth == 32 {
             return Unknown;
         }
@@ -409,9 +623,14 @@ impl<'a> Proof<'a, '_> {
                 if let Some(scope) = scope {
                     // An argument belongs to the scope of the application, not the
                     // declaration whose tail we are visiting.
-                    // Replacing a binder doesn't add a level to the type.
                     return scope.argument(name).map_or(Unknown, |argument| {
-                        self.sized_in(argument, depth, scope.outer)
+                        let depth = depth
+                            + usize::from(
+                                argument
+                                    .scope
+                                    .is_some_and(|scope_arg| std::ptr::eq(scope_arg, scope)),
+                            );
+                        self.sized_in(argument.ty, depth, argument.scope)
                     });
                 }
                 self.caller_parameter(name)
@@ -432,7 +651,7 @@ impl<'a> Proof<'a, '_> {
         &self,
         path: &'a Path,
         depth: usize,
-        outer: Option<&SizedScope<'a, '_>>,
+        outer: Option<&ApplicationScope<'a, '_>>,
     ) -> Evidence {
         if self.paths.get(&path.id).is_some_and(|summary| {
             summary.kind == ItemKind::Struct
@@ -465,9 +684,7 @@ impl<'a> Proof<'a, '_> {
                 };
                 (field, &owner.generics)
             }
-            Some(ItemEnum::TypeAlias(alias)) if alias.generics.params.is_empty() => {
-                (&alias.type_, &alias.generics)
-            }
+            Some(ItemEnum::TypeAlias(alias)) => (&alias.type_, &alias.generics),
             _ => return Unknown,
         };
         let args = match angle_args(path) {
@@ -477,7 +694,7 @@ impl<'a> Proof<'a, '_> {
         self.sized_in(
             field,
             depth + 1,
-            Some(&SizedScope {
+            Some(&ApplicationScope {
                 generics,
                 args,
                 outer,
@@ -640,7 +857,12 @@ impl<'a> Proof<'a, '_> {
                     generic_params: kp,
                     modifier: TraitBoundModifier::None,
                 },
-            ) => rp.is_empty() && kp.is_empty() && self.matched.path(required, known) == Yes,
+            ) => {
+                rp.is_empty()
+                    && kp.is_empty()
+                    && required.id == known.id
+                    && self.matched.arguments(required, known, None, None, 32) == Yes
+            }
             (GenericBound::Outlives(required), GenericBound::Outlives(known)) => self
                 .lifetime_substitution(required)
                 .is_some_and(|required| self.outlives(known, required) == Yes),
@@ -693,7 +915,7 @@ impl<'a> Proof<'a, '_> {
                     Applicability::Proven(_)
                 ),
                 _ if implementation.generics.params.is_empty() => {
-                    same_type(&implementation.for_, actual, self.paths) == Yes
+                    same_type(&implementation.for_, actual, self.index, self.paths) == Yes
                 }
                 _ => false,
             };
@@ -985,6 +1207,66 @@ mod tests {
                 constraints: vec![],
             })),
         })
+    }
+
+    #[test]
+    fn transparent_aliases_match_expanded_types() {
+        let generic = || Type::Generic("T".into());
+        let apply = |name, id, ty| nominal(name, id, vec![GenericArg::Type(ty)]);
+        let alias = |id, name, type_| {
+            let id = Id(id);
+            (
+                id,
+                item(
+                    id,
+                    name,
+                    ItemEnum::TypeAlias(rustdoc_types::TypeAlias {
+                        type_,
+                        generics: Generics {
+                            params: vec![type_param(vec![])],
+                            where_predicates: vec![],
+                        },
+                    }),
+                ),
+            )
+        };
+        let index = Index::from([
+            alias(2, "Same", generic()),
+            alias(3, "Wrapped", apply("Wrap", 5, generic())),
+            alias(4, "Forwarded", apply("Wrapped", 3, generic())),
+        ]);
+        let paths = Paths::new();
+        let byte = || Type::Primitive("u8".into());
+        let word = || Type::Primitive("u16".into());
+        let wrap = |ty| apply("Wrap", 5, ty);
+        let mut implementation = candidate(type_param(vec![]), GenericArg::Type(generic()));
+        implementation.for_ = nominal("Value", 1, vec![GenericArg::Type(generic()); 2]);
+
+        for (left, right, expected) in [
+            (apply("Same", 2, byte()), apply("Same", 2, word()), No),
+            (apply("Wrapped", 3, byte()), apply("Wrapped", 3, word()), No),
+            (wrap(byte()), wrap(word()), No),
+            (apply("Same", 2, byte()), byte(), Yes),
+            (wrap(byte()), apply("Forwarded", 4, byte()), Yes),
+            (
+                apply("Forwarded", 4, byte()),
+                apply("Wrapped", 3, word()),
+                No,
+            ),
+        ] {
+            let witness = nominal(
+                "Value",
+                1,
+                vec![GenericArg::Type(left), GenericArg::Type(right)],
+            );
+            let Type::ResolvedPath(witness) = witness else {
+                unreachable!();
+            };
+            assert!(
+                head(&implementation, &witness, &index, &paths).0 == expected,
+                "{witness:?}"
+            );
+        }
     }
 
     fn nominal_tail(

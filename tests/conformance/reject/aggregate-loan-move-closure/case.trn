@@ -1,0 +1,12 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source string = 'first'
+    loan = ref source
+    bag = list; loan
+    read = function int;
+        return bag.length
+    destination = move source
+    print; (read;), destination

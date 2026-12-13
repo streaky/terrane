@@ -523,7 +523,7 @@ impl DocumentProofs<'_> {
         }
     }
 
-    fn name(&self, path: &Path) -> Option<String> {
+    pub(super) fn name(&self, path: &Path) -> Option<String> {
         let summary = self.document.paths.get(&path.id)?;
         let package = self.packages.get(&summary.crate_id)?;
         if let Some(name) = self
@@ -574,8 +574,8 @@ fn public_sysroot_type(path: &str) -> &str {
         "core::ops::deref::DerefMut" => "core::ops::DerefMut",
         "std::collections::hash::map::HashMap" => "std::collections::HashMap",
         "std::collections::hash::set::HashSet" => "std::collections::HashSet",
-        "std::io::error::Error" => "std::io::Error",
-        "std::io::error::ErrorKind" => "std::io::ErrorKind",
+        "core::io::error::Error" | "std::io::error::Error" => "std::io::Error",
+        "core::io::error::ErrorKind" | "std::io::error::ErrorKind" => "std::io::ErrorKind",
         "std::sync::poison::mutex::Mutex" => "std::sync::Mutex",
         "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock",
         _ => terrane_ir_interop::standard::network_owner(path).unwrap_or(path),

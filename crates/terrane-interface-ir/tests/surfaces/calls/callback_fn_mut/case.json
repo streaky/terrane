@@ -4,9 +4,5 @@
     "run/projected-callback-mutable-state"
   ],
   "contract": "apply_mutable takes an owned FnMut(i64) -> i64 callback, permits owned state to change through each call, and requires Send but not Sync.",
-  "model": "unrepresented",
-  "gap": "Callable receiver mutability and Send/static capture obligations are absent.",
-  "omissions": {
-    "apply_mutable": "Rust `FnMut` callback bound"
-  }
+  "model": "represented"
 }

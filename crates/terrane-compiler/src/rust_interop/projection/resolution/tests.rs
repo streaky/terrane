@@ -55,6 +55,9 @@ fn unproven_bounds_decline_functions() {
                 rust_path: "witness::rejected_total".to_owned(),
                 docs: None,
                 kind: ProjectedKind::Function(ProjectedFunction {
+                    checked_native: false,
+                    conditional_factory: None,
+                    scoped_await: None,
                     receiver_bounds: Vec::new(),
                     native_owner: None,
                     native_path: None,
@@ -717,6 +720,24 @@ fn batch_fixture_root(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn rejects_json_before_fetch() {
+    let root = std::mem::DropGuard::new(batch_fixture_root("json-target"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    let dependencies = [dependency("not-fetched", "not-fetched", &[])];
+    let error = terrane_rust_analysis::with_cargo_target("targets/custom.json", || {
+        resolve(&root, &dependencies, None).unwrap_err()
+    });
+    assert!(
+        error
+            .message
+            .contains("JSON target specifications are not supported for dependency projection"),
+        "{error:?}"
+    );
+    assert!(error.message.contains("`targets/custom.json`"));
+}
+
+#[test]
 fn batch_isolates_root_state() {
     let cleanup = std::mem::DropGuard::new(batch_fixture_root("isolation"), |root| {
         let _ = fs::remove_dir_all(root);
@@ -855,9 +876,8 @@ fn batch_isolates_path_inputs() {
         let metadata = resolved_dependency_metadata(&first_workspace).unwrap();
         let first_inputs = crate::cache_identity::local_rust_inputs(&first_workspace).unwrap();
         let second_inputs = crate::cache_identity::local_rust_inputs(&second_workspace).unwrap();
-        let target = "x86_64-unknown-linux-gnu";
-        assert!(can_share_generated(&metadata, &first_inputs, target));
-        assert!(!can_share_generated(&metadata, &second_inputs, target));
+        assert!(can_share_generated(&metadata, &first_inputs));
+        assert!(!can_share_generated(&metadata, &second_inputs));
     });
 }
 
@@ -1029,15 +1049,12 @@ fn future_batch_recovers() {
     assert!(!workspace.join("projection.json").exists());
     let lock = fs::read(workspace.join("Cargo.lock")).unwrap();
     let sources = fs::read_to_string(workspace.join("local-source-identity")).unwrap();
-    let (graph, _) = cache_identity(
-        &root,
-        &workspace,
-        &dependencies,
-        Some(&demands),
-        containment(),
-    )
-    .unwrap();
-    let failed_identity = local_projection_identity(&graph, &sources);
+    let rustc_verbose = stable_rustc_verbose().unwrap();
+    let target = selected_target(&workspace, &rustc_verbose).unwrap();
+    let native_inputs =
+        native_input_identity(&workspace, &sources, &target, &rustc_verbose).unwrap();
+    let failed_identity =
+        projection_cache_identity(&native_inputs, &dependencies, Some(&demands), containment());
 
     fs::remove_dir(&oracle).unwrap();
     let projection = resolve(&root, &dependencies, Some(&demands)).unwrap();
@@ -1095,14 +1112,13 @@ fn future_batch_recovers() {
 }
 
 fn assert_future_batch_receipts(oracle: &Path) {
-    // Each cold call report comes from one Cargo check. The two factories
-    // returning Gate<First> share the same applicability and Output questions.
+    // The two factories returning Gate<First> share the same questions.
     let cache: serde_json::Value = serde_json::from_slice(&fs::read(oracle).unwrap()).unwrap();
-    let calls = cache["call_reports"].as_object().unwrap();
-    assert_eq!(calls.len(), 1);
-    let evidence = calls.values().next().unwrap()["evidence"]
-        .as_array()
-        .unwrap();
+    let evidence = cache["calls"]
+        .as_object()
+        .unwrap()
+        .values()
+        .collect::<Vec<_>>();
     assert_eq!(evidence.len(), 18);
     assert!(evidence.iter().any(|entry| {
         entry["question"]["source"]
@@ -1264,14 +1280,19 @@ fn callback_future_requires_send() {
     let workspace = root.join(".trn/dependencies");
     let cache: serde_json::Value =
         serde_json::from_slice(&fs::read(workspace.join("oracle.json")).unwrap()).unwrap();
-    let reports = cache["call_reports"].as_object().unwrap();
-    assert_eq!(reports.len(), 1);
-    let report: crate::rust_interop::CallProbeReport =
-        serde_json::from_value(reports.values().next().unwrap().clone()).unwrap();
+    let evidence = cache["calls"]
+        .as_object()
+        .unwrap()
+        .values()
+        .cloned()
+        .map(|value| {
+            serde_json::from_value::<crate::rust_interop::CallProbeEvidence>(value).unwrap()
+        })
+        .collect::<Vec<_>>();
     let metadata = resolved_dependency_metadata(&workspace).unwrap();
     let package_id = metadata["resolve"]["root"].as_str().unwrap();
     let mut answers = BTreeMap::new();
-    for evidence in &report.evidence {
+    for evidence in &evidence {
         assert!(evidence.matches_future(package_id));
         let obligation = &evidence.future.as_ref().unwrap().obligation;
         if obligation.owned_send {

@@ -1,227 +1,5 @@
 use super::prelude::*;
 
-fn advanced_identity(identity: &ObjectIdentity) -> bool {
-    identity.namespace == "/core/io"
-        || identity.namespace == "/core/time"
-        || identity.namespace.starts_with("/core/networking")
-        || identity.namespace == "/core/streams"
-            && matches!(
-                identity.name.as_str(),
-                "async-byte-reader"
-                    | "async-byte-writer"
-                    | "owned-read-buffer"
-                    | "read-buffer-result"
-                    | "buffered-read-result"
-                    | "buffer-bytes-result"
-                    | "buffer-text-result"
-                    | "exact-read-progress"
-                    | "write-progress"
-            )
-        || identity.native_projection.is_some()
-}
-fn advanced_type(value_type: &ValueType) -> bool {
-    match value_type {
-        ValueType::AsyncFunction(..)
-        | ValueType::AsyncIterationStep(..)
-        | ValueType::AsyncSinkOutcome
-        | ValueType::Task(..)
-        | ValueType::ScopedTask(..)
-        | ValueType::TaskGroup(..)
-        | ValueType::TaskScope
-        | ValueType::TaskOutcome(..)
-        | ValueType::PlatformStreamHandle
-        | ValueType::PlatformOpenResult
-        | ValueType::PlatformReadResult
-        | ValueType::PlatformWriteResult
-        | ValueType::PlatformUnitResult
-        | ValueType::PlatformCapability
-        | ValueType::PlatformResourceHandle => true,
-        ValueType::Object(identity)
-        | ValueType::InvocationScopedNative {
-            family: identity, ..
-        } => advanced_identity(identity),
-        ValueType::Union(values) => values.iter().any(advanced_type),
-        ValueType::Optional(value) => advanced_type(value),
-        ValueType::Iterator(value)
-        | ValueType::IterationStep(value)
-        | ValueType::ChannelPair(value)
-        | ValueType::ChannelSender(value)
-        | ValueType::ChannelReceiver(value)
-        | ValueType::ChannelSendOutcome(value)
-        | ValueType::ChannelReceiveOutcome(value)
-        | ValueType::DocumentDecodeOutcome(value)
-        | ValueType::List(value)
-        | ValueType::Set(value)
-        | ValueType::Tuple(value, _)
-        | ValueType::UnorderedSet(value)
-        | ValueType::Reference(value)
-        | ValueType::MutableReference(value)
-        | ValueType::SharedReference(value) => advanced_type(value.value_type_ref()),
-        ValueType::Map(key, value)
-        | ValueType::Entry(key, value)
-        | ValueType::UnorderedMap(key, value) => {
-            advanced_type(key.value_type_ref()) || advanced_type(value.value_type_ref())
-        }
-        ValueType::Function(parameters, result, _) => {
-            parameters
-                .iter()
-                .any(|parameter| advanced_type(parameter.value_type_ref()))
-                || advanced_type(result.value_type_ref())
-        }
-        _ => false,
-    }
-}
-fn references_advanced_symbol(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-) -> bool {
-    (node.kind == SyntaxKind::Name
-        && package
-            .resolve_name_at(
-                unit,
-                node.span.start,
-                &unit.source.text()[node.span.start..node.span.end],
-            )
-            .is_some_and(|symbol| {
-                let identity = symbol.compiler_identity();
-                identity.starts_with("/core/io::")
-                    || identity.starts_with("/core/time::")
-                    || identity.starts_with("/core/networking")
-                    || identity.starts_with("intrinsic:capabilities::")
-                    || matches!(
-                        identity,
-                        "/core/streams::async-byte-reader"
-                            | "/core/streams::async-byte-writer"
-                            | "/core/streams::owned-read-buffer"
-                            | "/core/streams::make-read-buffer"
-                            | "/core/streams::read-buffer-result"
-                            | "/core/streams::buffered-read-result"
-                            | "/core/streams::buffer-bytes-result"
-                            | "/core/streams::buffer-text-result"
-                            | "/core/streams::exact-read-progress"
-                            | "/core/streams::write-progress"
-                    )
-            }))
-        || node
-            .children
-            .iter()
-            .any(|child| references_advanced_symbol(package, unit, child))
-}
-pub(super) fn is_process_subscription_unit(unit: &SemanticUnit) -> bool {
-    unit.bundled && unit.source_path == crate::bundled::PROCESS_SIGNALS.path
-}
-
-pub(super) fn package_uses_process_signals(package: &SemanticPackage) -> bool {
-    // Lowering emits declarations before any optional function reachability pass.
-    // Actual uses of subscription types also need their definitions (including
-    // the subscription's close-on-drop implementation); imports alone do not.
-    fn references_subscription(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        subscription_file: u32,
-    ) -> bool {
-        if matches!(
-            node.kind,
-            SyntaxKind::ImportDeclaration | SyntaxKind::NamespaceDeclaration
-        ) {
-            return false;
-        }
-        (node.kind == SyntaxKind::Name
-            && package
-                .resolve_name_at(
-                    unit,
-                    node.span.start,
-                    &unit.source.text()[node.span.start..node.span.end],
-                )
-                .and_then(|symbol| symbol.declaration_span)
-                .is_some_and(|span| span.file == subscription_file))
-            || node
-                .children
-                .iter()
-                .any(|child| references_subscription(package, unit, child, subscription_file))
-    }
-
-    let Some(subscription) = package
-        .units
-        .iter()
-        .find(|unit| is_process_subscription_unit(unit))
-    else {
-        return false;
-    };
-    let file = subscription.source.id();
-    package.units.iter().any(|unit| {
-        unit.source.id() != file && references_subscription(package, unit, &unit.tree.root, file)
-    })
-}
-
-pub(super) fn package_uses_advanced_streams(
-    package: &SemanticPackage,
-    uses_process_signals: bool,
-) -> bool {
-    // Retained bundled units only force this path for the IO/time declarations it drops.
-    // Their own capability intrinsics and raw host types do not request async streams.
-    for unit in package.units.iter().filter(|unit| {
-        (uses_process_signals || !is_process_subscription_unit(unit))
-            && (!unit.bundled
-                || !matches!(
-                    unit.namespace.as_str(),
-                    "/core/streams" | "/core/io" | "/core/time"
-                ))
-    }) {
-        if unit.bundled {
-            if unit
-                .scopes
-                .iter()
-                .flat_map(|scope| scope.symbols.values().flatten())
-                .any(|symbol| {
-                    let identity = symbol.compiler_identity();
-                    matches!(identity, "/core/io" | "/core/time")
-                        || identity.starts_with("/core/io::")
-                        || identity.starts_with("/core/time::")
-                })
-            {
-                return true;
-            }
-            continue;
-        }
-        if unit
-            .functions
-            .iter()
-            .filter(|function| function.span.file == unit.source.id())
-            .any(|function| {
-                function.is_async
-                    || function
-                        .parameters
-                        .iter()
-                        .filter_map(crate::semantics::ParameterContract::binding_value_type)
-                        .any(|value_type| advanced_type(&value_type))
-                    || function.return_type.as_ref().is_some_and(advanced_type)
-                    || function.thrown_types.iter().any(advanced_type)
-            })
-            || unit
-                .descriptors
-                .iter()
-                .filter(|descriptor| descriptor.span.file == unit.source.id())
-                .any(|descriptor| {
-                    descriptor
-                        .fields
-                        .iter()
-                        .any(|field| advanced_type(&field.value_type))
-                        || descriptor.interfaces.iter().any(advanced_identity)
-                        || descriptor.base.as_ref().is_some_and(advanced_identity)
-                })
-        {
-            return true;
-        }
-        if references_advanced_symbol(package, unit, &unit.tree.root) {
-            return true;
-        }
-    }
-    false
-}
-
 pub(super) fn find_node(
     node: &SyntaxNode,
     kind: SyntaxKind,
@@ -458,32 +236,6 @@ pub(super) fn union_type_name_for_span(span: crate::Span) -> String {
     format!("TerraneUnionF{}S{}", span.file, span.start)
 }
 
-pub(super) fn find_node_by_span(node: &SyntaxNode, span: crate::Span) -> Option<&SyntaxNode> {
-    (node.span == span).then_some(node).or_else(|| {
-        node.children
-            .iter()
-            .find_map(|child| find_node_by_span(child, span))
-    })
-}
-
-pub(super) fn binding_initializer(node: &SyntaxNode, name_index: usize) -> Option<&SyntaxNode> {
-    node.children
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(index, child)| {
-            *index != name_index
-                && !matches!(
-                    child.kind,
-                    SyntaxKind::TypeExpression
-                        | SyntaxKind::Visibility
-                        | SyntaxKind::DeclarationQualifier
-                        | SyntaxKind::FieldMetadata
-                )
-        })
-        .map(|(_, child)| child)
-}
-
 pub(super) fn rust_type(ty: ScalarType) -> &'static str {
     ty.lowering_type()
 }
@@ -496,9 +248,17 @@ pub(super) fn rust_element_type(package: &SemanticPackage, ty: ElementType) -> S
     rust_value_type(package, ty.value_type())
 }
 pub(super) fn rust_reference_element_type(package: &SemanticPackage, ty: &ElementType) -> String {
+    rust_reference_element_type_with_lifetime(package, ty, None)
+}
+
+fn rust_reference_element_type_with_lifetime(
+    package: &SemanticPackage,
+    ty: &ElementType,
+    lifetime: Option<&str>,
+) -> String {
     match ty.value_type() {
         ValueType::Scalar(ScalarType::Int) => "terrane_int_support::Int".to_owned(),
-        value_type => rust_value_type(package, value_type),
+        value_type => render_rust_value_type(package, value_type, lifetime),
     }
 }
 
@@ -570,11 +330,29 @@ fn rust_callable_arguments(
     }
 }
 
+pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> String {
+    render_rust_value_type(package, ty, None)
+}
+
+pub(super) fn rust_value_type_named_loans(
+    package: &SemanticPackage,
+    ty: ValueType,
+    lifetime: &str,
+) -> String {
+    render_rust_value_type(package, ty, Some(lifetime))
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the closed semantic value-type enum has one exhaustive Rust representation mapping"
 )]
-pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> String {
+fn render_rust_value_type(
+    package: &SemanticPackage,
+    ty: ValueType,
+    lifetime: Option<&str>,
+) -> String {
+    let loan_element =
+        |item: ElementType| render_rust_value_type(package, item.value_type(), lifetime);
     match ty {
         ValueType::Union(_) => {
             unreachable!("control-flow union storage is keyed by its canonical binding")
@@ -582,7 +360,10 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
         ValueType::TypeParameter(name) => rust_type_parameter_name(&name),
         ValueType::Scalar(scalar) => rust_type(scalar).to_owned(),
         ValueType::Optional(inner) => {
-            format!("Option<{}>", rust_value_type(package, *inner))
+            format!(
+                "Option<{}>",
+                render_rust_value_type(package, *inner, lifetime)
+            )
         }
         ValueType::OverflowResult(scalar) => {
             format!("terrane_int_support::OverflowResult<{}>", rust_type(scalar))
@@ -654,43 +435,34 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
         ),
         ValueType::DocumentDiagnostic => "TerraneDocumentDiagnostic".to_owned(),
         ValueType::List(item) => {
-            format!(
-                "terrane_collection_support::List<{}>",
-                rust_element_type(package, item)
-            )
+            format!("terrane_collection_support::List<{}>", loan_element(item))
         }
         ValueType::Map(key, value) => format!(
             "terrane_collection_support::Map<{}, {}>",
-            rust_element_type(package, key),
-            rust_element_type(package, value)
+            loan_element(key),
+            loan_element(value)
         ),
         ValueType::Set(item) => {
-            format!(
-                "terrane_collection_support::Set<{}>",
-                rust_element_type(package, item)
-            )
+            format!("terrane_collection_support::Set<{}>", loan_element(item))
         }
         ValueType::Tuple(item, _) => {
-            format!(
-                "terrane_collection_support::Tuple<{}>",
-                rust_element_type(package, item)
-            )
+            format!("terrane_collection_support::Tuple<{}>", loan_element(item))
         }
         ValueType::Range => "terrane_collection_support::Range".to_owned(),
         ValueType::Entry(key, value) => format!(
             "terrane_collection_support::Entry<{}, {}>",
-            rust_element_type(package, key),
-            rust_element_type(package, value)
+            loan_element(key),
+            loan_element(value)
         ),
         ValueType::UnorderedMap(key, value) => format!(
             "terrane_collection_support::UnorderedMap<{}, {}>",
-            rust_element_type(package, key),
-            rust_element_type(package, value)
+            loan_element(key),
+            loan_element(value)
         ),
         ValueType::UnorderedSet(item) => {
             format!(
                 "terrane_collection_support::UnorderedSet<{}>",
-                rust_element_type(package, item)
+                loan_element(item)
             )
         }
         ValueType::TextRangeList => "Vec<terrane_string_support::TextRange>".to_owned(),
@@ -865,7 +637,17 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
                     .then_some(item.rust_path.as_str())
             });
             native.map_or_else(
-                || rust_object_type_name(package, &identity),
+                || {
+                    let field_lifetime =
+                        crate::semantics::class_has_concrete_field_loans(package, &identity)
+                            .then_some(lifetime.unwrap_or("'_"));
+                    rust_object_type_name_with_lifetime(
+                        package,
+                        &identity,
+                        lifetime,
+                        field_lifetime,
+                    )
+                },
                 |native| {
                     package
                         .projection
@@ -874,15 +656,22 @@ pub(super) fn rust_value_type(package: &SemanticPackage, ty: ValueType) -> Strin
                 },
             )
         }
-        ValueType::SharedReference(item) => format!(
-            "std::sync::Arc<TerraneSharedCell<{}>>",
-            rust_element_type(package, item)
-        ),
+        ValueType::SharedReference(item) => {
+            format!("std::sync::Arc<TerraneSharedCell<{}>>", loan_element(item))
+        }
         ValueType::Reference(item) => {
-            format!("&{}", rust_reference_element_type(package, &item))
+            let reference = rust_reference_element_type_with_lifetime(package, &item, lifetime);
+            lifetime.map_or_else(
+                || format!("&{reference}"),
+                |name| format!("&{name} {reference}"),
+            )
         }
         ValueType::MutableReference(item) => {
-            format!("&mut {}", rust_reference_element_type(package, &item))
+            let reference = rust_reference_element_type_with_lifetime(package, &item, lifetime);
+            lifetime.map_or_else(
+                || format!("&mut {reference}"),
+                |name| format!("&{name} mut {reference}"),
+            )
         }
         ValueType::InvocationScopedNative {
             concrete: false, ..
@@ -934,76 +723,6 @@ pub(super) const fn fixed_integer_shape(ty: ScalarType) -> Option<(bool, u16)> {
         ScalarType::Uint64 => Some((false, 64)),
         ScalarType::Uint128 => Some((false, 128)),
         _ => None,
-    }
-}
-
-pub(super) fn block_may_fall_through(block: &SyntaxNode) -> bool {
-    block.children.last().is_none_or(statement_may_fall_through)
-}
-
-pub(super) fn statement_may_fall_through(statement: &SyntaxNode) -> bool {
-    match statement.kind {
-        SyntaxKind::ReturnStatement
-        | SyntaxKind::ThrowStatement
-        | SyntaxKind::BreakStatement
-        | SyntaxKind::ContinueStatement => false,
-        SyntaxKind::IfStatement => {
-            let mut branches = statement.children.iter().skip(1);
-            let Some(first) = branches.next() else {
-                return true;
-            };
-            let first_falls_through = first
-                .children
-                .last()
-                .filter(|child| child.kind == SyntaxKind::Block)
-                .map_or_else(|| block_may_fall_through(first), block_may_fall_through);
-            let mut has_else = false;
-            let mut any_falls_through = first_falls_through;
-            for branch in branches {
-                has_else |= branch.kind == SyntaxKind::ElseClause;
-                any_falls_through |= branch
-                    .children
-                    .last()
-                    .filter(|child| child.kind == SyntaxKind::Block)
-                    .is_none_or(block_may_fall_through);
-            }
-            !has_else || any_falls_through
-        }
-        SyntaxKind::SelectStatement => statement
-            .children
-            .iter()
-            .any(|case| case.children.last().is_none_or(block_may_fall_through)),
-        SyntaxKind::SwitchStatement => {
-            !statement.switch_has_default()
-                || statement
-                    .switch_cases()
-                    .any(|case| case.children.last().is_none_or(block_may_fall_through))
-        }
-        SyntaxKind::TryStatement => {
-            let try_falls_through = statement
-                .children
-                .first()
-                .is_none_or(block_may_fall_through);
-            let catch_falls_through = statement
-                .children
-                .iter()
-                .filter(|child| child.kind == SyntaxKind::CatchClause)
-                .filter_map(|clause| {
-                    clause
-                        .children
-                        .iter()
-                        .find(|child| child.kind == SyntaxKind::Block)
-                })
-                .any(block_may_fall_through);
-            let finally_returns = statement
-                .children
-                .iter()
-                .find(|child| child.kind == SyntaxKind::FinallyClause)
-                .and_then(|clause| clause.children.first())
-                .is_some_and(|block| !block_may_fall_through(block));
-            !finally_returns && (try_falls_through || catch_falls_through)
-        }
-        _ => true,
     }
 }
 
@@ -1218,19 +937,37 @@ pub(crate) fn rust_object_type_name(
     package: &SemanticPackage,
     identity: &ObjectIdentity,
 ) -> String {
+    rust_object_type_name_with_lifetime(package, identity, None, None)
+}
+
+fn rust_object_type_name_with_lifetime(
+    package: &SemanticPackage,
+    identity: &ObjectIdentity,
+    lifetime: Option<&str>,
+    field_lifetime: Option<&str>,
+) -> String {
     let base = rust_object_type_base_name(package, identity);
     if let Some(native_projection) = &identity.native_projection
         && let Some((_, arguments)) = native_projection.split_once('<')
     {
         return format!("{base}<{arguments}");
     }
-    let mut arguments = identity
-        .type_arguments
-        .iter()
-        .map(|argument| rust_value_type(package, argument.clone()))
+    let mut arguments = field_lifetime
+        .map(str::to_owned)
+        .into_iter()
+        .chain(
+            identity
+                .type_arguments
+                .iter()
+                .map(|argument| render_rust_value_type(package, argument.clone(), lifetime)),
+        )
         .collect::<Vec<_>>();
     if let Some(application) = identity.application.as_deref() {
-        arguments.push(rust_value_type(package, application.clone()));
+        arguments.push(render_rust_value_type(
+            package,
+            application.clone(),
+            lifetime,
+        ));
     }
     if arguments.is_empty() {
         base
@@ -1337,6 +1074,31 @@ pub(super) fn rust_generic_parameters(
     (
         format!("<{}>", declarations.join(", ")),
         format!("<{}>", use_arguments.join(", ")),
+    )
+}
+
+pub(super) const OBJECT_FIELD_LOAN_LIFETIME: &str = "'loan_fields";
+
+pub(super) fn rust_class_generic_parameters(
+    package: &SemanticPackage,
+    parameters: &[GenericParameterContract],
+    field_lifetime: Option<&str>,
+) -> (String, String) {
+    let Some(lifetime) = field_lifetime else {
+        return rust_generic_parameters(package, parameters);
+    };
+    let mut declarations = vec![lifetime.to_owned()];
+    declarations.extend(rust_generic_parameter_declarations(package, parameters));
+    let arguments = std::iter::once(lifetime.to_owned())
+        .chain(
+            parameters
+                .iter()
+                .map(|parameter| rust_type_parameter_name(&parameter.name)),
+        )
+        .collect::<Vec<_>>();
+    (
+        format!("<{}>", declarations.join(", ")),
+        format!("<{}>", arguments.join(", ")),
     )
 }
 

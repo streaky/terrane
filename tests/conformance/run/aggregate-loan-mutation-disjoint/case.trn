@@ -1,0 +1,27 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    left list of string = list; 'a'
+    right list of string = list; 'b'
+
+function branches; flag bool
+    source = list; 'a'
+    loan = ref source
+    bag = list; loan
+    if flag
+        source.append; 'b'
+        print; source.length
+    else
+        print; bag.length
+
+function main;
+    source = instance holder;
+    loan = ref source.left
+    bag = list; loan
+    source.right.set; 0, 'z'
+    print; bag.length
+    print; source.right[0]
+    branches; true
+    branches; false

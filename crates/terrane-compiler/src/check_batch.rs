@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use crate::compilation_progress::{timing_enabled, write_timing_record};
 use crate::rust_interop::projection::ProjectionBatch;
+use crate::semantics::source_call_interface::SourceCallCache;
 use crate::syntax::{SyntaxNode, SyntaxTree};
 use crate::{SourceFile, Span};
 
@@ -37,6 +38,8 @@ pub fn with_check_batch<T>(action: impl FnOnce() -> T) -> T {
                     source_hit_bytes: batch.sources.hit_bytes,
                     projection_hits: batch.projection.hits(),
                     projection_misses: batch.projection.misses(),
+                    source_interface_hits: batch.source_calls.hits,
+                    source_interface_productions: batch.source_calls.productions,
                 });
             }
         }
@@ -65,12 +68,15 @@ struct BatchTiming {
     source_hit_bytes: usize,
     projection_hits: usize,
     projection_misses: usize,
+    source_interface_hits: usize,
+    source_interface_productions: usize,
 }
 
 #[derive(Default)]
 struct Batch {
     sources: SourceCache,
     projection: ProjectionBatch,
+    source_calls: SourceCallCache,
 }
 
 pub(crate) fn with_projection_cache<T>(
@@ -81,6 +87,17 @@ pub(crate) fn with_projection_cache<T>(
             .borrow_mut()
             .as_mut()
             .map(|batch| action(&mut batch.projection))
+    })
+}
+
+pub(crate) fn with_source_call_cache<T>(
+    action: impl FnOnce(&mut SourceCallCache) -> T,
+) -> Option<T> {
+    BATCH.with(|batch| {
+        batch
+            .borrow_mut()
+            .as_mut()
+            .map(|batch| action(&mut batch.source_calls))
     })
 }
 
@@ -161,7 +178,7 @@ struct SourceUsage {
 struct SourceCache {
     // Modes use separate maps for allocation-free &str lookup. Admission class
     // does not affect parsing, so identical sources can still share across classes.
-    modes: [HashMap<Arc<str>, PreparedSource>; 4],
+    modes: [HashMap<Arc<str>, PreparedSource>; 2],
     usage: [SourceUsage; 3],
     hits: usize,
     misses: usize,
@@ -202,12 +219,11 @@ impl SourceCache {
 
 pub(crate) fn prepare_source<E>(
     source: &SourceFile,
-    generated_projection: bool,
     allow_implicit_script_namespace: bool,
     class: SourceCacheClass,
     prepare: impl FnOnce() -> Result<PreparedSource, E>,
 ) -> Result<PreparedSource, E> {
-    let mode = usize::from(generated_projection) * 2 + usize::from(allow_implicit_script_namespace);
+    let mode = usize::from(allow_implicit_script_namespace);
     let Some(cached) = BATCH.with(|batch| {
         batch
             .borrow_mut()

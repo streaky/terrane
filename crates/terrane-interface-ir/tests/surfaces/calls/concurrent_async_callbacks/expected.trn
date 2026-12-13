@@ -1,0 +1,3 @@
+namespace surface
+
+public async function apply_async_concurrently int64; value int64, callback (async function from int64 to int64)

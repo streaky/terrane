@@ -1,0 +1,6 @@
+# Keep the patched native dependency graph isolated: another crate must not
+# provide a Future impl or satisfy a native bind that this witness demands.
+phase = "run"
+status = "accept"
+entrypoint = "package.toml"
+canonical-rust = true

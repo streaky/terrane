@@ -1,0 +1,61 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    value T
+    function construct; value T
+        this.value = move value
+
+function main;
+    first string = 'first'
+    loan = ref first
+    bag = list; loan
+    count = bag.length
+    first-moved = move first
+    print; count
+    print; first-moved
+
+    old string = 'old'
+    new string = 'new'
+    old-loan = ref old
+    new-loan = ref new
+    retained = list; old-loan
+    retained = list; new-loan
+    old-moved = move old
+    print; retained.length
+    print; old-moved
+
+    field-last-use;
+    writer-last-use;
+    closure-last-use;
+
+function field-last-use;
+    source string = 'field'
+    loan = ref source
+    empty list of ref string = list
+    wrapped = instance holder of (list of ref string); move empty
+    wrapped.value.append; loan
+    print; wrapped.value.length
+    destination = move source
+    print; destination
+
+function writer-last-use;
+    source string = 'writer'
+    loan = ref source
+    bag list of ref string = list
+    writer = mutable ref bag
+    writer.append; loan
+    print; bag.length
+    destination = move source
+    print; destination
+
+function closure-last-use;
+    source string = 'closure'
+    loan = ref source
+    bag = list; loan
+    read = function int;
+        return bag.length
+    print; (read;)
+    destination = move source
+    print; destination

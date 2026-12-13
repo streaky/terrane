@@ -1925,6 +1925,33 @@ fn mutable_reference_rejects_a_live_read_only_owner_alias() {
 }
 
 #[test]
+fn reports_first_live_exclusive_observer_of_same_owner() {
+    let source = "namespace app
+function observe int; value ref int
+  return value
+function main;
+  value = 1
+  value = 2
+  other = 10
+  other = 11
+  observer = ref value
+  unrelated = mutable ref other
+  dead = mutable ref value
+  live = mutable ref value
+  result = observe; observer
+  live = 3
+  unrelated = 12
+";
+    let failure = analyze(&package(false, &[("main.trn", source)])).unwrap_err();
+    let diagnostic = &failure.diagnostics[0];
+    assert_eq!(diagnostic.code, "T0149");
+    assert_eq!(
+        diagnostic.primary.unwrap().start,
+        source.find("live = mutable ref value").unwrap()
+    );
+}
+
+#[test]
 fn rejects_extracted_string_methods_as_values() {
     for member in ["concat", "join"] {
         let source = format!("namespace app\nfunction main;\n  formatter = ','.{member}\n");

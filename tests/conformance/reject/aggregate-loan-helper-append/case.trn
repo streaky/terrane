@@ -1,0 +1,18 @@
+namespace app
+
+from /core/collections import list
+
+function append-loan; writer mutable ref list of ref string, item ref string
+    writer.append; item
+
+function forward-loan; writer mutable ref list of ref string, item ref string
+    append-loan; writer, item
+
+function main;
+    source string = 'alpha'
+    loan = ref source
+    bag list of ref string = list
+    writer = mutable ref bag
+    forward-loan; writer, loan
+    moved = move source
+    print; bag.length, moved

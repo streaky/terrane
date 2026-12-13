@@ -1,0 +1,6 @@
+namespace surface
+
+public class Event
+    public value int
+
+public function invoke_optional_direct bool; callback (function from ref Event to bool)|none, event ref Event

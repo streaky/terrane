@@ -697,6 +697,48 @@ for TerraneSharedProjection<H, U, T> {
         if poisoned { Err(std::sync::PoisonError::new(guard)) } else { Ok(guard) }
     }
 }
+// Source: <terrane>/projected/deps/terrane-owner-witness.trn
+// Namespace: deps/terrane-owner-witness
+pub fn terrane_static_trn_44656661756c744f776e6572_standard() -> Result<
+    terrane_owner_witness::DefaultOwner<String>,
+    crate::TerraneForeignError,
+> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_owner_witness::DefaultOwner::<
+            std::string::String,
+        >::standard()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-owner-witness",
+                    "terrane_owner_witness::DefaultOwner<T>",
+                ),
+            )
+        }
+    }
+}
+pub fn terrane_static_trn_506c61696e4f776e6572_standard() -> Result<
+    PlainOwner,
+    crate::TerraneForeignError,
+> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_owner_witness::PlainOwner::standard()),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-owner-witness",
+                    "terrane_owner_witness::PlainOwner",
+                ),
+            )
+        }
+    }
+}
 // Source: <terrane>/projected/deps/markdown.trn
 // Namespace: deps/markdown
 pub use terrane_owner_witness::DefaultOwner;
@@ -751,45 +793,5 @@ pub fn to_html_with_options(
         }
     }
 }
-// Source: <terrane>/projected/deps/terrane-owner-witness.trn
-// Namespace: deps/terrane-owner-witness
-pub fn terrane_static_trn_44656661756c744f776e6572_standard() -> Result<
-    terrane_owner_witness::DefaultOwner<String>,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_owner_witness::DefaultOwner::<
-            std::string::String,
-        >::standard()),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-owner-witness",
-                    "terrane_owner_witness::DefaultOwner<T>",
-                ),
-            )
-        }
-    }
-}
-pub fn terrane_static_trn_506c61696e4f776e6572_standard() -> Result<
-    PlainOwner,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_owner_witness::PlainOwner::standard()),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-owner-witness",
-                    "terrane_owner_witness::PlainOwner",
-                ),
-            )
-        }
-    }
-}
+// Source: <terrane>/projected/deps/markdown/message.trn
+// Namespace: deps/markdown/message

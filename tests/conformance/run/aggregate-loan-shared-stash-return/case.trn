@@ -1,0 +1,16 @@
+namespace app
+
+from /core/collections import list
+
+function wrap list of shared ref list of ref string; items shared ref list of ref string
+    return list; items
+
+function main;
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    stash = wrap; handle
+    bag.append; loan
+    print; stash[0].length
+    print; stash[0][1]

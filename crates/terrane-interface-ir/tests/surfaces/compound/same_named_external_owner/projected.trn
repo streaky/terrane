@@ -8,3 +8,5 @@ public function receive Response; wire /surface/wire/Response of int64
 namespace surface/wire
 
 public class Response of (T)
+    public n0 T
+    public function construct; n0 T

@@ -1,0 +1,7 @@
+namespace surface
+
+public class Record
+    text string
+    data list of uint8
+    texts list of string
+    public async function echo_after_yield string; text ref string

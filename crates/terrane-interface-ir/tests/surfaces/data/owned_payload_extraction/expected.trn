@@ -1,0 +1,12 @@
+namespace surface
+
+public class NonClonePayload
+
+public enum OwnedEvent
+    Payload(NonClonePayload)
+    Other
+    public consuming function into-Payload NonClonePayload|none;
+    public function variant-name string;
+
+public function consume_payload string; value NonClonePayload
+public function non_clone_payload NonClonePayload; value string

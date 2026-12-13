@@ -4,7 +4,7 @@
   ],
   "contract": "Records::parameters selects Option<Choice<&[MetadataText], &str>>; select_left exposes a receiver-lent slice, and wrong arm or absent value yields no slice rather than an owned conversion.",
   "model": "unrepresented",
-  "gap": "The IR lacks enum alternatives with distinct native borrowed payloads, their lender, and scoped selection.",
+  "gap": "The enum alternatives are representable, but the optional borrowed result needs per-arm loans and scoped selection.",
   "omissions": {
     "Records::parameters": "optional borrowed Rust enum has no lossless interface representation"
   }

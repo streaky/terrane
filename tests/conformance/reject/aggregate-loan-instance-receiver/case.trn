@@ -1,0 +1,21 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    value T
+
+    function construct; value T
+        this.value = move value
+
+    consuming function take T;
+        return move this.value
+
+function main;
+    source string = 'source'
+    loan = ref source
+    bag = list; loan
+    owner = instance holder of (list of ref string); move bag
+    result = owner.take;
+    moved = move source
+    print; moved, result.length

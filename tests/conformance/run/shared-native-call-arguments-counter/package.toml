@@ -1,0 +1,7 @@
+package = "shared-native-call-arguments-counter"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-reserve-counter-witness]
+version = "=0.1.0"

@@ -27,6 +27,7 @@ function second int;
     return 23
 
 function test-scenario;
+    (identity of int)
     empty slot of string = instance slot;
     print; (empty.value == none)
     missing int|none = absent;

@@ -3,6 +3,8 @@ hello
 Binary
 2
 Ping
+empty tuple
+empty named
 42
 pair
 42

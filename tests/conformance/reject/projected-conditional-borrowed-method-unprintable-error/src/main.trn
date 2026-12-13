@@ -1,0 +1,7 @@
+namespace app
+from /deps/terrane-borrowed-method-witness import builder as new-builder, socket
+
+async function main;
+    builder = new-builder; 20
+    io = socket; -1
+    await builder.drive_unprintable; move io

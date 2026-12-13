@@ -2,6 +2,31 @@ use super::prelude::*;
 
 mod inference_scope;
 
+impl FunctionContract {
+    pub(crate) fn borrows_environment(
+        &self,
+        unit: &SemanticUnit,
+        bindings: &[TypedBinding],
+    ) -> bool {
+        self.captures.iter().any(|capture| {
+            bindings
+                .iter()
+                .rev()
+                .find(|binding| {
+                    binding.name == *capture
+                        && binding.is_visible_at(unit.source.id(), self.span.start)
+                })
+                .is_some_and(|binding| {
+                    super::scoped_regions::contains_loan(
+                        unit.flow_binding_types
+                            .get(&binding.span)
+                            .unwrap_or(&binding.value_type),
+                    )
+                })
+        })
+    }
+}
+
 #[cfg(test)]
 pub(super) fn count_inference_work() {
     inference_scope::count_computation();
@@ -411,23 +436,7 @@ fn infer_nonbinary_value_type(
                 .unwrap_or(ValueType::Scalar(ScalarType::None)),
         );
         let effects = CallableEffects {
-            borrowed_environment: contract.captures.iter().any(|capture| {
-                bindings
-                    .iter()
-                    .rev()
-                    .find(|binding| {
-                        binding.name == *capture
-                            && binding.is_visible_at(unit.source.id(), node.span.start)
-                    })
-                    .is_some_and(|binding| {
-                        matches!(
-                            unit.flow_binding_types
-                                .get(&binding.span)
-                                .unwrap_or(&binding.value_type),
-                            ValueType::Reference(_) | ValueType::MutableReference(_)
-                        )
-                    })
-            }),
+            borrowed_environment: contract.borrows_environment(unit, bindings),
             ..CallableEffects::from_contract(contract)
         };
         if contract.is_async
@@ -448,7 +457,7 @@ fn infer_nonbinary_value_type(
         }));
     }
     if node.kind == SyntaxKind::UnaryExpression {
-        return infer_unary_type(unit, node, bindings).map(Some);
+        return infer_unary_type(unit, node, bindings);
     }
     if node.kind == SyntaxKind::TypeMembershipExpression {
         return Ok(Some(ValueType::Scalar(ScalarType::Bool)));
@@ -811,9 +820,12 @@ fn infer_nonbinary_value_type(
             .ok_or_else(|| missing_static_member_failure(unit, &identity, member));
     }
     if node.kind == SyntaxKind::CallExpression {
-        let cached_value_type = unit
-            .projected_call_specializations
-            .get(&(node.span.file, node.span.start, node.span.end))
+        let specialization = unit.projected_call_specializations.get(&(
+            node.span.file,
+            node.span.start,
+            node.span.end,
+        ));
+        let cached_value_type = specialization
             .map(|specialization| &specialization.value_type)
             .or_else(|| {
                 unit.selected_expression_types.get(&(
@@ -823,6 +835,18 @@ fn infer_nonbinary_value_type(
                 ))
             });
         if let Some(value_type) = cached_value_type {
+            if let Some(transferable) =
+                specialization.and_then(|specialization| specialization.scoped_await_transferable)
+            {
+                return Ok(Some(ValueType::Task(
+                    ElementType::new(value_type.clone()),
+                    if transferable {
+                        TaskTransferability::Transferable
+                    } else {
+                        TaskTransferability::Local
+                    },
+                )));
+            }
             let transferability = if let Some(contract) = call_base_contract(unit, node, bindings)?
             {
                 contract.is_async.then_some(contract.task_transferability)

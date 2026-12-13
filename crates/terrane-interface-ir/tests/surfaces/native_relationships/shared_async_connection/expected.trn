@@ -1,0 +1,17 @@
+namespace surface
+
+public class Connection
+
+public class ConnectionOptions
+    public static function new Self;
+    public async function connect Connection throws QueryError;
+
+public enum QueryError display
+    MissingColumn(string)
+    InvalidSelector(string)
+    InvalidOperation(string)
+    DecodeType
+    public consuming function into-MissingColumn string|none;
+    public consuming function into-InvalidSelector string|none;
+    public consuming function into-InvalidOperation string|none;
+    public function variant-name string;

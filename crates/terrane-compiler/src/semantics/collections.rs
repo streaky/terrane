@@ -749,7 +749,7 @@ pub(super) fn validate_collection_constructor_value(
     Ok(())
 }
 
-pub(super) fn empty_collection_identity<'a>(
+pub(crate) fn empty_collection_identity<'a>(
     unit: &'a SemanticUnit,
     node: &'a SyntaxNode,
     bindings: &[TypedBinding],

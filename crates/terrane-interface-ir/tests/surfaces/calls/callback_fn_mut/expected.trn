@@ -1,0 +1,3 @@
+namespace surface
+
+public function apply_mutable int64; value int64, callback (mutable function from int64 to int64)

@@ -1,0 +1,52 @@
+namespace app
+
+from /core/collections import list
+
+function empty of (T) list of T; ignored ref string
+    return list
+
+function select-loan list of ref string; ignored ref string, retained ref string
+    return list; retained
+
+function append-loan; writer mutable ref list of ref string, item ref string, ignored ref string
+    writer.append; item
+
+function forward-loan; writer mutable ref list of ref string, item ref string, ignored ref string
+    append-loan; writer, item, ignored
+
+function replace-loan of (T); writer mutable ref list of T, item T
+    writer = list; item
+
+function main;
+    source string = 'alpha'
+    loan = ref source
+    empty-result = (empty of (ref string)); loan
+    moved = move source
+    print; moved
+    print; empty-result.length
+
+    keep string = 'keep'
+    discard string = 'discard'
+    kept = ref keep
+    discarded = ref discard
+    selected = select-loan; retained = kept, ignored = discarded
+    moved-discard = move discard
+    print; selected[0]
+    print; moved-discard
+
+    other string = 'ignored'
+    other-loan = ref other
+    bag list of ref string = list
+    writer = mutable ref bag
+    forward-loan; writer, kept, other-loan
+    moved-other = move other
+    print; bag[0]
+    print; moved-other
+
+    replacement string = 'replacement'
+    replacement-loan = ref replacement
+    replacement-writer = mutable ref bag
+    (replace-loan of (ref string)); replacement-writer, replacement-loan
+    print; bag[0]
+    moved-replacement = move replacement
+    print; moved-replacement

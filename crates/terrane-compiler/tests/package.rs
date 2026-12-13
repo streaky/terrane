@@ -1018,14 +1018,14 @@ fn standalone_test_tier_preserves_authored_rust_at_runtime() {
     .unwrap();
     let tier = tiers.pop().unwrap();
     assert_eq!(tier.tier, TestTier::Unit);
-    let compilation = tier.compilation;
+    let mut compilation = tier.compilation;
     let crate_dir = package.0.join(".trn/native-test");
     let role = GeneratedCrateRole::UnitTest;
     write_generated_crate(
         &crate_dir,
         &[RenderedFile {
             path: "src/main.rs".to_owned(),
-            contents: compilation.rust,
+            contents: std::mem::take(&mut compilation.rust),
             associations: Vec::new(),
         }],
         &tier.package.units,
@@ -1047,16 +1047,11 @@ fn standalone_test_tier_preserves_authored_rust_at_runtime() {
     )
     .unwrap();
     let target = crate_dir.join("target");
-    let built = prepare_cargo_command(
-        &crate_dir,
-        &target,
-        false,
-        compilation.dependency_containment,
-    )
-    .unwrap()
-    .args(["build", "--offline", "--quiet"])
-    .output()
-    .unwrap();
+    let built = prepare_cargo_command(&crate_dir, &target, &compilation, role)
+        .unwrap()
+        .args(["build", "--offline", "--quiet"])
+        .output()
+        .unwrap();
     assert!(built.status.success(), "{built:?}");
     let output = Command::new(target.join("debug").join(role.cargo_name()))
         .arg(tier.cases[0].selector.to_string())

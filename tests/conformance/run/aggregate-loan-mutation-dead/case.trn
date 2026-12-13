@@ -1,0 +1,13 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source = list; 'a'
+    loan = ref source
+    bag = list; loan
+    print; bag.length
+    source.append; 'b'
+    source.set; 0, 'z'
+    print; source[0]
+    print; source[1]

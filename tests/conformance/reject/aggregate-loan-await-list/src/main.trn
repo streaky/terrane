@@ -1,0 +1,12 @@
+namespace app
+
+from /core/collections import list
+from /deps/terrane-conditional-factory-witness import start
+
+async function main;
+    seed uint32 = 37
+    ticket = start; seed
+    loan = ref ticket
+    bag = list; loan
+    await (ticket)
+    print; bag.length

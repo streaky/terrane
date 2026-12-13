@@ -12,6 +12,11 @@ use terrane_interface_ir::{
     Gap, Interface, Kind, Owner, Projection, RustdocDependency, project_rustdoc_with_dependencies,
     read_artifact, read_terrane, render_terrane, write_artifact, write_gap_report,
 };
+use terrane_interface_ir::{
+    MacroEvaluation, MacroOperand, MacroResult, MacroSignature, PublicMacro,
+    native::{BindingError, ResolvedBuildId},
+    project_rustdoc_macro_bindings,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +28,7 @@ struct Spec {
     #[serde(default)]
     other_impls: Vec<String>,
     render_error: Option<String>,
+    native_macro: Option<String>,
     // Only diagnostics material to the specimen's contract, not a snapshot of every gap.
     #[serde(default)]
     omissions: BTreeMap<String, String>,
@@ -38,6 +44,7 @@ struct Spec {
 #[serde(rename_all = "lowercase")]
 enum Model {
     Represented,
+    Native,
     Unrepresented,
 }
 
@@ -126,13 +133,23 @@ fn assert_baseline(
                 // import are both absent; no synthetic owner should survive.
                 continue;
             }
-            let Some(Kind::Class(owner) | Kind::Interface(owner)) = target_scope
+            match target_scope
                 .and_then(|scope| scope.declarations.get(owner))
                 .map(|decl| &decl.kind)
-            else {
-                panic!("{context}: the enclosing owner of {target} must survive");
-            };
-            assert_no_member(owner, member, context);
+            {
+                Some(Kind::Class(owner) | Kind::Interface(owner)) => {
+                    assert_no_member(owner, member, context);
+                }
+                Some(Kind::Enum(enumeration)) => assert!(
+                    !enumeration.methods.contains_key(member)
+                        && !enumeration
+                            .variants
+                            .iter()
+                            .any(|variant| variant.name == member),
+                    "{context}: unsupported enum member {target} was projected"
+                ),
+                _ => panic!("{context}: the enclosing owner of {target} must survive"),
+            }
         } else {
             assert!(
                 target_scope.is_none_or(|scope| {
@@ -182,11 +199,17 @@ fn assert_baseline(
     if !promoted && projected_file.is_file() {
         let source = fs::read_to_string(projected_file).unwrap();
         let projected = read_terrane(&source).unwrap();
-        assert_eq!(actual.interface, projected, "{context}: projected shape");
+        if spec.native_macro.is_some() {
+            let mut authored = actual.interface.clone();
+            authored.namespaces.remove("surface/macros");
+            assert_eq!(authored, projected, "{context}: projected non-macro shape");
+        } else {
+            assert_eq!(actual.interface, projected, "{context}: projected shape");
+        }
     }
 }
 
-fn project_specimen(path: &Path, name: &str) -> Projection {
+fn project_specimen(path: &Path, name: &str, spec: &Spec) -> Projection {
     let deps = path.join("deps");
     let dependencies = if deps.is_dir() {
         fs::read_dir(deps)
@@ -234,7 +257,62 @@ fn project_specimen(path: &Path, name: &str) -> Projection {
         visible.is_empty(),
         "unknown visible dependencies: {visible:?}"
     );
-    project_rustdoc_with_dependencies(&doc, "surface", &graph).unwrap()
+    let projection = project_rustdoc_with_dependencies(&doc, "surface", &graph).unwrap();
+    if let Some(macro_name) = &spec.native_macro {
+        assert_native_macro(&doc, &graph, &projection, name, macro_name);
+    }
+    projection
+}
+
+fn assert_native_macro(
+    doc: &rustdoc_types::Crate,
+    dependencies: &[RustdocDependency],
+    projection: &Projection,
+    native_root: &str,
+    name: &str,
+) {
+    const NAMESPACE: &str = "surface/macros";
+    let path = format!("/{NAMESPACE}/{name}");
+    let expected = MacroSignature {
+        evaluation: MacroEvaluation::NativeExpansion,
+        operands: [
+            MacroOperand::Expression,
+            MacroOperand::Literal,
+            MacroOperand::SharedPlace,
+            MacroOperand::MutablePlace,
+            MacroOperand::NestedExpansion,
+            MacroOperand::ScopedProducer,
+        ],
+        result: MacroResult::DestinationOrScoped,
+    };
+    assert_eq!(
+        projection.interface.namespaces[NAMESPACE].declarations[name].kind,
+        Kind::Macro(expected)
+    );
+    assert!(projection.gaps.iter().all(|gap| gap.path != path));
+    let build = ResolvedBuildId::new("selected-build");
+    let bindings =
+        project_rustdoc_macro_bindings(doc, "surface", dependencies, native_root, &build).unwrap();
+    let public = PublicMacro::new(NAMESPACE, name, expected);
+    let binding = bindings.get(&path);
+    let paired = public.bind(&build, binding).unwrap();
+    assert_eq!(paired.path(), format!("{native_root}::{name}"));
+    let other_build = ResolvedBuildId::new("other-build");
+    assert_eq!(
+        public.bind(&other_build, binding).unwrap_err(),
+        BindingError::BuildMismatch
+    );
+    assert_eq!(
+        public.bind(&build, None).unwrap_err(),
+        BindingError::Missing
+    );
+    let same_spelling_in_other_namespace = PublicMacro::new("surface", name, expected);
+    assert_eq!(
+        same_spelling_in_other_namespace
+            .bind(&build, binding)
+            .unwrap_err(),
+        BindingError::DeclarationMismatch,
+    );
 }
 
 fn expected_contract(path: &Path, spec: &Spec) -> Option<(String, Interface)> {
@@ -256,6 +334,13 @@ fn expected_contract(path: &Path, spec: &Spec) -> Option<(String, Interface)> {
             let (expected_yaml, expected_trn) = round_trip(&expected);
             expected_trn.expect("authored contracts must render to Terrane");
             Some((expected_yaml, expected))
+        }
+        Model::Native => {
+            assert!(
+                spec.native_macro.is_some(),
+                "native-only contract needs a macro oracle"
+            );
+            None
         }
         Model::Unrepresented => {
             assert!(
@@ -280,9 +365,7 @@ fn selected_gate() -> String {
     gate
 }
 
-fn exercise(category: &str, name: &str) {
-    let path = root().join(category).join(name);
-    let spec: Spec = serde_json::from_slice(&fs::read(path.join("case.json")).unwrap()).unwrap();
+fn assert_frozen_evidence(spec: &Spec) {
     assert!(!spec.contract.is_empty() && !spec.evidence.is_empty());
     for case in &spec.evidence {
         assert!(
@@ -292,20 +375,30 @@ fn exercise(category: &str, name: &str) {
             "not an accepted native case in the frozen compiler baseline: {case}"
         );
     }
-    let gate = selected_gate();
-    let actual = project_specimen(&path, name);
+}
+
+fn exercise(category: &str, name: &str) {
+    let output = env::var_os("TERRANE_SURFACE_OUTPUT").map(PathBuf::from);
+    exercise_with_gate(category, name, &selected_gate(), output.as_deref());
+}
+
+fn exercise_with_gate(category: &str, name: &str, gate: &str, output: Option<&Path>) {
+    let path = root().join(category).join(name);
+    let spec: Spec = serde_json::from_slice(&fs::read(path.join("case.json")).unwrap()).unwrap();
+    assert_frozen_evidence(&spec);
+    let expected = expected_contract(&path, &spec);
+    let actual = project_specimen(&path, name, &spec);
     let (yaml, trn) = round_trip(&actual.interface);
     assert_eq!(
         trn.as_ref().err(),
         spec.render_error.as_ref(),
         "unexpected Terrane rendering outcome"
     );
-    let expected = expected_contract(&path, &spec);
-    if let Some(output) = env::var_os("TERRANE_SURFACE_OUTPUT") {
-        let out = PathBuf::from(output).join(category).join(name);
+    if let Some(output) = output {
+        let out = output.join(category).join(name);
         fs::create_dir_all(&out).unwrap();
         fs::write(out.join("actual.ir.yaml"), yaml).unwrap();
-        match trn {
+        match &trn {
             Ok(text) => fs::write(out.join("actual.trn"), text).unwrap(),
             Err(error) => fs::write(out.join("render-error.txt"), error).unwrap(),
         }
@@ -330,6 +423,23 @@ fn exercise(category: &str, name: &str) {
         promoted,
         &context,
     );
+    if gate == "projection" {
+        if let Err(error) = &trn {
+            panic!("{context}: projection gate requires Terrane rendering: {error}");
+        }
+        assert!(
+            actual.gaps.is_empty(),
+            "{context}: projection gate requires no native gaps: {:?}",
+            actual.gaps
+        );
+        assert!(
+            expected.is_some(),
+            "missing model contract: {context}: {}",
+            spec.gap
+                .as_deref()
+                .unwrap_or("no authored Terrane interface")
+        );
+    }
     if let Some((_, wanted)) = expected {
         if spec.gap.is_none() || gate == "projection" {
             assert_eq!(actual.interface, wanted, "{context}");
@@ -356,16 +466,10 @@ fn exercise(category: &str, name: &str) {
                 .map(|g| (g.path, g.reason))
                 .collect();
             assert_eq!(observed, expected_gaps, "{context}");
-            if gate == "projection" {
-                assert!(
-                    observed.is_empty() && spec.render_error.is_none(),
-                    "{context}: incomplete projection"
-                );
-            }
         } else if !promoted && actual.interface == wanted && actual.gaps.is_empty() {
             panic!("projection now matches: remove the recorded producer gap for {context}");
         }
-    } else {
+    } else if matches!(spec.model, Model::Unrepresented) {
         assert_eq!(
             gate,
             "baseline",
@@ -373,6 +477,22 @@ fn exercise(category: &str, name: &str) {
             spec.gap.unwrap()
         );
     }
+}
+
+#[test]
+#[should_panic(expected = "projection gate requires Terrane rendering")]
+fn projection_gate_rejects_native_only_macro() {
+    exercise_with_gate("bindings", "expression_macro", "projection", None);
+}
+
+#[test]
+#[should_panic(expected = "native-only contract needs a macro oracle")]
+fn native_only_specimen_requires_macro_oracle() {
+    let path = root().join("bindings/expression_macro");
+    let mut spec: Spec =
+        serde_json::from_str(include_str!("surfaces/bindings/expression_macro/case.json")).unwrap();
+    spec.native_macro = None;
+    drop(expected_contract(&path, &spec));
 }
 
 #[derive(Deserialize)]
@@ -408,6 +528,7 @@ fn frozen_evidence_accounting() {
             .unwrap();
             let status = match (&spec.model, &spec.gap) {
                 (Model::Unrepresented, _) => "model gap",
+                (Model::Native, _) => "native-only contract tested",
                 (Model::Represented, Some(_)) => "producer gap",
                 (Model::Represented, None) if !spec.omissions.is_empty() => {
                     "contract tested; other native declarations omitted"

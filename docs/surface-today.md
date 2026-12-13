@@ -1277,9 +1277,11 @@ Package analysis projects the complete discovered dependency surface independent
 imports and refreshes the ignored `.trn/terrane-projection.generated.trn` rooted at the package; `package.toml` and `terrane-dependencies.lock` remain at the package root, while ignored `.trn/projection-cache.json` stores disposable local projection/history state. It puts
 currently required unavailable declarations and the required-admitted index first, active projected
 Terrane source second, and unreachable unavailable declarations last. Report comments retain exact
-paths, declines, and demand locations. Each `Generated source unit` marker introduces a separately
-syntax-validated one-namespace virtual unit; the physical file may therefore contain multiple
+paths, declines, and demand locations. Each `Generated source unit` marker delimits a
+one-namespace virtual unit; the physical file may therefore contain multiple
 `/deps/<package>` namespaces and namespace cycles without changing `S2002` for authored files.
+The renderer screens candidate members for syntax, while checking uses published typed
+declarations rather than reparsing the assembled report.
 Native identity and Terrane source naming are separate. Canonical public re-exports and repeated
 observations of one exact Rust type share one readable nominal declaration. A unique closed generic
 uses its constructor name; actual collisions first gain deterministic path-derived qualifiers and
@@ -1289,10 +1291,10 @@ public `iced::Point` re-export all appear as `Point`, while exact native argumen
 paths remain compiler-owned semantic metadata used for specialization-specific member selection
 and generic Rust lowering. Other generic shapes retain distinct internal identities until
 equivalent correlation is proven. Universal projected-call panic translation is implicit and
-omitted from generated declarations; projected Rust `Result` inventories use a generic
-`throws dependency-error` marker, while native admission metadata selects the actual typed
-error identity or supported standard-library fallback. Explicit public IO `Error`/`ErrorKind`
-reexports are admitted consistently across `std`/`core` defining-crate metadata; signature-only
+omitted from generated declarations; fallible projections publish the admitted Terrane error
+in their `throws` clause, or `dependency-error` for a supported generic channel. Explicit
+public IO `Error`/`ErrorKind` reexports are admitted consistently across `std`/`core`
+defining-crate metadata; signature-only
 IO references do not manufacture facade exports. Admitted nominal classes contain the union
 of members whose rendered declaration is
 syntax-valid Terrane source, independent of current imports. Projection parses each

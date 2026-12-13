@@ -1,0 +1,3 @@
+namespace surface
+
+public async function apply_async string; value string, callback (async function from string to string)

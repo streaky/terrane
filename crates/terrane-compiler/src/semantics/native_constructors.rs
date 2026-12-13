@@ -35,9 +35,10 @@ pub(super) fn implicit_record_constructor(
         return None;
     }
     let identity = super::namespaces::class_designator_identity(unit, callee.children.first()?)?;
-    let (_, fields, borrowed_view) = package
+    let record = package
         .projection
-        .projected_struct(&identity.namespace, &identity.name)?;
+        .native_record(&identity.namespace, &identity.name)?;
+    let fields = record.fields;
     let object = package
         .units
         .iter()
@@ -64,7 +65,8 @@ pub(super) fn implicit_record_constructor(
             // parameters retain native tuple arity just like ordinary native inputs.
             // Descriptor views instead accept owned source backing and validate its
             // shape through their existing fallible conversion boundary.
-            let native_type = (!borrowed_view)
+            let native_type = (record.storage
+                == crate::rust_interop::projection::native_nominals::RecordStorage::Native)
                 .then(|| closed_projected_value_type(package, &projected.ty))
                 .flatten();
             Some(ParameterContract {
@@ -272,28 +274,22 @@ fn projected_contract<'a>(
     namespace: &str,
     function: &super::model::FunctionContract,
 ) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
-    use crate::rust_interop::projection::ProjectedKind;
+    use crate::rust_interop::projection::bound_operation;
     if let Some(owner) = &function.owner_identity {
-        let ProjectedKind::ForeignType {
-            methods,
-            static_methods,
-            constructor,
-            ..
-        } = &projection.item(&owner.namespace, &owner.name)?.kind
-        else {
-            return None;
-        };
-        methods
-            .iter()
-            .chain(static_methods)
-            .chain(constructor)
-            .find(|projected| projected.name == function.name)
+        if function.name == "construct" {
+            bound_operation(projection.bind_native_constructor(&owner.namespace, &owner.name))
+        } else {
+            bound_operation(projection.bind_native_method(
+                &owner.namespace,
+                &owner.name,
+                owner.native_projection.as_deref(),
+                &function.name,
+                function.is_static,
+                function.is_unsafe,
+            ))
+        }
     } else {
-        let ProjectedKind::Function(projected) = &projection.item(namespace, &function.name)?.kind
-        else {
-            return None;
-        };
-        Some(projected)
+        bound_operation(projection.bind_native_function(namespace, &function.name))
     }
 }
 
@@ -1365,9 +1361,9 @@ fn validate_native_nominal_bounds(
         })
         .collect::<BTreeMap<_, _>>();
     let workspace = package.root.join(".trn/dependencies");
-    let report = crate::rust_interop::ProjectionOracle::new(
+    let report = crate::rust_interop::ProjectionOracle::for_program(
         &workspace,
-        &package.projection.cache_identity,
+        &package.projection.native_proof_identity(),
         package.projection.containment,
     )
     .prove_bounds(&questions.keys().cloned().collect::<Vec<_>>())
@@ -1397,11 +1393,7 @@ fn validate_native_nominal_bounds(
             ));
         }
     }
-    package.projection.probes.extend(report.evidence);
-    package.projection.probe_wall_time_ms = package
-        .projection
-        .probe_wall_time_ms
-        .saturating_add(report.wall_time_ms);
+    package.native_probe_telemetry.record_bounds(report);
     Ok(())
 }
 

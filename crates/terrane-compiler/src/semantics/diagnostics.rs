@@ -407,20 +407,20 @@ pub(super) fn object_method_mutates(
         return true;
     }
 
-    package
-        .projection
-        .method(
-            &object_identity.namespace,
-            &object_identity.name,
-            method_name,
-            false,
+    crate::rust_interop::projection::bound_operation(package.projection.bind_native_method(
+        &object_identity.namespace,
+        &object_identity.name,
+        object_identity.native_projection.as_deref(),
+        method_name,
+        false,
+        false,
+    ))
+    .is_some_and(|method| {
+        matches!(
+            method.receiver,
+            Some(crate::rust_interop::projection::Receiver::MutableBorrow)
         )
-        .is_some_and(|method| {
-            matches!(
-                method.receiver,
-                Some(crate::rust_interop::projection::Receiver::MutableBorrow)
-            )
-        })
+    })
 }
 
 pub(super) fn validate_discarded_temporary_mutations(
@@ -548,14 +548,21 @@ pub(crate) fn member_invocation_mode(
         }
         if method_contract(package, identity, member_name, false)
             .is_some_and(|method| method.written_invocation_mode == InvocationMode::Consuming)
-            || package
-                .projection
-                .method(&identity.namespace, &identity.name, member_name, false)
-                .is_some_and(|method| {
-                    method
-                        .receiver
-                        .is_some_and(crate::rust_interop::projection::Receiver::consumes)
-                })
+            || crate::rust_interop::projection::bound_operation(
+                package.projection.bind_native_method(
+                    &identity.namespace,
+                    &identity.name,
+                    identity.native_projection.as_deref(),
+                    member_name,
+                    false,
+                    false,
+                ),
+            )
+            .is_some_and(|method| {
+                method
+                    .receiver
+                    .is_some_and(crate::rust_interop::projection::Receiver::consumes)
+            })
         {
             return if package.native_value_is_copyable(receiver_type) {
                 InvocationMode::Shared

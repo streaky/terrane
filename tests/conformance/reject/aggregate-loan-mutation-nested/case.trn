@@ -1,0 +1,17 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of string = list; 'a'
+
+class outer
+    inner holder = instance holder;
+
+function main;
+    source = instance outer;
+    loan = ref source.inner.items
+    bag = list; loan
+    nested = list; bag
+    source.inner.items.append; 'b'
+    print; nested[0].length

@@ -7,8 +7,5 @@
   "omissions": {
     "read_sequence_after_yield": "borrowed Rust slice view of `String`"
   },
-  "opaque_fields": {
-    "ReadObservation": ["address", "first"]
-  },
-  "gap": "The artifact does not express a retained list backing or native slice view, or public fields exposing the observation."
+  "gap": "The public observation record is representable; the standalone producer still cannot express the retained native slice parameter."
 }

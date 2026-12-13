@@ -1,5 +1,82 @@
 use super::matching::MatchCoverage;
 use super::prelude::*;
+use crate::rust_interop::projection::{
+    ProjectedEnumVariant, ProjectedEnumVariantStyle, ProjectedFieldConversion, ProjectedType,
+    native_nominals::EnumBinding,
+};
+
+#[derive(Clone, Debug)]
+pub(crate) struct CheckedEnumTarget {
+    pub(crate) path: String,
+    pub(crate) style: ProjectedEnumVariantStyle,
+    pub(crate) native_fields: Vec<String>,
+}
+
+impl CheckedEnumTarget {
+    fn new(owner: EnumBinding<'_>, variant: &ProjectedEnumVariant, carriers: &[String]) -> Self {
+        let owner = owner.constructor_path();
+        let path = if carriers.is_empty() {
+            format!("{owner}::{}", variant.name)
+        } else {
+            format!("{owner}::<{}>::{}", carriers.join(", "), variant.name)
+        };
+        Self {
+            path,
+            style: variant.style,
+            native_fields: if variant.style == ProjectedEnumVariantStyle::Struct {
+                variant
+                    .fields
+                    .iter()
+                    .map(|field| field.rust_name.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CheckedEnumArm {
+    pub(crate) target: CheckedEnumTarget,
+    pub(crate) casts: Vec<(usize, ProjectedType)>,
+    pub(crate) borrowed: bool,
+    pub(crate) optional: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CheckedEnumConstruction {
+    pub(crate) target: CheckedEnumTarget,
+    pub(crate) operands: Vec<CheckedEnumOperand>,
+    pub(crate) carrier: Option<(ValueType, usize)>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CheckedEnumOperand {
+    pub(crate) position: usize,
+    pub(crate) source: ValueType,
+    pub(crate) conversion: EnumOperandConversion,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum EnumOperandConversion {
+    Direct,
+    OptionalOwned,
+    Adapt(Box<ProjectedType>),
+}
+
+fn selected_enum_type(
+    ty: &ProjectedType,
+    arguments: &BTreeMap<String, ProjectedType>,
+) -> ProjectedType {
+    let mut ty = ty.clone();
+    if ty.contains_open_generic() {
+        for (parameter, selected) in arguments {
+            ty = super::objects::substitute_projected_generic(&ty, parameter, selected);
+        }
+    }
+    ty
+}
 
 #[derive(Clone)]
 pub(super) struct ResolvedEnum {
@@ -100,6 +177,7 @@ fn first_name(node: &SyntaxNode) -> Option<&SyntaxNode> {
 
 #[expect(
     clippy::too_many_lines,
+    clippy::too_many_arguments,
     reason = "The ordered pattern proof keeps coverage, payload authority, and branch-local binding diagnostics together"
 )]
 fn validate_match(
@@ -109,6 +187,7 @@ fn validate_match(
     visible_bindings: &[TypedBinding],
     bindings: &mut Vec<TypedBinding>,
     provenance: &mut BTreeMap<(usize, usize), ReferenceProvenance>,
+    mut checked: Option<(&SemanticPackage, &mut BTreeMap<Span, CheckedEnumArm>)>,
     node: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
     let Some(scrutinee) = node.children.first() else {
@@ -154,6 +233,21 @@ fn validate_match(
         .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
         .collect::<BTreeMap<_, _>>();
     substitutions.extend(identity.native_arguments.clone());
+    let native = checked.as_ref().and_then(|(package, _)| {
+        let owner = package
+            .projection
+            .native_enum(&identity.namespace, &identity.name)?;
+        let arguments = identity
+            .native_arguments
+            .iter()
+            .filter_map(|(name, argument)| {
+                super::objects::destination_projected_type(package, argument)
+                    .ok()
+                    .map(|selected| (name.clone(), selected))
+            })
+            .collect::<BTreeMap<_, _>>();
+        Some((owner, arguments))
+    });
 
     let borrowed_owner = if borrowed {
         let operand = if unary_operator_text(unit, scrutinee).as_deref() == Some("ref") {
@@ -302,6 +396,32 @@ fn validate_match(
                 ),
                 case.span,
             ));
+        }
+        if let Some((owner, arguments)) = &native
+            && let Some((_, plans)) = checked.as_mut()
+        {
+            let variant = owner
+                .variant(variant_name)
+                .expect("checked native enum variant");
+            let casts = variant
+                .fields
+                .iter()
+                .enumerate()
+                .filter_map(|(position, field)| {
+                    let ty = selected_enum_type(&field.ty, arguments);
+                    matches!(ty, ProjectedType::Int | ProjectedType::RustInt(_))
+                        .then_some((position, ty))
+                })
+                .collect();
+            plans.insert(
+                case.span,
+                CheckedEnumArm {
+                    target: CheckedEnumTarget::new(*owner, variant, &[]),
+                    casts,
+                    borrowed,
+                    optional,
+                },
+            );
         }
         let function_scope = unit
             .enclosing_function_spans
@@ -468,17 +588,12 @@ pub(super) fn resolve_enums(package: &SemanticPackage) -> Vec<ResolvedEnum> {
         .collect::<Vec<_>>();
     for dependency in &package.projection.dependencies {
         for item in &dependency.items {
-            let crate::rust_interop::projection::ProjectedKind::Enum {
-                variants,
-                exhaustive,
-                ..
-            } = &item.kind
-            else {
+            let Some(owner) = EnumBinding::from_item(item) else {
                 continue;
             };
-            let mut resolved = Vec::with_capacity(variants.len());
+            let mut resolved = Vec::with_capacity(owner.variants.len());
             let mut unavailable_variants = BTreeSet::new();
-            for variant in variants {
+            for variant in owner.variants {
                 let fields = variant
                     .fields
                     .iter()
@@ -502,7 +617,7 @@ pub(super) fn resolve_enums(package: &SemanticPackage) -> Vec<ResolvedEnum> {
                 identity: ObjectIdentity::new(&item.namespace, &item.name),
                 variants: resolved,
                 generic_parameters,
-                exhaustive: *exhaustive,
+                exhaustive: owner.exhaustive,
                 projected: true,
                 unavailable_variants,
             });
@@ -549,6 +664,7 @@ impl<'a> MatchContext<'a> {
             visible,
             &mut bindings,
             &mut BTreeMap::new(),
+            None,
             node,
         )?;
         Ok(bindings)
@@ -562,6 +678,7 @@ pub(crate) fn validate_enum_matches(package: &mut SemanticPackage) -> Result<(),
         let context = MatchContext::new(package, unit, &enums);
         let mut bindings = Vec::new();
         let mut provenance = BTreeMap::new();
+        let mut checked = BTreeMap::new();
         for node in collect_matches(&unit.tree.root) {
             validate_match(
                 &context.names,
@@ -570,6 +687,7 @@ pub(crate) fn validate_enum_matches(package: &mut SemanticPackage) -> Result<(),
                 &unit.typed_bindings,
                 &mut bindings,
                 &mut provenance,
+                Some((package, &mut checked)),
                 node,
             )?;
         }
@@ -587,6 +705,7 @@ pub(crate) fn validate_enum_matches(package: &mut SemanticPackage) -> Result<(),
             }
         }
         unit.reference_provenance.extend(provenance);
+        unit.checked_native_enum_arms.extend(checked);
     }
     Ok(())
 }
@@ -664,6 +783,7 @@ pub(crate) fn validate_enum_constructions(
         };
         let unit = &package.units[index];
         let mut selections = Vec::new();
+        let mut checked = BTreeMap::new();
         for construction in &constructions {
             let Some(designator) = construction
                 .children
@@ -891,10 +1011,11 @@ pub(crate) fn validate_enum_constructions(
             let arguments = find_call_containing(&unit.tree.root, construction.span)
                 .and_then(|call| call.children.get(1))
                 .map_or(&[][..], |list| list.children.as_slice());
-            let payload_carrier = package
+            let owner = package
                 .projection
-                .item(namespace, name)
-                .and_then(|item| native_enum_payload_carrier(package, item, contract));
+                .native_enum(namespace, name)
+                .expect("checked native enum owner");
+            let payload_carrier = native_enum_payload_carrier(package, owner.item, contract);
             let expected_arguments = if payload_carrier.is_some() {
                 1
             } else {
@@ -1100,10 +1221,7 @@ pub(crate) fn validate_enum_constructions(
                         .entry(parameter.name.clone())
                         .or_insert_with(|| argument.clone());
                 }
-                let item = package
-                    .projection
-                    .item(namespace, name)
-                    .expect("validated native enum owner");
+                let mut projected_arguments = BTreeMap::new();
                 let carriers = descriptor
                     .into_iter()
                     .flat_map(|descriptor| &descriptor.generic_parameters)
@@ -1112,7 +1230,11 @@ pub(crate) fn validate_enum_constructions(
                             package,
                             &native_arguments[&parameter.name],
                         )
-                        .map(|projected| projected.rust_type())
+                        .map(|projected| {
+                            let rust_type = projected.rust_type();
+                            projected_arguments.insert(parameter.name.clone(), projected);
+                            rust_type
+                        })
                         .map_err(|message| {
                             failure(
                                 &unit.source,
@@ -1125,11 +1247,7 @@ pub(crate) fn validate_enum_constructions(
                     .collect::<Result<Vec<_>, _>>()?;
                 let base_path = package
                     .projection
-                    .canonical_native_type(
-                        item.rust_path
-                            .split_once('<')
-                            .map_or(item.rust_path.as_str(), |(base, _)| base),
-                    )
+                    .canonical_native_type(owner.constructor_path())
                     .into_owned();
                 let native_path = if carriers.is_empty() {
                     base_path
@@ -1151,6 +1269,49 @@ pub(crate) fn validate_enum_constructions(
                     identity =
                         super::native_constructors::canonical_source_nominal(package, &identity);
                 }
+                let field_arguments = ordered_arguments
+                    .iter()
+                    .zip(&contract.fields)
+                    .zip(field_types);
+                let mut operands = field_arguments
+                    .enumerate()
+                    .map(|(position, ((argument, field), ty))| {
+                        let projected = selected_enum_type(&field.ty, &projected_arguments);
+                        let conversion = if field.ty.contains_open_generic()
+                            || (field.conversion == ProjectedFieldConversion::Identity
+                                && !projected.has_identity_representation())
+                        {
+                            EnumOperandConversion::Adapt(Box::new(projected))
+                        } else {
+                            match field.conversion {
+                                ProjectedFieldConversion::Identity => EnumOperandConversion::Direct,
+                                ProjectedFieldConversion::OptionalOwned => {
+                                    EnumOperandConversion::OptionalOwned
+                                }
+                                _ => unreachable!(
+                                    "admitted native enum variant has an owned payload"
+                                ),
+                            }
+                        };
+                        (
+                            argument.span.start,
+                            CheckedEnumOperand {
+                                position,
+                                source: substitute_value_type(ty, &substitutions),
+                                conversion,
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                operands.sort_unstable_by_key(|(start, _)| *start);
+                checked.insert(
+                    call.span,
+                    CheckedEnumConstruction {
+                        target: CheckedEnumTarget::new(owner, contract, &carriers),
+                        operands: operands.into_iter().map(|(_, operand)| operand).collect(),
+                        carrier: payload_carrier.map(|ty| (ty, contract.fields.len())),
+                    },
+                );
                 selections.push((
                     (call.span.file, call.span.start, call.span.end),
                     ValueType::Object(identity),
@@ -1160,6 +1321,9 @@ pub(crate) fn validate_enum_constructions(
         package.units[index]
             .selected_expression_types
             .extend(selections);
+        package.units[index]
+            .checked_native_enum_constructions
+            .extend(checked);
     }
     Ok(())
 }

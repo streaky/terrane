@@ -1,0 +1,4 @@
+namespace surface
+
+public function invoke_number int64; callback (mutable function from mutable ref int64 to none)
+public function invoke_text; callback (mutable function from ref string to none)

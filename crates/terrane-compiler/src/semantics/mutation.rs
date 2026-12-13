@@ -174,7 +174,7 @@ impl MutationIndex {
                 .iter()
                 .fold(&unit.tree.root, |node, &index| &node.children[index]);
             writes.resolve(package, unit, node, &site.rust_borrows);
-            for (span, flags) in writes.0.drain(..) {
+            for (span, flags) in writes.bindings.drain(..) {
                 let counts = index.0.entry(span).or_default();
                 counts.all[0] += 1;
                 counts.interior |= flags & INTERIOR;
@@ -291,6 +291,23 @@ pub(super) fn binding_span_has_interior_mutation(
     )
 }
 
+/// Visit the places selected by the same classifier as the binding mutation
+/// index, before that index collapses projections to their root bindings.
+pub(super) fn for_each_mutation_place(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    mut visit: impl FnMut(&SyntaxNode),
+) {
+    if candidate(node) && !rust_block(node) {
+        let mut writes = SiteWrites {
+            visit_place: Some(&mut visit),
+            ..SiteWrites::default()
+        };
+        writes.resolve(package, unit, node, &[]);
+    }
+}
+
 // A scoped caller can provide a transformed subtree. Use the same classifier,
 // but respect the actual subtree and its relative closure boundaries.
 fn subtree_mutates(
@@ -305,7 +322,7 @@ fn subtree_mutates(
         return false;
     }
     if candidate(node) {
-        writes.0.clear();
+        writes.bindings.clear();
         if rust_block(node) {
             for name in crate::rust_ir::rust_mutably_borrowed_value_identifiers(node_text(
                 &unit.source,
@@ -332,10 +349,22 @@ const INTERIOR_OUTSIDE_CLOSURES: u8 = 4;
 /// Count one write per binding per syntax node, even if several operands or
 /// classifiers select that binding. Interior/excluded queries are independent.
 #[derive(Default)]
-struct SiteWrites(Vec<(Span, u8)>);
+struct SiteWrites<'a> {
+    bindings: Vec<(Span, u8)>,
+    visit_place: Option<&'a mut dyn FnMut(&SyntaxNode)>,
+}
 
-impl SiteWrites {
+impl SiteWrites<'_> {
+    fn place(&mut self, place: &SyntaxNode) {
+        if let Some(visit) = &mut self.visit_place {
+            visit(place);
+        }
+    }
+
     fn add(&mut self, span: Span, interior: bool, outside_closures: bool) {
+        if self.visit_place.is_some() {
+            return;
+        }
         let mut flags = 0;
         if interior {
             flags |= INTERIOR;
@@ -346,15 +375,19 @@ impl SiteWrites {
         if interior && outside_closures {
             flags |= INTERIOR_OUTSIDE_CLOSURES;
         }
-        if let Some((_, current)) = self.0.iter_mut().find(|(binding, _)| *binding == span) {
+        if let Some((_, current)) = self
+            .bindings
+            .iter_mut()
+            .find(|(binding, _)| *binding == span)
+        {
             *current |= flags;
         } else {
-            self.0.push((span, flags));
+            self.bindings.push((span, flags));
         }
     }
 
     fn contains(&self, span: Span, mask: u8) -> bool {
-        self.0
+        self.bindings
             .iter()
             .any(|&(binding, flags)| binding == span && (mask == 0 || flags & mask != 0))
     }
@@ -402,6 +435,15 @@ impl SiteWrites {
                 if let Some(target) = node.children.first().map(ungrouped_expression) {
                     let interior = node.kind == SyntaxKind::PostfixExpression
                         || target.kind != SyntaxKind::Name;
+                    if interior
+                        || (!unit.flow_replacements.contains_key(&node.span)
+                            && matches!(
+                                unit.inferred_value_type(target),
+                                Some(ValueType::MutableReference(_))
+                            ))
+                    {
+                        self.place(target);
+                    }
                     let receiver = target.children.first().filter(|_| {
                         matches!(
                             target.kind,
@@ -426,11 +468,13 @@ impl SiteWrites {
                 }
             }
             SyntaxKind::ForStatement => {
-                if let Some(binding) = node.children.get(1).and_then(root_binding)
+                if let Some(collection) = node.children.get(1)
+                    && let Some(binding) = root_binding(collection)
                     && unit.typed_bindings.iter().any(|typed| {
                         typed.span == binding && matches!(typed.value_type, ValueType::Iterator(_))
                     })
                 {
+                    self.place(collection);
                     self.add(binding, true, true);
                 }
             }
@@ -438,6 +482,7 @@ impl SiteWrites {
                 if let Some(target) = node.children.last() {
                     match unary_operator_text(unit, node).as_deref() {
                         Some("mutable ref") => {
+                            self.place(target);
                             if let Some(binding) = root_binding(target) {
                                 self.add(binding, true, true);
                             }
@@ -446,6 +491,7 @@ impl SiteWrites {
                             if let Some(binding) = target.children.first().and_then(root_binding)
                                 && explicit_field_extraction(package, unit, target)
                             {
+                                self.place(target);
                                 self.add(binding, true, true);
                             }
                         }
@@ -474,12 +520,15 @@ impl SiteWrites {
         callee: &SyntaxNode,
         binding: &impl Fn(&SyntaxNode) -> Option<Span>,
     ) {
-        if let Some(binding) = binding(callee)
-            && matches!(unit.inferred_value_type(callee),
-                Some(ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects))
-                if effects.borrowed_environment && effects.modes.written == InvocationMode::Mutable)
-        {
-            self.add(binding, true, true);
+        if matches!(
+            unit.inferred_value_type(callee),
+            Some(ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects))
+                if effects.borrowed_environment && effects.modes.written == InvocationMode::Mutable
+        ) {
+            self.place(callee);
+            if let Some(binding) = binding(callee) {
+                self.add(binding, true, true);
+            }
         }
     }
 
@@ -496,13 +545,17 @@ impl SiteWrites {
         let family = member
             .split_once('.')
             .map_or(member.as_str(), |(family, _)| family);
-        if let Some(binding) = binding(receiver)
-            && member_invocation_mode_at(package, unit, receiver, &receiver_type, family)
-                == InvocationMode::Mutable
+        if member_invocation_mode_at(package, unit, receiver, &receiver_type, family)
+            == InvocationMode::Mutable
         {
             let callable_field = matches!(&receiver_type, ValueType::Object(identity)
                 if matches!(object_field_type(unit, identity, family, false), Some(ValueType::Function(..) | ValueType::AsyncFunction(..))));
-            self.add(binding, true, !callable_field);
+            if !callable_field {
+                self.place(receiver);
+            }
+            if let Some(binding) = binding(receiver) {
+                self.add(binding, true, !callable_field);
+            }
         }
         let place = ungrouped_expression(receiver);
         if place.kind == SyntaxKind::MemberExpression
@@ -525,6 +578,7 @@ impl SiteWrites {
                         })
                 })
         {
+            self.place(place);
             self.add(binding, true, true);
         }
     }
@@ -539,6 +593,9 @@ impl SiteWrites {
             return;
         };
         let mut record = |argument: &SyntaxNode| {
+            if let Some(value) = argument.children.last() {
+                self.place(value);
+            }
             if let Some(root) = argument_root(argument)
                 && let Some(binding) = package
                     .resolve_name_at(unit, root.span.start, node_text(&unit.source, root))

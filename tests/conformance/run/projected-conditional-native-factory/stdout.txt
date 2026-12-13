@@ -1,0 +1,13 @@
+23
+-38
+40
+49
+true
+true
+61
+true
+true
+17
+80
+true
+true

@@ -3,9 +3,5 @@
     "run/projected-callback-open-bound"
   ],
   "contract": "open_async accepts a generic FnOnce(T) -> Fut and awaits Future<Output = T>, without imposing Send or static on either the environment or the future.",
-  "model": "unrepresented",
-  "gap": "An open consuming async callback and its future/output link are not expressible as a simple generic bound.",
-  "omissions": {
-    "open_async": "FnOnce(T) -> Fut where Fut: Future<Output = T>"
-  }
+  "model": "represented"
 }

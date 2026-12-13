@@ -1,0 +1,115 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function reverse; flag bool
+    source = 'old'
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    if flag
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    else
+        print; handle.length
+        print; bag.length
+        moved = move source
+        print; moved
+    print; owned.items.length
+
+function both; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    print; handle.length
+    if flag
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    else
+        print; bag.length
+        print; handle.length
+        moved = move source
+        print; moved
+    print; owned.items.length
+
+function partial; flag bool
+    source = 'old'
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    print; bag.length
+    if flag
+        print; handle.length
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; owned.items.length
+
+function direct; flag bool
+    source = 'old'
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    print; loan
+    if flag
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    else
+        print; loan
+        moved = move source
+        print; moved
+    print; owned.items.length
+
+function all; flag bool
+    source = 'old'
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    print; loan
+    print; bag.length
+    print; handle.length
+    if flag
+        print; loan
+        print; bag.length
+        print; handle.length
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; owned.items.length
+
+function main;
+    reverse; true
+    reverse; false
+    both; true
+    both; false
+    partial; true
+    partial; false
+    direct; true
+    direct; false
+    all; true
+    all; false

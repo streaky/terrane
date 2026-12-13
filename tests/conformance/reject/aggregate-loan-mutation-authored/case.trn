@@ -1,0 +1,16 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of string = list; 'a'
+
+    mutable function add-item; value string
+        this.items.append; value
+
+function main;
+    source = instance holder;
+    loan = ref source
+    bag = list; loan
+    source.add-item; 'b'
+    print; bag.length

@@ -1,0 +1,60 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function keep int; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    stash.append; items
+    return items.length
+
+function forward int; stash mutable ref list of shared ref list of ref string, items shared ref list of ref string
+    return keep; items, stash
+
+function read-on-move; flag bool
+    source = 'moving'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (forward; items = handle, stash = stash)
+    print; (forward; items = handle, stash = stash)
+    if flag
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    else
+        print; stash[1][0]
+        moved = move source
+        print; moved
+    print; owned.items.length
+
+function read-on-store; flag bool
+    source = 'storing'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    if flag
+        moved = move source
+        print; moved
+    else
+        print; stash[0][0]
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+        print; owned.items[0][0]
+    print; owned.items.length
+
+function main;
+    read-on-move; true
+    read-on-move; false
+    read-on-store; true
+    read-on-store; false

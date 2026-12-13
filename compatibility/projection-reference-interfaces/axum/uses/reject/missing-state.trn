@@ -1,0 +1,11 @@
+namespace example
+
+from /core/errors import throwable
+from /core/networking/native import native-tcp-listener
+from /deps/axum import Router, serve
+
+class AppState
+    name string
+
+async function cannot-serve-yet throws throwable; listener native-tcp-listener, router Router of AppState
+    await serve; move listener, move router

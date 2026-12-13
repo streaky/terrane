@@ -1,0 +1,7 @@
+namespace surface
+
+public enum Event clone
+    Binary(bytes)
+    Ping
+    public consuming function into-Binary bytes|none;
+    public function variant-name string;

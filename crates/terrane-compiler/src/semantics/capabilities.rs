@@ -214,6 +214,9 @@ fn visit_unit_types<'a>(
             visit(value_type, span);
         }
     }
+    for (span, plan) in &unit.checked_native_awaits {
+        visit(&plan.value_type, *span);
+    }
 }
 
 fn quantified_native_type(rust_type: &str) -> (String, Vec<String>) {
@@ -336,9 +339,9 @@ fn prove_native_capabilities(
         })
         .collect::<Vec<_>>();
     let workspace = package.root.join(".trn/dependencies");
-    let report = ProjectionOracle::new(
+    let report = ProjectionOracle::for_program(
         &workspace,
-        &package.projection.cache_identity,
+        &package.projection.native_proof_identity(),
         package.projection.containment,
     )
     .prove_bounds(&questions)

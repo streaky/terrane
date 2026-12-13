@@ -1,0 +1,15 @@
+namespace surface
+
+public enum Choice of (T)
+    Empty
+    Value(T)
+    Named; value T, enabled bool as Choice-Named of T
+    public consuming function into-Value T|none;
+    public consuming function into-Named (Choice-Named of T)|none;
+    public function variant-name string;
+
+public class Choice-Named of (T)
+    public value T
+    public enabled bool
+
+public function score int64; value ref (Choice of int64)

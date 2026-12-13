@@ -1,52 +1,26 @@
 use super::super::prelude::*;
 
-fn substitute_projected_generic(
-    ty: &crate::rust_interop::projection::ProjectedType,
-    substitutions: &BTreeMap<String, crate::rust_interop::projection::ProjectedType>,
-) -> crate::rust_interop::projection::ProjectedType {
-    use crate::rust_interop::projection::ProjectedType;
-    match ty {
-        ProjectedType::Generic(name) => substitutions
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| ty.clone()),
-        ProjectedType::Optional(inner) => {
-            ProjectedType::Optional(Box::new(substitute_projected_generic(inner, substitutions)))
-        }
-        ProjectedType::Sequence { rust_path, item } => ProjectedType::Sequence {
-            rust_path: rust_path.clone(),
-            item: Box::new(substitute_projected_generic(item, substitutions)),
-        },
-        ProjectedType::Set {
-            rust_path,
-            item,
-            ordered,
-        } => ProjectedType::Set {
-            rust_path: rust_path.clone(),
-            item: Box::new(substitute_projected_generic(item, substitutions)),
-            ordered: *ordered,
-        },
-        ProjectedType::Mapping {
-            rust_path,
-            key,
-            value,
-            ordered,
-        } => ProjectedType::Mapping {
-            rust_path: rust_path.clone(),
-            key: Box::new(substitute_projected_generic(key, substitutions)),
-            value: Box::new(substitute_projected_generic(value, substitutions)),
-            ordered: *ordered,
-        },
-        ProjectedType::Tuple(items) => ProjectedType::Tuple(
-            items
+use crate::checked_program::stmt::{CheckedMatch, CheckedPattern, MatchMode};
+use crate::rust_interop::projection::ProjectedEnumVariantStyle;
+use crate::semantics::{CheckedEnumConstruction, CheckedEnumTarget, EnumOperandConversion};
+
+fn checked_enum_expression(target: &CheckedEnumTarget, fields: &[String]) -> String {
+    let path = &target.path;
+    match target.style {
+        ProjectedEnumVariantStyle::Unit => path.clone(),
+        ProjectedEnumVariantStyle::Tuple => format!("{path}({})", fields.join(", ")),
+        ProjectedEnumVariantStyle::Struct => {
+            let fields = target
+                .native_fields
                 .iter()
-                .map(|item| substitute_projected_generic(item, substitutions))
-                .collect(),
-        ),
-        ProjectedType::AsyncIterationStep(item) => ProjectedType::AsyncIterationStep(Box::new(
-            substitute_projected_generic(item, substitutions),
-        )),
-        _ => ty.clone(),
+                .zip(fields)
+                .map(|(field, value)| {
+                    format!("{}: {value}", crate::rust_ir::native_member_name(field))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{path} {{ {fields} }}")
+        }
     }
 }
 
@@ -193,19 +167,11 @@ impl<'a> Emitter<'a> {
                     )
         })
     }
-    pub(super) fn enum_declaration(&mut self, node: &SyntaxNode) {
-        let Some(contract) = self
-            .unit
-            .source_enums
-            .iter()
-            .find(|contract| contract.span == node.span)
-        else {
-            return;
-        };
-        let descriptor = self.unit.descriptors.iter().find(|descriptor| {
-            descriptor.identity.namespace == contract.identity.namespace
-                && descriptor.identity.name == contract.identity.name
-        });
+    pub(super) fn enum_declaration(
+        &mut self,
+        contract: &SourceEnumContract,
+        descriptor: Option<&DescriptorContract>,
+    ) {
         let parameters = descriptor.map_or(&[][..], |descriptor| {
             descriptor.generic_parameters.as_slice()
         });
@@ -287,10 +253,6 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Native enum construction retains one recipe for argument evaluation, language conversion, and carrier adaptation"
-    )]
     pub(super) fn source_enum_construction(
         &mut self,
         designator: &SyntaxNode,
@@ -303,6 +265,10 @@ impl<'a> Emitter<'a> {
         let [enum_name, variant_name] = designator.children.as_slice() else {
             return None;
         };
+        let unit = self.unit;
+        if let Some(plan) = unit.checked_native_enum_constructions.get(&result.span) {
+            return Some(self.checked_enum_construction(plan, arguments, result));
+        }
         let descriptor = self.enum_designator(enum_name)?;
         let contract = self
             .package
@@ -312,179 +278,70 @@ impl<'a> Emitter<'a> {
             .find(|contract| {
                 contract.identity.namespace == descriptor.identity.namespace
                     && contract.identity.name == descriptor.identity.name
-            });
-        let Some(contract) = contract else {
-            let item = self
-                .package
-                .projection
-                .item(&descriptor.identity.namespace, &descriptor.identity.name)?;
-            let crate::rust_interop::projection::ProjectedKind::Enum {
-                variants,
-                generic_parameters,
-                ..
-            } = &item.kind
-            else {
-                return None;
+            })?;
+        self.source_enum_variant_construction(descriptor, contract, variant_name, arguments, result)
+    }
+
+    fn checked_enum_construction(
+        &mut self,
+        plan: &CheckedEnumConstruction,
+        arguments: &SyntaxNode,
+        result: &SyntaxNode,
+    ) -> String {
+        if let Some((carrier, arity)) = &plan.carrier {
+            let operand = arguments.children[0]
+                .children
+                .last()
+                .expect("checked carrier argument");
+            let value = self.expression_as(operand, carrier.clone());
+            let fields = (0..*arity)
+                .map(|index| format!("field_{index}"))
+                .collect::<Vec<_>>();
+            let binding = if fields.is_empty() {
+                "()".into()
+            } else {
+                format!("({},)", fields.join(", "))
             };
-            let selected_identity = match self.value_type(result) {
-                Some(ValueType::Object(identity)) => identity,
-                Some(ValueType::Optional(inner)) => match *inner {
-                    ValueType::Object(identity) => identity,
-                    _ => descriptor.identity.clone(),
-                },
-                _ => descriptor.identity.clone(),
-            };
-            let selected_types = generic_parameters
-                .iter()
-                .filter_map(|parameter| {
-                    selected_identity
-                        .native_arguments
-                        .get(&parameter.name)
-                        .and_then(|value_type| {
-                            crate::semantics::destination_projected_type(self.package, value_type)
-                                .ok()
-                                .map(|projected| (parameter.name.clone(), projected))
-                        })
-                })
-                .collect::<BTreeMap<_, _>>();
-            let source_types = generic_parameters
-                .iter()
-                .zip(&selected_identity.type_arguments)
-                .map(|(parameter, value_type)| (parameter.name.clone(), value_type.clone()))
-                .collect::<BTreeMap<_, _>>();
-            let variant = variants
-                .iter()
-                .find(|variant| variant.name == self.text(variant_name))?;
-            if !variant.constructible || variant.unavailable_reason.is_some() {
-                return None;
-            }
-            let mut setup = Vec::new();
-            let mut values = BTreeMap::new();
-            for (index, argument) in arguments.children.iter().enumerate() {
-                let value = argument.children.last()?;
-                let field = match variant.style {
-                    crate::rust_interop::projection::ProjectedEnumVariantStyle::Tuple => {
-                        if argument.children.len() != 1 {
-                            return None;
-                        }
-                        variant.fields.get(index)?
-                    }
-                    crate::rust_interop::projection::ProjectedEnumVariantStyle::Struct => {
-                        let name = argument.children.first()?;
-                        if argument.children.len() != 2 {
-                            return None;
-                        }
-                        variant
-                            .fields
-                            .iter()
-                            .find(|field| field.name == self.text(name))?
-                    }
-                    crate::rust_interop::projection::ProjectedEnumVariantStyle::Unit => {
-                        return None;
-                    }
-                };
-                let input = format!("__terrane_native_enum_input_{index}");
-                let source_type =
-                    crate::semantics::projected_enum_payload_type(self.package, &field.ty).map(
-                        |value_type| {
-                            crate::semantics::substitute_value_type(&value_type, &source_types)
-                        },
-                    )?;
-                setup.push(format!(
-                    "let {input} = {};",
-                    self.expression_as(value, source_type)
-                ));
-                let projected_type = substitute_projected_generic(&field.ty, &selected_types);
-                let expression = if field.ty.contains_open_generic() {
-                    let conversion =
-                        projected_argument_expression(&input, &projected_type, self.package);
+            let construction = checked_enum_expression(&plan.target, &fields);
+            return format!(
+                "{{ let {binding} = ({value}).terrane_into_fields(); {construction} }}"
+            );
+        }
+        let mut setup = String::new();
+        let mut fields = vec![String::new(); plan.operands.len()];
+        for (index, (operand, argument)) in
+            plan.operands.iter().zip(&arguments.children).enumerate()
+        {
+            let value = argument
+                .children
+                .last()
+                .expect("checked native enum operand");
+            let input = format!("__terrane_native_enum_input_{index}");
+            let value = self.expression_as(value, operand.source.clone());
+            write!(setup, "let {input} = {value}; ").expect("writing cannot fail");
+            let expression = match &operand.conversion {
+                EnumOperandConversion::Direct => input,
+                EnumOperandConversion::OptionalOwned => format!("({input}).map(Into::into)"),
+                EnumOperandConversion::Adapt(ty) => {
+                    let conversion = projected_argument_expression(&input, ty, self.package);
                     self.fallible(
                         format!(
                             "(|| -> Result<_, crate::TerraneForeignError> {{ Ok({conversion}) }})()"
                         ),
                         result,
                     )
-                } else {
-                    match field.conversion {
-                        crate::rust_interop::projection::ProjectedFieldConversion::Identity
-                            if !projected_type.has_identity_representation() => {
-                                let conversion = projected_argument_expression(
-                                    &input,
-                                    &projected_type,
-                                    self.package,
-                                );
-                                self.fallible(
-                                    format!("(|| -> Result<_, crate::TerraneForeignError> {{ Ok({conversion}) }})()"),
-                                    result,
-                                )
-                            }
-                        crate::rust_interop::projection::ProjectedFieldConversion::Identity => input,
-                        crate::rust_interop::projection::ProjectedFieldConversion::OptionalOwned => format!("({input}).map(Into::into)"),
-                        _ => unreachable!("enum payload admission requires an owned field conversion"),
-                    }
-                };
-                let temporary = format!("__terrane_native_enum_payload_{index}");
-                setup.push(format!("let {temporary} = {expression};"));
-                values.insert(field.name.as_str(), temporary);
-            }
-            if arguments.children.len() != variant.fields.len() {
-                return None;
-            }
-            let values = variant
-                .fields
-                .iter()
-                .map(|field| values.get(field.name.as_str()).cloned())
-                .collect::<Option<Vec<_>>>()?;
-            let type_arguments = generic_parameters
-                .iter()
-                .map(|parameter| {
-                    selected_types
-                        .get(&parameter.name)
-                        .map(crate::rust_interop::projection::ProjectedType::rust_type)
-                })
-                .collect::<Option<Vec<_>>>()?;
-            let base_path = item
-                .rust_path
-                .split_once('<')
-                .map_or(item.rust_path.as_str(), |(base, _)| base);
-            let path = format!(
-                "{}{}::{}",
-                base_path,
-                if type_arguments.is_empty() {
-                    String::new()
-                } else {
-                    format!("::<{}>", type_arguments.join(", "))
-                },
-                variant.name,
-            );
-            let construction = match variant.style {
-                crate::rust_interop::projection::ProjectedEnumVariantStyle::Unit => path,
-                crate::rust_interop::projection::ProjectedEnumVariantStyle::Tuple => {
-                    format!("{path}({})", values.join(", "))
-                }
-                crate::rust_interop::projection::ProjectedEnumVariantStyle::Struct => {
-                    let fields = variant
-                        .fields
-                        .iter()
-                        .zip(values)
-                        .map(|(field, value)| {
-                            format!(
-                                "{}: {value}",
-                                crate::rust_ir::native_member_name(&field.rust_name)
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!("{path} {{ {fields} }}")
                 }
             };
-            return Some(if setup.is_empty() {
-                construction
-            } else {
-                format!("{{ {} {construction} }}", setup.join(" "))
-            });
-        };
-        self.source_enum_variant_construction(descriptor, contract, variant_name, arguments, result)
+            let field = format!("__terrane_native_enum_payload_{index}");
+            write!(setup, "let {field} = {expression}; ").expect("writing cannot fail");
+            fields[operand.position] = field;
+        }
+        let construction = checked_enum_expression(&plan.target, &fields);
+        if setup.is_empty() {
+            construction
+        } else {
+            format!("{{ {setup}{construction} }}")
+        }
     }
 
     fn source_enum_variant_construction(
@@ -562,24 +419,12 @@ impl<'a> Emitter<'a> {
         })
     }
 
-    pub(super) fn enum_match_statement(&mut self, node: &SyntaxNode) {
-        let Some(scrutinee) = node.children.first() else {
-            return;
-        };
-        let borrowed = scrutinee.kind == SyntaxKind::UnaryExpression
-            && self.unary_operator(scrutinee).as_deref() == Some("ref");
-        let consuming = scrutinee.kind == SyntaxKind::UnaryExpression
-            && self.unary_operator(scrutinee).as_deref() == Some("move");
-        let operand = if borrowed || consuming {
-            scrutinee.children.last().unwrap_or(scrutinee)
-        } else {
-            scrutinee
-        };
-        let optional = matches!(self.value_type(operand), Some(ValueType::Optional(_)));
+    pub(super) fn enum_match_statement(&mut self, span: crate::Span, checked: CheckedMatch<'_>) {
+        let operand = checked.operand;
         let value_type = self.value_type(operand);
+        let optional = matches!(&value_type, Some(ValueType::Optional(_)));
         let value = self.expression(operand);
-        let value = if !borrowed
-            && !consuming
+        let value = if checked.mode == MatchMode::Value
             && operand.kind == SyntaxKind::Name
             && self
                 .package
@@ -592,14 +437,14 @@ impl<'a> Emitter<'a> {
         } else {
             value
         };
-        if borrowed {
+        if checked.mode == MatchMode::Borrow {
             self.line(&format!("match &({value}) {{"));
         } else {
-            let matched = format!("__terrane_match_value_{}", node.span.start);
+            let matched = format!("__terrane_match_value_{}", span.start);
             self.line(&format!("let {matched} = {value};"));
             self.line(&format!("match {matched} {{"));
         }
-        self.emit_enum_match_cases(node, operand, borrowed, optional, value_type.as_ref());
+        self.emit_enum_match_cases(checked, optional);
         self.indent -= 1;
         self.line("}");
     }
@@ -607,77 +452,79 @@ impl<'a> Emitter<'a> {
         clippy::too_many_lines,
         reason = "Each case keeps its pattern, scoped payload conversion, and body under one emitted ownership boundary"
     )]
-    fn emit_enum_match_cases(
-        &mut self,
-        node: &SyntaxNode,
-        operand: &SyntaxNode,
-        borrowed: bool,
-        optional: bool,
-        value_type: Option<&ValueType>,
-    ) {
+    fn emit_enum_match_cases(&mut self, checked: CheckedMatch<'_>, optional: bool) {
         let unit = self.unit;
         self.indent += 1;
-        for case in node.children.iter().skip(1) {
-            let Some(selector) = case.children.first() else {
-                continue;
-            };
-            let payload = case
-                .children
+        for case in checked.cases() {
+            let bindings = case
+                .payload
                 .iter()
-                .find(|child| child.kind == SyntaxKind::ParameterList);
-            let bindings =
-                payload
-                    .into_iter()
-                    .flat_map(|list| &list.children)
-                    .map(|binding| {
-                        let name = &unit.source.text()[binding.span.start..binding.span.end];
-                        let identity = self
-                            .unit
-                            .flow_binding_ids
-                            .get(&(binding.span.file, binding.span.start, binding.span.end))
-                            .copied()
-                            .unwrap_or(binding.span);
-                        let used =
-                            case.children
-                                .iter()
-                                .filter(|child| child.kind == SyntaxKind::Block)
-                                .any(|body| match_binding_used(body, &self.unit.source, name))
-                                || self.unit.flow_availability.keys().any(|key| {
-                                    self.unit.flow_binding_ids.get(key) == Some(&identity)
-                                });
-                        if used { name } else { "_" }
-                    })
-                    .collect::<Vec<_>>();
+                .map(|binding| {
+                    let name = &unit.source.text()[binding.span.start..binding.span.end];
+                    let identity = unit
+                        .flow_binding_ids
+                        .get(&(binding.span.file, binding.span.start, binding.span.end))
+                        .copied()
+                        .unwrap_or(binding.span);
+                    let used = match_binding_used(case.body.syntax(), &unit.source, name)
+                        || unit
+                            .flow_availability
+                            .keys()
+                            .any(|key| unit.flow_binding_ids.get(key) == Some(&identity));
+                    if used { name } else { "_" }
+                })
+                .collect::<Vec<_>>();
             let mut native_payload_conversions = Vec::new();
-            let mut none_pattern = false;
-            let variant_pattern = if selector.kind == SyntaxKind::MatchCatchAll {
-                "_".to_owned()
-            } else if selector.kind == SyntaxKind::Name {
-                let name = self.text(selector);
-                none_pattern = name == "none";
-                match name {
-                    "none" => "None".to_owned(),
-                    _ => continue,
+            let mut optional_payload = optional;
+            let variant_pattern = match case.pattern {
+                CheckedPattern::Default => "_".to_owned(),
+                CheckedPattern::None => "None".to_owned(),
+                CheckedPattern::Native(plan) => {
+                    optional_payload |= plan.optional;
+                    let mut fields = Vec::with_capacity(bindings.len());
+                    for binding in &bindings {
+                        fields.push(if *binding == "_" {
+                            "_".to_owned()
+                        } else {
+                            format!(
+                                "__terrane_pattern_{}_{}",
+                                case.span.start,
+                                rust_name(binding)
+                            )
+                        });
+                    }
+                    for (position, ty) in &plan.casts {
+                        let name = &fields[*position];
+                        if name != "_" {
+                            let native = if plan.borrowed {
+                                format!("*{name}")
+                            } else {
+                                name.clone()
+                            };
+                            let converted = projected_result_expression(&native, ty);
+                            native_payload_conversions.push(format!("let {name} = {converted};"));
+                        }
+                    }
+                    checked_enum_expression(&plan.target, &fields)
                 }
-            } else if selector.kind == SyntaxKind::StaticMemberExpression {
-                let [enum_name, variant] = selector.children.as_slice() else {
-                    continue;
-                };
-                let Some(descriptor) = self
-                    .enum_designator(enum_name)
-                    .or_else(|| self.class_designator(enum_name))
-                else {
-                    continue;
-                };
-                let variant_name = self.text(variant);
-                if let Some(contract) = self
-                    .package
-                    .units
-                    .iter()
-                    .flat_map(|unit| &unit.source_enums)
-                    .find(|contract| contract.identity.base() == descriptor.identity.base())
-                {
-                    let enum_identity = match self.value_type(operand) {
+                CheckedPattern::Variant { enum_name, variant } => {
+                    let Some(descriptor) = self
+                        .enum_designator(enum_name)
+                        .or_else(|| self.class_designator(enum_name))
+                    else {
+                        continue;
+                    };
+                    let variant_name = self.text(variant);
+                    let Some(contract) = self
+                        .package
+                        .units
+                        .iter()
+                        .flat_map(|unit| &unit.source_enums)
+                        .find(|contract| contract.identity.base() == descriptor.identity.base())
+                    else {
+                        continue;
+                    };
+                    let enum_identity = match self.value_type(checked.operand) {
                         Some(ValueType::Object(identity))
                             if identity.base() == contract.identity.base() =>
                         {
@@ -720,142 +567,12 @@ impl<'a> Emitter<'a> {
                     } else {
                         format!("{tag}({})", payload_bindings.join(", "))
                     }
-                } else if let Some(item) = self
-                    .package
-                    .projection
-                    .item(&descriptor.identity.namespace, &descriptor.identity.name)
-                {
-                    if let crate::rust_interop::projection::ProjectedKind::Enum {
-                        variants,
-                        generic_parameters,
-                        ..
-                    } = &item.kind
-                    {
-                        let Some(variant) = variants
-                            .iter()
-                            .find(|candidate| candidate.name == variant_name)
-                        else {
-                            continue;
-                        };
-                        let selected_identity = match &value_type {
-                            Some(ValueType::Object(identity)) => Some(identity),
-                            Some(ValueType::Optional(inner)) => match inner.as_ref() {
-                                ValueType::Object(identity) => Some(identity),
-                                _ => None,
-                            },
-                            _ => None,
-                        };
-                        let mut selected_types = BTreeMap::new();
-                        if let Some(identity) = selected_identity {
-                            for parameter in generic_parameters {
-                                if let Some(argument) =
-                                    identity.native_arguments.get(&parameter.name)
-                                    && let Ok(projected) =
-                                        crate::semantics::destination_projected_type(
-                                            self.package,
-                                            argument,
-                                        )
-                                {
-                                    selected_types.insert(parameter.name.clone(), projected);
-                                }
-                            }
-                        }
-                        for (field, binding) in variant.fields.iter().zip(&bindings) {
-                            if *binding == "_" {
-                                continue;
-                            }
-                            let projected =
-                                substitute_projected_generic(&field.ty, &selected_types);
-                            // Adaptive integer payloads need their native-to-source
-                            // conversion for both borrowed and consuming matches.
-                            if matches!(
-                                projected,
-                                crate::rust_interop::projection::ProjectedType::Int
-                                    | crate::rust_interop::projection::ProjectedType::RustInt(_)
-                            ) {
-                                let name = format!(
-                                    "__terrane_pattern_{}_{}",
-                                    case.span.start,
-                                    rust_name(binding)
-                                );
-                                let native = if borrowed {
-                                    format!("*{name}")
-                                } else {
-                                    name.clone()
-                                };
-                                let converted = projected_result_expression(&native, &projected);
-                                native_payload_conversions
-                                    .push(format!("let {name} = {converted};"));
-                            }
-                        }
-                        let base_path = item
-                            .rust_path
-                            .split_once('<')
-                            .map_or(item.rust_path.as_str(), |(base, _)| base);
-                        let tag = format!("{base_path}::{}", variant.name);
-                        match variant.style {
-                            crate::rust_interop::projection::ProjectedEnumVariantStyle::Unit => tag,
-                            crate::rust_interop::projection::ProjectedEnumVariantStyle::Tuple => {
-                                format!(
-                                    "{tag}({})",
-                                    bindings
-                                        .iter()
-                                        .map(|name| if *name == "_" {
-                                            "_".to_owned()
-                                        } else {
-                                            format!(
-                                                "__terrane_pattern_{}_{}",
-                                                case.span.start,
-                                                rust_name(name)
-                                            )
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
-                                )
-                            }
-                            crate::rust_interop::projection::ProjectedEnumVariantStyle::Struct => {
-                                let fields = variant
-                                    .fields
-                                    .iter()
-                                    .zip(&bindings)
-                                    .map(|(field, binding)| {
-                                        let name = if *binding == "_" {
-                                            "_".to_owned()
-                                        } else {
-                                            format!(
-                                                "__terrane_pattern_{}_{}",
-                                                case.span.start,
-                                                rust_name(binding)
-                                            )
-                                        };
-                                        if name == field.rust_name {
-                                            name
-                                        } else {
-                                            format!(
-                                                "{}: {name}",
-                                                crate::rust_ir::native_member_name(
-                                                    &field.rust_name
-                                                )
-                                            )
-                                        }
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                format!("{tag} {{ {fields} }}")
-                            }
-                        }
-                    } else {
-                        continue;
-                    }
-                } else {
-                    continue;
                 }
-            } else {
-                continue;
             };
-            let pattern = if none_pattern || variant_pattern == "_" {
+            let pattern = if matches!(case.pattern, CheckedPattern::Default | CheckedPattern::None)
+            {
                 variant_pattern
-            } else if optional {
+            } else if optional_payload {
                 format!("Some({variant_pattern})")
             } else {
                 variant_pattern
@@ -865,11 +582,7 @@ impl<'a> Emitter<'a> {
             for conversion in native_payload_conversions {
                 self.line(&conversion);
             }
-            for (parameter, name) in payload
-                .into_iter()
-                .flat_map(|list| &list.children)
-                .zip(&bindings)
-            {
+            for (parameter, name) in case.payload.iter().zip(&bindings) {
                 if *name == "_" {
                     continue;
                 }
@@ -921,13 +634,7 @@ impl<'a> Emitter<'a> {
                     ));
                 }
             }
-            if let Some(body) = case
-                .children
-                .iter()
-                .find(|child| child.kind == SyntaxKind::Block)
-            {
-                self.block(body);
-            }
+            self.block(case.body);
             self.indent -= 1;
             self.line("},");
         }

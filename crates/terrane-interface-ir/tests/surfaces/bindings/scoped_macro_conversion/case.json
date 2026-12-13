@@ -3,9 +3,7 @@
     "run/projected-scoped-expression-macros"
   ],
   "contract": "A borrowed Text or Group is admitted by row! via Into<Element<'a, M>>; the message binder and the callback input lifetime survive intermediate groups. The expression is not an independently storable owned value.",
-  "model": "unrepresented",
-  "gap": "No expression-macro contract describes the invocation-scoped native result, `Into` conversions and per-call lender of its nested operands.",
-  "omissions": {
-    "macros/row": "native expression macro expands expression tokens"
-  }
+  "model": "native",
+  "native_macro": "row",
+  "render_error": "/surface/macros/row: native expression macros have no authored Terrane declaration"
 }

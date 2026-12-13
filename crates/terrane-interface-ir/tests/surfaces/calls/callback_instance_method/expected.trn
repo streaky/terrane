@@ -1,0 +1,4 @@
+namespace surface
+
+public class Registrar
+    public function apply int64; value int64, callback (function from int64 to int64)

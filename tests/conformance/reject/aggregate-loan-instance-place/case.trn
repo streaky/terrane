@@ -1,0 +1,16 @@
+namespace app
+
+from /core/collections import list
+
+class label
+    text string = 'label'
+
+    function view list of ref string;
+        loan = ref this.text
+        return list; loan
+
+function main;
+    label-value = instance label;
+    view = label-value.view;
+    moved-label = move label-value
+    print; moved-label.text, view.length

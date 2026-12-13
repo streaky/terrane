@@ -752,7 +752,10 @@ pub fn pair_code(
     let value = {
         let tuple_value = value;
         if tuple_value.length() != 2 {
-            return Err(
+            Err::<
+                (),
+                _,
+            >(
                 crate::TerraneForeignError(
                     crate::TerraneError::custom_raised(
                         crate::TERRANE_DEPENDENCY_ERROR,
@@ -760,7 +763,7 @@ pub fn pair_code(
                         crate::TERRANE_NO_SITE,
                     ),
                 ),
-            );
+            )?;
         }
         let mut tuple_items = tuple_value.into_vec().into_iter();
         (

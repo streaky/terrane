@@ -507,6 +507,47 @@ fn renderer_name_rules_match_projection_contexts() {
 }
 
 #[test]
+fn macro_function_path_collisions_omit_both_exports() {
+    let doc = document([
+        module(0, "surface", Visibility::Public, &[1, 2, 3, 4]),
+        public_item(1, "alpha", ItemEnum::Macro(String::new())),
+        public_item(2, "zeta", ItemEnum::Macro(String::new())),
+        public_item(3, "identity", ItemEnum::Macro(String::new())),
+        module(4, "macros", Visibility::Public, &[5, 6, 7]),
+        public_item(5, "alpha", function(None)),
+        public_item(6, "zeta", function(None)),
+        public_item(7, "helper", function(None)),
+    ]);
+
+    // `alpha` is visited before the module and `zeta` is visited after it.
+    let projected = project_rustdoc(&doc, "surface").unwrap();
+    let declarations = &projected.interface.namespaces["surface/macros"].declarations;
+    assert_eq!(
+        declarations.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["helper", "identity"],
+    );
+    assert_eq!(
+        projected.gaps,
+        ["alpha", "zeta"].map(|name| Gap {
+            path: format!("/surface/macros/{name}"),
+            reason: "multiple Rust exports collide at this Terrane name".into(),
+        }),
+    );
+    let bindings = project_rustdoc_macro_bindings(
+        &doc,
+        "surface",
+        &[],
+        "surface",
+        &ResolvedBuildId::new("build"),
+    )
+    .unwrap();
+    assert_eq!(
+        bindings.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["/surface/macros/identity"],
+    );
+}
+
+#[test]
 fn visible_dependencies_cannot_share_another_types_path() {
     use rustdoc_types::{ExternalCrate, ItemKind, ItemSummary};
 

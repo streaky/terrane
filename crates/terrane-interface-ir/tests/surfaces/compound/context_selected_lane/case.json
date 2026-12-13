@@ -4,11 +4,11 @@
   ],
   "contract": "Builder<S>::attach consumes Lane<S,Infallible>; make_lane selects S from that destination, not its zero-argument handler. Builder<()> and Builder<bool> require different results.",
   "model": "unrepresented",
-  "gap": "Owner defaults, hidden Infallible, and a callable predicate on a separately bound result are not losslessly represented together.",
+  "gap": "Owner defaults and hidden Infallible prevent representing the result selected by the caller's destination.",
   "omissions": {
     "Builder": "default or synthetic Rust generic `S`",
     "Lane": "default or synthetic Rust generic `S`",
     "bool_builder": "references type /surface/Builder which could not be projected",
-    "make_lane": "Rust `FnOnce` callback bound has no lossless interface representation"
+    "make_lane": "references type /surface/Lane which could not be projected"
   }
 }

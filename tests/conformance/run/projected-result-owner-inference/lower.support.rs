@@ -920,6 +920,8 @@ async fn __terrane_dependency_await_unwind<F: Future>(
         })
         .await
 }
+// Source: <terrane>/projected/deps/terrane-query-contract.trn
+// Namespace: deps/terrane-query-contract
 // Source: <terrane>/projected/deps/terrane-query-witness.trn
 // Namespace: deps/terrane-query-witness
 pub use terrane_query_witness::Connection;

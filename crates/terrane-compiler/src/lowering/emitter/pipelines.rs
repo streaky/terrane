@@ -1,11 +1,8 @@
 use super::super::prelude::*;
-use crate::semantics::pipelines::{PipelineStage, pipeline_plan};
+use crate::semantics::pipelines::{PipelinePlan, PipelineStage};
 
 impl Emitter<'_> {
-    pub(super) fn sequential_pipeline(&mut self, node: &SyntaxNode) -> String {
-        let plan = pipeline_plan(self.unit, node, &self.unit.typed_bindings)
-            .expect("validated pipeline contracts")
-            .expect("pipeline types are resolved before lowering");
+    pub(super) fn sequential_pipeline(&mut self, node: &SyntaxNode, plan: PipelinePlan) -> String {
         let source_type = match &plan.source_type {
             ValueType::Reference(item)
             | ValueType::MutableReference(item)

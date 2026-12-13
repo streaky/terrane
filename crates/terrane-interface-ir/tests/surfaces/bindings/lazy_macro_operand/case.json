@@ -3,9 +3,7 @@
     "run/projected-expression-macros"
   ],
   "contract": "selected evaluates the condition and just the selected native expression; an eager three-argument function is not that interface.",
-  "model": "unrepresented",
-  "gap": "No macro expression-operand contract distinguishes conditional evaluation from ordinary value parameters.",
-  "omissions": {
-    "macros/selected": "native expression macro expands expression tokens"
-  }
+  "model": "native",
+  "native_macro": "selected",
+  "render_error": "/surface/macros/selected: native expression macros have no authored Terrane declaration"
 }

@@ -1,14 +1,76 @@
+use terrane_interface_ir::{BoundMacro, MacroOperand};
 use terrane_ir_interop::public_bindings::ExpressionMacro;
 
 use super::prelude::*;
 use crate::rust_interop::projection::{ProjectedParameter, ProjectedType};
 
-pub(crate) fn macro_argument(
+pub(crate) type NestedMacroInputs =
+    std::collections::BTreeMap<(u32, usize, usize), Vec<ProjectedParameter>>;
+
+pub(super) fn macro_parameters(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    arguments: &SyntaxNode,
+    binding: BoundMacro<'_>,
+    joint_graph: bool,
+) -> Result<(Vec<ProjectedParameter>, Option<Box<NestedMacroInputs>>), SemanticFailure> {
+    fn check(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        arguments: &SyntaxNode,
+        binding: BoundMacro<'_>,
+        joint_graph: bool,
+        nested: &mut NestedMacroInputs,
+    ) -> Result<Vec<ProjectedParameter>, SemanticFailure> {
+        arguments
+            .children
+            .iter()
+            .enumerate()
+            .map(|(index, argument)| {
+                let value =
+                    super::ungrouped_expression(argument.children.last().unwrap_or(argument));
+                let parameter = macro_argument(package, unit, value, index, joint_graph, binding)?;
+                if value.kind == SyntaxKind::CallExpression
+                    && let [callee, arguments] = value.children.as_slice()
+                    && let Some(item) = projected_macro_for_call(package, unit, callee)
+                {
+                    let binding = macro_binding(package, unit, item, value.span)?;
+                    let inputs = check(package, unit, arguments, binding, joint_graph, nested)?;
+                    nested.insert((value.span.file, value.span.start, value.span.end), inputs);
+                }
+                Ok(parameter)
+            })
+            .collect()
+    }
+
+    let mut nested = NestedMacroInputs::new();
+    let inputs = check(package, unit, arguments, binding, joint_graph, &mut nested)?;
+    Ok((inputs, (!nested.is_empty()).then(|| Box::new(nested))))
+}
+
+pub(super) fn macro_binding<'p>(
+    package: &'p SemanticPackage,
+    unit: &SemanticUnit,
+    item: &crate::rust_interop::projection::ProjectedItem,
+    span: crate::source::Span,
+) -> Result<BoundMacro<'p>, SemanticFailure> {
+    package.projection.bind_macro(item).map_err(|error| {
+        failure(
+            &unit.source,
+            "T0119",
+            format!("cannot invoke native macro `{}`: {error}", item.name),
+            span,
+        )
+    })
+}
+
+fn macro_argument(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,
     index: usize,
     joint_native_graph: bool,
+    binding: BoundMacro<'_>,
 ) -> Result<ProjectedParameter, SemanticFailure> {
     let mut value = value;
     while value.kind == SyntaxKind::GroupExpression && value.children.len() == 1 {
@@ -34,7 +96,9 @@ pub(crate) fn macro_argument(
                 )
         })
     };
-    if ExpressionMacro.forwards_native_tokens(nested_macro, joint_native_graph, native_producer) {
+    if (binding.admits(MacroOperand::NestedExpansion) && nested_macro)
+        || (binding.admits(MacroOperand::ScopedProducer) && joint_native_graph && native_producer())
+    {
         // The enclosing callback proves this complete producer/macro expression.
         // Do not demand a detached concrete type for an intermediate whose
         // lifetime and generics are selected jointly by that native graph.
@@ -60,6 +124,20 @@ pub(crate) fn macro_argument(
         ValueType::MutableReference(item) => (item.value_type(), true, true),
         actual => (actual, false, false),
     };
+    let operand = match (borrowed, mutable, value.kind) {
+        (true, true, _) => MacroOperand::MutablePlace,
+        (true, false, _) => MacroOperand::SharedPlace,
+        (false, _, SyntaxKind::Literal) => MacroOperand::Literal,
+        (false, _, _) => MacroOperand::Expression,
+    };
+    if !binding.admits(operand) {
+        return Err(failure(
+            &unit.source,
+            "T0119",
+            "unsupported native macro operand",
+            value.span,
+        ));
+    }
     let ty = if value.kind == SyntaxKind::Literal && actual == ValueType::Scalar(ScalarType::String)
     {
         ProjectedType::BorrowedString
@@ -113,11 +191,15 @@ pub(super) fn input_conversion_errors(
     let [callee, arguments] = node.children.as_slice() else {
         return;
     };
-    if node.kind != SyntaxKind::CallExpression
-        || projected_macro_for_call(package, unit, callee).is_none()
-    {
+    if node.kind != SyntaxKind::CallExpression {
         return;
     }
+    let Some(item) = projected_macro_for_call(package, unit, callee) else {
+        return;
+    };
+    let Ok(binding) = macro_binding(package, unit, item, node.span) else {
+        return;
+    };
     let joint_native_graph = unit
         .projected_call_specializations
         .get(&(node.span.file, node.span.start, node.span.end))
@@ -130,7 +212,9 @@ pub(super) fn input_conversion_errors(
         || unit.invocation_scoped_result_at(node.span).is_some();
     for (index, argument) in arguments.children.iter().enumerate() {
         let value = argument.children.last().unwrap_or(argument);
-        let Ok(parameter) = macro_argument(package, unit, value, index, joint_native_graph) else {
+        let Ok(parameter) =
+            macro_argument(package, unit, value, index, joint_native_graph, binding)
+        else {
             continue;
         };
         let actual = infer_value_type(unit, value, &unit.typed_bindings)
@@ -151,6 +235,8 @@ pub(super) fn macro_probe(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     result: &ProjectedType,
+    inputs: &[ProjectedParameter],
+    nested: Option<&NestedMacroInputs>,
 ) -> Result<
     (
         crate::rust_interop::CallQuestion,
@@ -158,46 +244,54 @@ pub(super) fn macro_probe(
     ),
     SemanticFailure,
 > {
-    fn expression(
+    fn expansion(
         package: &SemanticPackage,
         unit: &SemanticUnit,
-        value: &SyntaxNode,
+        call: (&SyntaxNode, &[ProjectedParameter]),
         parameters: &mut Vec<String>,
+        nested: Option<&NestedMacroInputs>,
     ) -> Result<String, SemanticFailure> {
-        if value.kind == SyntaxKind::GroupExpression
-            && let [inner] = value.children.as_slice()
-        {
-            return expression(package, unit, inner, parameters);
-        }
-        if value.kind == SyntaxKind::CallExpression
-            && let [callee, arguments] = value.children.as_slice()
-            && let Some(item) = projected_macro_for_call(package, unit, callee)
-        {
-            let arguments = arguments
-                .children
-                .iter()
-                .map(|argument| {
-                    expression(
-                        package,
-                        unit,
-                        argument.children.last().unwrap_or(argument),
-                        parameters,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(ExpressionMacro
-                .invoke(&item.rust_path, &arguments)
-                .to_string());
-        }
-        let parameter = macro_argument(package, unit, value, parameters.len(), false)?;
+        let (call, inputs) = call;
+        let [callee, arguments] = call.children.as_slice() else {
+            unreachable!("checked native macro invocation");
+        };
+        let item = projected_macro_for_call(package, unit, callee)
+            .expect("checked macro has its public declaration");
+        let binding = macro_binding(package, unit, item, call.span)?;
+        let arguments = arguments
+            .children
+            .iter()
+            .zip(inputs)
+            .map(|(argument, parameter)| {
+                let value =
+                    super::ungrouped_expression(argument.children.last().unwrap_or(argument));
+                let span = value.span;
+                if let Some(inputs) =
+                    nested.and_then(|inputs| inputs.get(&(span.file, span.start, span.end)))
+                {
+                    expansion(package, unit, (value, inputs), parameters, nested)
+                } else {
+                    Ok(operand(unit, value, parameter, parameters))
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(binding.invoke(&arguments).to_string())
+    }
+
+    fn operand(
+        unit: &SemanticUnit,
+        value: &SyntaxNode,
+        parameter: &ProjectedParameter,
+        parameters: &mut Vec<String>,
+    ) -> String {
         if value.kind == SyntaxKind::Literal {
             let token =
                 crate::lowering::helpers::native_macro_literal(node_text(&unit.source, value));
-            return Ok(match parameter.ty {
+            return match parameter.ty {
                 ProjectedType::Int => format!("{token}_i64"),
                 ProjectedType::Float => format!("{token}_f64"),
                 _ => token,
-            });
+            };
         }
         let name = format!("argument_{}", parameters.len());
         parameters.push(format!(
@@ -206,14 +300,14 @@ pub(super) fn macro_probe(
             name,
             parameter.ty.rust_type()
         ));
-        Ok(if parameter.borrowed {
+        if parameter.borrowed {
             ExpressionMacro.borrowed_operand(&name, parameter.mutable_borrow)
         } else {
             name
-        })
+        }
     }
     let mut parameters = Vec::new();
-    let invocation = expression(package, unit, node, &mut parameters)?;
+    let invocation = expansion(package, unit, (node, inputs), &mut parameters, nested)?;
     let parameters = parameters.join(", ");
     let expansion_source = format!(
         "#[allow(dead_code, unused_variables, unused_mut)] fn __terrane_macro_probe({parameters}) {{ let _ = {invocation}; }}\nfn main() {{}}\n"

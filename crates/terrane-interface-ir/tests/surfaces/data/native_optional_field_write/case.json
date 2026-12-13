@@ -3,9 +3,5 @@
     "run/associated-native-contracts"
   ],
   "contract": "NumericFields.ratio starts as None and accepts an int|none assignment via exact f64 conversion for present values; reading that public Rust Option<f64> field observes the updated optional float.",
-  "model": "unrepresented",
-  "gap": "No writable public-field descriptor or field-place shape exists for Optional.",
-  "omissions": {
-    "NumericFields::ratio": "optional native type `f64` payload"
-  }
+  "model": "represented"
 }

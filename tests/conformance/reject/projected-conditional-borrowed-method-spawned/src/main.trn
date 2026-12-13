@@ -1,0 +1,10 @@
+namespace app
+from /deps/terrane-borrowed-method-witness import builder as new-builder, socket, number_service
+
+async function main;
+    builder = new-builder; 20
+    io = socket; 6
+    service = number_service; 11
+    scope = task-scope;
+    child = scope.spawn; (builder.drive; move io, move service)
+    await scope.join; child

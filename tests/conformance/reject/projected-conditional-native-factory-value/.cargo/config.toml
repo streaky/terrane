@@ -1,0 +1,2 @@
+[patch.crates-io]
+terrane-conditional-factory-witness = { path = "fixture-registry/terrane-conditional-factory-witness-0.1.0" }

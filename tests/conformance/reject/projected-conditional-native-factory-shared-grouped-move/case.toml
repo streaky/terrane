@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0058"
+contains = "cannot await `ticket` because it is stored in shared storage"
+line = "11"

@@ -1,0 +1,9 @@
+namespace app
+from /deps/terrane-borrowed-method-witness import builder as new-builder, socket, number_service
+
+async function main;
+    builder = new-builder; 20
+    held = shared ref builder
+    io = socket; 6
+    service = number_service; 11
+    await held.drive; move io, move service

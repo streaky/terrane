@@ -1,0 +1,19 @@
+namespace app
+
+from /deps/terrane-conditional-factory-witness import Pending, start
+
+class holder of (T)
+    value T
+    function construct; value T
+        this.value = move value
+
+function observe bool; wrapped holder of (ref Pending of uint32)
+    return true
+
+async function main;
+    seed uint32 = 37
+    ticket = start; seed
+    loan = ref ticket
+    wrapped = instance holder of (ref Pending of uint32); loan
+    await ticket
+    print; (observe; move wrapped)

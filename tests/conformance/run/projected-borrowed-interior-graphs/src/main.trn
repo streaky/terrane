@@ -11,6 +11,7 @@ from /deps/axum/extract import ConnectInfo as HttpConnectInfo
 from /core/networking/native import native-socket-address as HttpSocketAddr
 from /callbacks import mark-sensitive, clear-sensitive, read-sensitive, clear-sensitive-optional
 from /core/collections import list
+from /core/errors import dependency-panic, integer-conversion-overflow
 
 function entry-value int; entry ref Entry
     return entry.value;
@@ -85,6 +86,15 @@ function main;
     (host.base_mut;).draw_circle; 7
     (host.base_mut;).draw_circle; 11
     print; (host.total;)
+    try
+        (host.base_mut;).draw_circle; 9223372036854775808
+    catch integer-conversion-overflow
+        print; 'narrowing rejected before producer'
+    try
+        (host.base_mut;).draw_circle; 5
+    catch dependency-panic as failure
+        message = failure.message
+        print; 'borrowed producer panic caught: ', (message.contains; 'base_mut panic witness')
     print; ((((Request::new; 43).extensions;).entry;).value;)
     print; (root_count;)
     print; (render; request, request-view)

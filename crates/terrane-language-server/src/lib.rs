@@ -1,10 +1,10 @@
 mod analysis;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use terrane_compiler::highlight::{Highlight, HighlightKind, highlight};
@@ -611,24 +611,27 @@ impl LanguageServer for Backend {
         {
             return Ok(None);
         }
-        let Some(projection) = projection_for_uri(&uri, &document.text).await else {
+        let tooling = self.tooling.lock().expect("tooling engine lock");
+        let Some(inventory) = tooling.native_interface_inventory(&document.snapshot_id) else {
             return Ok(None);
         };
         let markdown = self.completion_markdown.load(Ordering::Relaxed);
-        let mut items = projection
-            .dependencies
+        let mut items = inventory
+            .items(namespace)
             .iter()
-            .flat_map(|dependency| &dependency.items)
-            .filter(|item| item.namespace == namespace)
             .map(|item| CompletionItem {
                 label: item.name.clone(),
-                kind: Some(match item.kind {
-                    terrane_compiler::rust_interop::projection::ProjectedKind::Function(_) => {
-                        CompletionItemKind::FUNCTION
-                    }
-                    _ => CompletionItemKind::CLASS,
+                kind: Some(if item.is_callable {
+                    CompletionItemKind::FUNCTION
+                } else {
+                    CompletionItemKind::CLASS
                 }),
-                detail: Some(projected_item_detail(item)),
+                detail: Some(projected_item_detail(
+                    &item.origin,
+                    item.is_unsafe,
+                    item.chain_only,
+                    item.execution.as_deref(),
+                )),
                 documentation: item.docs.clone().map(|docs| {
                     if markdown {
                         Documentation::MarkupContent(markdown_content(docs))
@@ -639,29 +642,21 @@ impl LanguageServer for Backend {
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        for dependency in &projection.dependencies {
-            items.extend(
-                dependency
-                    .declined
-                    .iter()
-                    .filter(|item| declined_namespace(dependency, &item.rust_path) == namespace)
-                    .filter_map(|item| {
-                        item.rust_path
-                            .rsplit("::")
-                            .next()
-                            .map(|name| CompletionItem {
-                                label: name.to_owned(),
-                                kind: Some(CompletionItemKind::REFERENCE),
-                                detail: Some(item.rust_path.clone()),
-                                documentation: Some(Documentation::String(format!(
-                                    "Not projected: {}",
-                                    item.reason
-                                ))),
-                                ..Default::default()
-                            })
-                    }),
-            );
-        }
+        items.extend(
+            inventory
+                .declines(namespace)
+                .iter()
+                .map(|item| CompletionItem {
+                    label: item.name.clone(),
+                    kind: Some(CompletionItemKind::REFERENCE),
+                    detail: Some(item.origin.clone()),
+                    documentation: Some(Documentation::String(format!(
+                        "Not projected: {}",
+                        item.reason
+                    ))),
+                    ..Default::default()
+                }),
+        );
         Ok(Some(CompletionResponse::Array(items)))
     }
 
@@ -693,25 +688,31 @@ impl LanguageServer for Backend {
                 .flatten()
         };
         let markup = self.hover_markup.get();
-        if let Some(object) = object
-            && let Some(hover) = semantic_hover(object, &document.text, &encoding, markup)
-        {
-            return Ok(Some(hover));
+        let semantic = |object| semantic_hover(object, &document.text, &encoding, markup);
+        if object.as_ref().is_some_and(|object| {
+            let known = |value: &terrane_compiler::tooling::Availability<String>| {
+                matches!(value, terrane_compiler::tooling::Availability::Known(_))
+            };
+            known(&object.symbol_identity) || known(&object.value_type)
+        }) {
+            return Ok(object.and_then(semantic));
         }
-        let Some(name) = word_at(&document.text, offset) else {
-            return Ok(None);
-        };
-        let Some(projection) = projection_for_uri(&uri, &document.text).await else {
-            return Ok(None);
-        };
-        let namespace = self
-            .imported_dependency_item(&document, &uri, name)
-            .map(|(path, _)| path);
-        let content = projected_hover_content(&projection, name, namespace, markup);
-        Ok(content.map(|content| Hover {
-            contents: hover_contents(content, markup),
-            range: None,
-        }))
+        let projected = word_at(&document.text, offset).and_then(|name| {
+            let imported = self.imported_dependency_item(&document, &uri, name);
+            if imported.is_none() && object.is_some() {
+                return None;
+            }
+            let (namespace, name) =
+                imported.map_or((None, name), |(path, original)| (Some(path), original));
+            let tooling = self.tooling.lock().expect("tooling engine lock");
+            let inventory = tooling.native_interface_inventory(&document.snapshot_id)?;
+            let content = projected_hover_content(inventory, name, namespace, markup)?;
+            Some(Hover {
+                contents: hover_contents(content, markup),
+                range: None,
+            })
+        });
+        Ok(projected.or_else(|| object.and_then(semantic)))
     }
 
     async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
@@ -775,7 +776,10 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
         let imported = self.imported_dependency_item(&document, &uri, &context.callee_name);
-        Ok(projected_signature_help(&uri, &document.text, &context, imported).await)
+        let tooling = self.tooling.lock().expect("tooling engine lock");
+        Ok(tooling
+            .native_interface_inventory(&document.snapshot_id)
+            .and_then(|projection| projected_signature_help(projection, &context, imported)))
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
@@ -1120,22 +1124,19 @@ impl LanguageServer for Backend {
 }
 
 fn projected_hover_content(
-    projection: &terrane_compiler::rust_interop::projection::Projection,
+    inventory: &terrane_compiler::tooling::NativeInterfaceInventory,
     name: &str,
     namespace: Option<&str>,
     markup: Option<&MarkupKind>,
 ) -> Option<String> {
     let code = hover_code_delimiter(markup);
-    projection
-        .dependencies
-        .iter()
-        .flat_map(|dependency| &dependency.items)
-        .find(|item| item.name == name && namespace.is_none_or(|value| item.namespace == value))
+    inventory
+        .item(namespace, name)
         .map(|item| {
-            let mut text = format!("{code}{}{code}", item.rust_path);
-            if let Some(requirements) = projected_execution_requirements(item) {
+            let mut text = format!("{code}{}{code}", item.origin);
+            if let Some(requirements) = &item.execution {
                 text.push_str("\n\n");
-                text.push_str(&requirements);
+                text.push_str(requirements);
             }
             if let Some(docs) = &item.docs {
                 text.push_str("\n\n");
@@ -1144,27 +1145,12 @@ fn projected_hover_content(
             text
         })
         .or_else(|| {
-            projection
-                .dependencies
-                .iter()
-                .flat_map(|dependency| {
-                    dependency
-                        .declined
-                        .iter()
-                        .map(move |item| (dependency, item))
-                })
-                .find(|(dependency, item)| {
-                    item.rust_path.rsplit("::").next() == Some(name)
-                        && namespace.is_none_or(|value| {
-                            declined_namespace(dependency, &item.rust_path) == value
-                        })
-                })
-                .map(|(_, item)| {
-                    format!(
-                        "{code}{}{code}\n\nNot projected: {}",
-                        item.rust_path, item.reason
-                    )
-                })
+            inventory.decline(namespace, name).map(|item| {
+                format!(
+                    "{code}{}{code}\n\nNot projected: {}",
+                    item.origin, item.reason
+                )
+            })
         })
 }
 
@@ -1492,63 +1478,23 @@ fn collect_document_symbols(
 }
 
 fn projected_item_detail(
-    item: &terrane_compiler::rust_interop::projection::ProjectedItem,
+    origin: &str,
+    is_unsafe: bool,
+    chain_only: bool,
+    execution: Option<&str>,
 ) -> String {
-    let mut details = vec![item.rust_path.clone()];
-    if matches!(
-        &item.kind,
-        terrane_compiler::rust_interop::projection::ProjectedKind::Function(function)
-            if function.is_unsafe
-    ) || matches!(
-        &item.kind,
-        terrane_compiler::rust_interop::projection::ProjectedKind::Interface(interface)
-            if interface.is_unsafe
-    ) {
-        details.push("unsafe contract; explicit acknowledgement required".to_owned());
+    let mut detail = origin.to_owned();
+    if is_unsafe {
+        detail.push_str(" — unsafe contract; explicit acknowledgement required");
     }
-    if matches!(
-        &item.kind,
-        terrane_compiler::rust_interop::projection::ProjectedKind::Function(function)
-            if function.chain_role.is_some()
-    ) || matches!(
-        &item.kind,
-        terrane_compiler::rust_interop::projection::ProjectedKind::ForeignType { methods, .. }
-            if methods.iter().any(|method| method.chain_role.is_some())
-    ) {
-        details.push("chain-only; must terminate within one expression".to_owned());
+    if chain_only {
+        detail.push_str(" — chain-only; must terminate within one expression");
     }
-    if let Some(requirements) = projected_execution_requirements(item) {
-        details.push(requirements);
+    if let Some(execution) = execution {
+        detail.push_str(" — ");
+        detail.push_str(execution);
     }
-    details.join(" — ")
-}
-
-fn projected_execution_requirements(
-    item: &terrane_compiler::rust_interop::projection::ProjectedItem,
-) -> Option<String> {
-    let terrane_compiler::rust_interop::projection::ProjectedKind::Function(function) = &item.kind
-    else {
-        return None;
-    };
-    let requirements = function.execution_requirements?;
-    Some(format!(
-        "async Terrane task; runtime context {}; wake support {}; transfer {}",
-        requirement_knowledge(requirements.runtime_context),
-        requirement_knowledge(requirements.wake_support),
-        requirement_knowledge(requirements.transfer)
-    ))
-}
-
-fn requirement_knowledge(
-    knowledge: terrane_compiler::rust_interop::projection::RequirementKnowledge,
-) -> &'static str {
-    match knowledge {
-        terrane_compiler::rust_interop::projection::RequirementKnowledge::Required => "required",
-        terrane_compiler::rust_interop::projection::RequirementKnowledge::NotRequired => {
-            "not required"
-        }
-        terrane_compiler::rust_interop::projection::RequirementKnowledge::Unknown => "unknown",
-    }
+    detail
 }
 
 #[must_use]
@@ -1640,92 +1586,6 @@ fn lsp_diagnostic(source: &SourceFile, diagnostic: &TerraneDiagnostic) -> Diagno
     }
 }
 
-type ProjectionStamp = Vec<(PathBuf, std::time::SystemTime)>;
-type ProjectionDemands = BTreeSet<(String, String)>;
-type CachedProjection = (
-    ProjectionStamp,
-    ProjectionDemands,
-    terrane_compiler::rust_interop::projection::Projection,
-);
-
-static PROJECTIONS: LazyLock<Mutex<HashMap<PathBuf, CachedProjection>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn projection_stamp(paths: &[PathBuf]) -> Option<ProjectionStamp> {
-    paths
-        .iter()
-        .map(|path| Some((path.clone(), path.metadata().ok()?.modified().ok()?)))
-        .collect()
-}
-
-async fn projection_for_uri(
-    uri: &Uri,
-    document_text: &str,
-) -> Option<terrane_compiler::rust_interop::projection::Projection> {
-    let path = uri.to_file_path()?.into_owned();
-    let document_text = document_text.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let manifest = path
-            .ancestors()
-            .map(|directory| directory.join(terrane_compiler::MANIFEST_FILE_NAME))
-            .find(|candidate| candidate.is_file())?;
-        let mut package = terrane_compiler::Package::load(&manifest).ok()?;
-        let canonical_path = path.canonicalize().unwrap_or_else(|_| path.clone());
-        let unit = package.units.iter_mut().find(|unit| {
-            unit.source
-                .path()
-                .canonicalize()
-                .unwrap_or_else(|_| unit.source.path().to_path_buf())
-                == canonical_path
-        })?;
-        unit.source = SourceFile::new(
-            unit.source.id(),
-            unit.source.path().to_path_buf(),
-            document_text,
-        );
-        let demands = terrane_compiler::semantics::dependency_projection_demands(&package).ok()?;
-        let mut stamp_paths = package.dependency_manifests.clone();
-        stamp_paths.extend(
-            package
-                .units
-                .iter()
-                .map(|unit| unit.source.path().to_path_buf()),
-        );
-        let stamp = projection_stamp(&stamp_paths)?;
-        if let Some((cached_stamp, cached_demands, projection)) = PROJECTIONS
-            .lock()
-            .expect("projection cache lock is not poisoned")
-            .get(&manifest)
-            .cloned()
-            && cached_stamp == stamp
-            && cached_demands == demands
-        {
-            return Some(projection);
-        }
-        let projection = terrane_compiler::rust_interop::projection::resolve(
-            &package.root,
-            &package.rust_dependencies,
-            Some(&demands),
-        )
-        .ok()?;
-        PROJECTIONS
-            .lock()
-            .expect("projection cache lock is not poisoned")
-            .insert(manifest, (stamp, demands, projection.clone()));
-        Some(projection)
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-fn declined_namespace(
-    dependency: &terrane_compiler::rust_interop::projection::ProjectedDependency,
-    rust_path: &str,
-) -> String {
-    terrane_compiler::rust_interop::projection::namespace_for_rust_path(dependency, rust_path)
-}
-
 fn dependency_import_namespace(prefix: &str) -> Option<&str> {
     let line = prefix.rsplit('\n').next()?.trim_start();
     let path = line.strip_prefix("from ")?.split(" import").next()?;
@@ -1757,70 +1617,52 @@ fn imported_dependency_item<'a>(
     })
 }
 
-async fn projected_signature_help(
-    uri: &Uri,
-    text: &str,
+fn projected_signature_help(
+    inventory: &terrane_compiler::tooling::NativeInterfaceInventory,
     context: &terrane_compiler::tooling::CallArgumentContext,
     imported: Option<(&str, &str)>,
 ) -> Option<SignatureHelp> {
-    use terrane_compiler::rust_interop::projection::{ProjectedKind, ProjectedType};
     let name = context.callee_name.as_str();
-    let projection = projection_for_uri(uri, text).await?;
     let namespace = imported.map(|(namespace, _)| namespace);
     let projected_name = imported.map_or(name, |(_, original)| original);
-    let item = projection
-        .dependencies
-        .iter()
-        .flat_map(|dependency| &dependency.items)
-        .find(|item| {
-            item.name == projected_name && namespace.is_none_or(|value| item.namespace == value)
-        })?;
-    let parameter_information = |name: &str, ty: &ProjectedType| ParameterInformation {
-        label: ParameterLabel::Simple(format!("{name} {}", signature_parameter_type(ty))),
-        documentation: None,
-    };
-    let parameters = match &item.kind {
-        ProjectedKind::ForeignType {
-            fields,
-            constructor,
-            ..
-        } if context.construction => constructor.as_ref().map_or_else(
-            || {
-                fields
-                    .iter()
-                    .map(|field| parameter_information(&field.name, &field.ty))
-                    .collect::<Vec<_>>()
-            },
-            |constructor| {
-                constructor
-                    .parameters
-                    .iter()
-                    .map(|parameter| parameter_information(&parameter.name, &parameter.ty))
-                    .collect()
-            },
-        ),
-        ProjectedKind::Function(function) => function
-            .parameters
-            .iter()
-            .map(|parameter| parameter_information(&parameter.name, &parameter.ty))
-            .collect(),
-        _ => return None,
-    };
-    let names = parameters
-        .iter()
-        .filter_map(|parameter| match &parameter.label {
-            ParameterLabel::Simple(label) => label.split_once(' ').map(|(name, _)| name),
-            ParameterLabel::LabelOffsets(_) => None,
-        })
-        .collect::<Vec<_>>();
+    let item = inventory.item(namespace, projected_name)?;
+    if !context.construction && item.macro_signature.is_some() {
+        return Some(SignatureHelp {
+            signatures: vec![SignatureInformation {
+                label: format!("{name}; native expression macro"),
+                documentation: Some(Documentation::String(
+                    "The Rust expansion selects operand count and evaluation. The result is determined by the caller's destination or scoped expression.".to_owned(),
+                )),
+                parameters: None,
+                active_parameter: None,
+            }],
+            active_signature: Some(0),
+            active_parameter: None,
+        });
+    }
+    let parameters = item.parameters(context.construction)?;
     let active_parameter = context
         .argument_name
         .as_deref()
-        .and_then(|name| names.iter().position(|candidate| *candidate == name))
+        .and_then(|name| {
+            parameters
+                .iter()
+                .position(|parameter| parameter.name == name)
+        })
         .or_else(|| {
-            (!parameters.is_empty()).then_some(context.positional_index.min(parameters.len() - 1))
+            parameters
+                .len()
+                .checked_sub(1)
+                .map(|last| context.positional_index.min(last))
         })
         .map(|index| u32::try_from(index).unwrap_or(u32::MAX));
+    let parameters = parameters
+        .iter()
+        .map(|parameter| ParameterInformation {
+            label: ParameterLabel::Simple(format!("{} {}", parameter.name, parameter.value_type)),
+            documentation: None,
+        })
+        .collect::<Vec<_>>();
     let label = format!(
         "{name}; {}",
         parameters
@@ -1842,20 +1684,6 @@ async fn projected_signature_help(
         active_signature: Some(0),
         active_parameter,
     })
-}
-
-fn signature_parameter_type(
-    ty: &terrane_compiler::rust_interop::projection::ProjectedType,
-) -> String {
-    use terrane_compiler::rust_interop::projection::ProjectedType;
-    match ty {
-        ProjectedType::Generic(_) => "inferred".to_owned(),
-        ProjectedType::Optional(inner) => format!("{}|none", signature_parameter_type(inner)),
-        ProjectedType::Sequence { item, .. } => {
-            format!("list of {}", signature_parameter_type(item))
-        }
-        _ => ty.terrane_name(),
-    }
 }
 
 fn word_at(text: &str, offset: usize) -> Option<&str> {
@@ -1987,128 +1815,31 @@ mod tests {
 
     #[test]
     fn projected_async_completion_describes_execution_requirements() {
-        use terrane_compiler::rust_interop::projection::{
-            ProjectedExecutionRequirements, ProjectedFunction, ProjectedItem, ProjectedKind,
-            ProjectedType, RequirementKnowledge,
-        };
-
-        let item = ProjectedItem {
-            namespace: "/deps/witness".to_owned(),
-            name: "wait".to_owned(),
-            rust_path: "witness::wait".to_owned(),
-            docs: None,
-            kind: ProjectedKind::Function(ProjectedFunction {
-                receiver_bounds: Vec::new(),
-                native_owner: None,
-                native_path: None,
-                name: "wait".to_owned(),
-                parameters: Vec::new(),
-                generic_parameters: Vec::new(),
-                operation_owner_generics: Vec::new(),
-                rust_generic_arguments: Vec::new(),
-                result: ProjectedType::None,
-                destination_result: None,
-                error: None,
-                is_async: true,
-                is_unsafe: false,
-                into_future: false,
-                execution_requirements: Some(ProjectedExecutionRequirements {
-                    runtime_context: RequirementKnowledge::Unknown,
-                    wake_support: RequirementKnowledge::Required,
-                    transfer: RequirementKnowledge::Unknown,
-                }),
-                enum_operation: None,
-                error_optional_depth: 0,
-                chain_role: None,
-                receiver_lifetime: None,
-                receiver: None,
-            }),
-        };
-
         assert_eq!(
-            projected_item_detail(&item),
+            projected_item_detail(
+                "witness::wait",
+                false,
+                false,
+                Some(
+                    "async Terrane task; runtime context unknown; wake support required; transfer unknown"
+                ),
+            ),
             "witness::wait — async Terrane task; runtime context unknown; wake support required; transfer unknown"
         );
     }
 
     #[test]
     fn projected_unsafe_completion_exposes_call_contract() {
-        use terrane_compiler::rust_interop::projection::{
-            ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedType,
-        };
-
-        let item = ProjectedItem {
-            namespace: "/deps/witness".to_owned(),
-            name: "unchecked".to_owned(),
-            rust_path: "witness::unchecked".to_owned(),
-            docs: None,
-            kind: ProjectedKind::Function(ProjectedFunction {
-                receiver_bounds: Vec::new(),
-                native_owner: None,
-                native_path: None,
-                name: "unchecked".to_owned(),
-                parameters: Vec::new(),
-                generic_parameters: Vec::new(),
-                operation_owner_generics: Vec::new(),
-                rust_generic_arguments: Vec::new(),
-                result: ProjectedType::None,
-                destination_result: None,
-                error: None,
-                is_async: false,
-                is_unsafe: true,
-                into_future: false,
-                execution_requirements: None,
-                enum_operation: None,
-                error_optional_depth: 0,
-                chain_role: None,
-                receiver_lifetime: None,
-                receiver: None,
-            }),
-        };
-
         assert_eq!(
-            projected_item_detail(&item),
+            projected_item_detail("witness::unchecked", true, false, None),
             "witness::unchecked — unsafe contract; explicit acknowledgement required"
         );
     }
 
     #[test]
     fn projected_chain_completion_exposes_non_escaping_constraint() {
-        use terrane_compiler::rust_interop::projection::{
-            ChainRole, ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedType,
-        };
-
-        let item = ProjectedItem {
-            namespace: "/deps/witness".to_owned(),
-            name: "builder".to_owned(),
-            rust_path: "witness::builder".to_owned(),
-            docs: None,
-            kind: ProjectedKind::Function(ProjectedFunction {
-                receiver_bounds: Vec::new(),
-                native_owner: None,
-                native_path: None,
-                name: "builder".to_owned(),
-                parameters: Vec::new(),
-                generic_parameters: Vec::new(),
-                operation_owner_generics: Vec::new(),
-                rust_generic_arguments: Vec::new(),
-                result: ProjectedType::None,
-                destination_result: None,
-                error: None,
-                is_async: false,
-                is_unsafe: false,
-                into_future: false,
-                execution_requirements: None,
-                enum_operation: None,
-                error_optional_depth: 0,
-                chain_role: Some(ChainRole::Root),
-                receiver_lifetime: None,
-                receiver: None,
-            }),
-        };
-
         assert_eq!(
-            projected_item_detail(&item),
+            projected_item_detail("witness::builder", false, true, None),
             "witness::builder — chain-only; must terminate within one expression"
         );
     }

@@ -1,0 +1,113 @@
+namespace projection/expected/axum
+
+from /projection/expected/axum/serve import serve
+from /projection/expected/axum/routing import Router
+
+
+namespace projection/expected/axum/serve
+
+from /core/errors import dependency-error
+
+public interface Listener
+    associated type Io
+    associated type Addr
+    function local_addr Addr throws dependency-error;
+
+public function serve of (L implements Listener, M, S) Serve of (L, M, S); listener L, make_service M
+
+public class Serve of (L implements Listener, M, S)
+    public function local_addr L.Addr throws dependency-error;
+    public consuming function with_graceful_shutdown of (F) WithGracefulShutdown of (L, M, S, F); signal F
+
+public class WithGracefulShutdown of (L implements Listener, M, S, F)
+    public function local_addr L.Addr throws dependency-error;
+
+namespace projection/expected/axum/routing
+
+from /projection/expected/axum/extract/connect_info import IntoMakeServiceWithConnectInfo
+from /projection/expected/axum/handler import Handler
+from /projection/expected/axum/routing/method_routing import MethodRouter, any, connect, delete, get, head, on, options, patch, post, put, trace
+
+# Read the native impl bounds and closed receiver requirements in notes/routing.md.
+public class Router of (S)
+    public static function new Router of (S);
+    public consuming function route Router of (S); path ref string, method_router MethodRouter of (S)
+    public consuming function nest Router of (S); path ref string, router Router of (S)
+    public consuming function merge of (R) Router of (S); other R
+    public function has_routes bool;
+    public consuming function fallback of (H implements Handler of (T, S), T) Router of (S); handler H
+    public consuming function method_not_allowed_fallback of (H implements Handler of (T, S), T) Router of (S); handler H
+    public consuming function reset_fallback Router of (S);
+    public consuming function with_state of (S2) Router of (S2); state S
+    public consuming function into_make_service IntoMakeService of (Router of (none));
+    public consuming function into_make_service_with_connect_info of (C) IntoMakeServiceWithConnectInfo of (Router of (none), C);
+
+public class IntoMakeService of (S)
+
+public class MethodFilter
+    public constant CONNECT MethodFilter
+    public constant DELETE MethodFilter
+    public constant GET MethodFilter
+    public constant HEAD MethodFilter
+    public constant OPTIONS MethodFilter
+    public constant PATCH MethodFilter
+    public constant POST MethodFilter
+    public constant PUT MethodFilter
+    public constant TRACE MethodFilter
+    public consuming function or MethodFilter; other MethodFilter
+
+namespace projection/expected/axum/routing/method_routing
+
+from /projection/expected/axum/extract/connect_info import IntoMakeServiceWithConnectInfo
+from /projection/expected/axum/handler import Handler
+from /projection/expected/axum/routing import IntoMakeService, MethodFilter
+
+# Omitted E in applications denotes the native Infallible default, not a fresh binder.
+public class MethodRouter of (S, E)
+    public static function new MethodRouter of (S, E);
+    public consuming function with_state of (S2) MethodRouter of (S2, E); state S
+    public consuming function merge MethodRouter of (S, E); other MethodRouter of (S, E)
+    public consuming function fallback of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function on of (H implements Handler of (T, S), T) MethodRouter of (S); filter MethodFilter, handler H
+    public consuming function connect of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function delete of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function get of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function head of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function options of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function patch of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function post of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function put of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function trace of (H implements Handler of (T, S), T) MethodRouter of (S); handler H
+    public consuming function into_make_service IntoMakeService of (MethodRouter of (none));
+    public consuming function into_make_service_with_connect_info of (C) IntoMakeServiceWithConnectInfo of (MethodRouter of (none), C);
+
+public function on of (H implements Handler of (T, S), T, S) MethodRouter of (S); filter MethodFilter, handler H
+public function any of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function connect of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function delete of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function get of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function head of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function options of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function patch of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function post of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function put of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+public function trace of (H implements Handler of (T, S), T, S) MethodRouter of (S); handler H
+
+namespace projection/expected/axum/handler
+
+# Nominal bound for registration; not a complete implementable interface.
+public interface Handler of (T, S)
+    associated type Future
+
+namespace projection/expected/axum/extract
+
+from /projection/expected/axum/extract/connect_info import ConnectInfo
+
+namespace projection/expected/axum/extract/connect_info
+
+public class ConnectInfo of (T)
+
+public class IntoMakeServiceWithConnectInfo of (S, C)
+
+public interface Connected of (T)
+    public static function connect_info Self; stream T

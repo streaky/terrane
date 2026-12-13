@@ -1,0 +1,29 @@
+namespace surface
+
+enum ConfigurationMode copy clone
+    Ready
+
+class Mark
+    mark string
+
+class Count
+    n int
+
+class Nested
+    marks list of (string|none)
+
+class OptionalMark
+    mark string|none
+
+class NativeOptions
+    mark string
+    mode ConfigurationMode|none
+
+function mark_code uint32; value Mark
+function count_value int64; value Count
+function int_value int64; value int64
+function mark_or_zero uint32; value OptionalMark
+function nested_count int; value Nested
+function native_options NativeOptions;
+function native_options_status int64; value ref NativeOptions
+function native_options_mark uint32; value ref NativeOptions

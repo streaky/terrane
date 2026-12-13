@@ -20,6 +20,7 @@ mod diagnostic_origins;
 mod import_rename;
 mod rename;
 
+pub use crate::rust_interop::projection::NativeInterfaceInventory;
 pub use call_arguments::{CallArgumentContext, ParameterInlayHint};
 pub const SCHEMA_VERSION: &str = "1.0";
 const DEFAULT_MAX_SNAPSHOTS: usize = 32;
@@ -463,6 +464,8 @@ struct Snapshot {
     documents: BTreeMap<String, ParsedDocument>,
     package: Package,
     semantic: Option<crate::SemanticPackage>,
+    // Available even when checking the caller fails after projection succeeded.
+    projection: Option<std::sync::Arc<crate::rust_interop::projection::Projection>>,
     semantic_invalid: bool,
     analysis_blocker: Option<DiagnosticProjection>,
     generated: Option<GeneratedSnapshot>,
@@ -843,9 +846,14 @@ impl ToolingEngine {
                 return Ok(snapshot.metadata.clone());
             }
         }
+        let mut projection = None;
         let (semantic, semantic_invalid) =
             if analyze_authored && !syntax_invalid && !preparation_failed {
-                match crate::semantics::analyze(&package) {
+                match crate::semantics::analyze_retaining_projection(
+                    &package,
+                    None,
+                    Some(&mut projection),
+                ) {
                     Ok(semantic) => (Some(semantic), false),
                     Err(failure) => {
                         analysis_blocker = consumer_preparation::record_failure(
@@ -948,6 +956,7 @@ impl ToolingEngine {
                 documents,
                 package: authored_package,
                 semantic,
+                projection,
                 semantic_invalid,
                 analysis_blocker,
                 generated,
@@ -966,6 +975,23 @@ impl ToolingEngine {
     /// Returns a stale-snapshot error when the snapshot is no longer retained.
     pub fn metadata(&self, snapshot_id: &str) -> Result<SnapshotMetadata, ProtocolError> {
         Ok(self.snapshot(snapshot_id)?.metadata.clone())
+    }
+
+    /// Public native declarations and omissions retained independently of caller checking.
+    /// A query never resolves or probes a dependency graph.
+    #[must_use]
+    pub fn native_interface_inventory(
+        &self,
+        snapshot_id: &str,
+    ) -> Option<&NativeInterfaceInventory> {
+        Some(
+            &self
+                .snapshots
+                .get(snapshot_id)?
+                .projection
+                .as_ref()?
+                .interface_inventory,
+        )
     }
 
     /// Find the immutable package snapshot owning an inspectable generated source.
@@ -2565,13 +2591,9 @@ fn enum_variant_target(
         });
     let native_variant = semantic
         .projection
-        .item(&identity.namespace, &identity.name)
-        .and_then(|item| match &item.kind {
-            crate::rust_interop::projection::ProjectedKind::Enum { variants, .. } => {
-                variants.iter().find(|variant| variant.name == name)
-            }
-            _ => None,
-        });
+        .interface_inventory
+        .item(Some(&identity.namespace), &identity.name)
+        .and_then(|item| item.variants().iter().find(|variant| variant.name == name));
     if source_variant.is_none() && native_variant.is_none() {
         return None;
     }
@@ -3015,12 +3037,11 @@ fn add_enum_member_facts(
             );
         }
     }
-    if let Some(crate::rust_interop::projection::ProjectedKind::Enum { variants, .. }) = semantic
-        .projection
-        .item(&descriptor.identity.namespace, &descriptor.identity.name)
-        .map(|item| &item.kind)
-    {
-        for variant in variants {
+    if let Some(item) = semantic.projection.interface_inventory.item(
+        Some(&descriptor.identity.namespace),
+        &descriptor.identity.name,
+    ) {
+        for variant in item.variants() {
             members.insert(
                 variant.name.clone(),
                 MemberFact {
@@ -3031,9 +3052,9 @@ fn add_enum_member_facts(
                         "{}; {}",
                         descriptor.identity,
                         variant
-                            .fields
+                            .parameters
                             .iter()
-                            .map(|field| format!("{} {}", field.name, field.ty.terrane_name()))
+                            .map(|parameter| format!("{} {}", parameter.name, parameter.value_type))
                             .collect::<Vec<_>>()
                             .join(", "),
                     )),

@@ -1,0 +1,4 @@
+namespace surface
+
+class Descriptor
+    labels (unordered-map of string, string)|none

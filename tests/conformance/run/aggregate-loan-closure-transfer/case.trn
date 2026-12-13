@@ -1,0 +1,16 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source string = 'transferred'
+    loan = ref source
+    bag = list; loan
+    read = function int;
+        return bag.length + 3
+    callbacks = list; read
+    print; callbacks.length
+    print; (callbacks[0];)
+    print; (callbacks[0];)
+    moved = move source
+    print; moved

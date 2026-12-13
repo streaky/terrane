@@ -1,0 +1,17 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    value T
+    function construct; value T
+        this.value = move value
+
+function main;
+    source string = 'first'
+    loan = ref source
+    bag = list; loan
+    wrapped = instance holder of (list of ref string); move bag
+    alias = move wrapped
+    destination = move source
+    print; alias.value.length, destination

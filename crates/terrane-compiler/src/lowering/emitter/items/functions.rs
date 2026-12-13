@@ -2,10 +2,11 @@ use std::fmt::Write as _;
 
 use crate::{
     ScalarType,
+    checked_program::{CheckedFunction, walk::find_node_by_span},
     lowering::{
         emitter::Emitter,
         helpers::{
-            block_may_fall_through, function_name, rust_generic_parameter_declarations, rust_name,
+            function_name, rust_generic_parameter_declarations, rust_name,
             rust_reference_element_type, rust_value_type, union_type_name_for_span,
         },
     },
@@ -16,39 +17,30 @@ use crate::{
     syntax::{SyntaxKind, SyntaxNode},
 };
 
+#[path = "function_loan_signature.rs"]
+mod function_loan_signature;
+use function_loan_signature::LoanSignature;
+
 fn contains_unsafe_call(node: &SyntaxNode) -> bool {
     node.kind == SyntaxKind::UnsafeRustBlock
         || crate::syntax::call_is_unsafe(node)
         || node.children.iter().any(contains_unsafe_call)
 }
 
-fn collect_local_functions<'a>(node: &'a SyntaxNode, output: &mut Vec<&'a SyntaxNode>) {
-    if node.kind == SyntaxKind::FunctionDeclaration {
-        output.push(node);
-    } else if node.kind != SyntaxKind::AnonymousFunction {
-        for child in &node.children {
-            collect_local_functions(child, output);
-        }
-    }
-}
 impl Emitter<'_> {
-    pub(in crate::lowering::emitter) fn function(&mut self, node: &SyntaxNode) {
+    pub(in crate::lowering::emitter) fn function(&mut self, function: CheckedFunction<'_>) {
+        let contract = function.contract;
         if self.unit.bundled
             && self.unit.namespace == "/core/streams"
             && self.registry.simple_standard_streams
-            && self
-                .unit
-                .functions
-                .iter()
-                .find(|contract| contract.span == node.span)
-                .is_some_and(|contract| contract.is_async || contract.name == "make-read-buffer")
+            && (contract.is_async || contract.name == "make-read-buffer")
         {
             return;
         }
-        self.emit_function(node, None);
+        self.emit_function_as(function, None, None);
     }
 
-    fn local_function(&mut self, node: &SyntaxNode) {
+    pub(in crate::lowering::emitter) fn local_function(&mut self, function: CheckedFunction<'_>) {
         let outer_completion = std::mem::replace(&mut self.try_completion, false);
         let outer_loop = std::mem::replace(&mut self.in_loop, false);
         let outer_continue = self.continue_label.take();
@@ -59,7 +51,7 @@ impl Emitter<'_> {
         let outer_list_borrows = std::mem::take(&mut self.list_append_borrows);
         let outer_captures = std::mem::take(&mut self.async_mutable_captures);
         let outer_fresh_lists = std::mem::take(&mut self.fresh_empty_lists);
-        self.function(node);
+        self.function(function);
         self.try_completion = outer_completion;
         self.in_loop = outer_loop;
         self.continue_label = outer_continue;
@@ -165,13 +157,12 @@ impl Emitter<'_> {
             .any(|child| self.consuming_method_needs_mutable_self(child))
     }
 
-    pub(super) fn object_method(&mut self, node: &SyntaxNode) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("object method must have an analyzed contract");
+    pub(super) fn object_method(
+        &mut self,
+        function: CheckedFunction<'_>,
+        name_override: Option<&str>,
+    ) {
+        let contract = function.contract;
         let receiver = if contract.name == "destruct" {
             if contract.is_async {
                 "mut self: &mut Self"
@@ -180,7 +171,9 @@ impl Emitter<'_> {
             }
         } else {
             match contract.written_invocation_mode {
-                InvocationMode::Consuming if self.consuming_method_needs_mutable_self(node) => {
+                InvocationMode::Consuming
+                    if self.consuming_method_needs_mutable_self(function.syntax) =>
+                {
                     "mut self"
                 }
                 InvocationMode::Consuming => "self",
@@ -188,67 +181,29 @@ impl Emitter<'_> {
                 InvocationMode::Shared => "&self",
             }
         };
-        self.emit_function_as(node, Some(receiver), None);
+        self.emit_function_as(function, Some(receiver), name_override);
     }
 
-    pub(super) fn object_shared_async_method(&mut self, node: &SyntaxNode) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("object method must have an analyzed contract");
+    pub(super) fn object_shared_async_method(&mut self, function: CheckedFunction<'_>) {
         let previous = std::mem::replace(&mut self.shared_async_receiver, true);
         let name = format!(
             "__terrane_shared_async_{}",
-            function_name(self.package, contract)
+            function_name(self.package, function.contract)
         );
         let receiver = "__terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone";
-        self.emit_function_as(node, Some(receiver), Some(&name));
+        self.emit_function_as(function, Some(receiver), Some(&name));
         self.shared_async_receiver = previous;
     }
 
-    pub(super) fn object_static_method(&mut self, node: &SyntaxNode) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("analyzed static method must have a semantic contract");
+    pub(super) fn object_static_method(&mut self, function: CheckedFunction<'_>) {
         self.emit_function_as(
-            node,
+            function,
             None,
-            Some(&format!("terrane_static_{}", rust_name(&contract.name))),
+            Some(&format!(
+                "terrane_static_{}",
+                rust_name(&function.contract.name)
+            )),
         );
-    }
-    pub(super) fn object_method_as(&mut self, node: &SyntaxNode, name: &str) {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("object method must have an analyzed contract");
-        let receiver = if contract.name == "destruct" {
-            if contract.is_async {
-                "mut self: &mut Self"
-            } else {
-                "&mut self"
-            }
-        } else {
-            match contract.written_invocation_mode {
-                InvocationMode::Consuming if self.consuming_method_needs_mutable_self(node) => {
-                    "mut self"
-                }
-                InvocationMode::Consuming => "self",
-                InvocationMode::Mutable => "&mut self",
-                InvocationMode::Shared => "&self",
-            }
-        };
-        self.emit_function_as(node, Some(receiver), Some(name));
-    }
-
-    fn emit_function(&mut self, node: &SyntaxNode, receiver: Option<&str>) {
-        self.emit_function_as(node, receiver, None);
     }
 
     fn emit_select_cursors(&mut self, function_span: crate::Span) {
@@ -338,16 +293,8 @@ impl Emitter<'_> {
                 node.span.end,
             ))
             && let Some(callee) = node.children.first()
-            && let Some(symbol) = self.package.resolve_name_at(
-                self.unit,
-                callee.span.start,
-                &self.unit.source.text()[callee.span.start..callee.span.end],
-            )
-            && let Some(item) = self
-                .package
-                .projection
-                .item(&symbol.namespace, &symbol.name)
-            && let crate::rust_interop::projection::ProjectedKind::Function(function) = &item.kind
+            && let Some(function) =
+                self.projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
         {
             declarations.extend(
                 function
@@ -544,18 +491,14 @@ impl Emitter<'_> {
     )]
     pub(in crate::lowering::emitter) fn emit_function_as(
         &mut self,
-        node: &SyntaxNode,
+        function: CheckedFunction<'_>,
         receiver: Option<&str>,
         name_override: Option<&str>,
     ) {
+        let node = function.syntax;
+        let contract = function.contract;
         self.fresh_empty_lists.clear();
 
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|item| item.span == node.span)
-            .expect("analyzed function declaration must have a semantic contract");
         let mut return_type = contract.return_type.clone().map(|return_type| {
             if contract.is_static
                 && let ValueType::Object(returned) = &return_type
@@ -618,11 +561,14 @@ impl Emitter<'_> {
                 _ => None,
             })
             .unwrap_or_default();
+        let loan_signature = LoanSignature::new(
+            self.package,
+            contract,
+            return_type.as_ref(),
+            reference_lender,
+        );
         let function_generics = {
-            let mut generics = Vec::new();
-            if reference_lender.is_some() {
-                generics.push("'a".to_owned());
-            }
+            let mut generics = loan_signature.generics(reference_lender.is_some());
             if scoped_lifetime == Some("'view") {
                 generics.push("'view".to_owned());
             }
@@ -674,7 +620,7 @@ impl Emitter<'_> {
         )
         .unwrap();
         if let Some(receiver) = receiver {
-            self.output.push_str(receiver);
+            self.output.push_str(loan_signature.receiver(receiver));
         }
         for (index, parameter) in contract.parameters.iter().enumerate() {
             if receiver.is_some() || index != 0 {
@@ -694,27 +640,27 @@ impl Emitter<'_> {
                         ClosureWrites::Include,
                         false,
                     ));
-            let ty = match (&binding_type, reference_lender == Some(index)) {
-                (Some(ValueType::MutableReference(item)), _) if native_mutable_reference => {
-                    format!(
-                        "&{}mut {}",
-                        if reference_lender == Some(index) {
-                            "'a "
-                        } else if scoped_lifetime == Some("'view") {
-                            "'view "
-                        } else {
-                            ""
-                        },
-                        rust_reference_element_type(self.package, item),
-                    )
-                }
-                (Some(ValueType::Reference(item)), true) => {
-                    format!("&'a {}", rust_reference_element_type(self.package, item))
-                }
-                (Some(ValueType::Reference(item)), false) if scoped_lifetime == Some("'view") => {
-                    format!("&'view {}", rust_reference_element_type(self.package, item))
-                }
-                (Some(value_type), true) => self
+            let outer_lifetime = if reference_lender == Some(index) {
+                "'a "
+            } else if scoped_lifetime == Some("'view") {
+                "'view "
+            } else {
+                ""
+            };
+            let named_type = binding_type.as_ref().and_then(|parameter| {
+                loan_signature.parameter_type(self.package, parameter, index, outer_lifetime)
+            });
+            let ty = match (named_type, &binding_type, reference_lender == Some(index)) {
+                (Some(named_type), _, _) => named_type,
+                (_, Some(ValueType::MutableReference(item)), _) => format!(
+                    "&{outer_lifetime}mut {}",
+                    rust_reference_element_type(self.package, item),
+                ),
+                (_, Some(ValueType::Reference(item)), _) if !outer_lifetime.is_empty() => format!(
+                    "&{outer_lifetime}{}",
+                    rust_reference_element_type(self.package, item),
+                ),
+                (_, Some(value_type), true) => self
                     .native_lender_signature_type(value_type)
                     .unwrap_or_else(|| rust_value_type(self.package, value_type.clone())),
                 _ => binding_type.map_or_else(
@@ -737,64 +683,51 @@ impl Emitter<'_> {
         }
         self.output.push(')');
         let function_errors = contract.throws && contract.name != "main";
-        if function_errors {
+        if function_errors
+            || return_type
+                .as_ref()
+                .is_some_and(|ty| *ty != ValueType::Scalar(ScalarType::None))
+        {
             let result = return_type.clone().map_or_else(
                 || "()".to_owned(),
-                |value_type| match value_type {
-                    ValueType::Reference(item) if reference_lender.is_some() => {
-                        format!("&'a {}", rust_reference_element_type(self.package, &item))
+                |value_type| {
+                    if let Some(ty) = loan_signature.result_type(self.package, &value_type) {
+                        return ty;
                     }
-                    ValueType::MutableReference(item) if reference_lender.is_some() => {
-                        format!(
-                            "&'a mut {}",
-                            rust_reference_element_type(self.package, &item)
-                        )
+                    match value_type {
+                        ValueType::Reference(item) if reference_lender.is_some() => {
+                            format!("&'a {}", rust_reference_element_type(self.package, &item))
+                        }
+                        ValueType::MutableReference(item) if reference_lender.is_some() => {
+                            format!(
+                                "&'a mut {}",
+                                rust_reference_element_type(self.package, &item)
+                            )
+                        }
+                        ValueType::InvocationScopedNative { rust_type, .. } => rust_type,
+                        value_type if reference_lender.is_some() => self
+                            .native_lender_signature_type(&value_type)
+                            .unwrap_or_else(|| rust_value_type(self.package, value_type)),
+                        value_type => rust_value_type(self.package, value_type),
                     }
-                    ValueType::InvocationScopedNative { rust_type, .. } => rust_type,
-                    value_type if reference_lender.is_some() => self
-                        .native_lender_signature_type(&value_type)
-                        .unwrap_or_else(|| rust_value_type(self.package, value_type)),
-                    value_type => rust_value_type(self.package, value_type),
                 },
             );
-            write!(self.output, " -> Result<{result}, TerraneError>").unwrap();
-        } else if let Some(return_type) = return_type.clone()
-            && return_type != ValueType::Scalar(ScalarType::None)
-        {
-            let return_type = match return_type {
-                ValueType::Reference(item) if reference_lender.is_some() => {
-                    format!("&'a {}", rust_reference_element_type(self.package, &item))
-                }
-                ValueType::MutableReference(item) if reference_lender.is_some() => {
-                    format!(
-                        "&'a mut {}",
-                        rust_reference_element_type(self.package, &item)
-                    )
-                }
-                ValueType::InvocationScopedNative { rust_type, .. } => rust_type,
-                value_type if reference_lender.is_some() => self
-                    .native_lender_signature_type(&value_type)
-                    .unwrap_or_else(|| rust_value_type(self.package, value_type)),
-                return_type => rust_value_type(self.package, return_type),
-            };
-            write!(self.output, " -> {return_type}").unwrap();
+            if function_errors {
+                write!(self.output, " -> Result<{result}, TerraneError>").unwrap();
+            } else {
+                write!(self.output, " -> {result}").unwrap();
+            }
         }
-        let block = node
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Block);
-        if block.is_none_or(|block| block.children.is_empty())
-            && contract.parameters.is_empty()
-            && !async_main
-            && !function_errors
-        {
+        if let Some(bound) = loan_signature.receiver_contents_bound() {
+            write!(self.output, " where {bound}").unwrap();
+        }
+        let block = function.body;
+        let body_is_empty = block.is_none_or(|block| block.syntax().children.is_empty());
+        if body_is_empty && contract.parameters.is_empty() && !async_main && !function_errors {
             self.output.push_str(" {}\n");
             return;
         }
-        if async_main
-            && block.is_none_or(|block| block.children.is_empty())
-            && contract.parameters.is_empty()
-        {
+        if async_main && body_is_empty && contract.parameters.is_empty() {
             self.output.push_str(" {\n");
             self.indent += 1;
             self.line("__terrane_run(async move {});");
@@ -869,13 +802,10 @@ impl Emitter<'_> {
             }
         }
         let previous_local_functions = std::mem::take(&mut self.active_local_functions);
-        let mut local_functions = Vec::new();
-        if let Some(block) = block {
-            collect_local_functions(block, &mut local_functions);
-        }
+        let local_functions = function.local_functions();
         self.active_local_functions = local_functions
             .iter()
-            .map(|function| function.span)
+            .map(|function| function.syntax.span)
             .collect();
         self.indent += 1;
         let group_frame = contract.is_async
@@ -894,7 +824,7 @@ impl Emitter<'_> {
             let name = self.parameter_source_name(&parameter.name, parameter.span);
             self.line(&format!("let {name} = {name}.to_owned();"));
         }
-        for function in &local_functions {
+        for function in local_functions {
             self.local_function(function);
         }
         self.emit_parameter_carriers(contract);
@@ -909,7 +839,7 @@ impl Emitter<'_> {
                 .return_type
                 .clone()
                 .is_none_or(|ty| ty == ValueType::Scalar(ScalarType::None))
-            && block.is_none_or(block_may_fall_through)
+            && block.is_none_or(crate::checked_program::CheckedBlock::may_fall_through)
         {
             self.line("Ok(())");
         }
@@ -1011,13 +941,12 @@ impl Emitter<'_> {
         clippy::too_many_lines,
         reason = "closure ownership, contracts, captures, and body lowering form one emission path"
     )]
-    pub(in crate::lowering::emitter) fn anonymous_function(&mut self, node: &SyntaxNode) -> String {
-        let contract = self
-            .unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-            .expect("analyzed closure must have a semantic contract");
+    pub(in crate::lowering::emitter) fn anonymous_function(
+        &mut self,
+        function: CheckedFunction<'_>,
+    ) -> String {
+        let node = function.syntax;
+        let contract = function.contract;
         let parameter_layout = contract
             .parameters
             .iter()
@@ -1127,11 +1056,7 @@ impl Emitter<'_> {
         self.closure_depth += 1;
         self.indent = outer_indent + 1;
         self.emit_select_cursors(contract.span);
-        if let Some(block) = node
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Block)
-        {
+        if let Some(block) = function.body {
             self.active_function_bindings = self
                 .unit
                 .typed_bindings
@@ -1155,20 +1080,19 @@ impl Emitter<'_> {
                     self.active_function_bindings.insert(parameter.span);
                 }
             }
-            let mut local_functions = Vec::new();
-            collect_local_functions(block, &mut local_functions);
+            let local_functions = function.local_functions();
             self.active_local_functions = local_functions
                 .iter()
-                .map(|function| function.span)
+                .map(|function| function.syntax.span)
                 .collect();
-            for function in &local_functions {
+            for function in local_functions {
                 self.local_function(function);
             }
             self.emit_parameter_carriers(contract);
             self.emit_function_storage(contract);
             self.emit_unused_parameters(contract);
             self.block(block);
-            if result == ValueType::Scalar(ScalarType::None) && block_may_fall_through(block) {
+            if result == ValueType::Scalar(ScalarType::None) && block.may_fall_through() {
                 self.line(if contract.throws { "Ok(())" } else { "()" });
             }
         }
@@ -1201,22 +1125,8 @@ impl Emitter<'_> {
             } else {
                 ""
             };
-        let borrowed_environment = contract.captures.iter().any(|capture| {
-            self.unit
-                .typed_bindings
-                .iter()
-                .rev()
-                .find(|binding| {
-                    binding.name == *capture
-                        && binding.is_visible_at(self.source.id(), node.span.start)
-                })
-                .is_some_and(|binding| {
-                    matches!(
-                        binding.value_type,
-                        ValueType::Reference(_) | ValueType::MutableReference(_)
-                    )
-                })
-        });
+        let borrowed_environment =
+            contract.borrows_environment(self.unit, &self.unit.typed_bindings);
         let borrowed_inputs_constructor = if contract.is_async {
             None
         } else {
@@ -1294,6 +1204,29 @@ impl Emitter<'_> {
             .is_some_and(|provenance| !self.reference_owner_uses_shared_storage(provenance.owner))
     }
 
+    fn capture_needs_mut(
+        &self,
+        node: &SyntaxNode,
+        binding: &crate::semantics::TypedBinding,
+    ) -> bool {
+        !matches!(binding.value_type, ValueType::MutableReference(_))
+            && (!matches!(binding.value_type, ValueType::SharedReference(_))
+                || crate::semantics::binding_storage_is_written_in(
+                    self.package,
+                    self.unit,
+                    binding.span,
+                    node.span,
+                ))
+            && crate::semantics::binding_span_is_mutated_in(
+                self.package,
+                self.unit,
+                node,
+                binding.span,
+                true,
+                crate::semantics::ClosureWrites::Include,
+            )
+    }
+
     fn anonymous_function_captures(
         &self,
         node: &SyntaxNode,
@@ -1310,24 +1243,8 @@ impl Emitter<'_> {
                 |binding| self.binding_storage_name(binding).to_owned(),
             );
             let mutable = if contract.written_invocation_mode != InvocationMode::Shared
-                && binding.is_some_and(|binding| {
-                    !matches!(binding.value_type, ValueType::MutableReference(_))
-                        && (!matches!(binding.value_type, ValueType::SharedReference(_))
-                            || crate::semantics::binding_storage_is_written_in(
-                                self.package,
-                                self.unit,
-                                binding.span,
-                                node.span,
-                            ))
-                        && crate::semantics::binding_span_is_mutated_in(
-                            self.package,
-                            self.unit,
-                            node,
-                            binding.span,
-                            true,
-                            crate::semantics::ClosureWrites::Include,
-                        )
-                }) {
+                && binding.is_some_and(|binding| self.capture_needs_mut(node, binding))
+            {
                 "mut "
             } else {
                 ""
@@ -1344,6 +1261,15 @@ impl Emitter<'_> {
                 binding.is_some_and(|binding| self.value_type_owns_resource(&binding.value_type));
             let borrowed =
                 binding.is_some_and(|binding| self.capture_borrows_lexical_reference(binding));
+            let borrowed_shared_callable = binding.is_some_and(|binding| {
+                matches!(&binding.value_type, ValueType::Function(_, _, effects)
+                    if effects.borrowed_environment && effects.modes.written == InvocationMode::Shared)
+            });
+            if borrowed_shared_callable {
+                write!(captures, "let {name} = &*{source}; ")
+                    .expect("writing to a String cannot fail");
+                continue;
+            }
             let borrowed_mutable = borrowed
                 && matches!(
                     binding.map(|binding| &binding.value_type),
@@ -1401,15 +1327,55 @@ impl Emitter<'_> {
         (captures, invocation_captures)
     }
 
-    pub(in crate::lowering::emitter) fn block(&mut self, block: &SyntaxNode) {
-        for statement in &block.children {
-            if statement.kind == SyntaxKind::FunctionDeclaration {
-                if !self.active_local_functions.contains(&statement.span) {
-                    self.local_function(statement);
+    pub(in crate::lowering::emitter) fn block(
+        &mut self,
+        block: crate::checked_program::CheckedBlock<'_>,
+    ) {
+        use crate::lowering::emitter::branch_storage::Observation;
+        let inherited = self.branch_initializers.len();
+        for index in 0..inherited {
+            let plan = self.branch_initializers[index];
+            let body = block.syntax().span;
+            if plan.target == body
+                || matches!(plan.observer, Observation::Sibling(site) if body == site)
+            {
+                let node = find_node_by_span(&self.unit.tree.root, plan.statement)
+                    .expect("planned loan prefix");
+                let statement = crate::checked_program::CheckedStmt::new(node, self.unit);
+                if plan.target == body
+                    && !matches!(plan.observer, Observation::None)
+                    && !matches!(
+                        statement.kind,
+                        crate::checked_program::stmt::StmtKind::Call { .. }
+                    )
+                {
+                    let binding = self
+                        .unit
+                        .typed_bindings
+                        .iter()
+                        .find(|binding| binding.span == plan.statement)
+                        .expect("planned loan storage");
+                    self.line(&format!("let {};", self.binding_storage_name(binding)));
                 }
+                self.statement(statement);
+            }
+        }
+        self.plan_branch_initializers(block);
+        let mut statements = block.statements().enumerate();
+        while let Some((index, statement)) = statements.next() {
+            if self.branch_initializers[inherited..].iter().any(|plan| {
+                plan.statement == statement.original.span
+                    && !matches!(plan.observer, Observation::Original)
+            }) {
+                continue;
+            }
+            let rest = &block.syntax().children[index + 1..];
+            if let Some(consumed) = self.emit_discarded_loan(statement, rest) {
+                statements.nth(consumed - 1);
             } else {
                 self.statement(statement);
             }
         }
+        self.branch_initializers.truncate(inherited);
     }
 }

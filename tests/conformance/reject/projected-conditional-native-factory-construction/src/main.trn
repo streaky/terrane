@@ -1,0 +1,9 @@
+namespace app
+
+from /deps/terrane-conditional-factory-witness import listener, prepare, static_maker
+
+function main;
+    endpoint = listener; 1
+    maker = static_maker;
+    ticket = prepare; move endpoint, move maker
+    print; (ticket.number;)

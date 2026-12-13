@@ -7,7 +7,8 @@ use crate::{
 
 use super::{
     async_tasks::{
-        AutoTraitObligation, value_type_is_owned_static, value_type_satisfies_capture_auto_trait,
+        AutoTraitObligation, reference_has_stable_lender, value_type_is_owned_static,
+        value_type_satisfies_capture_auto_trait,
     },
     span_key,
 };
@@ -306,12 +307,15 @@ fn validate_projected_borrowed_async_call(
                 && binding.is_visible_at(unit.source.id(), receiver.span.start)
         })
         && let ValueType::Object(identity) = &binding.value_type
-        && let Some(method) = package.projection.method(
-            &identity.namespace,
-            &identity.name,
-            node_text(&unit.source, member),
-            false,
-        )
+        && let Some(method) =
+            crate::rust_interop::projection::bound_operation(package.projection.bind_native_method(
+                &identity.namespace,
+                &identity.name,
+                identity.native_projection.as_deref(),
+                node_text(&unit.source, member),
+                false,
+                false,
+            ))
         && method.is_async
         && matches!(
             method.receiver,
@@ -327,6 +331,115 @@ fn validate_projected_borrowed_async_call(
             "borrowed projected async operation must be awaited immediately",
             node.span,
         ));
+    }
+    Ok(())
+}
+
+fn validate_scoped_await_loans(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    callee: &SyntaxNode,
+    arguments: &SyntaxNode,
+) -> Result<(), SemanticFailure> {
+    fn stable_lender(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        loan: &SyntaxNode,
+        suspension: Span,
+    ) -> bool {
+        let loan = super::super::ungrouped_expression(loan);
+        if loan.kind != SyntaxKind::Name {
+            return false;
+        }
+        let Some(declaration) = package
+            .resolve_name_at(unit, loan.span.start, node_text(&unit.source, loan))
+            .and_then(|symbol| symbol.declaration_span)
+        else {
+            return false;
+        };
+        let Some(binding) = unit
+            .typed_bindings
+            .iter()
+            .find(|binding| binding.span == declaration)
+        else {
+            return false;
+        };
+        if package.binding_uses_shared_storage(unit, binding) {
+            return false;
+        }
+        match binding.value_type {
+            ValueType::Reference(_) | ValueType::MutableReference(_) => {
+                let guarded = [loan.span, binding.span].into_iter().any(|span| {
+                    unit.reference_provenance
+                        .get(&(span.start, span.end))
+                        .is_some_and(|provenance| {
+                            package.reference_owner_uses_shared_storage(unit, provenance.owner)
+                        })
+                });
+                !guarded
+                    && unit
+                        .containing_function(suspension)
+                        .is_some_and(|contract| {
+                            reference_has_stable_lender(
+                                package, unit, contract, binding, suspension,
+                            )
+                        })
+            }
+            ValueType::SharedReference(_) | ValueType::InvocationScopedNative { .. } => false,
+            _ => true,
+        }
+    }
+
+    let specialization = &unit.projected_call_specializations[&span_key(node.span)];
+    let receiver = callee
+        .type_designator_head()
+        .and_then(|head| head.children.first())
+        .expect("checked scoped await has a receiver");
+    if !stable_lender(package, unit, receiver, node.span) {
+        return Err(failure(
+            &unit.source,
+            "T0106",
+            "borrowed projected async operation requires a stable, guard-free receiver across await",
+            receiver.span,
+        ));
+    }
+    if crate::syntax::contains_await(arguments, unit.source.text()) {
+        return Err(failure(
+            &unit.source,
+            "T0106",
+            "evaluate suspending arguments before starting a borrowed projected async operation",
+            arguments.span,
+        ));
+    }
+    for (index, parameter) in specialization.projected_parameters.iter().enumerate() {
+        let Some(value) = projected_argument_for_parameter(
+            unit,
+            &specialization.projected_parameters,
+            arguments,
+            index,
+        ) else {
+            continue;
+        };
+        if (parameter.borrows_argument()
+            || matches!(
+                infer_value_type(unit, value, &unit.typed_bindings)?,
+                Some(
+                    ValueType::Reference(_)
+                        | ValueType::MutableReference(_)
+                        | ValueType::SharedReference(_)
+                        | ValueType::InvocationScopedNative { .. }
+                )
+            ))
+            && !stable_lender(package, unit, value, node.span)
+        {
+            return Err(failure(
+                &unit.source,
+                "T0106",
+                "borrowed projected async operation requires a stable, guard-free argument across await",
+                value.span,
+            ));
+        }
     }
     Ok(())
 }
@@ -512,6 +625,9 @@ pub(crate) fn projected_macro_for_call<'a>(
     }
     let symbol =
         package.resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))?;
+    if symbol.kind != crate::semantics::SymbolKind::Macro {
+        return None;
+    }
     package
         .projection
         .item(&symbol.namespace, &symbol.name)
@@ -529,57 +645,85 @@ pub(in crate::semantics) fn projected_function_for_call<'a>(
     callee: &SyntaxNode,
     is_unsafe: bool,
 ) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
+    projected_function_binding_for_call(package, unit, callee, is_unsafe)
+        .ok()
+        .flatten()
+        .map(|binding| binding.operation.as_ref())
+}
+
+pub(in crate::semantics) fn projected_function_binding_for_call<'a>(
+    package: &'a SemanticPackage,
+    unit: &SemanticUnit,
+    callee: &SyntaxNode,
+    is_unsafe: bool,
+) -> crate::rust_interop::projection::BoundOperation<'a> {
     let is_unsafe = is_unsafe || crate::syntax::call_is_unsafe(callee);
-    let callee = callee.type_designator_head()?;
+    let Some(callee) = callee.type_designator_head() else {
+        return Ok(None);
+    };
     if callee.kind == SyntaxKind::ConstructionExpression {
-        let identity = class_designator_identity(unit, callee.children.first()?)?;
+        let Some(identity) = callee
+            .children
+            .first()
+            .and_then(|class| class_designator_identity(unit, class))
+        else {
+            return Ok(None);
+        };
         return package
             .projection
-            .projected_constructor(&identity.namespace, &identity.name);
+            .bind_native_constructor(&identity.namespace, &identity.name);
     }
     if callee.kind == SyntaxKind::Name {
+        let name = node_text(&unit.source, callee);
         let lookup_name = if is_unsafe {
-            format!("unsafe::{}", node_text(&unit.source, callee))
+            std::borrow::Cow::Owned(format!("unsafe::{name}"))
         } else {
-            node_text(&unit.source, callee).to_owned()
+            std::borrow::Cow::Borrowed(name)
         };
-        let symbol = package.resolve_name_at(unit, callee.span.start, &lookup_name)?;
+        let Some(symbol) = package
+            .resolve_name_at(unit, callee.span.start, &lookup_name)
+            .filter(|symbol| symbol.kind == crate::semantics::SymbolKind::Function)
+        else {
+            return Ok(None);
+        };
         return package
             .projection
-            .item(&symbol.namespace, &symbol.name)
-            .and_then(|item| match &item.kind {
-                crate::rust_interop::projection::ProjectedKind::Function(function)
-                | crate::rust_interop::projection::ProjectedKind::Macro(function) => Some(function),
-                _ => None,
-            });
+            .bind_native_function(&symbol.namespace, &symbol.name);
     }
     let [receiver, member] = callee.children.as_slice() else {
-        return None;
+        return Ok(None);
     };
-    let (identity, is_static) = if callee.kind == SyntaxKind::StaticMemberExpression {
-        (class_designator_identity(unit, receiver)?, true)
+    let is_static = callee.kind == SyntaxKind::StaticMemberExpression;
+    let identity = if is_static {
+        class_designator_identity(unit, receiver)
     } else {
-        let receiver_type = infer_value_type(unit, receiver, &unit.typed_bindings)
+        let Some(receiver_type) = infer_value_type(unit, receiver, &unit.typed_bindings)
             .ok()
-            .flatten()?;
-        let identity = match receiver_type {
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        match receiver_type {
             ValueType::Object(identity)
             | ValueType::InvocationScopedNative {
                 family: identity, ..
-            } => identity,
+            } => Some(identity),
             ValueType::Reference(inner)
             | ValueType::MutableReference(inner)
             | ValueType::SharedReference(inner) => {
-                let ValueType::Object(identity) = inner.value_type() else {
-                    return None;
-                };
-                identity
+                if let ValueType::Object(identity) = inner.value_type() {
+                    Some(identity)
+                } else {
+                    None
+                }
             }
-            _ => return None,
-        };
-        (identity, false)
+            _ => None,
+        }
     };
-    package.projection.method_for_native(
+    let Some(identity) = identity else {
+        return Ok(None);
+    };
+    package.projection.bind_native_method(
         &identity.namespace,
         &identity.name,
         identity.native_projection.as_deref(),
@@ -1848,6 +1992,9 @@ fn validate_projected_callback_node(
         && let Some(function) =
             projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))
     {
+        if function.scoped_await.is_some() {
+            validate_scoped_await_loans(package, unit, node, callee, arguments)?;
+        }
         for (index, parameter) in function.parameters.iter().enumerate() {
             let Some(value) =
                 projected_argument_for_parameter(unit, &function.parameters, arguments, index)

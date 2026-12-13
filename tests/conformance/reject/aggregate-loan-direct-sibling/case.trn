@@ -1,0 +1,17 @@
+namespace app
+
+from /core/collections import list
+
+function trial; flag bool
+    source = 'direct'
+    loan = ref source
+    if flag
+        moved = move source
+        print; moved
+    else
+        other = move source
+        print; loan, other
+
+function main;
+    trial; true
+    trial; false

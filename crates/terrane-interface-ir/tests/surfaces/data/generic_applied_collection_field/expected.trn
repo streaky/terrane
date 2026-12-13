@@ -1,0 +1,8 @@
+namespace surface
+
+class Batch of (T)
+    values list of T
+    enabled bool
+    function construct; values list of T, enabled bool
+
+function total int64; batch Batch of (int64)

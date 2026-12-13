@@ -7,7 +7,10 @@ use crate::{
         emitter::native_arguments::{NativeArgumentContext, NativeArgumentLifetime},
         prelude::*,
     },
-    rust_interop::projection::{ChainRole, ProjectedField, ProjectedFunction, ProjectedParameter},
+    rust_interop::projection::{
+        ChainRole, ProjectedField, ProjectedFunction, ProjectedParameter, Receiver,
+        native_binding::{NativeExecution, OperandStorage},
+    },
     semantics::ProjectedCallSpecialization,
 };
 pub(super) struct OperandAbi<'a> {
@@ -30,7 +33,12 @@ pub(super) struct PreparedInputs {
     pub(super) native_owned_argument_future: bool,
 }
 impl Emitter<'_> {
-    fn native_macro_expression(&mut self, node: &SyntaxNode, joint_native_graph: bool) -> String {
+    fn native_macro_expression(
+        &mut self,
+        node: &SyntaxNode,
+        parameter: &ProjectedParameter,
+        nested: Option<&crate::semantics::NestedMacroInputs>,
+    ) -> String {
         use crate::rust_interop::projection::ProjectedType;
         let mut node = node;
         while node.kind == SyntaxKind::GroupExpression && node.children.len() == 1 {
@@ -41,22 +49,27 @@ impl Emitter<'_> {
             && let Some(item) =
                 crate::semantics::projected_macro_for_call(self.package, self.unit, callee)
         {
-            let path = item.rust_path.clone();
+            let binding = self
+                .package
+                .projection
+                .bind_macro(item)
+                .expect("nested macro binding checked before lowering");
+            let parameters = &nested.expect("checked nested macro inputs")
+                [&(node.span.file, node.span.start, node.span.end)];
             let values = arguments
                 .children
                 .iter()
-                .map(|argument| {
+                .zip(parameters)
+                .map(|(argument, parameter)| {
                     self.native_macro_expression(
                         argument.children.last().unwrap_or(argument),
-                        joint_native_graph,
+                        parameter,
+                        nested,
                     )
                 })
                 .collect::<Vec<_>>();
-            return ExpressionMacro.invoke(&path, &values).to_string();
+            return binding.invoke(&values).to_string();
         }
-        let parameter =
-            crate::semantics::macro_argument(self.package, self.unit, node, 0, joint_native_graph)
-                .expect("semantic macro proof records a concrete native argument");
         if matches!(&parameter.ty, ProjectedType::Generic(name) if name == "__MacroTokens") {
             return self.expression(node);
         }
@@ -97,7 +110,7 @@ impl Emitter<'_> {
         abi: &OperandAbi<'_>,
         argument_values: Vec<&SyntaxNode>,
         argument_first: bool,
-        macro_graph: Option<bool>,
+        is_macro: bool,
         region_producer: bool,
     ) -> PreparedInputs {
         let InvocationSite {
@@ -116,6 +129,8 @@ impl Emitter<'_> {
             projected_interface_dispatch,
         } = *abi;
         let projected_chain_role = projected_function.and_then(|f| f.chain_role);
+        let checked_native =
+            projected_function.is_some_and(ProjectedFunction::uses_checked_handoff);
         let direct_native_arguments = !projected_interface_dispatch
             && (specialization.is_some_and(|specialization| specialization.direct_projected_call)
                 || projected_chain_role.is_some()
@@ -123,8 +138,6 @@ impl Emitter<'_> {
                 || native_struct_view == Some(false));
         let projected_chain_root = projected_chain_role == Some(ChainRole::Root);
         let native_struct_construction = struct_fields.is_some();
-        let is_macro = macro_graph.is_some();
-        let joint_macro_graph = macro_graph == Some(true);
         let shared_async_method = contract.as_ref().is_some_and(|contract| {
             projected_function.is_none()
                 && contract.owner.is_some()
@@ -186,8 +199,7 @@ impl Emitter<'_> {
             {
                 Some(self.projected_receiver_guard(
                     receiver,
-                    function.receiver
-                        == Some(crate::rust_interop::projection::Receiver::MutableBorrow),
+                    function.native_receiver() == Some(Receiver::MutableBorrow),
                 ))
             } else {
                 Some(self.live_receiver_parts(receiver))
@@ -206,19 +218,23 @@ impl Emitter<'_> {
                 || arguments.children.iter().any(|argument| {
                     self.receiver_needs_live_guard(argument.children.last().unwrap_or(argument))
                 }));
-        if (!projected_interface_dispatch
-            || contract.as_ref().is_some_and(|contract| {
-                contract
-                    .parameters
-                    .iter()
-                    .enumerate()
-                    .all(|(index, _)| self.interface_read_parameter(contract, index).is_some())
-            }))
+        if !is_macro
+            && (!projected_interface_dispatch
+                || contract.as_ref().is_some_and(|contract| {
+                    contract
+                        .parameters
+                        .iter()
+                        .enumerate()
+                        .all(|(index, _)| self.interface_read_parameter(contract, index).is_some())
+                }))
             && guarded_method_receiver.is_none()
             && !retained_native_loans
             && projected_parameters.as_ref().is_some_and(|parameters| {
                 parameters.iter().all(|parameter| {
-                    parameter.preserves_borrowed_storage() && !parameter.mutable_borrow
+                    matches!(
+                        parameter.native_operand_storage(true),
+                        OperandStorage::SharedStorage { .. }
+                    )
                 })
             })
         {
@@ -266,20 +282,7 @@ impl Emitter<'_> {
                             .iter()
                             .position(|parameter| parameter.name == self.text(name))
                             .or_else(|| {
-                                // Named slots can use the declared field order even
-                                // when the result is not a plain projected object.
-                                let fields = struct_fields.or_else(|| {
-                                    if callee.kind != SyntaxKind::ConstructionExpression {
-                                        return None;
-                                    }
-                                    let identity =
-                                        &self.class_designator(callee.children.first()?)?.identity;
-                                    self.package
-                                        .projection
-                                        .projected_struct(&identity.namespace, &identity.name)
-                                        .map(|(_, fields, _)| fields)
-                                })?;
-                                fields
+                                struct_fields?
                                     .iter()
                                     .position(|field| field.name == self.text(name))
                             })
@@ -348,6 +351,26 @@ impl Emitter<'_> {
                     &mut shared_argument_setup,
                     &mut shared_argument_index,
                 );
+                if checked_native {
+                    // Preserve lexical argument order (including named slots).
+                    // Complete all checks before the native receiver is borrowed.
+                    let projected = projected_parameter.expect("checked native operand slot");
+                    let name = format!("__terrane_checked_native_input_{index}");
+                    let expression = if projected.ty.has_identity_representation() {
+                        lowered.expression
+                    } else {
+                        let source = format!("__terrane_conversion_input_{index}");
+                        let converted =
+                            projected_argument_expression(&source, &projected.ty, self.package);
+                        native_conversion_inputs.push((source, lowered.expression));
+                        self.fallible(format!(
+                            "(|| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }})()"
+                        ), value)
+                    };
+                    native_conversion_inputs.push((name.clone(), expression));
+                    ordered[index] = Some(name);
+                    continue;
+                }
                 let borrowed_expression = lowered.mode.borrows_input();
                 let snapshot_expression = lowered.mode.owns_lender();
                 let has_invocation_callback = lowered.has_invocation_callback;
@@ -388,8 +411,7 @@ impl Emitter<'_> {
                     )
                     && (native_struct_construction
                         || projected_function.is_some_and(|function| {
-                            !function.is_async
-                                && !function.into_future
+                            function.native_execution() == NativeExecution::Immediate
                                 && function.chain_role.is_none()
                         })) {
                     // Source completion/await belongs to the caller, not the
@@ -493,7 +515,7 @@ impl Emitter<'_> {
                     };
                     sequence_conversion.unwrap_or_else(|| {
                         if projected_function.is_some_and(|function| {
-                            !function.is_async && !function.into_future && function.error.is_some()
+                            function.native_execution() == NativeExecution::Immediate && function.error.is_some()
                         }) && guarded_method_receiver.is_none()
                             && !shared_async_method
                             && matches!(projected.ty, crate::rust_interop::projection::ProjectedType::RustInt(_))
@@ -509,7 +531,7 @@ impl Emitter<'_> {
                             return name;
                         }
                         if (projected_function
-                            .is_some_and(|function| function.is_async || function.into_future)
+                            .is_some_and(|function| function.native_execution() != NativeExecution::Immediate)
                             || guarded_method_receiver.is_some()
                             || shared_async_method)
                             && !projected.ty.has_identity_representation()
@@ -581,7 +603,10 @@ impl Emitter<'_> {
                 } else {
                     expression
                 };
-                let expression = if guarded_method_receiver.is_some() || shared_async_method {
+                let expression = if guarded_method_receiver.is_some()
+                    || shared_async_method
+                    || projected_function.is_some_and(|function| function.scoped_await.is_some())
+                {
                     let name = format!("__terrane_shared_argument_{shared_argument_index}");
                     shared_argument_index += 1;
                     write!(shared_argument_setup, "let {name} = {expression}; ").unwrap();
@@ -602,7 +627,7 @@ impl Emitter<'_> {
                 ));
             }
             self.append_defaults(contract, &mut ordered);
-            if guarded_method_receiver.is_some() || shared_async_method {
+            if !checked_native && (guarded_method_receiver.is_some() || shared_async_method) {
                 for expression in ordered.iter_mut().flatten() {
                     let name = format!("__terrane_shared_argument_{shared_argument_index}");
                     shared_argument_index += 1;
@@ -666,20 +691,27 @@ impl Emitter<'_> {
                     tail.join(", ")
                 ));
             }
+        } else if is_macro {
+            let checked = specialization.expect("checked native macro inputs");
+            values = argument_values
+                .into_iter()
+                .zip(&checked.projected_parameters)
+                .map(|(value, parameter)| {
+                    self.native_macro_expression(
+                        value,
+                        parameter,
+                        checked.nested_macro_inputs.as_deref(),
+                    )
+                })
+                .collect::<Vec<_>>();
         } else {
             values = argument_values
                 .into_iter()
-                .map(|value| {
-                    if is_macro {
-                        self.native_macro_expression(value, joint_macro_graph)
-                    } else {
-                        self.expression(value)
-                    }
-                })
+                .map(|value| self.expression(value))
                 .collect::<Vec<_>>();
         }
         self.borrowed_receiver_overrides.truncate(prior_read_guards);
-        if argument_first {
+        if argument_first && !is_macro {
             for value in &mut values {
                 let name = self.fresh_read_binding_name("interpolation_argument");
                 write!(shared_argument_setup, "let {name} = {value}; ").unwrap();

@@ -53,6 +53,9 @@ fn locked_transitive_owner() {
             rust_path: "reqwest::Response::status".to_owned(),
             docs: None,
             kind: ProjectedKind::Function(ProjectedFunction {
+                checked_native: false,
+                conditional_factory: None,
+                scoped_await: None,
                 receiver_bounds: Vec::new(),
                 native_owner: None,
                 native_path: None,
@@ -137,6 +140,10 @@ fn locked_transitive_owner() {
     let facade_projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "recursive-owner".to_owned(),
+        dependency_snapshot: None,
+        native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+        checked_calls: super::super::checked_calls::Handoff::default(),
+        interface_inventory: super::super::NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: private.clone(),
         bound_dependencies: private_dependencies.clone(),

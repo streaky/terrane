@@ -1,0 +1,13 @@
+namespace surface
+
+public class CloseFrame
+    public code uint16
+    public reason string
+
+public enum Message
+    Close(CloseFrame|none)
+    public function variant-name string;
+
+public class WebSocket
+
+public async function exercise; socket WebSocket, handler (async function from WebSocket to none)

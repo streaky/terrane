@@ -1268,25 +1268,38 @@ fn timeout(nanoseconds: i128) -> Result<Option<Duration>, ResultValue> {
     Ok(Some(Duration::from_nanos(value)))
 }
 
+fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    rustls::crypto::CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+}
+
+fn tls_client_config(roots: rustls::RootCertStore) -> rustls::ClientConfig {
+    rustls::ClientConfig::builder_with_provider(tls_provider())
+        .with_safe_default_protocol_versions()
+        .expect("TLS provider supports the default protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
+fn public_tls_config() -> Arc<rustls::ClientConfig> {
+    Arc::new(tls_client_config(
+        webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect(),
+    ))
+}
+
 pub fn tls_client(
     stream: &Capability,
     server_name: &str,
     deadline_nanos: i128,
     cancellation: Option<&Capability>,
 ) -> ResultValue {
-    let roots = webpki_roots::TLS_SERVER_ROOTS
-        .iter()
-        .cloned()
-        .collect::<rustls::RootCertStore>();
-    let config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
     tls_client_with_config(
         stream,
         server_name,
         deadline_nanos,
         cancellation,
-        Arc::new(config),
+        public_tls_config(),
     )
 }
 
@@ -1456,19 +1469,12 @@ pub async fn tls_client_async(
     deadline_nanos: i128,
     cancellation: Option<&Capability>,
 ) -> ResultValue {
-    let roots = webpki_roots::TLS_SERVER_ROOTS
-        .iter()
-        .cloned()
-        .collect::<rustls::RootCertStore>();
-    let config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
     tls_client_async_with_config(
         stream,
         server_name,
         deadline_nanos,
         cancellation,
-        Arc::new(config),
+        public_tls_config(),
     )
     .await
 }
@@ -2195,11 +2201,17 @@ mod tests {
         assert!(would_block());
     }
 
+    fn tls_server_builder() -> rustls::ConfigBuilder<rustls::ServerConfig, rustls::WantsVerifier> {
+        rustls::ServerConfig::builder_with_provider(tls_provider())
+            .with_safe_default_protocol_versions()
+            .expect("TLS provider supports the default protocol versions")
+    }
+
     #[test]
     fn tls_accepts_a_trusted_local_certificate_and_reports_tls_1_3() {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
-        let config = rustls::ServerConfig::builder()
+        let config = tls_server_builder()
             .with_no_client_auth()
             .with_single_cert(
                 vec![cert.der().clone()],
@@ -2217,9 +2229,7 @@ mod tests {
         });
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert.der().clone()).unwrap();
-        let config = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+        let config = tls_client_config(roots);
         let tcp = tcp_connect(&address.to_string(), false, 64, 1_000_000_000, None);
         let result = tls_client_with_config(
             tcp.capability.as_ref().unwrap(),
@@ -2281,7 +2291,7 @@ mod tests {
     fn tls_shutdown_sends_close_notify() {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
-        let config = rustls::ServerConfig::builder()
+        let config = tls_server_builder()
             .with_no_client_auth()
             .with_single_cert(
                 vec![cert.der().clone()],
@@ -2301,9 +2311,7 @@ mod tests {
         });
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert.der().clone()).unwrap();
-        let config = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+        let config = tls_client_config(roots);
         let tcp = tcp_connect(&address.to_string(), false, 64, 1_000_000_000, None);
         let tls = tls_client_with_config(
             tcp.capability.as_ref().unwrap(),
@@ -2324,7 +2332,7 @@ mod tests {
     fn tls_rejects_a_locally_self_signed_certificate() {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
-        let config = rustls::ServerConfig::builder()
+        let config = tls_server_builder()
             .with_no_client_auth()
             .with_single_cert(
                 vec![cert.der().clone()],
@@ -2415,7 +2423,7 @@ mod tests {
     fn readiness_native_tls_handshake_and_io_share_the_selected_runtime() {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
-        let server_config = rustls::ServerConfig::builder()
+        let server_config = tls_server_builder()
             .with_no_client_auth()
             .with_single_cert(
                 vec![cert.der().clone()],
@@ -2437,9 +2445,7 @@ mod tests {
         });
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert.der().clone()).unwrap();
-        let client_config = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+        let client_config = tls_client_config(roots);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .max_blocking_threads(1)

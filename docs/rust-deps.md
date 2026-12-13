@@ -441,18 +441,12 @@ of tooling. The projection is a pure function of that identity, so the language 
 compiler compute the same model or neither does.
 
 Projection target selection honors the scoped tool override, `CARGO_BUILD_TARGET`, Cargo's
-`build.target` configuration, then the compiler host. A relative JSON target from Cargo
-configuration is resolved from the configuration's origin before being passed explicitly
-to Rustdoc, so the synthetic projection workspace does not change its meaning. Missing
-host metadata is an error, not a synthetic target name. These path-selection rules do not
-establish end-to-end support for a particular custom target or its standard library.
+`build.target` configuration, then the compiler host. Missing host metadata is an error,
+not a synthetic target name.
 
-Custom JSON target specifications are currently unsupported for dependency projection.
-The pinned nightly Cargo requires `-Zjson-target-spec`, and projection does not enable
-that unstable gate. Correct config-origin lookup does not establish custom-target
-compilation support. Relative JSON paths supplied through `CARGO_BUILD_TARGET` are
-also forwarded unchanged and are not rebased to the invoking directory; do not rely
-on them resolving from the application root. Use the normal host-target workflow.
+Dependency projection does not enable Cargo's unstable `-Zjson-target-spec` feature.
+Terrane rejects both absolute and relative JSON target paths before fetching dependencies
+or consulting the projection cache. Select a built-in Rust target triple instead.
 
 The ignored `.trn/projection-cache.json` is disposable generated local projection cache/history.
 It may retain removed-member and replay-mismatch evidence while present, allowing `S2031` to

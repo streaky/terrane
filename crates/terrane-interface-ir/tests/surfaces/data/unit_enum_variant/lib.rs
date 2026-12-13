@@ -1,2 +1,2 @@
 #[derive(Clone)]
-pub enum Event { Ping }
+pub enum Event { Ping, Text(String) }

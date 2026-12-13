@@ -1,0 +1,11 @@
+namespace surface
+
+public enum Either of (L, R)
+    Left(L)
+    Right(R)
+    public consuming function into-Left L|none;
+    public consuming function into-Right R|none;
+    public function variant-name string;
+
+public function describe string; value ref (Either of (int64, string))
+public function pick Either of (int64, string); left bool

@@ -1,0 +1,8 @@
+namespace surface
+
+class Observed
+
+class MixedDescriptor
+    rows list of (tuple of string)
+    items unordered-map of string, Observed
+    pair (tuple of string)|none

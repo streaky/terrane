@@ -376,9 +376,7 @@ fn projected_functions<'a>(
         .flat_map(|dependency| dependency.items.iter())
         .filter(|item| item.namespace == namespace)
         .filter_map(|item| match &item.kind {
-            ProjectedKind::Function(function) | ProjectedKind::Macro(function) => {
-                Some((item.name.as_str(), (item, function)))
-            }
+            ProjectedKind::Function(function) => Some((item.name.as_str(), (item, function))),
             _ => None,
         })
         .collect()

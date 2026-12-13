@@ -3,9 +3,5 @@
     "run/projected-descriptor-constructor-effects"
   ],
   "contract": "The public Marked.mark constructor slot accepts a one-scalar string such as Ω as a Rust char; a multi-scalar string fails with coercion-error before creating the native value.",
-  "model": "unrepresented",
-  "gap": "No public field input descriptor records native char with the checked one-scalar string adaptation.",
-  "omissions": {
-    "Marked::mark": "checked Unicode scalar `char`"
-  }
+  "model": "represented"
 }

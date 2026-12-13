@@ -1,0 +1,12 @@
+namespace example
+
+from /core/errors import throwable
+from /core/networking/native import native-socket-address, native-tcp-listener
+from /deps/axum import Router, serve
+
+async function serve-ready-router throws throwable; listener native-tcp-listener, router Router
+    service = (router.into_make_service_with_connect_info of native-socket-address);
+    await serve; move listener, move service
+
+async function serve-directly throws throwable; listener native-tcp-listener, router Router
+    await serve; move listener, move router

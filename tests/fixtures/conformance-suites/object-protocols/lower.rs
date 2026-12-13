@@ -1380,14 +1380,14 @@ fn test_scenario_terrane_authored_generic_selection() {
             __terrane_enum_payload_0,
         )
     };
-    let __terrane_match_value_822 = state.clone();
-    match __terrane_match_value_822 {
+    let __terrane_match_value_844 = state.clone();
+    match __terrane_match_value_844 {
         TerraneNsAuthoredGenericSelectionPairIdentity2F617574686F7265642D67656E657269632D73656C656374696F6E0070616972::Values(
-            __terrane_pattern_842_left,
-            __terrane_pattern_842_right,
+            __terrane_pattern_864_left,
+            __terrane_pattern_864_right,
         ) => {
-            left = __terrane_pattern_842_left;
-            right = __terrane_pattern_842_right;
+            left = __terrane_pattern_864_left;
+            right = __terrane_pattern_864_right;
             println!("{}", terrane_scalar_support::scalar_text(&(&left + &right)));
         }
     }

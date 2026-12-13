@@ -63,11 +63,22 @@ fn main() {
                 3 /* terrane-site: src/main.trn:11:5-11:14 */,
             )
         };
+        let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
+        let __terrane_checked_native_input_0 = __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                )
+            }(),
+            4 /* terrane-site: src/main.trn:11:22-11:23 */,
+        );
         let __terrane_native_input_0 = &mut &mut __terrane_receiver_place_2
             .r
             .as_mut()
             .expect("required field initialized");
-        let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 {
@@ -78,14 +89,7 @@ fn main() {
                         > {
                             Ok({
                                 let _ = __terrane_native_input_0
-                                    .set(
-                                        terrane_int_support::coerce::<
-                                            i64,
-                                        >(&__terrane_conversion_input_0)
-                                            .map_err(|error| crate::TerraneForeignError(
-                                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                            ))?,
-                                    );
+                                    .set(__terrane_checked_native_input_0);
                             })
                         }),
                     ) {
@@ -103,16 +107,16 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(())
                 }
             }(),
-            4 /* terrane-site: src/main.trn:11:5-11:23 */,
+            5 /* terrane-site: src/main.trn:11:5-11:23 */,
         )
     };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_3 =
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        5 /* terrane-site: src/main.trn:12:14-12:23 */); let __terrane_index_place_4 =
+        6 /* terrane-site: src/main.trn:12:14-12:23 */); let __terrane_index_place_4 =
         __terrane_raised(values.get(__terrane_index_3).ok_or_else(| |
         terrane_collection_support::IndexError::from_usize(__terrane_index_3)),
-        5 /* terrane-site: src/main.trn:12:14-12:23 */); let __terrane_native_input_0
+        6 /* terrane-site: src/main.trn:12:14-12:23 */); let __terrane_native_input_0
         = &__terrane_index_place_4.r.as_ref().expect("required field initialized");
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
@@ -120,6 +124,6 @@ fn main() {
         Ok(result) => result ?, Err(payload) => return Err(crate
         ::__terrane_dependency_panic(payload, "receiver-api",
         "receiver_api::Record::value")) }; Ok:: < _, crate ::TerraneForeignError >
-        (terrane_int_support::Int::from(i128::from(value))) } } (), 6 /* terrane-site: src/main.trn:12:13-12:33 */) })
+        (terrane_int_support::Int::from(i128::from(value))) } } (), 7 /* terrane-site: src/main.trn:12:13-12:33 */) })
     );
 }

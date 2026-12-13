@@ -3,9 +3,5 @@
     "run/projected-owned-borrowed-struct"
   ],
   "contract": "Owned.count is a public u32 place: a caller can set it during named construction and read it as uint32, without getter or constructor methods.",
-  "model": "unrepresented",
-  "gap": "The model cannot expose a public field as a readable place or named construction parameter.",
-  "omissions": {
-    "Owned::count": "native name `count` of native type `u32` (uint32)"
-  }
+  "model": "represented"
 }

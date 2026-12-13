@@ -1,0 +1,15 @@
+namespace app
+
+from /core/collections import list
+
+function trial; flag bool
+    source = 'before'
+    loan = ref source
+    bag = list; loan
+    if flag
+        source = 'changed'
+    print; bag[0]
+
+function main;
+    trial; true
+    trial; false

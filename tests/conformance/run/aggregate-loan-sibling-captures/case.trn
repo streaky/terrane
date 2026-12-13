@@ -1,0 +1,60 @@
+namespace app
+
+from /core/collections import list
+
+function literal-siblings;
+    bag list of ref string = list
+    if true
+        callbacks = list; function int;
+            return bag.length
+        observer = ref callbacks
+        first-reader = function int;
+            return observer.length
+        print; (first-reader;)
+        print; callbacks.length
+    if true
+        other-callbacks = list; function int;
+            return bag.length
+        observer = ref other-callbacks
+        second-reader = function int;
+            return observer.length
+        print; (second-reader;)
+        print; other-callbacks.length
+
+function siblings; first bool, second bool
+    if first
+        first-bag list of ref string = list
+        first-callbacks = list; function int;
+            return first-bag.length
+        observer = ref first-callbacks
+        read-first = function int;
+            return observer.length
+        print; (read-first;)
+    if second
+        source = 'second'
+        loan = ref source
+        second-bag = list; loan
+        second-callbacks = list; function int;
+            return second-bag.length
+        observer = (ref second-callbacks)
+        read-second = function int;
+            return observer.length + 10
+        print; (read-second;)
+
+function joined-capture; replace bool
+    first = 'initial'
+    second = 'replacement'
+    observer = ref first
+    if replace
+        observer = ref second
+    read = function string;
+        return observer
+    print; (read;)
+
+function main;
+    literal-siblings;
+    siblings; true, true
+    siblings; false, true
+    siblings; true, false
+    joined-capture; false
+    joined-capture; true

@@ -1,0 +1,10 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    source = 'changed'
+    print; bag[0]

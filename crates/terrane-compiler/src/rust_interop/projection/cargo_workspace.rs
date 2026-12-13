@@ -12,6 +12,17 @@ use super::{
 };
 pub(super) use crate::native_hydration::DEPENDENCY_LOCK_FILE;
 
+pub(super) const TIMING_FILE: &str = "TERRANE_TEST_TIMING_FILE";
+
+/// Cargo can turn an index read error into "no matching package" in frozen
+/// mode. Keep the error visible without changing the effective build
+/// environment (and hence the Rustdoc cache key) when timing is enabled.
+pub(super) fn default_registry_log() -> Option<&'static str> {
+    std::env::var_os("CARGO_LOG")
+        .is_none()
+        .then_some("cargo::sources::registry::index::cache=debug")
+}
+
 pub(super) fn seed_dependency_lock(root: &Path, workspace: &Path) -> Result<(), ProjectionError> {
     let path = root.join(DEPENDENCY_LOCK_FILE);
     let Ok(bytes) = fs::read(&path) else {
@@ -24,14 +35,14 @@ pub(super) fn seed_dependency_lock(root: &Path, workspace: &Path) -> Result<(), 
 pub(super) fn persist_dependency_lock(
     root: &Path,
     workspace: &Path,
-) -> Result<(), ProjectionError> {
-    let bytes = fs::read(workspace.join("Cargo.lock"))
+) -> Result<String, ProjectionError> {
+    let text = fs::read_to_string(workspace.join("Cargo.lock"))
         .map_err(io_error("read complete resolved dependency lock"))?;
     let path = root.join(DEPENDENCY_LOCK_FILE);
-    if fs::read(&path).is_ok_and(|existing| existing == bytes) {
-        return Ok(());
+    if !fs::read(&path).is_ok_and(|existing| existing == text.as_bytes()) {
+        write_cache_atomically(&path, &[text.as_bytes()])?;
     }
-    write_cache_atomically(&path, &[&bytes])
+    Ok(text)
 }
 
 pub(super) fn write_workspace_with_bound_dependencies(
@@ -202,6 +213,10 @@ fn run_cargo_with_fetch_root(
     };
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {
+        command.env_remove(TIMING_FILE);
+        if let Some(log) = default_registry_log() {
+            command.env("CARGO_LOG", log);
+        }
         command.arg(format!("+{RUSTDOC_TOOLCHAIN}"));
         "\nIf the pinned projection toolchain or its components are missing, run `terrane toolchain install`."
     } else {

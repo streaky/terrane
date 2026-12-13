@@ -1,0 +1,18 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of ref string = list
+
+    mutable function remember; value ref string
+        this.items.append; value
+
+function main;
+    source = 'direct'
+    loan = ref source
+    owned = instance holder;
+    owned.remember; loan
+    copy = move owned
+    moved = move source
+    print; copy.items.length, moved

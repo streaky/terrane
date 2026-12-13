@@ -1,0 +1,9 @@
+package = "projected-conditional-borrowed-method"
+executor = "threaded"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-borrowed-method-witness]
+version = "=0.1.0"
+effects = ["build"]

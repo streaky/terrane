@@ -1,52 +1,9 @@
 use terrane_ir_interop::public_bindings::ExpressionMacro;
 
 use super::{
-    BTreeSet, Id, Item, ItemEnum, ProjectedDestinationParameter, ProjectedDestinationResult,
-    ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedParameter, ProjectedType,
-    RustDependency, RustdocCrate, Visibility, dependency_namespace, extern_rust_path,
+    BTreeSet, Id, Item, ItemEnum, ProjectedItem, ProjectedKind, RustDependency, RustdocCrate,
+    Visibility, dependency_namespace, extern_rust_path,
 };
-
-pub(super) fn project_macro(name: &str) -> ProjectedFunction {
-    ProjectedFunction {
-        receiver_bounds: Vec::new(),
-        native_owner: None,
-        native_path: None,
-        name: name.to_owned(),
-        parameters: vec![ProjectedParameter {
-            name: "arguments".to_owned(),
-            ty: ProjectedType::Generic("__MacroArgument".to_owned()),
-            borrowed: false,
-            borrow_lifetime: None,
-            mutable_borrow: false,
-            borrowed_str: false,
-            generic_parameter: None,
-            generic_bounds: Vec::new(),
-            generic_interface: None,
-            associated_type: None,
-        }],
-        generic_parameters: Vec::new(),
-        operation_owner_generics: Vec::new(),
-        rust_generic_arguments: Vec::new(),
-        result: ProjectedType::Generic("__MacroResult".to_owned()),
-        destination_result: Some(ProjectedDestinationResult {
-            parameters: vec![ProjectedDestinationParameter {
-                name: "__MacroResult".to_owned(),
-                rust_bounds: Vec::new(),
-            }],
-            bound_roots: Vec::new(),
-        }),
-        error: None,
-        is_async: false,
-        is_unsafe: false,
-        into_future: false,
-        execution_requirements: None,
-        enum_operation: None,
-        error_optional_depth: 0,
-        chain_role: None,
-        receiver_lifetime: None,
-        receiver: None,
-    }
-}
 
 pub(super) fn macro_reexports(
     dependency: &RustDependency,
@@ -97,7 +54,9 @@ pub(super) fn macro_reexports(
                         name: import.name.clone(),
                         rust_path: extern_rust_path(dependency, &export.join("::")),
                         docs: item.docs.clone(),
-                        kind: ProjectedKind::Macro(project_macro(&import.name)),
+                        kind: ProjectedKind::Macro(
+                            terrane_interface_ir::MacroSignature::expression(),
+                        ),
                     });
                 }
                 _ => {}

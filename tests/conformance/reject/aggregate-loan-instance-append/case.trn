@@ -1,0 +1,22 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    value T|none = none
+
+    function append; writer mutable ref list of ref T, item ref T
+        writer.append; item
+
+    function forward; writer mutable ref list of ref T, item ref T
+        this.append; writer, item
+
+function main;
+    worker = instance holder of string;
+    source string = 'alpha'
+    loan = ref source
+    bag list of ref string = list
+    writer = mutable ref bag
+    worker.forward; item = loan, writer = writer
+    moved = move source
+    print; bag.length, moved

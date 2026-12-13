@@ -1,0 +1,31 @@
+namespace surface
+
+public enum CE copy clone
+    A
+    B
+    public consuming function code uint64;
+
+public enum CloneEnum clone
+    A
+    B
+    public consuming function code uint64;
+
+public enum Conditional of (T)
+    Value(T)
+    public consuming function into-Value T|none;
+    public function variant-name string;
+
+public enum NE
+    A
+    B
+    public consuming function code uint64;
+
+public enum Specialized of (T)
+    Value(T)
+    public consuming function into-Value T|none;
+    public function variant-name string;
+
+public enum Uniform of (T) comparable display
+    Value(T)
+    public consuming function into-Value T|none;
+    public function variant-name string;

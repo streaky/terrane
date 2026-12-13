@@ -1,0 +1,4 @@
+namespace surface
+
+class NativeSizes
+    offsets list of int

@@ -1,0 +1,37 @@
+namespace app
+
+from /core/collections import list
+
+function dead-loan;
+    source = 'before'
+    loan = ref source
+    bag = list; loan
+    print; bag[0]
+    source = 'after'
+    print; source
+
+function fresh-storage;
+    source = 'before'
+    loan = ref source
+    bag = list; loan
+    print; bag[0]
+    source = 'fresh'
+    fresh-loan = ref source
+    bag = list; fresh-loan
+    print; bag[0]
+
+function disjoint-branches; flag bool
+    source = 'kept'
+    loan = ref source
+    bag = list; loan
+    if flag
+        source = 'changed'
+        print; source
+    else
+        print; bag[0]
+
+function main;
+    dead-loan;
+    fresh-storage;
+    disjoint-branches; true
+    disjoint-branches; false

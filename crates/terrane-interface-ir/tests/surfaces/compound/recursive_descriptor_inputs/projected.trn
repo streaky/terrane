@@ -1,0 +1,27 @@
+namespace surface
+
+public class Factory
+
+public class Ticket
+
+public class UniqueDescriptor
+    public ticket Ticket
+    public text string
+
+public function ticket Ticket;
+
+public function ticket_drops int;
+
+namespace surface/lookalike
+
+public enum Option of (T)
+    Some(T)
+    None
+    public consuming function into-Some T|none;
+    public function variant-name string;
+
+public class OsStr
+
+public class Vec of (T)
+    public n0 T
+    public function construct; n0 T

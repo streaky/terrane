@@ -3,7 +3,14 @@
 //! its origin only while a reachable use needs them. Finally blocks are routed
 //! through each continuation, including loop exits.
 use super::super::prelude::*;
-use super::binding_identity_at;
+use super::{
+    aggregate_loans::{
+        self, AggregateLoanConflict, LenderInvalidation, LenderPlace, SourceCollector,
+    },
+    binding_identity_at,
+    helper_loans::{self, HelperLoanInput, HelperLoanSummaries, HelperLoanWriter, HelperLoans},
+};
+use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 struct Exits {
@@ -20,13 +27,122 @@ struct Step {
     reads: BTreeSet<Span>,
     definition: Option<Span>,
     sources: BTreeSet<Span>,
-    value_origins: BTreeSet<Span>,
+    value_origins: BTreeSet<LenderPlace>,
+    partial_writes: Vec<Span>,
+    writer_transfers: Vec<WriterTransfer>,
+    helper_result: bool,
     next: Vec<usize>,
     previous: Vec<usize>,
     capture_region: Option<Span>,
 }
 
 type StorageAliases = BTreeMap<Span, BTreeSet<Span>>;
+
+// A copied aggregate snapshots the same lender set until either copy changes.
+type Lenders = BTreeMap<Span, Rc<BTreeSet<LenderPlace>>>;
+
+#[derive(Default)]
+struct LoanInputs {
+    sources: BTreeSet<Span>,
+    origins: BTreeSet<LenderPlace>,
+}
+
+#[derive(Default)]
+struct WriterTransfer {
+    // Canonical observer/backing stores; a projected write cannot replace
+    // the whole owner. Keep the observer's distinct borrow of its storage.
+    targets: Vec<(Span, bool, Option<Span>)>,
+    inputs: LoanInputs,
+    additional_stores: Option<Box<LoanInputs>>,
+    replaces: bool,
+}
+
+fn reaching_lenders(
+    state: &Lenders,
+    sources: &BTreeSet<Span>,
+    origins: &BTreeSet<LenderPlace>,
+) -> Option<Rc<BTreeSet<LenderPlace>>> {
+    let mut inherited = sources.iter().filter_map(|source| state.get(source));
+    let mut lenders = if origins.is_empty() {
+        inherited.next().cloned()
+    } else {
+        Some(Rc::new(origins.clone()))
+    };
+    if let Some(lenders) = &mut lenders {
+        for extra in inherited {
+            if !Rc::ptr_eq(lenders, extra) && !extra.is_subset(lenders) {
+                Rc::make_mut(lenders).extend(extra.iter().cloned());
+            }
+        }
+    }
+    lenders
+}
+
+fn define_lenders(state: &mut Lenders, target: Span, lenders: Option<Rc<BTreeSet<LenderPlace>>>) {
+    if let Some(lenders) = lenders {
+        state.insert(target, lenders);
+    } else {
+        state.remove(&target);
+    }
+}
+
+fn extend_lenders(state: &mut Lenders, target: Span, extra: &Rc<BTreeSet<LenderPlace>>) {
+    if let Some(current) = state.get_mut(&target) {
+        if Rc::ptr_eq(current, extra) || extra.is_subset(current) {
+            return;
+        }
+        Rc::make_mut(current).extend(extra.iter().cloned());
+    } else {
+        state.insert(target, Rc::clone(extra));
+    }
+}
+
+impl Step {
+    fn changes_lenders(&self) -> bool {
+        self.definition.is_some()
+            || !self.partial_writes.is_empty()
+            || !self.writer_transfers.is_empty()
+    }
+
+    fn transfer(&self, state: &mut Lenders) {
+        let lenders = reaching_lenders(state, &self.sources, &self.value_origins);
+        let writes: Vec<_> = self
+            .writer_transfers
+            .iter()
+            .map(|write| {
+                (
+                    write,
+                    reaching_lenders(state, &write.inputs.sources, &write.inputs.origins),
+                )
+            })
+            .collect();
+        for (write, transferred) in writes {
+            for &(target, whole, retained_owner) in &write.targets {
+                if write.replaces && whole {
+                    let mut transferred = transferred.clone();
+                    if let Some(owner) = retained_owner {
+                        let lenders = transferred.get_or_insert_with(|| Rc::new(BTreeSet::new()));
+                        let owner = LenderPlace::whole(owner);
+                        if !lenders.contains(&owner) {
+                            Rc::make_mut(lenders).insert(owner);
+                        }
+                    }
+                    define_lenders(state, target, transferred);
+                } else if let Some(transferred) = &transferred {
+                    extend_lenders(state, target, transferred);
+                }
+            }
+        }
+        if let Some(lenders) = &lenders {
+            for &target in &self.partial_writes {
+                extend_lenders(state, target, lenders);
+            }
+        }
+        if let Some(target) = self.definition {
+            define_lenders(state, target, lenders);
+        }
+    }
+}
 
 pub(super) struct Flow {
     steps: Vec<Step>,
@@ -39,6 +155,9 @@ struct Builder<'a> {
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
     steps: Vec<Step>,
+    ordinary: bool,
+    summaries: Option<&'a HelperLoanSummaries>,
+    symbolic_result: Option<Span>,
 }
 
 impl Builder<'_> {
@@ -129,6 +248,14 @@ impl Builder<'_> {
     }
 
     fn carries_loan(&self, value: &SyntaxNode) -> bool {
+        if self.ordinary {
+            return aggregate_loans::carries_loan(
+                self.package,
+                self.unit,
+                value,
+                self.symbolic_result.is_some(),
+            );
+        }
         infer_value_type(self.unit, value, &self.unit.typed_bindings)
             .ok()
             .flatten()
@@ -162,7 +289,7 @@ impl Builder<'_> {
     // execution edges (notably a nonthrowing try body's catch aliases). Keep
     // these producer identities alongside ordinary storage liveness rather
     // than inventing a runtime path through the handler.
-    fn loan_value_origins(&self, node: &SyntaxNode, origins: &mut BTreeSet<Span>) {
+    fn loan_value_origins(&self, node: &SyntaxNode, origins: &mut BTreeSet<LenderPlace>) {
         if node.kind == SyntaxKind::Name
             && self.carries_loan(node)
             && let Some(reaching) =
@@ -173,7 +300,7 @@ impl Builder<'_> {
             for binding in reaching {
                 if let Some(value) = super::find_binding_initializer(&self.unit.tree.root, *binding)
                 {
-                    origins.insert(value.span);
+                    origins.insert(LenderPlace::whole(value.span));
                 }
             }
         }
@@ -182,6 +309,154 @@ impl Builder<'_> {
                 self.loan_value_origins(child, origins);
             }
         }
+    }
+
+    fn record_loan_sources(&self, value: &SyntaxNode, event: &mut Step) {
+        if self.ordinary {
+            self.source_collector()
+                .collect(value, &mut event.sources, &mut event.value_origins);
+        } else {
+            self.loan_sources(value, &mut event.sources);
+            self.loan_value_origins(value, &mut event.value_origins);
+        }
+    }
+
+    fn source_collector(&self) -> SourceCollector<'_> {
+        SourceCollector {
+            package: self.package,
+            unit: self.unit,
+            summaries: self
+                .summaries
+                .expect("ordinary loan flow has helper summaries"),
+            symbolic: self.symbolic_result.is_some(),
+        }
+    }
+
+    fn call_transfers(&self, node: &SyntaxNode, event: &mut Step) {
+        let symbolic = self.symbolic_result.is_some();
+        let Some(summaries) = self.summaries else {
+            return;
+        };
+        let Some(call) = helper_loans::resolve(self.package, self.unit, node, summaries, symbolic)
+        else {
+            return;
+        };
+        let collector = self.source_collector();
+        if !call.summary.result.is_empty() && self.carries_loan(node) {
+            event.definition = Some(node.span);
+            event.helper_result = true;
+            for argument in &call.arguments {
+                if call.summary.result.contains(&argument.input) {
+                    collector.collect_argument(
+                        argument,
+                        &mut event.sources,
+                        &mut event.value_origins,
+                    );
+                }
+            }
+        }
+        for (&writer, stored) in &call.summary.writes {
+            let writer_input = writer.previous_contents();
+            let receiver = writer == HelperLoanWriter::Receiver;
+            // Receiver fields share a single storage key, so a write to one
+            // field must not kill loans that still live in other fields.
+            let replaces = !receiver && !stored.contains(&writer_input);
+            let additional_stores = call
+                .summary
+                .stored
+                .get(&writer)
+                .filter(|ever_stored| !ever_stored.is_subset(stored));
+            if !replaces
+                && stored.iter().all(|&source| source == writer_input)
+                && additional_stores.is_none()
+            {
+                continue;
+            }
+            let targets = if receiver {
+                let Some(receiver) = call.receiver else {
+                    continue;
+                };
+                aggregate_loans::write_targets(self.package, self.unit, receiver)
+                    .into_iter()
+                    .map(|target| (target, false, None))
+                    .collect()
+            } else {
+                let Some(argument) = call
+                    .arguments
+                    .iter()
+                    .find(|argument| argument.input == writer_input)
+                else {
+                    continue;
+                };
+                aggregate_loans::writer_targets(self.package, self.unit, argument.value)
+            };
+            let mut transfer = WriterTransfer {
+                targets,
+                replaces,
+                ..WriterTransfer::default()
+            };
+            if transfer.targets.is_empty() {
+                continue;
+            }
+            for argument in &call.arguments {
+                if argument.input != writer_input && stored.contains(&argument.input) {
+                    collector.collect_argument(
+                        argument,
+                        &mut transfer.inputs.sources,
+                        &mut transfer.inputs.origins,
+                    );
+                }
+            }
+            if let Some(ever_stored) = additional_stores {
+                let mut additional = Box::<LoanInputs>::default();
+                for argument in &call.arguments {
+                    let input = argument.input;
+                    if input != writer_input
+                        && ever_stored.contains(&input)
+                        && !stored.contains(&input)
+                    {
+                        collector.collect_argument(
+                            argument,
+                            &mut additional.sources,
+                            &mut additional.origins,
+                        );
+                    }
+                }
+                transfer.additional_stores = Some(additional);
+            }
+            event.writer_transfers.push(transfer);
+        }
+    }
+
+    fn writer_assignment(&self, target: &SyntaxNode, value: &SyntaxNode, event: &mut Step) -> bool {
+        let symbolic = self.symbolic_result.is_some();
+        if !self.ordinary {
+            return false;
+        }
+        let Ok(Some(ValueType::MutableReference(item))) =
+            infer_value_type(self.unit, target, &self.unit.typed_bindings)
+        else {
+            return false;
+        };
+        if !aggregate_loans::may_contain_loan(self.package, item.value_type_ref(), symbolic) {
+            return false;
+        }
+        let mut transfer = WriterTransfer {
+            targets: aggregate_loans::writer_targets(self.package, self.unit, target),
+            replaces: true,
+            ..WriterTransfer::default()
+        };
+        self.source_collector().collect_stored(
+            value,
+            item.value_type_ref(),
+            &mut transfer.inputs.sources,
+            &mut transfer.inputs.origins,
+        );
+        event
+            .reads
+            .extend(transfer.targets.iter().map(|(target, _, _)| *target));
+        event.writer_transfers.push(transfer);
+        true
     }
 
     fn iteration_loan_entry(&mut self, node: &SyntaxNode, body_entry: usize) -> usize {
@@ -197,7 +472,11 @@ impl Builder<'_> {
             if let Some(name) = target.children.first() {
                 event.definition = self.identity(name);
             }
-            self.loan_sources(collection, &mut event.sources);
+            if self.ordinary {
+                self.record_loan_sources(collection, &mut event);
+            } else {
+                self.loan_sources(collection, &mut event.sources);
+            }
             return self.step(event);
         }
         body_entry
@@ -490,6 +769,13 @@ impl Builder<'_> {
         if node.kind == SyntaxKind::Name {
             event.reads.extend(self.identity(node));
         }
+        if node.kind == SyntaxKind::ReturnStatement
+            && let Some(result) = self.symbolic_result
+            && let Some(value) = node.children.first()
+        {
+            event.definition = Some(result);
+            self.record_loan_sources(value, &mut event);
+        }
         // Borrowed inputs stay live through the call, not just their name reads.
         if node.kind == SyntaxKind::CallExpression
             && let [callee, arguments] = node.children.as_slice()
@@ -506,48 +792,94 @@ impl Builder<'_> {
                 }
             }
             if callee.kind == SyntaxKind::MemberExpression
-                && callee.children.last().is_some_and(|member| {
-                    matches!(node_text(&self.unit.source, member), "append" | "set")
-                })
+                && let Some(member) = callee.children.last()
+                && let operation @ ("append" | "set" | "add") = node_text(&self.unit.source, member)
                 && let Some(receiver) = callee.children.first()
-                && matches!(
+                && let Ok(Some(ty)) =
                     infer_value_type(self.unit, receiver, &self.unit.typed_bindings)
-                        .ok()
-                        .flatten(),
-                    Some(ValueType::List(_) | ValueType::Map(_, _) | ValueType::UnorderedMap(_, _),)
+                && let Some(argument) = super::super::collections::collection_mutator_value_argument(
+                    operation, arguments,
                 )
             {
-                event.definition = self.identity(receiver);
-                if let Some(definition) = event.definition {
-                    event.sources.insert(definition);
-                }
-                if let Some(argument) = arguments.children.get(usize::from(
-                    callee
-                        .children
-                        .last()
-                        .is_none_or(|member| node_text(&self.unit.source, member) != "append"),
-                )) {
-                    self.loan_sources(argument, &mut event.sources);
-                    self.loan_value_origins(argument, &mut event.value_origins);
+                if self.ordinary
+                    && let Some(destination) = aggregate_loans::stored_item(&ty, operation)
+                    && aggregate_loans::may_contain_loan(
+                        self.package,
+                        destination,
+                        self.symbolic_result.is_some(),
+                    )
+                {
+                    event.partial_writes =
+                        super::aggregate_loans::write_targets(self.package, self.unit, receiver);
+                    self.source_collector().collect_stored(
+                        argument,
+                        destination,
+                        &mut event.sources,
+                        &mut event.value_origins,
+                    );
+                } else if !self.ordinary
+                    && operation != "add"
+                    && matches!(
+                        ty,
+                        ValueType::List(_) | ValueType::Map(_, _) | ValueType::UnorderedMap(_, _)
+                    )
+                {
+                    event.definition = self.identity(receiver);
+                    event.sources.extend(event.definition);
+                    self.record_loan_sources(argument, &mut event);
                 }
             }
+            if self.ordinary {
+                self.call_transfers(node, &mut event);
+            }
         }
-        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-            && let Some(target) = node
-                .children
-                .first()
-                .filter(|target| target.kind == SyntaxKind::Name)
+        // An assignment through a writer updates the original storage
+        // instead of defining a new value for the writer itself.
+        let writes_through = node.kind == SyntaxKind::Assignment
+            && node
+                .assignment_target()
+                .zip(node.children.last())
+                .is_some_and(|(target, value)| self.writer_assignment(target, value, &mut event));
+        if !writes_through
+            && matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+            && let Some(target) = if self.ordinary {
+                node.assignment_target()
+            } else {
+                node.children
+                    .first()
+                    .filter(|target| target.kind == SyntaxKind::Name)
+            }
         {
-            event.definition = self.identity(target).or_else(|| {
+            let place = if self.ordinary {
+                super::root_name(target)
+            } else {
+                Some(target)
+            };
+            event.definition = place.and_then(|place| self.identity(place)).or_else(|| {
                 declared_bindings_at_node(self.unit, node)
                     .next()
                     .map(|binding| binding.span)
             });
-            if let Some(value) = node.children.last()
-                && self.carries_loan(value)
-            {
-                self.loan_sources(value, &mut event.sources);
-                self.loan_value_origins(value, &mut event.value_origins);
+            if self.ordinary && target.kind != SyntaxKind::Name {
+                event.definition = None;
+                event.partial_writes =
+                    super::aggregate_loans::write_targets(self.package, self.unit, target);
+                event.reads.extend(&event.partial_writes);
+            }
+            if let Some(value) = node.children.last() {
+                if self.ordinary {
+                    self.source_collector().collect_assignment(
+                        node,
+                        target,
+                        value,
+                        &mut event.sources,
+                        &mut event.value_origins,
+                    );
+                } else if self.carries_loan(value) {
+                    // Reading an owned result from a native view does not
+                    // transfer the view's lender into the destination.
+                    self.record_loan_sources(value, &mut event);
+                }
             }
         }
         if matches!(
@@ -591,16 +923,678 @@ impl Builder<'_> {
     }
 }
 
+// Only joins retain a state. Straight-line events transfer it in place;
+// branches initially fork by pointer, so read-only paths share their state.
+fn walk_lenders(
+    steps: &[Step],
+    entry: usize,
+    initial: Lenders,
+    visit: impl FnMut(usize, &Step, &Lenders),
+) {
+    walk_lender_edges(steps, entry, initial, visit, |_, _, _| {});
+}
+
+fn walk_lender_edges(
+    steps: &[Step],
+    entry: usize,
+    initial: Lenders,
+    mut visit: impl FnMut(usize, &Step, &Lenders),
+    mut incoming: impl FnMut(usize, usize, &Lenders),
+) {
+    let mut joins = BTreeMap::<usize, Rc<Lenders>>::new();
+    let mut pending = vec![(entry, Rc::new(initial))];
+    while let Some((mut index, mut state)) = pending.pop() {
+        loop {
+            let step = &steps[index];
+            if step.previous.len() + usize::from(index == entry) > 1 {
+                if let Some(join) = joins.get_mut(&index) {
+                    if Rc::ptr_eq(join, &state) {
+                        break;
+                    }
+                    let mut changed = false;
+                    for (&binding, extra) in state.iter() {
+                        if join.get(&binding).is_some_and(|current| {
+                            Rc::ptr_eq(current, extra) || extra.is_subset(current)
+                        }) {
+                            continue;
+                        }
+                        let merged = Rc::make_mut(join)
+                            .entry(binding)
+                            .or_insert_with(|| Rc::clone(extra));
+                        if !Rc::ptr_eq(merged, extra) {
+                            Rc::make_mut(merged).extend(extra.iter().cloned());
+                        }
+                        changed = true;
+                    }
+                    if !changed {
+                        break;
+                    }
+                    state = Rc::clone(join);
+                } else {
+                    joins.insert(index, Rc::clone(&state));
+                }
+            }
+            visit(index, step, &state);
+            if step.changes_lenders() {
+                step.transfer(Rc::make_mut(&mut state));
+            }
+            let Some((&next, branches)) = step.next.split_first() else {
+                break;
+            };
+            for &successor in &step.next {
+                if steps[successor].previous.len() > 1 {
+                    incoming(index, successor, &state);
+                }
+            }
+            pending.extend(branches.iter().map(|&branch| (branch, Rc::clone(&state))));
+            index = next;
+        }
+    }
+}
+
+fn function_steps(
+    mut builder: Builder<'_>,
+    function: &SyntaxNode,
+    exits: Exits,
+) -> (Vec<Step>, usize) {
+    let entry = function
+        .children
+        .iter()
+        .find(|child| child.kind == SyntaxKind::Block)
+        .map_or(exits.normal, |body| builder.build(body, exits));
+    for index in 0..builder.steps.len() {
+        for offset in 0..builder.steps[index].next.len() {
+            let successor = builder.steps[index].next[offset];
+            builder.steps[successor].previous.push(index);
+        }
+    }
+    (builder.steps, entry)
+}
+
+fn record_symbolic_writes(
+    stored: &mut BTreeMap<HelperLoanWriter, BTreeSet<HelperLoanInput>>,
+    writers: &BTreeMap<Span, HelperLoanWriter>,
+    parameters: &BTreeMap<Span, HelperLoanInput>,
+    targets: impl Iterator<Item = Span>,
+    lenders: Option<&BTreeSet<LenderPlace>>,
+) {
+    if let Some(lenders) = lenders {
+        for target in targets {
+            if let Some(&writer) = writers.get(&target) {
+                stored.entry(writer).or_default().extend(
+                    lenders
+                        .iter()
+                        .filter_map(|source| parameters.get(&source.owner))
+                        .copied(),
+                );
+            }
+        }
+    }
+}
+
 impl Flow {
     pub(super) fn new(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         function: &SyntaxNode,
     ) -> Self {
-        let mut builder = Builder {
+        Self::with_mode(package, unit, function, None)
+    }
+
+    /// Extra dependent uses introduced by calls, whose writes cannot be
+    /// recovered from the reaching source-binding definitions alone.
+    pub(super) fn callable_loan_uses(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        carriers: &BTreeSet<Span>,
+        uses: &mut super::CallableLoanUses,
+    ) {
+        let (steps, entry) = Self::steps_with_mode(
+            package,
+            unit,
+            function,
+            Some(package.aggregate_helper_loans()),
+        );
+        if !steps.iter().any(|step| {
+            step.helper_result
+                || !step.partial_writes.is_empty()
+                || !step.writer_transfers.is_empty()
+        }) {
+            return;
+        }
+        let mut affected = BTreeSet::new();
+        let mut latest = BTreeMap::<Span, Span>::new();
+        walk_lenders(&steps, entry, Lenders::new(), |_, step, state| {
+            let Some(span) = step.span else {
+                return;
+            };
+            let mut record = |owner| {
+                latest
+                    .entry(owner)
+                    .and_modify(|old| *old = (*old).max(span))
+                    .or_insert(span);
+            };
+            let mut record_dependent = |owner, dependent| {
+                if owner != dependent && carriers.contains(&dependent) {
+                    uses.dependents.entry(owner).or_default().insert(dependent);
+                }
+            };
+            for (&binding, owners) in step
+                .reads
+                .iter()
+                .filter_map(|binding| state.get(binding).map(|owners| (binding, owners)))
+            {
+                for owner in owners
+                    .iter()
+                    .map(|place| place.owner)
+                    .filter(|owner| carriers.contains(owner))
+                {
+                    record(owner);
+                    record_dependent(owner, binding);
+                }
+            }
+            let inputs = (step.helper_result || !step.partial_writes.is_empty())
+                .then_some((None, &step.sources, &step.value_origins))
+                .into_iter()
+                .chain(
+                    step.writer_transfers
+                        .iter()
+                        .filter(|write| !write.targets.is_empty())
+                        .map(|write| (Some(write), &write.inputs.sources, &write.inputs.origins)),
+                );
+            for (writer, sources, origins) in inputs {
+                for owner in origins
+                    .iter()
+                    .chain(
+                        sources
+                            .iter()
+                            .filter_map(|source| state.get(source))
+                            .flat_map(|owners| owners.iter()),
+                    )
+                    .map(|place| place.owner)
+                {
+                    if carriers.contains(&owner) {
+                        affected.insert(owner);
+                        record(owner);
+                        if let Some(writer) = writer {
+                            for &(target, _, _) in &writer.targets {
+                                record_dependent(owner, target);
+                            }
+                        } else {
+                            for &target in &step.partial_writes {
+                                record_dependent(owner, target);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        for owner in affected {
+            let span = latest[&owner];
+            uses.last
+                .entry(owner)
+                .and_modify(|old| *old = (*old).max(span))
+                .or_insert(span);
+        }
+    }
+
+    // Walk back only through the current storage and owner lifetimes.
+    // A whole-binding assignment ends the path; a field write does not.
+    fn storage_predecessors(
+        &self,
+        mut pending: Vec<usize>,
+        storage: Span,
+        owner: Span,
+    ) -> BTreeSet<usize> {
+        let mut visited = BTreeSet::new();
+        while let Some(index) = pending.pop() {
+            let step = &self.steps[index];
+            if step.definition != Some(owner)
+                && step.definition != Some(storage)
+                && visited.insert(index)
+            {
+                pending.extend(&step.previous);
+            }
+        }
+        visited
+    }
+
+    fn joined_consumption(
+        &self,
+        join: usize,
+        storage: Span,
+        owner: Span,
+        loan_edges: Vec<usize>,
+        candidates: &BTreeMap<usize, (Span, Span)>,
+    ) -> Option<(Span, Span)> {
+        // A move must both reach the join and share a storage lifetime
+        // with an incoming loan. Walking back only from the join misses
+        // replacements *before* the move on the consuming arm.
+        let mut paths =
+            self.storage_predecessors(self.steps[join].previous.clone(), storage, owner);
+        if !candidates.keys().any(|index| paths.contains(index)) {
+            return None;
+        }
+        let mut pending: Vec<_> = self
+            .storage_predecessors(loan_edges, storage, owner)
+            .into_iter()
+            .filter(|&index| self.steps[index].next.len() > 1)
+            .collect();
+        let mut first = None;
+        while let Some(index) = pending.pop() {
+            if !paths.remove(&index) {
+                continue;
+            }
+            if let Some(&(span, consumed)) = candidates.get(&index)
+                && consumed == owner
+                && first.is_none_or(|(old, _): (Span, Span)| span.start < old.start)
+            {
+                first = Some((span, owner));
+            }
+            pending.extend(&self.steps[index].next);
+        }
+        first
+    }
+
+    fn mutation_conflicts(
+        &self,
+        index: usize,
+        state: &Lenders,
+        unit: &SemanticUnit,
+        place: &LenderPlace,
+        actor: Option<Span>,
+    ) -> bool {
+        let step = &self.steps[index];
+        // Inspect incoming loans, not the new contents this store introduces.
+        let overlaps = |binding: &Span| {
+            Some(*binding) != actor
+                && state.get(binding).is_some_and(|loans| {
+                    loans.iter().any(|loan| {
+                        place.overlaps(loan)
+                            // A mutable handle may be used again after writing
+                            // through a reborrow. Its own direct loan is checked
+                            // by the exclusive-loan rules, not as stored data.
+                            && !unit.reference_provenance
+                                .get(&(binding.start, binding.end))
+                                .is_some_and(|origin| {
+                                    origin.authority == ReferenceAuthority::Exclusive
+                                        && origin.owner == loan.owner
+                                })
+                    })
+                })
+        };
+        step.reads.iter().any(overlaps)
+            || self.live_after[index]
+                .iter()
+                .any(|binding| step.definition != Some(*binding) && overlaps(binding))
+    }
+
+    fn incoming_storage(&self, unit: &SemanticUnit, function: &SyntaxNode) -> BTreeSet<Span> {
+        let region = function.span;
+        let is_in_region = |span: Span| {
+            span.file == region.file && span.start >= region.start && span.end <= region.end
+        };
+        let mut incoming_storage = BTreeSet::new();
+        if !self.steps.iter().any(|step| {
+            !step.partial_writes.is_empty()
+                || !step.writer_transfers.is_empty()
+                || step.definition.is_some_and(|target| !is_in_region(target))
+        }) {
+            return incoming_storage;
+        }
+        if let Some(body) = function
+            .children
+            .iter()
+            .find(|child| child.kind == SyntaxKind::Block)
+        {
+            incoming_storage.extend(unit.typed_bindings.iter().filter_map(|binding| {
+                (is_in_region(binding.span)
+                    && binding.span.end <= body.span.start
+                    && matches!(
+                        binding.value_type,
+                        ValueType::Reference(_)
+                            | ValueType::MutableReference(_)
+                            | ValueType::SharedReference(_)
+                    ))
+                .then_some(binding.span)
+            }));
+        }
+        if unit.functions.iter().any(|contract| {
+            contract.span == region
+                && contract.owner.is_some()
+                && !contract.is_static
+                && contract.exact_invocation_mode != crate::invocation::InvocationMode::Consuming
+        }) {
+            incoming_storage.insert(super::super::model::implicit_receiver_span(
+                function, "this",
+            ));
+        }
+        incoming_storage
+    }
+
+    fn escaping_lender(
+        step: &Step,
+        state: &Lenders,
+        region: Span,
+        incoming_storage: &BTreeSet<Span>,
+    ) -> Option<Span> {
+        let is_in_region = |span: Span| {
+            span.file == region.file && span.start >= region.start && span.end <= region.end
+        };
+        let is_external = |span| !is_in_region(span) || incoming_storage.contains(&span);
+        // An intermediate store must have a valid lender even if the
+        // destination is replaced again before this function returns.
+        let local_lender = |sources: &BTreeSet<Span>, origins: &BTreeSet<LenderPlace>| {
+            origins
+                .iter()
+                .chain(
+                    sources
+                        .iter()
+                        .filter_map(|source| state.get(source))
+                        .flat_map(|loans| loans.iter()),
+                )
+                .map(|loan| loan.owner)
+                .find(|&owner| !is_external(owner))
+        };
+        let external_store = step.partial_writes.iter().copied().any(is_external)
+            || step.definition.is_some_and(|target| !is_in_region(target));
+        external_store
+            .then(|| local_lender(&step.sources, &step.value_origins))
+            .flatten()
+            .or_else(|| {
+                step.writer_transfers.iter().find_map(|write| {
+                    if !write
+                        .targets
+                        .iter()
+                        .any(|&(target, _, _)| is_external(target))
+                    {
+                        return None;
+                    }
+                    std::iter::once(&write.inputs)
+                        .chain(write.additional_stores.as_deref())
+                        .find_map(|inputs| local_lender(&inputs.sources, &inputs.origins))
+                })
+            })
+    }
+
+    fn record_joined_loans(
+        &self,
+        from: usize,
+        index: usize,
+        state: &Lenders,
+        consumed: &BTreeSet<Span>,
+        joined: &mut BTreeMap<(usize, Span, Span), Vec<usize>>,
+    ) {
+        if consumed.is_empty() {
+            return;
+        }
+        let step = &self.steps[index];
+        for &binding in step.reads.union(&self.live_after[index]) {
+            if step.definition != Some(binding)
+                && let Some(owners) = state.get(&binding)
+            {
+                let mut previous = None;
+                for owner in owners
+                    .iter()
+                    .map(|loan| loan.owner)
+                    .filter(|owner| consumed.contains(owner))
+                {
+                    if previous.replace(owner) == Some(owner) {
+                        continue;
+                    }
+                    joined
+                        .entry((index, binding, owner))
+                        .or_default()
+                        .push(from);
+                }
+            }
+        }
+    }
+
+    pub(super) fn aggregate_loan_conflict(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        invalidations: &BTreeMap<Span, Vec<LenderInvalidation>>,
+    ) -> Option<AggregateLoanConflict> {
+        let flow = Self::with_mode(
+            package,
+            unit,
+            function,
+            Some(package.aggregate_helper_loans()),
+        );
+        let incoming_storage = flow.incoming_storage(unit, function);
+        let mut conflict = None;
+        let mut candidates = BTreeMap::new();
+        let mut joined = BTreeMap::<_, Vec<usize>>::new();
+        let consumed: BTreeSet<_> = if flow.steps.iter().any(|step| step.previous.len() > 1) {
+            invalidations
+                .values()
+                .flatten()
+                .filter_map(|invalidation| match invalidation {
+                    LenderInvalidation::Consume(owner) => Some(*owner),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        walk_lender_edges(
+            &flow.steps,
+            flow.entry,
+            Lenders::new(),
+            |index, step, state| {
+                let Some(span) = step.span else {
+                    return;
+                };
+                if conflict
+                    .as_ref()
+                    .is_some_and(|first: &AggregateLoanConflict| span.start >= first.span().start)
+                {
+                    return;
+                }
+                if let Some(owner) =
+                    Self::escaping_lender(step, state, function.span, &incoming_storage)
+                {
+                    conflict = Some(AggregateLoanConflict::Escape { span, owner });
+                    return;
+                }
+                for invalidation in invalidations.get(&span).into_iter().flatten() {
+                    let owner = match invalidation {
+                        LenderInvalidation::Consume(owner) | LenderInvalidation::Replace(owner) => {
+                            *owner
+                        }
+                        LenderInvalidation::Mutate { place, actor } => {
+                            if flow.mutation_conflicts(index, state, unit, place, *actor) {
+                                conflict = Some(AggregateLoanConflict::Invalidation {
+                                    span,
+                                    owner: place.owner,
+                                });
+                                break;
+                            }
+                            continue;
+                        }
+                    };
+                    let borrows_owner = |loans: &Rc<BTreeSet<LenderPlace>>| {
+                        loans.iter().any(|loan| loan.owner == owner)
+                    };
+                    if flow.live_after[index].iter().any(|binding| {
+                        // A definition's future reads refer to the new value.
+                        step.definition != Some(*binding)
+                            && state.get(binding).is_some_and(borrows_owner)
+                    }) {
+                        conflict = Some(AggregateLoanConflict::Invalidation { span, owner });
+                        break;
+                    } else if matches!(invalidation, LenderInvalidation::Consume(_))
+                        && !consumed.is_empty()
+                        && state.values().any(borrows_owner)
+                    {
+                        candidates.insert(index, (span, owner));
+                    }
+                }
+            },
+            |from, index, state| {
+                flow.record_joined_loans(from, index, state, &consumed, &mut joined);
+            },
+        );
+        if !candidates.is_empty() {
+            for ((index, binding, owner), edges) in joined {
+                if let Some((span, owner)) =
+                    flow.joined_consumption(index, binding, owner, edges, &candidates)
+                    && conflict
+                        .as_ref()
+                        .is_none_or(|first| span.start < first.span().start)
+                {
+                    conflict = Some(AggregateLoanConflict::Invalidation { span, owner });
+                }
+            }
+        }
+        conflict
+    }
+
+    fn helper_steps(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        summaries: &HelperLoanSummaries,
+    ) -> (Vec<Step>, usize) {
+        function_steps(
+            Builder {
+                package,
+                unit,
+                steps: vec![Step::default(), Step::default()],
+                ordinary: true,
+                summaries: Some(summaries),
+                symbolic_result: Some(function.span),
+            },
+            function,
+            Exits {
+                normal: 0,
+                returned: 0,
+                thrown: 1,
+                broken: 0,
+                continued: 0,
+            },
+        )
+    }
+
+    pub(super) fn summarize_helper(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        contract: &FunctionContract,
+        summaries: &HelperLoanSummaries,
+    ) -> HelperLoans {
+        let mut writers = BTreeMap::new();
+        let mut parameters = BTreeMap::new();
+        for (index, parameter) in contract.parameters.iter().enumerate() {
+            if parameter
+                .value_type
+                .as_ref()
+                .is_some_and(|ty| aggregate_loans::may_contain_loan(package, ty, true))
+            {
+                parameters.insert(parameter.span, HelperLoanInput::Parameter(index));
+            }
+            let writer = HelperLoanWriter::Parameter(index);
+            if summaries[&contract.span].writes.contains_key(&writer) {
+                writers.insert(parameter.span, writer);
+            }
+        }
+        let mut initial: Lenders = parameters
+            .keys()
+            .map(|&span| (span, Rc::new(BTreeSet::from([LenderPlace::whole(span)]))))
+            .collect();
+        if contract.owner.is_some() && !contract.is_static {
+            let receiver = super::super::model::implicit_receiver_span(function, "this");
+            // Reading a generic field retains the loans already in `this`, not
+            // a borrow of `this` itself. Use the declaration span to mark that
+            // symbolic input separately from the receiver's storage identity.
+            parameters.insert(function.span, HelperLoanInput::ReceiverContents);
+            parameters.insert(receiver, HelperLoanInput::ReceiverPlace);
+            if summaries[&contract.span]
+                .writes
+                .contains_key(&HelperLoanWriter::Receiver)
+            {
+                writers.insert(receiver, HelperLoanWriter::Receiver);
+            }
+            initial.insert(
+                receiver,
+                Rc::new(BTreeSet::from([LenderPlace::whole(function.span)])),
+            );
+        }
+        let (steps, entry) = Self::helper_steps(package, unit, function, summaries);
+        let mut summary = HelperLoans {
+            writes: writers
+                .values()
+                .map(|&writer| (writer, BTreeSet::new()))
+                .collect(),
+            ..HelperLoans::default()
+        };
+        walk_lenders(&steps, entry, initial, |index, step, state| {
+            if index == 0
+                && let Some(result) = state.get(&function.span)
+            {
+                summary.result.extend(
+                    result
+                        .iter()
+                        .filter_map(|place| parameters.get(&place.owner))
+                        .copied(),
+                );
+            }
+            if index < 2 {
+                for &parameter in writers.keys() {
+                    record_symbolic_writes(
+                        &mut summary.writes,
+                        &writers,
+                        &parameters,
+                        std::iter::once(parameter),
+                        state.get(&parameter).map(Rc::as_ref),
+                    );
+                }
+            }
+            if !step.partial_writes.is_empty() {
+                let lenders = reaching_lenders(state, &step.sources, &step.value_origins);
+                record_symbolic_writes(
+                    &mut summary.stored,
+                    &writers,
+                    &parameters,
+                    step.partial_writes.iter().copied(),
+                    lenders.as_deref(),
+                );
+            }
+            for write in &step.writer_transfers {
+                for inputs in
+                    std::iter::once(&write.inputs).chain(write.additional_stores.as_deref())
+                {
+                    let lenders = reaching_lenders(state, &inputs.sources, &inputs.origins);
+                    record_symbolic_writes(
+                        &mut summary.stored,
+                        &writers,
+                        &parameters,
+                        write.targets.iter().map(|(target, _, _)| *target),
+                        lenders.as_deref(),
+                    );
+                }
+            }
+        });
+        summary
+    }
+
+    fn steps_with_mode(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        summaries: Option<&HelperLoanSummaries>,
+    ) -> (Vec<Step>, usize) {
+        let ordinary = summaries.is_some();
+        let builder = Builder {
             package,
             unit,
             steps: vec![Step::default()],
+            ordinary,
+            summaries,
+            symbolic_result: None,
         };
         let exits = Exits {
             normal: 0,
@@ -609,20 +1603,19 @@ impl Flow {
             broken: 0,
             continued: 0,
         };
-        let entry = function
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Block)
-            .map_or(0, |body| builder.build(body, exits));
-        for index in 0..builder.steps.len() {
-            for offset in 0..builder.steps[index].next.len() {
-                let successor = builder.steps[index].next[offset];
-                builder.steps[successor].previous.push(index);
-            }
-        }
+        function_steps(builder, function, exits)
+    }
+
+    fn with_mode(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        summaries: Option<&HelperLoanSummaries>,
+    ) -> Self {
+        let (steps, entry) = Self::steps_with_mode(package, unit, function, summaries);
         let mut flow = Self {
-            live_after: vec![BTreeSet::new(); builder.steps.len()],
-            steps: builder.steps,
+            live_after: vec![BTreeSet::new(); steps.len()],
+            steps,
             entry,
             aliases: Vec::new(),
         };
@@ -651,7 +1644,9 @@ impl Flow {
                 break;
             }
         }
-        flow.aliases = flow.storage_aliases(package, unit);
+        if summaries.is_none() {
+            flow.aliases = flow.storage_aliases(package, unit);
+        }
         flow
     }
 
@@ -884,7 +1879,7 @@ impl Flow {
                         span.file == origin.file
                             && span.start <= origin.start
                             && origin.end <= span.end
-                    }) || step.value_origins.contains(&origin)
+                    }) || step.value_origins.contains(&LenderPlace::whole(origin))
                         || step.sources.iter().any(|source| values.contains(source));
                     values.remove(&definition);
                     if carries {

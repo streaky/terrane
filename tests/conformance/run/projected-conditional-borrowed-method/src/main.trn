@@ -1,0 +1,59 @@
+namespace app
+
+from /core/errors import dependency-error, dependency-panic
+from /deps/terrane-borrowed-method-witness import builder as new-builder, panicking_builder, socket, number_service, flag_service
+
+async function borrowed-drive int64;
+    builder = new-builder; 20
+    io = socket; 6
+    service = number_service; 11
+    value int64 = await builder.drive; move io, move service
+    return value
+
+function borrowed-frame-compact bool;
+    result bool = rust
+        {
+            use std::future::Future as _;
+            use std::task::{Context, Poll, Waker};
+
+            // The borrowed upstream future carries 16 KiB across suspension.
+            let task = borrowed_drive();
+            let compact = std::mem::size_of_val(&task) < 4096;
+            let mut future = std::pin::pin!(task);
+            let mut cx = Context::from_waker(Waker::noop());
+            compact
+                && future.as_mut().poll(&mut cx).is_pending()
+                && future.as_mut().poll(&mut cx).is_pending()
+                && future.as_mut().poll(&mut cx).is_pending()
+                && matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(37)))
+        }
+    return result
+
+async function main;
+    builder = new-builder; 20
+    io = socket; 6
+    service = number_service; 11
+    value int64 = await builder.drive; move io, move service
+    print; value
+
+    other-io = socket; 8
+    other-service = flag_service; true
+    other-value int64 = await builder.drive; move other-io, move other-service
+    print; other-value
+
+    broken-io = socket; -1
+    error-service = number_service; 4
+    try
+        await builder.drive; move broken-io, move error-service
+    catch dependency-error as failure
+        print; (failure.message.contains; 'borrowed completion failed')
+
+    panicking = panicking_builder;
+    unused-io = socket; 3
+    unused-service = number_service; 9
+    try
+        await panicking.drive; move unused-io, move unused-service
+    catch dependency-panic as failure
+        print; (failure.message.contains; 'borrowed construction panicked')
+
+    print; (borrowed-frame-compact;)

@@ -1,2 +1,7 @@
+reserve argument read: 1
+negative reserve rejected
+negative reserve left capacity unchanged: true
+reserve argument read: 1
+positive reserve grew capacity: true
 1
 0

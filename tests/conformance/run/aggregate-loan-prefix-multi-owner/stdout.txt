@@ -1,0 +1,15 @@
+counting
+2
+counting
+4
+direct
+extra
+direct
+extra
+1
+counting
+2
+counting
+4
+extra
+0

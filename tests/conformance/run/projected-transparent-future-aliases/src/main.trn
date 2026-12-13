@@ -1,0 +1,11 @@
+namespace app
+
+from /deps/terrane-transparent-future-witness import source
+
+async function main;
+    owner = source; 40
+    print; ((owner.by_identity_alias;).read;)
+    print; ((owner.by_wrapper_alias;).read;)
+    print; ((owner.by_direct_wrapper;).read;)
+    completed int64 = await owner.by_matching_types;
+    print; completed

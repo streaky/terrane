@@ -1,0 +1,11 @@
+namespace surface
+
+public enum Event clone
+    Pair(int64, int64) as Event-Pair
+    Ping
+    public consuming function into-Pair Event-Pair|none;
+    public function variant-name string;
+
+public class Event-Pair
+    public item-n0 int64
+    public item-n1 int64

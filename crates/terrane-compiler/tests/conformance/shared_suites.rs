@@ -195,9 +195,7 @@ pub(super) fn run(manifests: &[PathBuf], build: &ConformanceBuild) {
         &suites,
         conformance_jobs(suites.len()),
         |_, (suite, case_manifests)| {
-            let suite_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../tests/fixtures/conformance-suites")
-                .join(suite);
+            let suite_root = root.join(suite);
             let case_timings = case_manifests
                 .iter()
                 .map(|path| prepare_shared_case(path, &build.root))
@@ -247,6 +245,7 @@ pub(super) fn run(manifests: &[PathBuf], build: &ConformanceBuild) {
             tier.compilation.requires_unsafe_code,
             &suite_build,
         );
+        suite_build.seed_projection_lock(tier.compilation.projected_dependency_lock());
         let output = build_generated_binaries(
             &[&binary_name],
             &tier.compilation.rust_dependencies,

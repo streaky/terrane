@@ -1,0 +1,19 @@
+namespace app
+
+from /core/collections import list
+
+function main;
+    source string = 'nested'
+    loan = ref source
+    bag = list; loan
+    read = function int;
+        return bag.length
+    twice = function int;
+        return (read;) + (read;)
+    thrice = function int;
+        return (read;) + (read;) + (read;)
+    print; (twice;)
+    print; (read;)
+    print; (thrice;)
+    moved = move source
+    print; moved

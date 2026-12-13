@@ -4,7 +4,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
+
+use crate::native_hydration::{Scratch, verify_generated_lock};
+use crate::native_snapshot::{DependencySnapshot, local_manifests};
 
 #[derive(Debug)]
 pub struct NativeBuildError(String);
@@ -65,6 +68,27 @@ impl GeneratedCrateRole {
             Self::EndToEndTest => "test-end-to-end",
             Self::ConsumerTool => "consumer-tool",
         }
+    }
+
+    /// Hold from before the first generated write through artifact publication.
+    /// Cargo's target lock does not cover the inputs read before it starts.
+    ///
+    /// # Errors
+    /// Returns a diagnostic if the lock directory or file cannot be opened or locked.
+    pub fn lock_workspace(self, root: &Path) -> Result<fs::File, String> {
+        let locks = root.join(".trn/locks");
+        fs::create_dir_all(&locks)
+            .map_err(|error| format!("cannot create build lock directory: {error}"))?;
+        let path = locks.join(format!("{}.lock", self.directory()));
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|error| format!("cannot open build lock {}: {error}", path.display()))?;
+        lock.lock()
+            .map_err(|error| format!("cannot acquire build lock {}: {error}", path.display()))?;
+        Ok(lock)
     }
 
     #[must_use]
@@ -433,6 +457,7 @@ pub fn write_regex_support(directory: &Path) -> std::io::Result<()> {
 
 /// Prepare a native Cargo process using the same fetch, containment and toolchain
 /// policy for ordinary artifacts and host-side consumer executables.
+/// The caller must hold the role's workspace lock when this crate is shared.
 ///
 /// # Errors
 ///
@@ -440,30 +465,25 @@ pub fn write_regex_support(directory: &Path) -> std::io::Result<()> {
 pub fn prepare_cargo_command(
     crate_dir: &Path,
     target_dir: &Path,
-    has_rust_dependencies: bool,
-    containment: crate::rust_interop::projection::Containment,
+    compilation: &crate::Compilation,
+    role: GeneratedCrateRole,
 ) -> Result<Command, NativeBuildError> {
+    let has_rust_dependencies = !compilation.rust_dependencies.is_empty();
+    let containment = compilation.dependency_containment;
     let contained = has_rust_dependencies
         && containment == crate::rust_interop::projection::Containment::Enforced;
+    let root = crate_dir.canonicalize().map_err(|error| {
+        NativeBuildError::backend(format!("cannot canonicalize generated crate: {error}"))
+    })?;
     if has_rust_dependencies {
-        let mut fetch = Command::new("cargo");
-        crate::rust_interop::configure_cargo_command(&mut fetch);
-        configure_generated_toolchain(&mut fetch, crate_dir);
-        let fetched = fetch
-            .args(["fetch", "--manifest-path"])
-            .arg(crate_dir.join("Cargo.toml"))
-            .current_dir(crate_dir)
-            .output()
-            .map_err(|error| {
-                NativeBuildError::backend(format!(
-                    "failed to fetch generated dependencies: {error}"
-                ))
-            })?;
-        if !fetched.status.success() {
-            return Err(NativeBuildError::backend(format!(
-                "Cargo dependency fetch failed: {}",
-                String::from_utf8_lossy(&fetched.stderr).trim()
-            )));
+        if let Some(snapshot) = &compilation.dependency_snapshot {
+            prepare_locked_workspace(&root, role, snapshot).map_err(NativeBuildError::backend)?;
+        } else {
+            require_cargo_success(
+                run_workspace_cargo(&root, &root, &["fetch"]).map_err(NativeBuildError::backend)?,
+                "dependency fetch",
+            )
+            .map_err(NativeBuildError::backend)?;
         }
         if !contained {
             eprintln!(
@@ -473,9 +493,6 @@ pub fn prepare_cargo_command(
     }
     fs::create_dir_all(target_dir).map_err(|error| {
         NativeBuildError::backend(format!("cannot create Cargo target directory: {error}"))
-    })?;
-    let root = crate_dir.canonicalize().map_err(|error| {
-        NativeBuildError::backend(format!("cannot canonicalize generated crate: {error}"))
     })?;
     let target = target_dir.canonicalize().map_err(|error| {
         NativeBuildError::backend(format!(
@@ -515,6 +532,111 @@ pub fn prepare_cargo_command(
     Ok(cargo)
 }
 
+fn prepare_locked_workspace(
+    root: &Path,
+    role: GeneratedCrateRole,
+    snapshot: &DependencySnapshot,
+) -> Result<(), String> {
+    let lock_path = root.join("Cargo.lock");
+    let existing = match fs::read_to_string(&lock_path) {
+        Ok(lock) => Some(lock),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("cannot read generated dependency lock: {error}")),
+    };
+    let compatible = existing
+        .as_deref()
+        .filter(|lock| verify_generated_lock(&snapshot.lock, lock, role.cargo_name()).is_ok());
+    if compatible.is_some()
+        && run_workspace_cargo(root, root, &["fetch", "--locked"])?
+            .status
+            .success()
+    {
+        return verify_local_manifests(root, root, snapshot);
+    }
+
+    // Resolve in a private copy of the workspace manifest. Keep Cargo's cwd at
+    // the real role directory so role-local config applies to this resolution too.
+    let staging = Scratch::create(root)?;
+    let stage = staging.path();
+    let staged_lock = stage.join("Cargo.lock");
+    fs::copy(root.join("Cargo.toml"), stage.join("Cargo.toml"))
+        .and_then(|_| std::os::unix::fs::symlink(root.join("src"), stage.join("src")))
+        .and_then(|()| std::os::unix::fs::symlink(root.join("support"), stage.join("support")))
+        // Reuse existing runtime-only pins if the lock still agrees with the snapshot.
+        .and_then(|()| fs::write(&staged_lock, compatible.unwrap_or(&snapshot.lock)))
+        .map_err(|error| format!("cannot stage generated dependency lock: {error}"))?;
+
+    require_cargo_success(
+        run_workspace_cargo(root, stage, &["fetch"])?,
+        "dependency fetch",
+    )?;
+    let resolved = fs::read_to_string(&staged_lock)
+        .map_err(|error| format!("cannot read staged generated dependency lock: {error}"))?;
+    verify_generated_lock(&snapshot.lock, &resolved, role.cargo_name())?;
+    verify_local_manifests(root, stage, snapshot)?;
+    fs::rename(staged_lock, lock_path)
+        .map_err(|error| format!("cannot publish generated dependency lock: {error}"))
+}
+
+fn verify_local_manifests(
+    root: &Path,
+    workspace: &Path,
+    snapshot: &DependencySnapshot,
+) -> Result<(), String> {
+    if snapshot.local_manifests.is_empty() {
+        return Ok(());
+    }
+    let output = require_cargo_success(
+        run_workspace_cargo(
+            root,
+            workspace,
+            &["metadata", "--format-version", "1", "--frozen"],
+        )?,
+        "dependency metadata",
+    )?;
+    let metadata = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("cannot decode generated Cargo metadata: {error}"))?;
+    let actual = local_manifests(&metadata)?;
+    if let Some(changed) = snapshot.local_manifests.difference(&actual).next() {
+        return Err(format!(
+            "generated Cargo workspace changed projected local dependency `{} {}` (expected manifest `{}`)",
+            changed.name,
+            changed.version,
+            changed.manifest_path.display(),
+        ));
+    }
+    Ok(())
+}
+
+fn run_workspace_cargo(root: &Path, workspace: &Path, args: &[&str]) -> Result<Output, String> {
+    let mut cargo = Command::new("cargo");
+    crate::rust_interop::configure_cargo_command(&mut cargo);
+    configure_generated_toolchain(&mut cargo, root);
+    cargo
+        .args(args)
+        .arg("--manifest-path")
+        .arg(workspace.join("Cargo.toml"))
+        .current_dir(root)
+        .output()
+        .map_err(|error| {
+            format!(
+                "cannot run Cargo {} for generated dependencies: {error}",
+                args[0]
+            )
+        })
+}
+
+fn require_cargo_success(output: Output, operation: &str) -> Result<Output, String> {
+    if output.status.success() {
+        Ok(output)
+    } else {
+        Err(format!(
+            "Cargo {operation} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
 fn configure_generated_toolchain(command: &mut Command, crate_dir: &Path) {
     let Ok(metadata) = fs::read_to_string(crate_dir.join("terrane-build.toml")) else {
         return;
@@ -529,5 +651,116 @@ fn configure_generated_toolchain(command: &mut Command, crate_dir: &Path) {
         command
             .arg(format!("+{toolchain}"))
             .env("RUSTUP_AUTO_INSTALL", "0");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_snapshot::LocalManifest;
+
+    fn write(root: &Path, path: &str, content: &str) {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    fn vendor_runtime(root: &Path, version: &str) {
+        let path = root.join("vendor").join(format!("runtime-pin-{version}"));
+        write(
+            &path,
+            "Cargo.toml",
+            &format!("[package]\nname = 'runtime-pin'\nversion = '{version}'\nedition = '2024'\n"),
+        );
+        write(&path, "src/lib.rs", "");
+        write(
+            &path,
+            ".cargo-checksum.json",
+            &format!(r#"{{"files":{{}},"package":"{}"}}"#, "a".repeat(64)),
+        );
+    }
+
+    #[test]
+    fn workspace_keeps_runtime_pins() {
+        let fixture = Scratch::create(&std::env::temp_dir()).unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        write(
+            &root,
+            ".cargo/config.toml",
+            "[source.crates-io]\nreplace-with = 'fixture'\n[source.fixture]\ndirectory = 'vendor'\n",
+        );
+        write(&root, "src/main.rs", "fn main() {}\n");
+        let projected = "support/projected";
+        write(
+            &root.join(projected),
+            "Cargo.toml",
+            "[package]\nname = 'projected'\nversion = '1.0.0'\nedition = '2024'\n",
+        );
+        write(&root.join(projected), "src/lib.rs", "");
+        let role = GeneratedCrateRole::Application;
+        let manifest = format!(
+            "[package]\nname = '{}'\nversion = '0.0.0'\nedition = '2024'\n\n\
+             [workspace]\n\n[dependencies]\nruntime-pin = '1'\n",
+            role.cargo_name(),
+        );
+        let with_projected = format!("{manifest}projected.path = '{projected}'\n");
+        write(&root, "Cargo.toml", &with_projected);
+        let snapshot = DependencySnapshot {
+            lock: concat!(
+                "version = 4\n[[package]]\nname = 'projected'\nversion = '1.0.0'\n",
+                "[[package]]\nname = 'terrane_dependency_projection'\nversion = '0.0.0'\n",
+                "dependencies = ['projected']\n",
+            )
+            .into(),
+            local_manifests: BTreeSet::from([LocalManifest {
+                name: "projected".into(),
+                version: "1.0.0".into(),
+                manifest_path: root.join(projected).join("Cargo.toml"),
+            }]),
+            build_identity: "fixture".to_owned(),
+        };
+        let assert_locked = |lock: &str, name: &str, version: &str| {
+            let lock: toml::Value = lock.parse().unwrap();
+            assert!(
+                lock["package"].as_array().unwrap().iter().any(|package| {
+                    package["name"].as_str() == Some(name)
+                        && package["version"].as_str() == Some(version)
+                }),
+                "missing locked package {name} {version}: {lock}"
+            );
+        };
+
+        vendor_runtime(&root, "1.0.0");
+        prepare_locked_workspace(&root, role, &snapshot).unwrap();
+        let lock_path = root.join("Cargo.lock");
+        let pinned = fs::read_to_string(&lock_path).unwrap();
+        assert_locked(&pinned, "runtime-pin", "1.0.0");
+
+        // A subsequent artifact miss must not resolve the broader runtime
+        // graph from scratch, even though a newer runtime crate is now visible.
+        vendor_runtime(&root, "1.1.0");
+        prepare_locked_workspace(&root, role, &snapshot).unwrap();
+        assert_eq!(fs::read_to_string(&lock_path).unwrap(), pinned);
+
+        write(
+            &root.join("support/extra"),
+            "Cargo.toml",
+            "[package]\nname = 'extra'\nversion = '1.0.0'\nedition = '2024'\n",
+        );
+        write(&root, "support/extra/src/lib.rs", "");
+        write(
+            &root,
+            "Cargo.toml",
+            &format!("{with_projected}extra.path = 'support/extra'\n"),
+        );
+        prepare_locked_workspace(&root, role, &snapshot).unwrap();
+        let reconciled = fs::read_to_string(&lock_path).unwrap();
+        assert_locked(&reconciled, "extra", "1.0.0");
+        assert_locked(&reconciled, "runtime-pin", "1.0.0");
+
+        write(&root, "Cargo.toml", &manifest);
+        let error = prepare_locked_workspace(&root, role, &snapshot).unwrap_err();
+        assert!(error.contains("`projected 1.0.0`"), "{error}");
+        assert_eq!(fs::read_to_string(lock_path).unwrap(), reconciled);
     }
 }

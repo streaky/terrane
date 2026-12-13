@@ -1,5 +1,8 @@
 use super::super::prelude::*;
-use crate::rust_interop::projection::{ProjectedParameter, ProjectedType};
+use crate::rust_interop::projection::{
+    ProjectedParameter, ProjectedType,
+    native_binding::{InputConversion, OperandStorage},
+};
 
 pub(super) struct NativeArgumentContext<'a> {
     pub contract: &'a FunctionContract,
@@ -58,16 +61,23 @@ impl Emitter<'_> {
         setup: &mut String,
         next_reference: &mut usize,
     ) -> NativeArgumentResult {
+        let storage = context
+            .projected
+            .map_or(OperandStorage::SourceValue, |parameter| {
+                parameter.native_operand_storage(context.borrowed_input_abi)
+            });
         let callback = context
             .projected
             .filter(|_| context.direct_native_arguments)
-            .and_then(|parameter| {
-                self.invocation_scoped_callback_adapter(
-                    context.operand,
-                    &parameter.ty,
-                    context.substitutions,
-                )
-                .or_else(|| self.borrowed_native_callback_adapter(context.operand, &parameter.ty))
+            .and_then(|parameter| match parameter.ty.native_input() {
+                InputConversion::Callback { signature, .. } => self
+                    .invocation_scoped_callback_adapter(
+                        context.operand,
+                        signature,
+                        context.substitutions,
+                    )
+                    .or_else(|| self.borrowed_native_callback_adapter(context.operand, signature)),
+                _ => None,
             });
         if let Some(expression) = callback {
             return NativeArgumentResult {
@@ -76,11 +86,13 @@ impl Emitter<'_> {
                 has_invocation_callback: true,
             };
         }
-        if context.borrowed_input_abi
-            && context.projected.is_some_and(|parameter| {
-                parameter.borrowed_str && matches!(parameter.ty, ProjectedType::String)
-            })
-            && let Some(expression) = self.borrowed_string_literal(context.operand)
+        if matches!(
+            storage,
+            OperandStorage::SharedStorage {
+                string_slice: true,
+                ..
+            }
+        ) && let Some(expression) = self.borrowed_string_literal(context.operand)
         {
             return NativeArgumentResult {
                 expression,
@@ -88,7 +100,7 @@ impl Emitter<'_> {
                 has_invocation_callback: false,
             };
         }
-        let mode = self.native_argument_mode(context);
+        let mode = self.native_argument_mode(context, storage);
         let expression = match mode {
             NativeArgumentMode::Borrow { mutable } => self.staged_native_argument_reference(
                 context.operand,
@@ -141,27 +153,24 @@ impl Emitter<'_> {
         }
     }
 
-    fn native_argument_mode(&self, context: &NativeArgumentContext<'_>) -> NativeArgumentMode {
-        let projected = context.projected;
-        if context.borrowed_input_abi
-            && projected.is_some_and(|parameter| {
-                parameter.preserves_borrowed_storage() && !parameter.mutable_borrow
-            })
-        {
+    fn native_argument_mode(
+        &self,
+        context: &NativeArgumentContext<'_>,
+        storage: OperandStorage,
+    ) -> NativeArgumentMode {
+        if let OperandStorage::SharedStorage { native_owner, .. } = storage {
             let retain_value = matches!(context.lifetime, NativeArgumentLifetime::OwnedFuture)
                 && context.semantic_type.is_some_and(|ty| {
                     !matches!(ty, ValueType::Reference(_) | ValueType::SharedReference(_))
                 });
-            if !matches!(
-                projected.map(|parameter| &parameter.ty),
-                Some(ProjectedType::Foreign { .. })
-            ) && (retain_value
-                || self.native_read_needs_snapshot(
-                    context.operand,
-                    context.arguments,
-                    context.guarded_receiver,
-                    !matches!(context.lifetime, NativeArgumentLifetime::Invocation),
-                ))
+            if !native_owner
+                && (retain_value
+                    || self.native_read_needs_snapshot(
+                        context.operand,
+                        context.arguments,
+                        context.guarded_receiver,
+                        !matches!(context.lifetime, NativeArgumentLifetime::Invocation),
+                    ))
             {
                 return if retain_value
                     && !self
@@ -178,7 +187,7 @@ impl Emitter<'_> {
             }
             return NativeArgumentMode::Borrow { mutable: false };
         }
-        if projected.is_some_and(ProjectedParameter::requires_mutable_reference)
+        if matches!(storage, OperandStorage::MutableLoan)
             || matches!(
                 context.contract.parameters[context.parameter_index].binding_value_type(),
                 Some(ValueType::MutableReference(_))
@@ -186,27 +195,15 @@ impl Emitter<'_> {
         {
             return NativeArgumentMode::Borrow { mutable: true };
         }
-        if projected.is_some_and(|parameter| {
-            parameter.generic_parameter.is_some()
-                || parameter.borrowed && matches!(parameter.ty, ProjectedType::Foreign { .. })
-                || matches!(
-                    parameter.ty,
-                    ProjectedType::OwnedInterface { .. } | ProjectedType::Reference { .. }
-                )
-        }) {
-            return if projected.is_some_and(ProjectedParameter::borrows_argument) {
-                if projected.is_some_and(|parameter| {
-                    matches!(parameter.ty, ProjectedType::String | ProjectedType::Bytes)
-                }) {
-                    NativeArgumentMode::ForwardReference
-                } else {
-                    NativeArgumentMode::Borrow { mutable: false }
-                }
-            } else {
-                NativeArgumentMode::NativeValue
-            };
+        match storage {
+            OperandStorage::SharedLoan => NativeArgumentMode::Borrow { mutable: false },
+            OperandStorage::ForwardReference => NativeArgumentMode::ForwardReference,
+            OperandStorage::NativeValue => NativeArgumentMode::NativeValue,
+            OperandStorage::SourceValue => NativeArgumentMode::SourceValue,
+            OperandStorage::MutableLoan | OperandStorage::SharedStorage { .. } => {
+                unreachable!("storage-preserving loans were handled above")
+            }
         }
-        NativeArgumentMode::SourceValue
     }
     fn borrowed_native_callback_adapter(
         &mut self,

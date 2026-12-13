@@ -1,0 +1,5 @@
+namespace surface
+
+class Tree
+    value int
+    children (list of Tree)|none

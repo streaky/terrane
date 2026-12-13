@@ -775,9 +775,18 @@ impl<'a> Emitter<'a> {
 
     pub(super) fn projected_function_for_call(
         &self,
-        mut callee: &SyntaxNode,
+        callee: &SyntaxNode,
         is_unsafe: bool,
     ) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
+        self.bound_projected_function_for_call(callee, is_unsafe)
+            .map(|binding| binding.operation.as_ref())
+    }
+
+    pub(super) fn bound_projected_function_for_call(
+        &self,
+        mut callee: &SyntaxNode,
+        is_unsafe: bool,
+    ) -> Option<crate::rust_interop::projection::checked_calls::BoundNativeCall<'a>> {
         let is_unsafe = is_unsafe || Self::callee_is_unsafe(callee);
         while matches!(
             callee.kind,
@@ -790,7 +799,9 @@ impl<'a> Emitter<'a> {
             return self
                 .package
                 .projection
-                .projected_constructor(&identity.namespace, &identity.name);
+                .bind_native_constructor(&identity.namespace, &identity.name)
+                .ok()
+                .flatten();
         }
         if callee.kind == SyntaxKind::Name {
             let lookup_name = if is_unsafe {
@@ -804,14 +815,9 @@ impl<'a> Emitter<'a> {
             return self
                 .package
                 .projection
-                .item(&symbol.namespace, &symbol.name)
-                .and_then(|item| match &item.kind {
-                    crate::rust_interop::projection::ProjectedKind::Function(function)
-                    | crate::rust_interop::projection::ProjectedKind::Macro(function) => {
-                        Some(function)
-                    }
-                    _ => None,
-                });
+                .bind_native_function(&symbol.namespace, &symbol.name)
+                .ok()
+                .flatten();
         }
         let [receiver, member] = callee.children.as_slice() else {
             return None;
@@ -837,14 +843,18 @@ impl<'a> Emitter<'a> {
             };
             (identity, false)
         };
-        self.package.projection.method_for_native(
-            &identity.namespace,
-            &identity.name,
-            identity.native_projection.as_deref(),
-            self.text(member),
-            is_static,
-            is_unsafe,
-        )
+        self.package
+            .projection
+            .bind_native_method(
+                &identity.namespace,
+                &identity.name,
+                identity.native_projection.as_deref(),
+                self.text(member),
+                is_static,
+                is_unsafe,
+            )
+            .ok()
+            .flatten()
     }
 
     pub(super) fn contract_for_call(

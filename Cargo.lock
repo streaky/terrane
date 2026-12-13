@@ -2234,6 +2234,7 @@ dependencies = [
  "tar",
  "terrane-collection-support",
  "terrane-int-support",
+ "terrane-interface-ir",
  "terrane-ir-interop",
  "terrane-lexer",
  "terrane-rust-analysis",

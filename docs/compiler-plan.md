@@ -76,7 +76,7 @@ entry therefore has `milestone: null`.
 - **Evidence:** `sequential-pipeline` and `sequential-pipeline-native-copy` run
   cases, the `sequential-pipeline-*` rejection cases, generated Rust at the
   `value-protocols`/`native-lifetimes` suite roots, and the latest committed
-  workspace run in `docs/test-scoreboard.yaml`. Canonical syntax, ownership and
+  workspace run in `docs/published/scoreboards/tests/runs.yaml`. Canonical syntax, ownership and
   current limits live in the manual's
   [collection contract](../manual/reference/records/language/collections.yaml#sequential-pipelines)
   and [lowering contract](../manual/reference/records/internals/proof-guided-lowering.yaml#sequential-pipelines).
@@ -429,10 +429,12 @@ next work units before committing to a new core representation.
   inventory orders currently required unavailable declarations and the required-admitted index
   first, active projected Terrane source second, and unreachable unavailable declarations last.
   Report comments retain every exact decline, demand site, partial function/callback contract,
-  and transitive requirement. Deterministic `Generated source unit` markers split the physical
-  artifact into independently validated units even when projected namespaces are cyclic. Authored
-  files retain `S2002`; this is a generated-container rule rather than a
-  general multi-namespace language change. Native identity and Terrane source naming are separate:
+  and transitive requirement. Deterministic `Generated source unit` markers delimit
+  one-namespace units even when projected namespaces are cyclic. The renderer screens
+  candidate members for syntax; package analysis does not validate the assembled
+  report before publication. Semantic checking consumes published typed declarations.
+  Authored files retain `S2002`; the generated-container rule is not a general
+  multi-namespace language change. Native identity and Terrane source naming are separate:
   canonical public re-exports and repeated observations of one exact Rust type share one readable
   Terrane nominal declaration. A unique closed generic therefore uses its constructor name, while
   actual collisions first gain deterministic path-derived qualifiers and use a short digest only
@@ -440,8 +442,10 @@ next work units before committing to a new core representation.
   likewise share one public declaration: `Point<f32>`, `Point<u32>`, and `iced::Point` appear as
   `Point`, while exact native arguments and provider paths remain compiler-owned semantic metadata
   used for member selection and generic Rust lowering. Universal panic translation is implicit and
-  omitted from generated declarations; projected `Result` errors retain
-  `throws dependency-error`. Other generic shapes retain distinct internal identities until
+  omitted from generated declarations; fallible projections publish the admitted Terrane
+  error in their `throws` clause, or `dependency-error` when only the generic channel is
+  supported. The same bound is checked when a projected function is passed as a callable
+  argument. Other generic shapes retain distinct internal identities until
   equivalent correlation is proven. Admitted nominal classes contain the union of methods,
   associated constants, and enum constructors whose rendered declarations are syntax-valid
   Terrane source, independently of current imports. Associated constants render as
@@ -1985,7 +1989,7 @@ Libraries may also export buildable tools through `[consumer-tools]`, selected b
 
 #### Verification
 
-`cargo test -p terrane-compiler --test annotations` passed all 10 tests. `TERRANE_CONFORMANCE_FILTER=annotation cargo test -p terrane-compiler --test conformance` passed all 12 harness test functions, including CLI, codec, declaration, and source-free interface cases through generated Rust/Cargo. `cargo clippy --workspace --all-targets -- -D warnings` passed. The latest full-workspace timing evidence, including the checked revision and pass/failure/ignored totals, is the final `runs[]` entry in `docs/test-scoreboard.yaml`; refresh it with `python docs/measure-test-times.py -- --workspace` and commit both scoreboard files together. Source-free fixture `tests/conformance/run/annotation-source-free` consumes `library.interface.json` after the dependency `.trn` source is absent; its `case.toml` records the regeneration command and tracked producer source.
+`cargo test -p terrane-compiler --test annotations` passed all 10 tests. `TERRANE_CONFORMANCE_FILTER=annotation cargo test -p terrane-compiler --test conformance` passed all 12 harness test functions, including CLI, codec, declaration, and source-free interface cases through generated Rust/Cargo. `cargo clippy --workspace --all-targets -- -D warnings` passed. The latest full-workspace timing evidence, including the checked revision and pass/failure/ignored totals, is the final `runs[]` entry in `docs/published/scoreboards/tests/runs.yaml`; refresh it with `python docs/measure-test-times.py -- --workspace` and commit the refreshed scoreboard data together. Source-free fixture `tests/conformance/run/annotation-source-free` consumes `library.interface.json` after the dependency `.trn` source is absent; its `case.toml` records the regeneration command and tracked producer source.
 
 Arbitrary executable decorators, HTTP/OpenAPI implementation, database drivers, test-discovery migration, and the deferred `with` protocol remain outside this milestone.
 

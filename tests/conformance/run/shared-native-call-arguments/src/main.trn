@@ -1,5 +1,11 @@
 namespace app
 from /deps/http import HeaderMap as native-header-map, HeaderValue as native-header-value
+from /core/errors import integer-conversion-overflow
+
+function reserve-argument int; source shared ref (native-header-map of native-header-value), offset int
+    count = source.len;
+    print; 'reserve argument read: ', count
+    return count + offset
 
 function inspect; value shared ref (native-header-map of native-header-value)
     value.reserve; (value.len;)
@@ -13,6 +19,14 @@ function main;
     held = shared ref headers
     held.reserve; (held.len;) + 1
     alias = held
+    capacity-before = held.capacity;
+    try
+        alias.reserve; (reserve-argument; held, -2)
+    catch integer-conversion-overflow
+        print; 'negative reserve rejected'
+    print; 'negative reserve left capacity unchanged: ', (held.capacity;) == capacity-before
+    alias.reserve; (reserve-argument; held, capacity-before)
+    print; 'positive reserve grew capacity: ', (held.capacity;) > capacity-before
     alias.reserve; (held.len;)
     observer = ref headers
     observer.reserve; (alias.len;)

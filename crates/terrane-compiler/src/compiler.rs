@@ -85,6 +85,8 @@ pub struct Compilation {
     pub rust_dependencies: Vec<RustDependency>,
     pub dependency_containment: crate::rust_interop::projection::Containment,
     native_dependency_identity: Option<String>,
+    pub(crate) dependency_snapshot:
+        Option<std::sync::Arc<crate::native_snapshot::DependencySnapshot>>,
     debug_symbols: Option<crate::debugging::DebugSymbols>,
     authored_rust_modules: Vec<AuthoredRustModule>,
 }
@@ -248,12 +250,25 @@ fn compilation_sources(
 }
 
 impl Compilation {
+    /// Resolved lock for custom build harnesses that add their own support crates.
+    /// Native applications should use `native_build::prepare_cargo_command`, which
+    /// also validates the final graph and local source identities.
+    #[must_use]
+    pub fn projected_dependency_lock(&self) -> Option<&str> {
+        self.dependency_snapshot
+            .as_deref()
+            .map(|snapshot| snapshot.lock.as_str())
+    }
+
     /// Exact resolved native input identity, including local dependency source contents.
     ///
     /// Native artifact caches must include this even when generated Rust is unchanged.
     #[must_use]
     pub fn native_dependency_identity(&self) -> Option<&str> {
-        self.native_dependency_identity.as_deref()
+        self.dependency_snapshot
+            .as_deref()
+            .map(|snapshot| snapshot.build_identity.as_str())
+            .or(self.native_dependency_identity.as_deref())
     }
 
     fn rendered_files_for(
@@ -986,7 +1001,8 @@ pub(crate) fn compile_analyzed_package(
         })
         .collect();
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
-    let mut rust_ir = crate::lowering::lower(semantic, options.debug_build.enabled())
+    let program = crate::checked_program::CheckedProgram::new(semantic);
+    let mut rust_ir = crate::lowering::lower(&program, options.debug_build.enabled())
         .map_err(|failure| lowering_failure(semantic, failure))?;
     bind_private_runtime_dependencies(&mut rust_ir, &mut rust_dependencies, false);
     emission_demand::select(package, semantic, options, &mut rust_ir);
@@ -1038,8 +1054,10 @@ pub(crate) fn compile_analyzed_package(
         warnings,
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
-        native_dependency_identity: (!semantic.projection.dependencies.is_empty())
-            .then(|| semantic.projection.cache_identity.clone()),
+        dependency_snapshot: semantic.projection.dependency_snapshot.clone(),
+        native_dependency_identity: (semantic.projection.dependency_snapshot.is_none()
+            && !semantic.projection.dependencies.is_empty())
+        .then(|| semantic.projection.native_build_identity().to_owned()),
         authored_rust_modules: package.authored_rust_modules.clone(),
     })
 }
@@ -1462,8 +1480,9 @@ fn lower_test_tier(
         );
     let warnings = collect_warnings(semantic, options);
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
+    let program = crate::checked_program::CheckedProgram::new(semantic);
     let mut rust_ir =
-        crate::lowering::lower_tests(semantic, &runner_cases, options.debug_build.enabled())
+        crate::lowering::lower_tests(&program, &runner_cases, options.debug_build.enabled())
             .map_err(|failure| lowering_failure(semantic, failure))?;
     bind_private_runtime_dependencies(&mut rust_ir, &mut rust_dependencies, true);
     emission_demand::select(package, semantic, options, &mut rust_ir);
@@ -1511,8 +1530,10 @@ fn lower_test_tier(
         warnings,
         rust_dependencies,
         dependency_containment: semantic.projection.containment,
-        native_dependency_identity: (!semantic.projection.dependencies.is_empty())
-            .then(|| semantic.projection.cache_identity.clone()),
+        dependency_snapshot: semantic.projection.dependency_snapshot.clone(),
+        native_dependency_identity: (semantic.projection.dependency_snapshot.is_none()
+            && !semantic.projection.dependencies.is_empty())
+        .then(|| semantic.projection.native_build_identity().to_owned()),
     })
 }
 

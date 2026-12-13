@@ -1,0 +1,4 @@
+namespace surface
+
+public function active_retained_invocations int64;
+public async function invoke_retained int64; callback (async function from int64 to int64)

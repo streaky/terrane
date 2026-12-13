@@ -279,12 +279,12 @@ impl SourceResults<'_> {
             };
             let receiver = self.expression_header(unit, receiver, imported, visited)?;
             let owner = receiver.owner.as_ref()?;
-            if let Some((_, fields, borrowed)) =
-                self.projection.projected_struct(&owner.0, &owner.1)
-                && let Some(field) = fields
-                    .iter()
-                    .find(|field| field.name == node_text(&unit.source, member))
-                    .filter(|field| !borrowed || !field.conversion.has_borrowed_leaves())
+            if let Some(record) = self.projection.native_record(&owner.0, &owner.1)
+                && let Some(field) = record.field(node_text(&unit.source, member))
+                    .filter(|field| {
+                        record.storage == crate::rust_interop::projection::native_nominals::RecordStorage::Native
+                            || !field.conversion.has_borrowed_leaves()
+                    })
             {
                 let substitutions = self
                     .projection

@@ -1,9 +1,13 @@
+use crate::{CallableMode, CallableType};
 use crate::{
     Declaration, Function, Gap, Generic, Interface, Kind, Method, Namespace, Owner, Param,
     Projection, Receiver, Type, validate_body, yaml_emit, yaml_parse::MAX_DEPTH,
 };
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod descriptor;
+mod enumeration;
 
 const FORMAT: &str = "terrane-interface/2";
 type Fields = Map<String, Value>;
@@ -58,11 +62,12 @@ pub(crate) fn remove_over_depth_declarations(projection: &mut Projection) {
 
 // Shallow declarations need no temporary encoding. In the largest envelope
 // (a method's generic bounds), ten containers precede the type. Each type node
-// adds at most two. Near the limit, check the encoded artifact to account for
+// adds at most three (a callable record containing its parameter list).
+// Near the limit, check the encoded artifact to account for
 // the exact envelope and container count.
 fn may_exceed_depth(kind: &Kind) -> bool {
     fn deep(ty: &Type) -> bool {
-        const MIN_TYPE_LEVELS: usize = (MAX_DEPTH - 10) / 2;
+        const MIN_TYPE_LEVELS: usize = (MAX_DEPTH - 10) / 3;
         reaches_type_depth(ty, MIN_TYPE_LEVELS)
     }
     let deep_generics = |generics: &[Generic]| generics.iter().flat_map(|g| &g.bounds).any(deep);
@@ -73,13 +78,33 @@ fn may_exceed_depth(kind: &Kind) -> bool {
     };
     match kind {
         Kind::Function(function) => deep_function(function),
+        Kind::Macro(_) => false,
         Kind::Class(owner) | Kind::Interface(owner) => {
             owner.implements.iter().any(deep)
                 || deep_generics(&owner.generics)
+                || owner.fields.iter().any(|field| deep(&field.ty))
+                || owner.constructor.as_ref().is_some_and(|constructor| {
+                    constructor.params.iter().any(|param| deep(&param.ty))
+                        || constructor.throws.iter().any(deep)
+                })
                 || owner
                     .methods
                     .values()
                     .any(|method| deep_function(&method.function))
+        }
+        Kind::Enum(enumeration) => {
+            deep_generics(&enumeration.generics)
+                || enumeration
+                    .methods
+                    .values()
+                    .any(|method| deep_function(&method.function))
+                || enumeration.variants.iter().any(|variant| {
+                    variant
+                        .shape
+                        .types()
+                        .chain(&variant.payload_record)
+                        .any(deep)
+                })
         }
     }
 }
@@ -90,6 +115,12 @@ fn reaches_type_depth(ty: &Type, remaining: usize) -> bool {
     }
     match ty {
         Type::Named(_) => false,
+        Type::Callable(call) => call
+            .parameters
+            .iter()
+            .chain(&call.result)
+            .chain(&call.throws)
+            .any(|ty| reaches_type_depth(ty, remaining - 1)),
         Type::Ref(inner)
         | Type::MutRef(inner)
         | Type::Optional(inner)
@@ -106,6 +137,14 @@ fn encode_declaration(declaration: &Declaration) -> Result<Value> {
         Kind::Class(owner) => ("class", encode_owner(owner, false)?),
         Kind::Interface(owner) => ("interface", encode_owner(owner, true)?),
         Kind::Function(function) => ("function", encode_function(function)?),
+        Kind::Macro(signature) => (
+            "macro",
+            fields([(
+                "signature",
+                Some(serde_json::to_value(signature).map_err(|e| e.to_string())?),
+            )]),
+        ),
+        Kind::Enum(enumeration) => ("enum", enumeration::encode(enumeration)?),
     };
     fields.insert("kind".into(), kind.into());
     insert_docs(&mut fields, declaration.docs.as_deref());
@@ -113,9 +152,22 @@ fn encode_declaration(declaration: &Declaration) -> Result<Value> {
 }
 
 fn encode_owner(owner: &Owner, is_interface: bool) -> Result<Fields> {
+    crate::descriptor::validate(owner, is_interface)?;
     Ok(fields([
         ("implements", nonempty_seq(&owner.implements, encode_type)?),
         ("generics", nonempty_seq(&owner.generics, encode_generic)?),
+        (
+            "fields",
+            nonempty_seq(&owner.fields, descriptor::encode_field)?,
+        ),
+        (
+            "constructor",
+            owner
+                .constructor
+                .as_ref()
+                .map(descriptor::encode_constructor)
+                .transpose()?,
+        ),
         (
             "associated",
             nonempty_seq(&owner.associated, |name| Ok(name.as_str().into()))?,
@@ -192,6 +244,26 @@ fn encode_generic(generic: &Generic) -> Result<Value> {
 fn encode_type(ty: &Type) -> Result<Value> {
     let (key, value) = match ty {
         Type::Named(name) => return Ok(name.as_str().into()),
+        Type::Callable(call) => (
+            "callable",
+            record([
+                (
+                    "mode",
+                    match call.mode {
+                        CallableMode::Shared => None,
+                        CallableMode::Mutable => Some("mutable".into()),
+                        CallableMode::Once => Some("consuming".into()),
+                    },
+                ),
+                ("async", call.is_async.then(|| "true".into())),
+                ("parameters", nonempty_seq(&call.parameters, encode_type)?),
+                (
+                    "returns",
+                    call.result.as_ref().map(encode_type).transpose()?,
+                ),
+                ("throws", call.throws.as_ref().map(encode_type).transpose()?),
+            ]),
+        ),
         Type::Ref(inner) => ("ref", encode_type(inner)?),
         Type::MutRef(inner) => ("mutable-ref", encode_type(inner)?),
         Type::Optional(inner) => ("optional", encode_type(inner)?),
@@ -304,9 +376,13 @@ fn decode_declaration(node: Value) -> Result<Declaration> {
         "class" => Kind::Class(decode_owner(&mut fields, false)?),
         "interface" => Kind::Interface(decode_owner(&mut fields, true)?),
         "function" => Kind::Function(decode_function(&mut fields)?),
+        "macro" => Kind::Macro(fields.required("signature", |node| {
+            serde_json::from_value(node).map_err(|e| e.to_string())
+        })?),
+        "enum" => Kind::Enum(enumeration::decode(&mut fields)?),
         _ => {
             return Err(format!(
-                "unknown declaration kind {kind:?}; expected class, interface, or function"
+                "unknown declaration kind {kind:?}; expected class, interface, function, enum, or macro"
             ));
         }
     };
@@ -314,10 +390,12 @@ fn decode_declaration(node: Value) -> Result<Declaration> {
 }
 
 fn decode_owner(fields: &mut Object, is_interface: bool) -> Result<Owner> {
-    Ok(Owner {
+    let owner = Owner {
         implements: fields.default("implements", |node| decode_seq(node, decode_type))?,
         generics: fields.default("generics", |node| decode_seq(node, decode_generic))?,
         associated: fields.default("associated", decode_associated)?,
+        fields: fields.default("fields", |node| decode_seq(node, descriptor::decode_field))?,
+        constructor: fields.optional("constructor", descriptor::decode_constructor)?,
         methods: fields.default("methods", |node| {
             decode_map(node, |node| {
                 let mut fields = Object::new(node)?;
@@ -327,7 +405,9 @@ fn decode_owner(fields: &mut Object, is_interface: bool) -> Result<Owner> {
                 fields.finish(Method { docs, function })
             })
         })?,
-    })
+    };
+    crate::descriptor::validate(&owner, is_interface)?;
+    Ok(owner)
 }
 
 fn decode_associated(node: Value) -> Result<BTreeSet<String>> {
@@ -339,6 +419,14 @@ fn decode_associated(node: Value) -> Result<BTreeSet<String>> {
         }
     }
     Ok(names)
+}
+
+fn decode_bool(node: Value) -> Result<bool> {
+    match string(node)?.as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        value => Err(format!("expected true or false, got {value:?}")),
+    }
 }
 
 fn decode_function(fields: &mut Object) -> Result<Function> {
@@ -364,11 +452,7 @@ fn decode_function(fields: &mut Object) -> Result<Function> {
         })?,
         result: fields.optional("returns", decode_type)?,
         throws: fields.optional("throws", decode_type)?,
-        is_async: fields.default("async", |node| match string(node)?.as_str() {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            value => Err(format!("expected true or false, got {value:?}")),
-        })?,
+        is_async: fields.default("async", decode_bool)?,
         body: fields.optional("body", |node| {
             let mut body = string(node)?;
             if body.ends_with('\n') {
@@ -400,6 +484,22 @@ fn decode_type(node: Value) -> Result<Type> {
     let (tag, value) = fields.into_iter().next().unwrap();
     let inner = |value| at(&tag, decode_type(value)).map(Box::new);
     match tag.as_str() {
+        "callable" => {
+            let mut fields = Object::new(value)?;
+            let call = CallableType {
+                mode: fields.default("mode", |node| match string(node)?.as_str() {
+                    "shared" => Ok(CallableMode::Shared),
+                    "mutable" => Ok(CallableMode::Mutable),
+                    "consuming" => Ok(CallableMode::Once),
+                    value => Err(format!("unknown callable mode {value:?}")),
+                })?,
+                is_async: fields.default("async", decode_bool)?,
+                parameters: fields.default("parameters", |node| decode_seq(node, decode_type))?,
+                result: fields.optional("returns", decode_type)?,
+                throws: fields.optional("throws", decode_type)?,
+            };
+            fields.finish(Type::Callable(Box::new(call)))
+        }
         "ref" => Ok(Type::Ref(inner(value)?)),
         "mutable-ref" => Ok(Type::MutRef(inner(value)?)),
         "optional" => Ok(Type::Optional(inner(value)?)),

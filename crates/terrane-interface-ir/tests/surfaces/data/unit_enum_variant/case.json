@@ -2,11 +2,6 @@
   "evidence": [
     "run/projected-payload-enum"
   ],
-  "contract": "Event::Ping is a native unit-case constructor with no argument; variant-name reports Ping without exposing a discriminant integer or inventing a payload.",
-  "model": "unrepresented",
-  "gap": "The model does not represent enum variants, unit-case construction or variant identity.",
-  "omissions": {
-    "Event": "closed Rust enum",
-    "Event::Ping": "cannot represent a unit variant"
-  }
+  "contract": "Event::Ping is a native unit-case literal and zero-argument constructor. In a data-carrying enum variant-name reports Ping without exposing a discriminant integer or inventing a payload.",
+  "model": "represented"
 }

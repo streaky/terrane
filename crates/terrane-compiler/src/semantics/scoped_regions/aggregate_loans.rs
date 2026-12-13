@@ -1,0 +1,605 @@
+//! Source references can outlive their original observers when stored in values.
+use super::super::{ownership, prelude::*, types::ungrouped_expression};
+use super::helper_loans::{self, HelperLoanSummaries};
+use super::{binding_identity_at, liveness::Flow};
+use std::rc::Rc;
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct LenderPlace {
+    pub(super) owner: Span,
+    path: Option<Rc<[ReferenceProjection]>>,
+}
+
+impl LenderPlace {
+    fn new<P: AsRef<[ReferenceProjection]> + Into<Rc<[ReferenceProjection]>>>(
+        owner: Span,
+        path: P,
+    ) -> Self {
+        Self {
+            owner,
+            path: (!path.as_ref().is_empty()).then(|| path.into()),
+        }
+    }
+
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        self.owner == other.owner
+            && super::super::calls::reference_paths_overlap(
+                self.path.as_deref().unwrap_or_default(),
+                other.path.as_deref().unwrap_or_default(),
+            )
+    }
+
+    pub(super) fn whole(owner: Span) -> Self {
+        Self { owner, path: None }
+    }
+}
+
+impl From<ReferenceProvenance> for LenderPlace {
+    fn from(provenance: ReferenceProvenance) -> Self {
+        Self::new(provenance.owner, provenance.path)
+    }
+}
+
+fn lender_place(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+) -> Option<LenderPlace> {
+    let (owner, path) = super::super::calls::call_reference_origin(package, unit, value)?;
+    Some(LenderPlace::new(owner, path))
+}
+
+pub(in crate::semantics) fn contains_loan(ty: &ValueType) -> bool {
+    contains_loan_in(None, ty, false)
+}
+
+pub(super) fn may_contain_loan(package: &SemanticPackage, ty: &ValueType, symbolic: bool) -> bool {
+    contains_loan_in(Some(package), ty, symbolic)
+}
+
+fn contains_loan_in(package: Option<&SemanticPackage>, ty: &ValueType, symbolic: bool) -> bool {
+    let contains = |ty: &ValueType| contains_loan_in(package, ty, symbolic);
+    match ty {
+        ValueType::TypeParameter(_) => symbolic,
+        ValueType::Reference(_) | ValueType::MutableReference(_) => true,
+        ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects) => {
+            effects.borrowed_environment
+        }
+        ValueType::Optional(inner) => contains(inner),
+        ValueType::Union(arms) => arms.iter().any(contains),
+        ValueType::List(item)
+        | ValueType::Tuple(item, _)
+        | ValueType::Set(item)
+        | ValueType::UnorderedSet(item)
+        | ValueType::SharedReference(item) => contains(item.value_type_ref()),
+        ValueType::Map(key, value)
+        | ValueType::Entry(key, value)
+        | ValueType::UnorderedMap(key, value) => {
+            contains(key.value_type_ref()) || contains(value.value_type_ref())
+        }
+        ValueType::Object(identity) => {
+            identity.type_arguments.iter().any(contains)
+                || identity.application.as_deref().is_some_and(contains)
+                || package.is_some_and(|package| {
+                    crate::semantics::class_has_concrete_field_loans(package, identity)
+                })
+        }
+        _ => false,
+    }
+}
+
+/// The element in which a built-in collection mutator stores its value.
+pub(super) fn stored_item<'a>(ty: &'a ValueType, operation: &str) -> Option<&'a ValueType> {
+    match (ty, operation) {
+        (ValueType::List(item), "append" | "set")
+        | (ValueType::Map(_, item) | ValueType::UnorderedMap(_, item), "set")
+        | (ValueType::Set(item) | ValueType::UnorderedSet(item), "add") => {
+            Some(item.value_type_ref())
+        }
+        (ValueType::MutableReference(inner) | ValueType::SharedReference(inner), _) => {
+            stored_item(inner.value_type_ref(), operation)
+        }
+        _ => None,
+    }
+}
+
+/// A partial write updates the observer as well as every backing store that
+/// can reach it. It never replaces the other elements of those stores.
+pub(super) fn write_targets(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    receiver: &SyntaxNode,
+) -> Vec<Span> {
+    let root = super::root_name(receiver);
+    let mut targets: Vec<_> = root
+        .and_then(|root| binding_identity_at(unit, root))
+        .into_iter()
+        .collect();
+    let backing = root.unwrap_or(receiver);
+    if matches!(
+        infer_value_type(unit, backing, &unit.typed_bindings),
+        Ok(Some(
+            ValueType::MutableReference(_) | ValueType::SharedReference(_)
+        ))
+    ) {
+        for provenance in ownership::reaching_reference_provenances(
+            package,
+            unit,
+            backing,
+            &unit.reference_provenance,
+            &unit.reference_assignment_provenance,
+            &unit.reference_return_lenders,
+        ) {
+            if !targets.contains(&provenance.owner) {
+                targets.push(provenance.owner);
+            }
+        }
+    }
+    targets
+}
+
+/// Full replacement is only strong for a unique whole owner. A projected
+/// writer updates one part of its root, and ambiguous reborrows may update
+/// any one of their reaching owners.
+pub(super) fn writer_targets(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    writer: &SyntaxNode,
+) -> Vec<(Span, bool, Option<Span>)> {
+    let writer = ungrouped_expression(writer);
+    let root = super::root_name(writer);
+    let observer = root.and_then(|root| binding_identity_at(unit, root));
+    let origins = |place| {
+        ownership::reaching_reference_provenances(
+            package,
+            unit,
+            place,
+            &unit.reference_provenance,
+            &unit.reference_assignment_provenance,
+            &unit.reference_return_lenders,
+        )
+    };
+    let mut provenances = origins(writer);
+    let projected = matches!(
+        writer.kind,
+        SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
+    );
+    if projected
+        && provenances.is_empty()
+        && let Some(root) = root
+    {
+        provenances = origins(root);
+    }
+    let owner = (provenances.len() == 1).then(|| provenances[0].owner);
+    let mut targets = Vec::new();
+    if let Some(observer) = observer {
+        targets.push((
+            observer,
+            !projected && provenances.len() <= 1,
+            owner.filter(|owner| *owner != observer),
+        ));
+    }
+    for provenance in provenances {
+        if Some(provenance.owner) != observer {
+            targets.push((
+                provenance.owner,
+                !projected && owner.is_some() && provenance.path.is_empty(),
+                None,
+            ));
+        }
+    }
+    targets
+}
+
+pub(super) fn carries_loan(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+    symbolic: bool,
+) -> bool {
+    let value = if value.kind == SyntaxKind::Argument {
+        value.children.last().unwrap_or(value)
+    } else {
+        value
+    };
+    infer_value_type(unit, value, &unit.typed_bindings).is_ok_and(|ty| {
+        ty.as_ref()
+            .is_some_and(|ty| may_contain_loan(package, ty, symbolic))
+    })
+}
+
+/// Dependencies on storage are resolved at the definition event, not when a
+/// later use occurs. Retargeting an observer does not retarget existing values.
+pub(super) struct SourceCollector<'a> {
+    pub(super) package: &'a SemanticPackage,
+    pub(super) unit: &'a SemanticUnit,
+    pub(super) summaries: &'a HelperLoanSummaries,
+    pub(super) symbolic: bool,
+}
+
+impl SourceCollector<'_> {
+    fn collect_backing_storage(&self, value: &SyntaxNode, sources: &mut BTreeSet<Span>) -> bool {
+        let backing = ownership::reaching_reference_provenances(
+            self.package,
+            self.unit,
+            value,
+            &self.unit.reference_provenance,
+            &self.unit.reference_assignment_provenance,
+            &self.unit.reference_return_lenders,
+        );
+        let found = !backing.is_empty();
+        sources.extend(backing.into_iter().map(|origin| origin.owner));
+        found
+    }
+
+    pub(super) fn collect_assignment(
+        &self,
+        node: &SyntaxNode,
+        target: &SyntaxNode,
+        value: &SyntaxNode,
+        sources: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
+    ) {
+        let inferred;
+        let destination = if let Some(binding) =
+            super::super::bindings::declared_bindings_at_node(self.unit, node).next()
+        {
+            &binding.value_type
+        } else {
+            let Ok(Some(ty)) = infer_value_type(self.unit, target, &self.unit.typed_bindings)
+            else {
+                return;
+            };
+            inferred = ty;
+            &inferred
+        };
+        if may_contain_loan(self.package, destination, self.symbolic) {
+            self.collect_stored(value, destination, sources, owners);
+        }
+    }
+
+    pub(super) fn collect_stored(
+        &self,
+        value: &SyntaxNode,
+        destination: &ValueType,
+        sources: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
+    ) {
+        let value = ungrouped_expression(if value.kind == SyntaxKind::Argument {
+            value.children.last().unwrap_or(value)
+        } else {
+            value
+        });
+        if matches!(
+            infer_value_type(self.unit, value, &self.unit.typed_bindings),
+            Ok(Some(ValueType::Reference(item) | ValueType::MutableReference(item)))
+                if item.value_type_ref() == destination
+        ) {
+            // An owned snapshot retains loans already stored in the payload,
+            // not the borrow used to access that payload.
+            if self.collect_backing_storage(value, sources) {
+                return;
+            }
+        }
+        self.collect(value, sources, owners);
+    }
+
+    pub(super) fn collect_argument(
+        &self,
+        argument: &helper_loans::HelperArgument<'_>,
+        sources: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
+    ) {
+        // A reference carries a loan of the receiver itself. For a result
+        // taken from its fields, read the lenders in the backing storage
+        // instead. ReceiverPlace, if also present, records the separate loan.
+        if argument.input == helper_loans::HelperLoanInput::ReceiverContents
+            && let Some(root) = super::root_name(argument.value)
+            && matches!(
+                infer_value_type(self.unit, root, &self.unit.typed_bindings),
+                Ok(Some(
+                    ValueType::Reference(_) | ValueType::MutableReference(_)
+                ))
+            )
+            && self.collect_backing_storage(root, sources)
+        {
+            return;
+        }
+        self.collect(argument.value, sources, owners);
+        if argument.reference_parameter
+            && let Some(root) = super::root_name(argument.value)
+            && !matches!(
+                infer_value_type(self.unit, argument.value, &self.unit.typed_bindings),
+                Ok(Some(
+                    ValueType::Reference(_) | ValueType::MutableReference(_)
+                ))
+            )
+            && let Some(place) = binding_identity_at(self.unit, root)
+        {
+            if matches!(
+                infer_value_type(self.unit, root, &self.unit.typed_bindings),
+                Ok(Some(
+                    ValueType::Reference(_) | ValueType::MutableReference(_)
+                ))
+            ) {
+                sources.insert(place);
+            } else if let Some(lender) = lender_place(self.package, self.unit, argument.value) {
+                // In addition to any loans already carried by its contents,
+                // a value implicitly borrowed as an argument lends its place.
+                owners.insert(lender);
+            }
+        }
+    }
+
+    pub(super) fn collect(
+        &self,
+        value: &SyntaxNode,
+        sources: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
+    ) {
+        let Self {
+            package,
+            unit,
+            summaries,
+            symbolic,
+        } = *self;
+        let value = ungrouped_expression(value);
+        if value.kind == SyntaxKind::Argument {
+            if let Some(value) = value.children.last() {
+                self.collect(value, sources, owners);
+            }
+            return;
+        }
+        // An owned result (e.g. `bag.length`) uses the loan now, but does not
+        // retain it in the destination. Do not traverse its operands as sources.
+        let Ok(Some(ty)) = infer_value_type(unit, value, &unit.typed_bindings) else {
+            return;
+        };
+        if !may_contain_loan(package, &ty, symbolic) {
+            return;
+        }
+        match value.kind {
+            // The CFG records the environment at the closure creation step.
+            SyntaxKind::AnonymousFunction => {
+                sources.insert(value.span);
+            }
+            SyntaxKind::Name => {
+                sources.extend(binding_identity_at(unit, value));
+                if matches!(ty, ValueType::SharedReference(_)) {
+                    self.collect_backing_storage(value, sources);
+                }
+            }
+            SyntaxKind::UnaryExpression
+                if matches!(
+                    unary_operator_text(unit, value).as_deref(),
+                    Some("ref" | "mutable ref")
+                ) =>
+            {
+                self.collect_reference(value, sources, owners);
+            }
+            SyntaxKind::UnaryExpression
+                if matches!(
+                    unary_operator_text(unit, value).as_deref(),
+                    Some("move" | "shared ref")
+                ) =>
+            {
+                if let Some(operand) = value.children.last() {
+                    self.collect(operand, sources, owners);
+                }
+            }
+            SyntaxKind::MemberExpression | SyntaxKind::IndexExpression => {
+                if let Some(receiver) = value.children.first() {
+                    self.collect(receiver, sources, owners);
+                }
+            }
+            SyntaxKind::InitializationExpression => {
+                if let Some(result) = value.children.get(2) {
+                    self.collect(result, sources, owners);
+                }
+            }
+            SyntaxKind::CallExpression => {
+                if let Some(provenance) = ownership::expression_provenance(
+                    package,
+                    unit,
+                    value,
+                    &unit.reference_provenance,
+                    &unit.reference_return_lenders,
+                ) {
+                    owners.insert(provenance.into());
+                }
+                if let Some(callee) = value.children.first()
+                    && helper_loans::lookup(package, unit, callee, summaries).is_some()
+                {
+                    // A call can write to a lender as well as return one of its
+                    // inputs. Capture the result before applying those effects.
+                    sources.insert(value.span);
+                    return;
+                }
+                if let [callee, arguments] = value.children.as_slice() {
+                    if callee.kind == SyntaxKind::MemberExpression
+                        && let Some(receiver) = callee.children.first()
+                    {
+                        self.collect(receiver, sources, owners);
+                    }
+                    for argument in &arguments.children {
+                        self.collect(argument, sources, owners);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn collect_reference(
+        &self,
+        value: &SyntaxNode,
+        sources: &mut BTreeSet<Span>,
+        owners: &mut BTreeSet<LenderPlace>,
+    ) {
+        let unit = self.unit;
+        let operand = value.children.last().map(ungrouped_expression);
+        if let Some(operand) = operand {
+            self.collect(operand, sources, owners);
+        }
+        let observer = operand.and_then(super::root_name).filter(|root| {
+            matches!(
+                infer_value_type(unit, root, &unit.typed_bindings),
+                Ok(Some(
+                    ValueType::Reference(_) | ValueType::MutableReference(_)
+                ))
+            )
+        });
+        if let Some(root) = observer {
+            // A projected field may be owned even though its root is a reborrow.
+            sources.extend(binding_identity_at(unit, root));
+        } else if let Some(provenance) = unit
+            .reference_provenance
+            .get(&(value.span.start, value.span.end))
+        {
+            owners.insert(LenderPlace::new(
+                provenance.owner,
+                provenance.path.as_slice(),
+            ));
+        }
+    }
+}
+
+pub(super) enum AggregateLoanConflict {
+    Invalidation { span: Span, owner: Span },
+    Escape { span: Span, owner: Span },
+}
+
+impl AggregateLoanConflict {
+    pub(super) fn span(&self) -> Span {
+        match *self {
+            Self::Invalidation { span, .. } | Self::Escape { span, .. } => span,
+        }
+    }
+}
+
+fn is_function(node: &SyntaxNode) -> bool {
+    matches!(
+        node.kind,
+        SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+    )
+}
+
+pub(super) enum LenderInvalidation {
+    Consume(Span),
+    Replace(Span),
+    Mutate {
+        place: LenderPlace,
+        actor: Option<Span>,
+    },
+}
+
+fn collect_invalidations(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    invalidations: &mut BTreeMap<Span, Vec<LenderInvalidation>>,
+) {
+    if is_function(node) {
+        return;
+    }
+    // Scope flow identifies the previous owner, not the new definition, and
+    // excludes writes through a mutable reference and writes to projections.
+    if let Some(&owner) = unit.flow_replacements.get(&node.span) {
+        invalidations
+            .entry(node.span)
+            .or_default()
+            .push(LenderInvalidation::Replace(owner));
+    }
+    if node.kind == SyntaxKind::UnaryExpression
+        && let Some(operand) = node.children.last()
+    {
+        let place = match unary_operator_text(unit, node).as_deref() {
+            Some("move") => Some(ungrouped_expression(operand)),
+            Some("await") => ownership::native_await_consumed_name(unit, node, operand),
+            _ => None,
+        };
+        if let Some(place) = place.filter(|place| place.kind == SyntaxKind::Name)
+            && let Some(owner) = binding_identity_at(unit, place)
+        {
+            invalidations
+                .entry(node.span)
+                .or_default()
+                .push(LenderInvalidation::Consume(owner));
+        }
+    }
+    super::super::mutation::for_each_mutation_place(package, unit, node, |target| {
+        let actor = super::root_name(target).and_then(|root| binding_identity_at(unit, root));
+        if let Some(place) = lender_place(package, unit, target) {
+            invalidations
+                .entry(node.span)
+                .or_default()
+                .push(LenderInvalidation::Mutate { place, actor });
+        }
+    });
+    for child in &node.children {
+        collect_invalidations(package, unit, child, invalidations);
+    }
+}
+
+fn visit(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> Result<(), SemanticFailure> {
+    if is_function(node) {
+        let mut invalidations = BTreeMap::new();
+        for child in &node.children {
+            collect_invalidations(package, unit, child, &mut invalidations);
+        }
+        if let Some(conflict) = Flow::aggregate_loan_conflict(package, unit, node, &invalidations) {
+            let (span, owner, escapes) = match conflict {
+                AggregateLoanConflict::Invalidation { span, owner } => (span, owner, false),
+                AggregateLoanConflict::Escape { span, owner } => (span, owner, true),
+            };
+            let name = unit
+                .typed_bindings
+                .iter()
+                .find(|binding| binding.span == owner)
+                .map_or("<unknown>", |binding| binding.name.as_str());
+            return Err(if escapes {
+                failure(
+                    &unit.source,
+                    "T0068",
+                    format!(
+                        "reference to local owner `{name}` cannot be stored outside its invocation"
+                    ),
+                    span,
+                )
+            } else {
+                failure(
+                    &unit.source,
+                    "T0059",
+                    format!(
+                        "reference to owner `{name}` remains in use after this mutation, move, or replacement"
+                    ),
+                    span,
+                )
+            });
+        }
+    }
+    for child in &node.children {
+        visit(package, unit, child)?;
+    }
+    Ok(())
+}
+
+pub(in crate::semantics) fn validate(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+) -> Result<(), SemanticFailure> {
+    if !unit.typed_bindings.iter().any(|binding| {
+        let ty = match &binding.value_type {
+            ValueType::Reference(item) | ValueType::MutableReference(item) => item.value_type_ref(),
+            ty => ty,
+        };
+        may_contain_loan(package, ty, false)
+    }) {
+        return Ok(());
+    }
+    visit(package, unit, &unit.tree.root)
+}

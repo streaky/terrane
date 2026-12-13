@@ -1,0 +1,3 @@
+negative reserve rejected
+after rejected reserve: 0
+after reserving zero: 1

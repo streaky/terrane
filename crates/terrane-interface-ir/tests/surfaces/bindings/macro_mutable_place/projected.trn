@@ -1,3 +1,5 @@
 namespace surface
 
 public class Packet
+    value int
+    enabled bool

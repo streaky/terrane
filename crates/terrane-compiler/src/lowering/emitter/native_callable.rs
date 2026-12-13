@@ -75,16 +75,23 @@ impl Emitter<'_> {
         index: usize,
     ) -> Option<&crate::rust_interop::projection::ProjectedParameter> {
         let owner = method.owner_identity.as_ref()?;
-        let projected = self.package.projection.interface_method(
-            &owner.namespace,
-            &owner.name,
-            &method.name,
+        if !method.projected_provided {
+            return None;
+        }
+        let projected = crate::rust_interop::projection::bound_operation(
+            self.package.projection.bind_native_method(
+                &owner.namespace,
+                &owner.name,
+                owner.native_projection.as_deref(),
+                &method.name,
+                method.is_static,
+                method.is_unsafe,
+            ),
         )?;
-        if !projected.provided || projected.function.is_async {
+        if projected.is_async {
             return None;
         }
         projected
-            .function
             .parameters
             .get(index)
             .filter(|parameter| parameter.preserves_borrowed_storage() && !parameter.mutable_borrow)

@@ -1,0 +1,5 @@
+namespace surface
+
+class ReadObservation
+    address uint64
+    first string

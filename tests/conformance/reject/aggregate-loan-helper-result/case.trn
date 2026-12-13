@@ -1,0 +1,15 @@
+namespace app
+
+from /core/collections import list
+
+function singleton of (T) list of T; value T, ignored ref string
+    return list; value
+
+function main;
+    source string = 'alpha'
+    irrelevant string = 'other'
+    loan = ref source
+    other-loan = ref irrelevant
+    result = (singleton of (ref string)); loan, other-loan
+    moved = move source
+    print; moved, result.length

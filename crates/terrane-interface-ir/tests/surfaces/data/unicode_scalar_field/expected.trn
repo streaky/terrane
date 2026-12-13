@@ -1,0 +1,6 @@
+namespace surface
+
+class Marked
+    mark string
+
+function mark_text string; value ref Marked

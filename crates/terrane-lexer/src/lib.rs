@@ -7,6 +7,78 @@ pub use scan::documentation::{DOCUMENTATION_OPENER, DocumentationIndent};
 pub use scan::strings::{block_string, interpreted_text, string_literal_value, unescape_bytes};
 pub use scan::{BodyLine, LexDiagnostic, LexOutput, lex_recovering, scan_body};
 
+/// Sorted inventory shared by consumers of Terrane identifier syntax.
+pub const KEYWORDS: &[&str] = &[
+    "a",
+    "and",
+    "as",
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "constant",
+    "construct",
+    "continue",
+    "destruct",
+    "else",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "from",
+    "function",
+    "global",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instance",
+    "interface",
+    "is",
+    "label",
+    "match",
+    "move",
+    "mutable",
+    "namespace",
+    "not",
+    "of",
+    "or",
+    "private",
+    "protected",
+    "public",
+    "ref",
+    "return",
+    "rust",
+    "select",
+    "self",
+    "shared",
+    "static",
+    "switch",
+    "this",
+    "throw",
+    "throws",
+    "to",
+    "trait",
+    "true",
+    "try",
+    "unsafe",
+    "use",
+    "uses",
+    "when",
+    "while",
+    "with",
+    "yield",
+];
+
+/// Returns whether `text` is reserved by Terrane syntax.
+#[must_use]
+pub fn is_keyword(text: &str) -> bool {
+    KEYWORDS.binary_search(&text).is_ok()
+}
+
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
 )]

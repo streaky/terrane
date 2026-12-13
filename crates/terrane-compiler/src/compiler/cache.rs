@@ -8,7 +8,7 @@ use sha2::Digest as _;
 
 use crate::{CompilerOptions, Package};
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 4;
 
 struct Fingerprint(crate::cache_io::HashWriter);
 impl Fingerprint {
@@ -54,7 +54,7 @@ pub(super) fn current(package: &Package) -> Option<Inputs> {
     capture(package, None)
 }
 
-/// Capture the state while the projection that used `sources` still holds its workspace lock.
+/// Capture the final Cargo graph and its source identity before resolution releases its lock.
 pub(super) fn after_projection(package: &Package, sources: &str) -> Option<Inputs> {
     capture(package, Some(sources)).filter(Inputs::is_resolved)
 }

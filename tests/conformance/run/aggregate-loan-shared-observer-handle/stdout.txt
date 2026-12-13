@@ -1,0 +1,12 @@
+counting
+2
+counting
+2
+direct
+0
+counting
+2
+counting
+2
+direct
+1

@@ -22,7 +22,11 @@ mod scoped_regions;
 mod scopes;
 mod task_groups;
 
+pub(crate) use ownership::argument_for_parameter;
 pub(crate) use scope_flow::constant_boolean;
+pub(crate) use scoped_regions::{
+    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, retains_shared_loan,
+};
 // Type contracts and expression-family inference.
 mod calls;
 mod capabilities;
@@ -39,11 +43,12 @@ mod macros;
 pub(crate) mod modifiers;
 mod pipeline_syntax;
 pub(crate) mod pipelines;
-pub(crate) use macros::macro_argument;
+pub(crate) use macros::NestedMacroInputs;
 mod member_inference;
 pub(crate) use member_inference::{byte_range_predicate_type, platform_result_member_type};
 mod native_cache;
 mod native_constructors;
+pub(crate) mod native_declarations;
 mod numeric;
 mod throw_construction;
 mod types;
@@ -64,6 +69,7 @@ mod selection;
 mod shared_reentry;
 mod shared_storage;
 mod source_associated;
+pub(crate) mod source_call_interface;
 mod statement_owners;
 pub(crate) use namespaces::{method_contract_with_safety, namespace_capabilities};
 
@@ -112,15 +118,16 @@ mod prelude {
 pub use analysis::{analyze, dependency_projection_demands};
 pub(crate) use analysis::{
     analyze_declarations, analyze_declarations_observing_projection, analyze_observing_projection,
+    analyze_retaining_projection,
 };
 pub(crate) use bindings::{
-    binding_read_value_is_reused, binding_requires_mutable_storage, binding_storage_is_replaced,
-    binding_storage_is_written_in, binding_store_value_is_read, binding_stores_are_independent,
-    callback_contract, descriptor_binding_is_materialized,
+    binding_read_value_is_reused, binding_reads_confined, binding_requires_mutable_storage,
+    binding_storage_is_replaced, binding_storage_is_written_in, binding_store_value_is_read,
+    binding_stores_are_independent, callback_contract, descriptor_binding_is_materialized,
 };
 pub(crate) use calls::selected_callable_contract;
 pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
-pub(crate) use collections::collection_member_call;
+pub(crate) use collections::{collection_member_call, empty_collection_identity};
 pub(crate) use contracts::{
     descriptor_expression_category, descriptor_expression_type, task_expression_throwables,
     task_transfer_source,
@@ -130,7 +137,9 @@ pub(crate) use descriptors::{
 };
 pub(crate) use diagnostics::{member_invocation_mode_at, warnings};
 pub(crate) use display::display_method;
-pub(crate) use enums::projected_enum_payload_type;
+pub(crate) use enums::{
+    CheckedEnumArm, CheckedEnumConstruction, CheckedEnumTarget, EnumOperandConversion,
+};
 pub(crate) use field_moves::field_access_transfers;
 pub(crate) use generics::{bind_generic_type, explicit_callable_arguments, substitute_value_type};
 pub(crate) use member_inference::{object_member_type, string_call_selection};
@@ -139,10 +148,10 @@ pub use model::{
     CallableModes, CallableParameterType, CompileTimeValue, DeclarationInterface, DeclarationKind,
     DeclarationMetadata, DescriptorContract, ElementType, EvaluationKind, EvaluationStep,
     FlowAvailability, FunctionContract, GenericParameterContract, MemberFamily, MetadataSpan,
-    Namespace, ObjectField, ObjectIdentity, ObjectKind, ParameterContract, ResolvedAnnotation,
-    SelectionOperationKind, SemanticFailure, SemanticPackage, SemanticSelection,
-    SemanticSelectionCase, SemanticUnit, Symbol, SymbolKind, TaskTransferability, TextUnit,
-    TypedBinding, ValueType, Visibility,
+    Namespace, NativeProbeTelemetry, ObjectField, ObjectIdentity, ObjectKind, ParameterContract,
+    ResolvedAnnotation, SelectionOperationKind, SemanticFailure, SemanticPackage,
+    SemanticSelection, SemanticSelectionCase, SemanticUnit, Symbol, SymbolKind,
+    TaskTransferability, TextUnit, TypedBinding, ValueType, Visibility,
 };
 pub(crate) use model::{
     BuiltinDescriptor, CanonicalDefault, CoercionPolicy, ContextualConstant, FloatMemberArgument,

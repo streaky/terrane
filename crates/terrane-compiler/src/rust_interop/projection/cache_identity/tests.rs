@@ -30,7 +30,7 @@ fn target_reads_cargo_config() {
 }
 
 #[test]
-fn relative_json_target_origin() {
+fn rejects_json_target_config() {
     let directory = std::env::temp_dir().join(format!(
         "terrane-projection-relative-target-{}-{}",
         std::process::id(),
@@ -41,24 +41,18 @@ fn relative_json_target_origin() {
     ));
     let workspace = directory.join("projection-workspace");
     fs::create_dir_all(directory.join(".cargo")).unwrap();
-    fs::create_dir_all(directory.join("targets")).unwrap();
     fs::create_dir_all(&workspace).unwrap();
-    fs::write(directory.join("targets/custom.json"), "{}").unwrap();
     let config = directory.join(".cargo/config.toml");
     for target in ["\"targets/custom.json\"", "[\"targets/custom.json\"]"] {
         fs::write(&config, format!("[build]\ntarget = {target}\n")).unwrap();
-        assert_eq!(
-            selected_target(&workspace, "host: x86_64-unknown-linux-gnu").unwrap(),
-            directory
-                .join("targets/custom.json")
-                .canonicalize()
-                .unwrap()
-                .to_string_lossy()
+        let error = selected_target(&workspace, "host: x86_64-unknown-linux-gnu").unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("JSON target specifications are not supported for dependency projection"),
+            "{error:?}"
         );
+        assert!(error.message.contains("`targets/custom.json`"));
     }
-    fs::remove_file(directory.join("targets/custom.json")).unwrap();
-    let error = selected_target(&workspace, "host: x86_64-unknown-linux-gnu").unwrap_err();
-    assert!(error.message.contains(&format!("`{}`", config.display())));
-
     fs::remove_dir_all(directory).unwrap();
 }

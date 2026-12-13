@@ -1,0 +1,7 @@
+namespace surface
+
+class CloneBox of (T)
+    value T
+    function construct; value T
+
+function make of (T) CloneBox of (T); value T

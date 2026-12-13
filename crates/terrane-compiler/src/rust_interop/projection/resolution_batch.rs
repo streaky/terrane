@@ -53,9 +53,8 @@ impl PreparedProjection {
 pub(super) fn can_share_generated(
     metadata: &Value,
     local: &crate::cache_identity::LocalRustInputs,
-    target: &str,
 ) -> bool {
-    can_share_generated_with_env(metadata, local, target, |key| {
+    can_share_generated_with_env(metadata, local, |key| {
         std::env::var_os(key).is_some_and(|value| !value.is_empty())
     })
 }
@@ -63,21 +62,17 @@ pub(super) fn can_share_generated(
 fn can_share_generated_with_env(
     metadata: &Value,
     local: &crate::cache_identity::LocalRustInputs,
-    target: &str,
     env_is_set: impl FnMut(&str) -> bool,
 ) -> bool {
-    if Path::new(target)
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-        || [
-            ARTIFACT_URL_ENV,
-            "RUSTC",
-            "RUSTC_WRAPPER",
-            "RUSTC_WORKSPACE_WRAPPER",
-            "RUSTDOC",
-        ]
-        .into_iter()
-        .any(env_is_set)
+    if [
+        ARTIFACT_URL_ENV,
+        "RUSTC",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "RUSTDOC",
+    ]
+    .into_iter()
+    .any(env_is_set)
     {
         return false;
     }
@@ -225,18 +220,10 @@ mod tests {
         });
         let mut local = LocalRustInputs::default();
         local.configuration.extend_from_slice(b"{}");
-        let triple = "x86_64-unknown-linux-gnu";
         let no_overrides = |_: &str| false;
         assert!(can_share_generated_with_env(
             &metadata,
             &local,
-            triple,
-            no_overrides
-        ));
-        assert!(!can_share_generated_with_env(
-            &metadata,
-            &local,
-            "/workspace/custom-target.json",
             no_overrides
         ));
         for variable in [
@@ -247,7 +234,7 @@ mod tests {
             "RUSTDOC",
         ] {
             assert!(
-                !can_share_generated_with_env(&metadata, &local, triple, |key| key == variable),
+                !can_share_generated_with_env(&metadata, &local, |key| key == variable),
                 "{variable}"
             );
         }
@@ -265,7 +252,7 @@ mod tests {
         ] {
             local.configuration = serde_json::to_vec(&config).unwrap();
             assert!(
-                !can_share_generated_with_env(&metadata, &local, triple, no_overrides),
+                !can_share_generated_with_env(&metadata, &local, no_overrides),
                 "{config}"
             );
         }
@@ -275,7 +262,6 @@ mod tests {
         assert!(!can_share_generated_with_env(
             &proc_macro,
             &local,
-            triple,
             no_overrides
         ));
     }

@@ -3,12 +3,5 @@
     "run/projected-generic-enum-match"
   ],
   "contract": "Choice<i64> binds T across its positional Value(T) and named Named { value: T, enabled: bool } variants; callers construct either and match the closed enum with all three cases.",
-  "model": "unrepresented",
-  "gap": "The model cannot declare variant field types under the enum generic binder or preserve closed-case exhaustiveness.",
-  "omissions": {
-    "Choice": "closed Rust enum with owner generics",
-    "Choice::Value": "single positional variant field to the owner generic `T`",
-    "Choice::Named": "named payload with field `value` bound to owner generic `T`",
-    "score": "Rust type `Choice` has no projected declaration"
-  }
+  "model": "represented"
 }

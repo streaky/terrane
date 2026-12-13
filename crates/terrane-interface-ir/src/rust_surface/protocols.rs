@@ -191,6 +191,7 @@ fn forwards(access: DerefAccess, method: &Method) -> bool {
             | Type::MutRef(base)
             | Type::Optional(base)
             | Type::List(base) => mentions_self(base),
+            Type::Callable(callable) => super::callable_types(callable).any(mentions_self),
         }
     }
 

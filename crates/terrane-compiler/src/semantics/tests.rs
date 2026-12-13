@@ -1,8 +1,9 @@
 use super::prelude::*;
 use crate::package::RustDependency;
 use crate::rust_interop::projection::{
-    Containment, DeclinedItem, ProjectedBoundaryCapabilities, ProjectedDependency, ProjectedItem,
-    ProjectedKind, Projection, ProjectionResolution, ProjectionSource,
+    Containment, DeclinedItem, NativeInterfaceInventory, ProjectedBoundaryCapabilities,
+    ProjectedDependency, ProjectedItem, ProjectedKind, Projection, ProjectionResolution,
+    ProjectionSource, checked_calls::Handoff,
 };
 
 mod native_identity_storage;
@@ -43,6 +44,10 @@ fn ambiguous_projection() -> Projection {
     Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "ambiguous-semantics".to_owned(),
+        dependency_snapshot: None,
+        native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         content_hash: String::new(),
         dependencies: vec![
             dependency("one", "one::Generic<A>", true),
@@ -188,11 +193,99 @@ fn projected_reexports_precede_authored_imports() {
     );
 }
 
+#[test]
+fn published_field_keeps_caller_origin() {
+    use crate::rust_interop::projection::{
+        ProjectedField, ProjectedFieldConversion, ProjectedType,
+    };
+
+    let mut projection = ambiguous_projection();
+    projection.dependencies.truncate(1);
+    let item = &mut projection.dependencies[0].items[0];
+    item.namespace = "/deps/one".to_owned();
+    item.name = "Counter".to_owned();
+    item.rust_path = "one::Counter".to_owned();
+    let ProjectedKind::ForeignType { fields, .. } = &mut item.kind else {
+        unreachable!();
+    };
+    fields.push(ProjectedField {
+        name: "count".to_owned(),
+        rust_name: "count".to_owned(),
+        ty: ProjectedType::Bool,
+        rust_type: "bool".to_owned(),
+        conversion: ProjectedFieldConversion::Identity,
+    });
+    projection.interface_inventory = NativeInterfaceInventory::produce(&projection);
+    let ProjectedKind::ForeignType { fields, .. } = &mut projection.dependencies[0].items[0].kind
+    else {
+        unreachable!();
+    };
+    fields[0].ty = ProjectedType::String;
+    let text = concat!(
+        "namespace app\n",
+        "from /deps/one import Counter as NativeCounter\n",
+        "function flag bool; counter ref NativeCounter\n",
+        "    return counter.count\n",
+        "function caller; counter ref NativeCounter\n",
+        "    answer = flag; counter\n",
+    );
+    let mut package = Package::implicit("main.trn", text.to_owned());
+    package.rust_dependencies.push(RustDependency {
+        name: "one".to_owned(),
+        package: "one".to_owned(),
+        version: "=1.0.0".to_owned(),
+        features: Vec::new(),
+        default_features: false,
+        target: None,
+        effects: Vec::new(),
+    });
+    let semantic = analyze_with_projection(&package, projection).unwrap();
+    let native = semantic
+        .units
+        .iter()
+        .find(|unit| unit.namespace == "/deps/one")
+        .unwrap();
+    let counter = native
+        .descriptors
+        .iter()
+        .find(|descriptor| descriptor.name == "Counter")
+        .unwrap();
+    assert_eq!(
+        counter.fields[0].value_type,
+        ValueType::Scalar(ScalarType::Bool)
+    );
+    assert_eq!(counter.fields[0].span.file, native.source.id());
+
+    let source = semantic
+        .units
+        .iter()
+        .find(|unit| unit.namespace == "/app")
+        .unwrap();
+    let function = semantic.namespaces["/app"].symbols["flag"]
+        .declaration_span
+        .unwrap();
+    assert_eq!(function.file, package.units[0].source.id());
+    assert!(
+        source.source.text()[function.start..function.end]
+            .starts_with("function flag bool; counter ref NativeCounter\n")
+    );
+    let answer = source
+        .typed_bindings
+        .iter()
+        .find(|binding| binding.name == "answer")
+        .unwrap();
+    assert_eq!(answer.value_type, ValueType::Scalar(ScalarType::Bool));
+}
+
 fn unavailable_projection() -> Projection {
     Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "unavailable-semantics".to_owned(),
         content_hash: String::new(),
+        dependency_snapshot: None,
+        native_build_identity: terrane_interface_ir::native::ResolvedBuildId::new(""),
+        checked_calls: Handoff::default(),
+        interface_inventory: NativeInterfaceInventory::default(),
         dependencies: vec![ProjectedDependency {
             name: "shared".to_owned(),
             native_alias_identities: BTreeMap::new(),
@@ -306,6 +399,9 @@ fn name_style_warnings_only_cover_authored_declarations() {
     parent.rust_path = "one::ForeignType".to_owned();
     if let ProjectedKind::ForeignType { methods, .. } = &mut parent.kind {
         methods.push(ProjectedFunction {
+            checked_native: false,
+            conditional_factory: None,
+            scoped_await: None,
             receiver_bounds: Vec::new(),
             native_owner: None,
             native_path: None,
@@ -541,6 +637,9 @@ fn source_map_application_does_not_select_unrelated_native_map() {
         rust_path: "one::map".to_owned(),
         docs: None,
         kind: ProjectedKind::Function(ProjectedFunction {
+            checked_native: false,
+            conditional_factory: None,
+            scoped_await: None,
             receiver_bounds: Vec::new(),
             native_owner: None,
             native_path: None,
@@ -606,4 +705,548 @@ fn source_map_application_does_not_select_unrelated_native_map() {
         found.value_type,
         ValueType::Object(ObjectIdentity::new("/app", "widget")),
     );
+}
+
+fn checked_call_fixture() -> (Package, Projection) {
+    use crate::rust_interop::projection::{
+        ProjectedFunction, ProjectedParameter, ProjectedType, Receiver, checked_calls,
+    };
+
+    let mut projection = ambiguous_projection();
+    projection.native_build_identity =
+        terrane_interface_ir::native::ResolvedBuildId::new("checked-build");
+    projection.dependencies.truncate(1);
+    let owner = &mut projection.dependencies[0].items[0];
+    owner.namespace = "/deps/one".to_owned();
+    owner.name = "Counter".to_owned();
+    owner.rust_path = "one::Counter".to_owned();
+    let ProjectedKind::ForeignType { methods, .. } = &mut owner.kind else {
+        unreachable!()
+    };
+    methods.push(ProjectedFunction {
+        checked_native: true,
+        conditional_factory: None,
+        scoped_await: None,
+        native_owner: Some(owner.rust_path.clone()),
+        native_path: None,
+        name: "reserve".to_owned(),
+        parameters: vec![ProjectedParameter {
+            name: "additional".to_owned(),
+            ty: ProjectedType::RustInt("usize".to_owned()),
+            borrow_lifetime: None,
+            borrowed: false,
+            mutable_borrow: false,
+            borrowed_str: false,
+            generic_parameter: None,
+            generic_bounds: Vec::new(),
+            generic_interface: None,
+            associated_type: None,
+        }],
+        generic_parameters: Vec::new(),
+        receiver_bounds: Vec::new(),
+        operation_owner_generics: Vec::new(),
+        rust_generic_arguments: Vec::new(),
+        result: ProjectedType::None,
+        destination_result: None,
+        error: None,
+        is_async: false,
+        is_unsafe: false,
+        into_future: false,
+        execution_requirements: None,
+        enum_operation: None,
+        error_optional_depth: 0,
+        chain_role: None,
+        receiver_lifetime: None,
+        receiver: Some(Receiver::MutableBorrow),
+    });
+    projection.checked_calls = checked_calls::Handoff::produce(&projection);
+    let mut package = Package::implicit(
+        "main.trn",
+        concat!(
+            "namespace app\n",
+            "from /deps/one import Counter\n",
+            "function reserve; value shared ref Counter, amount int\n",
+            "    value.reserve; amount\n",
+        )
+        .to_owned(),
+    );
+    package.rust_dependencies.push(RustDependency {
+        name: "one".to_owned(),
+        package: "one".to_owned(),
+        version: "=1.0.0".to_owned(),
+        features: Vec::new(),
+        default_features: false,
+        target: None,
+        effects: Vec::new(),
+    });
+    (package, projection)
+}
+
+#[test]
+fn checked_call_cannot_rediscover_a_binding() {
+    let (package, projection) = checked_call_fixture();
+    let mut no_binding = projection.clone();
+    let mut wire = serde_json::to_value(&no_binding.checked_calls).unwrap();
+    wire["methods"]["/deps/one"]["Counter"]["reserve"][0]["binding"] = serde_json::Value::Null;
+    no_binding.checked_calls = serde_json::from_value(wire).unwrap();
+
+    let mut wrong_declaration = projection.clone();
+    let mut wire = serde_json::to_value(&projection.checked_calls).unwrap();
+    wire["methods"]["/deps/one"]["Counter"]["reserve"][0]["declaration"]["id"]["owner"] =
+        serde_json::Value::String("OtherCounter".to_owned());
+    wrong_declaration.checked_calls = serde_json::from_value(wire).unwrap();
+
+    let mut stale_signature = projection.clone();
+    let mut wire = serde_json::to_value(&projection.checked_calls).unwrap();
+    wire["methods"]["/deps/one"]["Counter"]["reserve"][0]["declaration"]["signature"]["params"]
+        [0]["name"] = serde_json::Value::String("count".to_owned());
+    stale_signature.checked_calls = serde_json::from_value(wire).unwrap();
+
+    let mut other_build = projection;
+    other_build.native_build_identity =
+        terrane_interface_ir::native::ResolvedBuildId::new("foreign-build");
+    for (projection, message) in [
+        (no_binding, "missing native binding"),
+        (
+            wrong_declaration,
+            "native binding belongs to a different declaration",
+        ),
+        (
+            stale_signature,
+            "native binding has a stale public signature",
+        ),
+        (
+            other_build,
+            "native binding belongs to a different resolved build",
+        ),
+    ] {
+        let error = analyze_with_projection(&package, projection).unwrap_err();
+        let diagnostic = &error.diagnostics[0];
+        assert_eq!(diagnostic.code.as_ref(), "T0119", "{}", diagnostic.message);
+        assert_eq!(diagnostic.message, format!("`reserve`: {message}"));
+        let span = diagnostic.primary.unwrap();
+        assert_eq!(&error.source.text()[span.start..span.end], "value.reserve");
+    }
+}
+
+#[test]
+fn checked_call_uses_the_published_conversion() {
+    use crate::rust_interop::projection::ProjectedType;
+
+    let (package, mut projection) = checked_call_fixture();
+    let owner = &mut projection.dependencies[0].items[0];
+    let ProjectedKind::ForeignType { methods, .. } = &mut owner.kind else {
+        unreachable!()
+    };
+    // Remove the native operand spelling from the legacy record without
+    // changing the caller-visible adaptive integer declaration.
+    methods[0].parameters[0].ty = ProjectedType::Int;
+    let semantic = analyze_with_projection(&package, projection).unwrap();
+    let caller = semantic
+        .units
+        .iter()
+        .find(|unit| unit.namespace == "/app")
+        .unwrap();
+    let checked = caller.checked_native_calls.get().unwrap();
+    let ((_, start, end), plan) = checked.iter().next().unwrap();
+    assert_eq!(&caller.source.text()[*start..*end], "value.reserve; amount");
+    assert_eq!(
+        plan.scalar_contract.as_ref().unwrap().parameters[0].value_type,
+        Some(ValueType::Scalar(ScalarType::Int))
+    );
+    assert_eq!(
+        plan.operation.parameters[0].ty,
+        ProjectedType::RustInt("usize".to_owned())
+    );
+}
+
+#[test]
+fn indexed_native_members_choose_the_exact_closed_owner() {
+    use terrane_interface_ir::native::BindingError;
+
+    use crate::rust_interop::projection::{ProjectedType, checked_calls};
+
+    let (_, mut projection) = checked_call_fixture();
+    let mut first = projection.dependencies[0].items[0].clone();
+    let mut second = first.clone();
+    for (item, owner, integer) in [
+        (&mut first, "one::Counter<A>", "u16"),
+        (&mut second, "one::Counter<B>", "usize"),
+    ] {
+        item.rust_path = owner.to_owned();
+        let ProjectedKind::ForeignType { methods, .. } = &mut item.kind else {
+            unreachable!();
+        };
+        methods[0].native_owner = Some(owner.to_owned());
+        methods[0].parameters[0].ty = ProjectedType::RustInt(integer.to_owned());
+    }
+    projection.dependencies[0].items = vec![first, second];
+    let publication = checked_calls::Handoff::produce(&projection);
+    projection.checked_calls =
+        serde_json::from_slice(&serde_json::to_vec(&publication).unwrap()).unwrap();
+    // The wire index alone identifies the selected callable; neither scanning
+    // the generic declaration nor selecting the first matching family works.
+    projection.dependencies.clear();
+    let bind = |owner| {
+        projection.bind_native_method("/deps/one", "Counter", owner, "reserve", false, false)
+    };
+    assert!(
+        bind(None).unwrap().is_none(),
+        "the unqualified owner is ambiguous"
+    );
+    for (owner, integer) in [("one::Counter<A>", "u16"), ("one::Counter<B>", "usize")] {
+        let bound = bind(Some(owner)).unwrap().unwrap();
+        assert_eq!(
+            bound.operation.parameters[0].ty,
+            ProjectedType::RustInt(integer.to_owned())
+        );
+    }
+
+    // The public owner and parameter types match; only the closed Rust owners differ.
+    let mut wire = serde_json::to_value(&publication).unwrap();
+    let entries = wire["methods"]["/deps/one"]["Counter"]["reserve"]
+        .as_array_mut()
+        .unwrap();
+    let first_binding = entries[0]["binding"].take();
+    entries[0]["binding"] = entries[1]["binding"].take();
+    entries[1]["binding"] = first_binding;
+    projection.checked_calls = serde_json::from_value(wire).unwrap();
+    for owner in ["one::Counter<A>", "one::Counter<B>"] {
+        assert_eq!(
+            projection
+                .bind_native_method("/deps/one", "Counter", Some(owner), "reserve", false, false)
+                .unwrap_err(),
+            BindingError::DeclarationMismatch
+        );
+    }
+}
+
+#[test]
+fn caller_uses_published_native_signature_not_operation_spelling() {
+    use crate::rust_interop::projection::ProjectedType;
+
+    let (package, mut projection) = checked_call_fixture();
+    let owner = &mut projection.dependencies[0].items[0];
+    let ProjectedKind::ForeignType { methods, .. } = &mut owner.kind else {
+        unreachable!();
+    };
+    // The loaded public declaration still accepts `int`. This independent
+    // native record must not become its checker-to-declaration contract.
+    methods[0].parameters[0].ty = ProjectedType::Bool;
+    methods[0].parameters[0].name = "different-native-label".to_owned();
+    let semantic = analyze_with_projection(&package, projection).unwrap();
+    let unit = semantic
+        .units
+        .iter()
+        .find(|unit| unit.namespace == "/deps/one")
+        .unwrap();
+    let contract = unit
+        .local_functions()
+        .find(|function| function.name == "reserve")
+        .unwrap();
+    assert_eq!(contract.parameters[0].name, "additional");
+    assert_eq!(
+        contract.parameters[0].value_type,
+        Some(ValueType::Scalar(ScalarType::Int))
+    );
+}
+
+fn borrowed_string_call_fixture() -> (Package, Projection) {
+    use crate::rust_interop::projection::{ProjectedType, checked_calls};
+
+    let (package, mut projection) = checked_call_fixture();
+    let item = &mut projection.dependencies[0].items[0];
+    let ProjectedKind::ForeignType { methods, .. } = &mut item.kind else {
+        unreachable!()
+    };
+    let mut function = methods.remove(0);
+    function.checked_native = false;
+    function.native_owner = None;
+    function.receiver = None;
+    function.name = "read_text".to_owned();
+    function.parameters[0].name = "text".to_owned();
+    function.parameters[0].ty = ProjectedType::String;
+    function.parameters[0].borrowed = true;
+    function.parameters[0].borrowed_str = true;
+    item.rust_path = "one::read_text".to_owned();
+    item.name = function.name.clone();
+    item.kind = ProjectedKind::Function(function);
+    projection.checked_calls = checked_calls::Handoff::produce(&projection);
+    let mut caller = Package::implicit(
+        "main.trn",
+        concat!(
+            "namespace app\n",
+            "from /deps/one import read_text\n",
+            "function main;\n",
+            "    read_text; \"hello\"\n",
+        )
+        .to_owned(),
+    );
+    caller.rust_dependencies = package.rust_dependencies;
+    (caller, projection)
+}
+
+#[test]
+fn published_free_function_rejects_missing_slot() {
+    let (package, projection) = borrowed_string_call_fixture();
+    for remove_item in [false, true] {
+        let mut wire = serde_json::to_value(&projection.checked_calls).unwrap();
+        if remove_item {
+            wire["slots"].as_object_mut().unwrap().remove("/deps/one");
+        } else {
+            wire["slots"]["/deps/one"]["read_text"][0]["free"] = serde_json::Value::Null;
+        }
+        let mut missing = projection.clone();
+        missing.checked_calls = serde_json::from_value(wire).unwrap();
+        let error = analyze_with_projection(&package, missing).unwrap_err();
+        let diagnostic = &error.diagnostics[0];
+        assert_eq!(diagnostic.code.as_ref(), "T0119");
+        assert_eq!(diagnostic.message, "`read_text`: missing native binding");
+        let span = diagnostic.primary.unwrap();
+        assert_eq!(&error.source.text()[span.start..span.end], "read_text");
+    }
+}
+
+#[test]
+fn string_borrow_stays_in_native_plan() {
+    let (package, mut projection) = borrowed_string_call_fixture();
+    let wire = serde_json::to_value(&projection.checked_calls).unwrap();
+    let entry = &wire["operations"]["function"]["/deps/one"][""]["read_text"][0];
+    let named_string = serde_json::json!({"named": "string"});
+    assert_eq!(
+        entry["declaration"]["signature"]["portable"]["params"][0]["ty"],
+        named_string
+    );
+    projection.checked_calls = serde_json::from_value(wire.clone()).unwrap();
+    analyze_with_projection(&package, projection.clone()).expect("a Terrane string fits the call");
+    let binding = projection
+        .bind_native_function("/deps/one", "read_text")
+        .unwrap()
+        .unwrap();
+    assert!(binding.operation.parameters[0].borrowed_str);
+
+    let stale = serde_json::json!({"ref": named_string});
+    for also_change_public_signature in [false, true] {
+        let mut wire = wire.clone();
+        let entry = &mut wire["operations"]["function"]["/deps/one"][""]["read_text"][0];
+        entry["binding"]["declaration"]["signature"]["portable"]["params"][0]["ty"] = stale.clone();
+        if also_change_public_signature {
+            // Matching wire signatures must still agree with the typed declaration.
+            entry["declaration"]["signature"]["portable"]["params"][0]["ty"] = stale.clone();
+        }
+        projection.checked_calls = serde_json::from_value(wire).unwrap();
+        let error = analyze_with_projection(&package, projection.clone()).unwrap_err();
+        let diagnostic = &error.diagnostics[0];
+        assert_eq!(diagnostic.code.as_ref(), "T0119");
+        assert_eq!(
+            diagnostic.message,
+            "`read_text`: native binding has a stale public signature"
+        );
+    }
+}
+
+#[test]
+fn native_macro_binding_cannot_be_rediscovered() {
+    use crate::rust_interop::projection::checked_calls::Handoff;
+    use terrane_interface_ir::{MacroOperand, MacroSignature, native::ResolvedBuildId};
+
+    let mut package = Package::implicit(
+        "main.trn",
+        concat!(
+            "namespace app\n",
+            "from /deps/one/macros import sum\n",
+            "function calculate int;\n",
+            "    return sum; 1\n",
+        )
+        .to_owned(),
+    );
+    package.rust_dependencies.push(RustDependency {
+        name: "one".to_owned(),
+        package: "one".to_owned(),
+        version: "=1.0.0".to_owned(),
+        features: Vec::new(),
+        default_features: false,
+        target: None,
+        effects: Vec::new(),
+    });
+    let mut projection = ambiguous_projection();
+    projection.native_build_identity = ResolvedBuildId::new("selected-build");
+    projection.dependencies.truncate(1);
+    let signature = MacroSignature::expression();
+    projection.dependencies[0].items = vec![ProjectedItem {
+        namespace: "/deps/one/macros".to_owned(),
+        name: "sum".to_owned(),
+        rust_path: "one::sum".to_owned(),
+        docs: None,
+        kind: ProjectedKind::Macro(signature),
+    }];
+    projection.checked_calls = Handoff::produce(&projection);
+    let mut missing = projection.clone();
+    let mut artifact = serde_json::to_value(&missing.checked_calls).unwrap();
+    artifact["macros"]["/deps/one/macros"]["sum"]["binding"] = serde_json::Value::Null;
+    missing.checked_calls = serde_json::from_value(artifact).unwrap();
+    let mut foreign = projection.clone();
+    foreign.native_build_identity = ResolvedBuildId::new("other-build");
+    let mut stale = signature;
+    stale.operands[0] = MacroOperand::Literal;
+    projection.dependencies[0].items[0].kind = ProjectedKind::Macro(stale);
+    for (projection, reason) in [
+        (missing, "missing native binding"),
+        (
+            foreign,
+            "native binding belongs to a different resolved build",
+        ),
+        (projection, "native binding has a stale public signature"),
+    ] {
+        let error = analyze_with_projection(&package, projection).unwrap_err();
+        let diagnostic = &error.diagnostics[0];
+        assert_eq!(diagnostic.code.as_ref(), "T0119");
+        assert_eq!(
+            diagnostic.message,
+            format!("cannot invoke native macro `sum`: {reason}")
+        );
+        let span = diagnostic.primary.unwrap();
+        assert_eq!(&error.source.text()[span.start..span.end], "sum; 1");
+    }
+}
+
+fn analyze_native_error_fixture(source: &str) -> Result<SemanticPackage, SemanticFailure> {
+    use crate::rust_interop::projection::{ProjectedFunction, ProjectedType};
+    use terrane_ir_interop::errors::OPAQUE_ERROR;
+
+    // Model the admitted projection, not Rustdoc discovery or native code generation.
+    let mut projection = ambiguous_projection();
+    projection.dependencies.truncate(1);
+    let items = &mut projection.dependencies[0].items;
+    let error = &mut items[0];
+    error.namespace = "/deps/one".to_owned();
+    error.name = "Fault".to_owned();
+    error.rust_path = "one::Fault".to_owned();
+    let ProjectedKind::ForeignType { displayable, .. } = &mut error.kind else {
+        unreachable!();
+    };
+    *displayable = true;
+    items.extend(
+        [("fail_generic", OPAQUE_ERROR), ("fail_typed", "one::Fault")].map(|(name, error)| {
+            ProjectedItem {
+                namespace: "/deps/one".to_owned(),
+                name: name.to_owned(),
+                rust_path: format!("one::{name}"),
+                docs: None,
+                kind: ProjectedKind::Function(ProjectedFunction {
+                    checked_native: true,
+                    conditional_factory: None,
+                    scoped_await: None,
+                    native_owner: None,
+                    native_path: None,
+                    name: name.to_owned(),
+                    parameters: Vec::new(),
+                    generic_parameters: Vec::new(),
+                    receiver_bounds: Vec::new(),
+                    operation_owner_generics: Vec::new(),
+                    rust_generic_arguments: Vec::new(),
+                    result: ProjectedType::None,
+                    destination_result: None,
+                    error: Some(error.to_owned()),
+                    is_async: false,
+                    is_unsafe: false,
+                    into_future: false,
+                    execution_requirements: None,
+                    enum_operation: None,
+                    error_optional_depth: 0,
+                    chain_role: None,
+                    receiver_lifetime: None,
+                    receiver: None,
+                }),
+            }
+        }),
+    );
+    let mut package = Package::implicit("main.trn", source.to_owned());
+    package.rust_dependencies.push(RustDependency {
+        name: "one".to_owned(),
+        package: "one".to_owned(),
+        version: "=1.0.0".to_owned(),
+        features: Vec::new(),
+        default_features: false,
+        target: None,
+        effects: Vec::new(),
+    });
+    analyze_with_projection(&package, projection)
+}
+
+fn assert_native_error_contract(
+    semantic: &SemanticPackage,
+    function: &str,
+    error_namespace: &str,
+    error: &str,
+) {
+    let caller = semantic
+        .units
+        .iter()
+        .find(|unit| unit.namespace == "/app")
+        .unwrap();
+    let use_offset = caller.source.text().rfind(function).unwrap();
+    let declaration = resolved_function_contract(caller, function, use_offset).unwrap();
+    assert!(declaration.throws);
+    assert_eq!(
+        declaration.thrown_types,
+        [ValueType::Object(ObjectIdentity::new(
+            error_namespace,
+            error
+        ))]
+    );
+    assert_eq!(
+        declaration.escaping_throwables,
+        BTreeSet::from([format!("{error_namespace}::{error}")])
+    );
+}
+
+#[test]
+fn native_error_handoff_publishes_visible_throwable() {
+    let semantic = analyze_native_error_fixture(
+        "namespace app\n\
+         from /deps/one import Fault, fail_typed\n\
+         function relay throws Fault;\n    fail_typed;\n",
+    )
+    .expect("the direct call fits the visible native error bound");
+    assert_native_error_contract(&semantic, "fail_typed", "/deps/one", "Fault");
+}
+
+#[test]
+fn native_error_handoff_keeps_generic_channel() {
+    let semantic = analyze_native_error_fixture(
+        "namespace app\n\
+         from /core/errors import dependency-error\n\
+         from /deps/one import fail_generic\n\
+         function accept; operation function to none throws dependency-error\n    return\n\
+         function relay throws dependency-error;\n    fail_generic;\n\
+         function main;\n    accept; fail_generic\n",
+    )
+    .expect("the opaque native error remains compatible with a dependency-error callable");
+    assert_native_error_contract(
+        &semantic,
+        "fail_generic",
+        "/core/errors",
+        "dependency-error",
+    );
+}
+
+#[test]
+fn native_error_handoff_rejects_typed_callable_in_generic_channel() {
+    let failure = analyze_native_error_fixture(
+        "namespace app\n\
+         from /core/errors import dependency-error\n\
+         from /deps/one import fail_typed\n\
+         function accept; operation function to none throws dependency-error\n    return\n\
+         function main;\n    accept; fail_typed\n",
+    )
+    .expect_err("a dependency-error callable cannot propagate Fault");
+    let diagnostic = &failure.diagnostics[0];
+    assert_eq!(diagnostic.code.as_ref(), "T0012", "{failure:?}");
+    assert_eq!(
+        diagnostic.message,
+        "`operation` requires `function to none throws dependency-error`, found `function to none throws Fault`"
+    );
+    let span = diagnostic.primary.unwrap();
+    assert_eq!(&failure.source.text()[span.start..span.end], "fail_typed");
 }

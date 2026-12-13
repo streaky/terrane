@@ -59,8 +59,13 @@ impl<'a> Emitter<'a> {
                 break;
             }
             let receiver_head = lender.children.first()?;
-            let Some(producer) =
-                self.projected_function_for_call(receiver_head, call_is_unsafe(lender))
+            let Some(producer) = self
+                .unit
+                .checked_native_call_at(lender.span)
+                .map(|checked| checked.operation.as_ref())
+                .or_else(|| {
+                    self.projected_function_for_call(receiver_head, call_is_unsafe(lender))
+                })
             else {
                 break;
             };

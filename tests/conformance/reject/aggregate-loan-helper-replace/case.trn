@@ -1,0 +1,15 @@
+namespace app
+
+from /core/collections import list
+
+function replace-loan of (T); writer mutable ref list of T, item T
+    writer = list; item
+
+function main;
+    source string = 'alpha'
+    loan = ref source
+    bag list of ref string = list
+    writer = mutable ref bag
+    (replace-loan of (ref string)); writer, loan
+    moved = move source
+    print; bag.length, moved

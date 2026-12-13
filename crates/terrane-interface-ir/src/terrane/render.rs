@@ -1,10 +1,13 @@
 use std::collections::BTreeSet;
 
-use crate::{Function, Generic, Interface, Kind, Owner, Receiver, Type};
+use crate::Param;
+use crate::{Enum, EnumVariantShape, Function, Generic, Interface, Kind, Owner, Receiver, Type};
 
 use super::{
     DOC, MAX_TYPE_DEPTH, absolute_name, declaration_name, function_name, namespace_path, type_name,
 };
+
+mod descriptor;
 
 pub(super) fn render(ir: &Interface) -> Result<String, String> {
     let mut out = String::new();
@@ -41,8 +44,12 @@ pub(super) fn render(ir: &Interface) -> Result<String, String> {
                 docs_into(&mut out, "", declaration.docs.as_deref())?;
                 match &declaration.kind {
                     Kind::Function(function) => function_into(&mut out, "", name, function),
+                    Kind::Macro(_) => {
+                        Err("native expression macros have no authored Terrane declaration".into())
+                    }
                     Kind::Class(owner) => owner_into(&mut out, "class", name, owner),
                     Kind::Interface(owner) => owner_into(&mut out, "interface", name, owner),
+                    Kind::Enum(enumeration) => enum_into(&mut out, name, enumeration),
                 }
             })();
             result.map_err(|error| format!("/{path}/{name}: {error}"))?;
@@ -91,6 +98,75 @@ fn docs_into(out: &mut String, indent: &str, docs: Option<&str>) -> Result<(), S
     Ok(())
 }
 
+fn enum_into(out: &mut String, name: &str, enumeration: &Enum) -> Result<(), String> {
+    enumeration.validate()?;
+    out.push_str("public enum ");
+    name_into(out, name, declaration_name, "enum name")?;
+    generics_into(out, &enumeration.generics)?;
+    for (enabled, flag) in [
+        (enumeration.open, " open"),
+        (enumeration.comparable, " comparable"),
+        (enumeration.copyable, " copy"),
+        (enumeration.cloneable, " clone"),
+        (enumeration.displayable, " display"),
+    ] {
+        if enabled {
+            out.push_str(flag);
+        }
+    }
+    out.push('\n');
+    for variant in &enumeration.variants {
+        docs_into(out, "    ", variant.docs.as_deref())?;
+        out.push_str("    ");
+        out.push_str(&variant.name);
+        match &variant.shape {
+            EnumVariantShape::Unit => {}
+            EnumVariantShape::Tuple {
+                fields,
+                construct_from,
+                extract_as,
+            } => {
+                out.push('(');
+                for (index, field) in fields.iter().enumerate() {
+                    if index != 0 {
+                        out.push_str(", ");
+                    }
+                    type_into(out, field, Binding::Union)?;
+                }
+                out.push(')');
+                if let Some(ty) = construct_from {
+                    out.push_str(" from ");
+                    type_into(out, ty, Binding::Union)?;
+                }
+                if let Some(ty) = extract_as {
+                    out.push_str(" into ");
+                    type_into(out, ty, Binding::Union)?;
+                }
+            }
+            EnumVariantShape::Named(fields) => {
+                out.push(';');
+                for (index, field) in fields.iter().enumerate() {
+                    out.push_str(if index == 0 { " " } else { ", " });
+                    out.push_str(&field.name);
+                    out.push(' ');
+                    type_into(out, &field.ty, Binding::Union)?;
+                }
+            }
+        }
+        if let Some(ty) = &variant.payload_record {
+            out.push_str(" as ");
+            type_into(out, ty, Binding::Union)?;
+        }
+        out.push('\n');
+    }
+    for (name, method) in &enumeration.methods {
+        docs_into(out, "    ", method.docs.as_deref())?;
+        function_into(out, "    ", name, &method.function)
+            .map_err(|error| format!("method `{name}`: {error}"))?;
+    }
+    Ok(())
+}
+
 fn owner_into(out: &mut String, kind: &str, name: &str, owner: &Owner) -> Result<(), String> {
     out.push_str("public ");
     out.push_str(kind);
@@ -117,6 +193,7 @@ fn owner_into(out: &mut String, kind: &str, name: &str, owner: &Owner) -> Result
         name_into(out, associated, declaration_name, "associated type name")?;
         out.push('\n');
     }
+    descriptor::into(out, owner, kind != "class")?;
     for (name, method) in &owner.methods {
         let result = (|| {
             if kind != "class" && method.function.body.is_some() {
@@ -164,13 +241,29 @@ fn function_into(
             out.push(')');
         }
     }
-    if let Some(throws) = &function.throws {
+    signature_tail_into(
+        out,
+        indent,
+        function.throws.as_ref(),
+        &function.params,
+        function.body.as_deref(),
+    )
+}
+
+fn signature_tail_into(
+    out: &mut String,
+    indent: &str,
+    throws: Option<&Type>,
+    params: &[Param],
+    body: Option<&str>,
+) -> Result<(), String> {
+    if let Some(throws) = throws {
         out.push_str(" throws ");
         type_into(out, throws, Binding::Union)?;
     }
     out.push(';');
     let mut names = BTreeSet::new();
-    for (index, param) in function.params.iter().enumerate() {
+    for (index, param) in params.iter().enumerate() {
         if index == 0 {
             out.push(' ');
         } else {
@@ -184,7 +277,7 @@ fn function_into(
         type_into(out, &param.ty, Binding::Union)?;
     }
     out.push('\n');
-    if let Some(body) = &function.body {
+    if let Some(body) = body {
         crate::validate_body(body)?;
         for line in body.split('\n') {
             out.push_str(indent);
@@ -272,6 +365,38 @@ fn nested_type_into(out: &mut String, ty: &Type, min: Binding, depth: usize) -> 
     }
     match ty {
         Type::Named(name) => type_path_into(out, name)?,
+        Type::Callable(call) => {
+            // Group callables even at top level: their right-associative
+            // `throws` must never absorb the enclosing function's clause.
+            out.push('(');
+            out.push_str(match call.mode {
+                crate::CallableMode::Shared => "",
+                crate::CallableMode::Mutable => "mutable ",
+                crate::CallableMode::Once => "consuming ",
+            });
+            if call.is_async {
+                out.push_str("async ");
+            }
+            out.push_str("function");
+            for (i, param) in call.parameters.iter().enumerate() {
+                out.push_str(if i == 0 { " from " } else { ", " });
+                nested_type_into(out, param, Binding::Union, depth + 1)?;
+            }
+            out.push_str(" to ");
+            if let Some(result) = &call.result {
+                if matches!(result, Type::Named(name) if name == "none") {
+                    return Err("omit callable returns for `none`".into());
+                }
+                nested_type_into(out, result, Binding::Union, depth + 1)?;
+            } else {
+                out.push_str("none");
+            }
+            if let Some(throws) = &call.throws {
+                out.push_str(" throws ");
+                nested_type_into(out, throws, Binding::Union, depth + 1)?;
+            }
+            out.push(')');
+        }
         Type::Apply(name, args) => {
             if args.is_empty() || name == "list" {
                 return Err(format!(

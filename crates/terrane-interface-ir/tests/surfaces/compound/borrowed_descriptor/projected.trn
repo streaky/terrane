@@ -1,0 +1,13 @@
+namespace surface
+
+class BorrowedSizes
+    native-label string
+    count int
+    delta int|none
+
+class Descriptor
+    native-label string
+    values list of string
+    offset uint32
+    note string|none
+    extra (list of string)|none

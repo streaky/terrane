@@ -1,0 +1,6 @@
+before
+after
+before
+fresh
+changed
+kept

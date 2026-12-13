@@ -362,6 +362,9 @@ impl Emitter<'_> {
                             .functions_containing(receiver.span)
                             .any(|contract| {
                                 contract.is_anonymous
+                                    // Shared closures capture an exclusive loan as
+                                    // `&*source`; observation can use that place.
+                                    && contract.written_invocation_mode != InvocationMode::Shared
                                     && contract.captures.iter().any(|capture| capture == name)
                             }))
                 {
@@ -1082,19 +1085,17 @@ impl Emitter<'_> {
                 rust_object_name(member_name)
             );
         }
-        if let Some(item) = self
+        if let Some(owner) = self
             .package
             .projection
-            .item(&object.identity.namespace, &object.identity.name)
-            && let crate::rust_interop::projection::ProjectedKind::Enum { variants, .. } =
-                &item.kind
-            && let Some(variant) = variants.iter().find(|variant| variant.name == member_name)
+            .native_enum(&object.identity.namespace, &object.identity.name)
+            && let Some(variant) = owner.variant(member_name)
         {
             let owner = object
                 .identity
                 .native_projection
                 .as_deref()
-                .unwrap_or(&item.rust_path)
+                .unwrap_or(&owner.item.rust_path)
                 .replacen('<', "::<", 1);
             return format!("{owner}::{}", variant.name);
         }
@@ -1813,20 +1814,13 @@ impl Emitter<'_> {
         name: &str,
     ) -> String {
         if let Some(ValueType::Object(identity)) = receiver_type
-            && let Some(crate::rust_interop::projection::ProjectedItem {
-                kind:
-                    crate::rust_interop::projection::ProjectedKind::ForeignType {
-                        fields,
-                        borrowed_view: false,
-                        enum_payload: None,
-                        ..
-                    },
-                ..
-            }) = self
+            && let Some(record) = self
                 .package
                 .projection
-                .item(&identity.namespace, &identity.name)
-            && let Some(field) = fields.iter().find(|field| field.name == name)
+                .native_record(&identity.namespace, &identity.name)
+            && record.storage
+                == crate::rust_interop::projection::native_nominals::RecordStorage::Native
+            && let Some(field) = record.field(name)
         {
             return crate::rust_ir::native_member_name(&field.rust_name).into_owned();
         }

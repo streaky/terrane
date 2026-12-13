@@ -1,0 +1,7 @@
+namespace app
+
+from /deps/terrane-conditional-factory-witness import prepare
+
+function main;
+    make = prepare
+    make;
