@@ -1276,6 +1276,9 @@ fn analyze_parsed_with_projection(
     validate_projected_callback_arguments(&semantic)?;
     validate_calls(&semantic)?;
     super::reference_validation::validate_reference_writes(&semantic)?;
+    // Direct loans already have provenance. Diagnose consumption of their
+    // owner before asking whether a borrow can survive suspension.
+    validate_referenced_replacements(&semantic)?;
     super::generic_recursion::validate(&semantic)?;
     validate_discarded_temporary_mutations(&semantic)?;
     super::initialization::validate(&mut semantic)?;
@@ -1299,8 +1302,8 @@ fn analyze_parsed_with_projection(
         }
         super::ownership::record_callable_drop_facts(&mut semantic);
     }
-    // Both async callable types and invalidation checks consume the same
-    // completed dispatch inventory, including argument and return upcasts.
+    // Async result types and aggregate loans need the same complete dispatch
+    // inventory, including argument and return upcasts.
     if super::scoped_regions::record_async_result_lenders(&mut semantic) {
         refresh_typed_bindings_after_effect_inference(&mut semantic)?;
         record_binding_mutability(&mut semantic);
@@ -1308,7 +1311,9 @@ fn analyze_parsed_with_projection(
     }
     super::scoped_regions::record_completion_capture_slots(&mut semantic);
     super::scoped_regions::record_field_observations(&mut semantic);
-    validate_referenced_replacements(&semantic)?;
+    for unit in &semantic.units {
+        super::scoped_regions::validate_aggregate_loan_invalidations(&semantic, unit)?;
+    }
     for (unit, unreachable_spans) in semantic.units.iter_mut().zip(unreachable_units) {
         unit.unreachable_spans = unreachable_spans;
         unit.evaluation_steps = collect_evaluation_steps(&unit.source, &unit.tree.root);

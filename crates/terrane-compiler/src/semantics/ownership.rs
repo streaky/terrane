@@ -5095,7 +5095,6 @@ pub(super) fn validate_referenced_replacements(
             }
         }
         validate_reassigned_reference_versions(package, unit)?;
-        super::scoped_regions::validate_aggregate_loan_invalidations(package, unit)?;
     }
     Ok(())
 }
