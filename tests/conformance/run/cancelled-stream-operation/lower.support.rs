@@ -2735,20 +2735,18 @@ pub trait AsyncByteReaderProtocol: Send + Sync {
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>>;
     fn read_exact_async(
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>>;
     fn read_into_async(
         &self,
         buffer: OwnedReadBuffer,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = BufferedReadResult> + Send + '_>,
-    >;
+    ) -> std::pin::Pin<Box<dyn Future<Output = BufferedReadResult> + Send + '_>>;
     fn close(self: Box<Self>) -> StreamOperationResult;
 }
 pub struct AsyncByteReader(Box<dyn AsyncByteReaderProtocol>);
@@ -2784,12 +2782,12 @@ pub trait AsyncByteWriterProtocol: Send + Sync {
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>>;
     fn write_all_async(
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>>;
     fn close(self: Box<Self>) -> StreamOperationResult;
 }
 pub struct AsyncByteWriter(Box<dyn AsyncByteWriterProtocol>);
@@ -3250,14 +3248,14 @@ impl AsyncByteReaderProtocol for ByteReader {
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>> {
         Box::pin(async move { ByteReader::read_async(&*self, count, options).await })
     }
     fn read_exact_async(
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>> {
         Box::pin(async move {
             ByteReader::read_exact_async(&*self, count, options).await
         })
@@ -3267,9 +3265,7 @@ impl AsyncByteReaderProtocol for ByteReader {
         buffer: OwnedReadBuffer,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = BufferedReadResult> + Send + '_>,
-    > {
+    ) -> std::pin::Pin<Box<dyn Future<Output = BufferedReadResult> + Send + '_>> {
         Box::pin(async move {
             ByteReader::read_into_async(&*self, buffer, count, options).await
         })
@@ -3583,14 +3579,14 @@ impl AsyncByteWriterProtocol for ByteWriter {
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>> {
         Box::pin(async move { ByteWriter::write_async(&*self, data, options).await })
     }
     fn write_all_async(
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>> {
         Box::pin(async move { ByteWriter::write_all_async(&*self, data, options).await })
     }
     fn close(self: Box<Self>) -> StreamOperationResult {

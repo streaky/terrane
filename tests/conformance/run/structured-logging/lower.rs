@@ -414,9 +414,9 @@ fn main() {
                             .as_ref().expect("flow-proven available binding").clone()
                             .failed),
                             terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(error_records
-                            .as_ref().expect("flow-proven available binding").clone()
-                            .length())), terrane_scalar_support::scalar_text(&{ let
-                            __terrane_index_23 =
+                            .as_ref().expect("flow-proven available binding").length())),
+                            terrane_scalar_support::scalar_text(&{ let __terrane_index_23
+                            =
                             __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
                             13 /* terrane-site: case.trn:65:59-65:75 */); let
                             __terrane_index_place_24 =

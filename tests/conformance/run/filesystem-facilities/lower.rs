@@ -100,16 +100,23 @@ fn exercise_directory_operations(fs: Filesystem, outside: Path) {
     );
     hard_path = Path::terrane_construct(String::from("tree/duplicate"));
     hard = filesystem_create_hard_link(fs.clone(), kept_file.clone(), hard_path.clone());
-    hard_handle = open_file(
-        fs.clone(),
-        hard_path.clone(),
-        false,
-        true,
-        false,
-        false,
-        false,
-        true,
-    );
+    hard_handle = {
+        let __terrane_shared_argument_0 = fs.clone();
+        let __terrane_shared_argument_1 = hard_path.clone();
+        let __terrane_shared_argument_2 = false;
+        let __terrane_shared_argument_3 = true;
+        let __terrane_shared_argument_4 = true;
+        open_file(
+            __terrane_shared_argument_0,
+            __terrane_shared_argument_1,
+            __terrane_shared_argument_2,
+            __terrane_shared_argument_3,
+            false,
+            false,
+            false,
+            __terrane_shared_argument_4,
+        )
+    };
     hard_written = file_write(
         fs.clone(),
         &hard_handle,
@@ -168,30 +175,44 @@ fn exercise_open_modes(fs: Filesystem) {
     let bytes_read: FileData;
     let removed: FilesystemOperationResult;
     subject = Path::terrane_construct(String::from("file-open-modes.txt"));
-    invalid = open_file(
-        fs.clone(),
-        subject.clone(),
-        true,
-        false,
-        false,
-        false,
-        false,
-        true,
-    );
+    invalid = {
+        let __terrane_shared_argument_0 = fs.clone();
+        let __terrane_shared_argument_1 = subject.clone();
+        let __terrane_shared_argument_2 = true;
+        let __terrane_shared_argument_3 = false;
+        let __terrane_shared_argument_4 = true;
+        open_file(
+            __terrane_shared_argument_0,
+            __terrane_shared_argument_1,
+            __terrane_shared_argument_2,
+            __terrane_shared_argument_3,
+            false,
+            false,
+            false,
+            __terrane_shared_argument_4,
+        )
+    };
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&invalid.failed),
         terrane_scalar_support::scalar_text(&invalid.error_kind)
     );
-    fresh = open_file(
-        fs.clone(),
-        subject.clone(),
-        false,
-        true,
-        false,
-        false,
-        true,
-        false,
-    );
+    fresh = {
+        let __terrane_shared_argument_0 = fs.clone();
+        let __terrane_shared_argument_1 = subject.clone();
+        let __terrane_shared_argument_2 = false;
+        let __terrane_shared_argument_3 = true;
+        let __terrane_shared_argument_4 = true;
+        open_file(
+            __terrane_shared_argument_0,
+            __terrane_shared_argument_1,
+            __terrane_shared_argument_2,
+            __terrane_shared_argument_3,
+            false,
+            false,
+            __terrane_shared_argument_4,
+            false,
+        )
+    };
     println!("{}", terrane_scalar_support::scalar_text(&fresh.failed));
     written = file_write(
         fs.clone(),
@@ -204,48 +225,71 @@ fn exercise_open_modes(fs: Filesystem) {
         "{}{}", terrane_scalar_support::scalar_text(&written.completed),
         terrane_scalar_support::scalar_text(&closed.failed)
     );
-    duplicate = open_file(
-        fs.clone(),
-        subject.clone(),
-        false,
-        true,
-        false,
-        false,
-        true,
-        false,
-    );
+    duplicate = {
+        let __terrane_shared_argument_0 = fs.clone();
+        let __terrane_shared_argument_1 = subject.clone();
+        let __terrane_shared_argument_2 = false;
+        let __terrane_shared_argument_3 = true;
+        let __terrane_shared_argument_4 = true;
+        open_file(
+            __terrane_shared_argument_0,
+            __terrane_shared_argument_1,
+            __terrane_shared_argument_2,
+            __terrane_shared_argument_3,
+            false,
+            false,
+            __terrane_shared_argument_4,
+            false,
+        )
+    };
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&duplicate.failed),
         terrane_scalar_support::scalar_text(&duplicate.error_kind)
     );
     base = Path::terrane_construct(String::from("."));
     anchor = filesystem_open_beneath(fs.clone(), base.clone(), base, false);
-    relative_duplicate = open_file_beneath(
-        fs.clone(),
-        &anchor,
-        subject.clone(),
-        false,
-        true,
-        false,
-        false,
-        true,
-        false,
-    );
+    relative_duplicate = {
+        let __terrane_shared_argument_0 = fs.clone();
+        let __terrane_shared_argument_1 = &anchor;
+        let __terrane_shared_argument_2 = subject.clone();
+        let __terrane_shared_argument_3 = false;
+        let __terrane_shared_argument_4 = true;
+        let __terrane_shared_argument_5 = true;
+        open_file_beneath(
+            __terrane_shared_argument_0,
+            __terrane_shared_argument_1,
+            __terrane_shared_argument_2,
+            __terrane_shared_argument_3,
+            __terrane_shared_argument_4,
+            false,
+            false,
+            __terrane_shared_argument_5,
+            false,
+        )
+    };
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&relative_duplicate.failed),
         terrane_scalar_support::scalar_text(&relative_duplicate.error_kind)
     );
-    appended = open_file_beneath(
-        fs.clone(),
-        &anchor,
-        subject.clone(),
-        false,
-        true,
-        false,
-        false,
-        false,
-        true,
-    );
+    appended = {
+        let __terrane_shared_argument_0 = fs.clone();
+        let __terrane_shared_argument_1 = &anchor;
+        let __terrane_shared_argument_2 = subject.clone();
+        let __terrane_shared_argument_3 = false;
+        let __terrane_shared_argument_4 = true;
+        let __terrane_shared_argument_5 = true;
+        open_file_beneath(
+            __terrane_shared_argument_0,
+            __terrane_shared_argument_1,
+            __terrane_shared_argument_2,
+            __terrane_shared_argument_3,
+            __terrane_shared_argument_4,
+            false,
+            false,
+            false,
+            __terrane_shared_argument_5,
+        )
+    };
     appended_data = file_write(
         fs.clone(),
         &appended,

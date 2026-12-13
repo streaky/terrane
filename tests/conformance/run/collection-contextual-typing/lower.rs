@@ -9,11 +9,14 @@ fn main() {
     values = terrane_collection_support::List::<
         terrane_int_support::Int,
     >::new(vec![terrane_int_support::Int::from(1_i128)]);
-    found = terrane_collection_support::index_from_int(
-            &terrane_int_support::Int::from(0_i128),
-        )
-        .ok()
-        .and_then(|index| values.get(index).cloned());
+    found = {
+        let __terrane_collection = &values;
+        terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
+            )
+            .ok()
+            .and_then(|index| __terrane_collection.get(index).cloned())
+    };
     narrow = terrane_collection_support::List::<i8>::new(vec![5, 6]);
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(narrow

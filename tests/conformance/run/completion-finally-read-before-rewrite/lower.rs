@@ -51,7 +51,7 @@ fn main() {
     let __terrane_finally_0: TerraneCompletion<()> = (|| {
         println!(
             "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(o
-            .as_ref().expect("flow-proven available binding").clone().length()))
+            .as_ref().expect("flow-proven available binding").length()))
         );
         let _ = o
             .insert(

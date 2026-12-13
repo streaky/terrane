@@ -45,13 +45,21 @@ fn middle(
     left: std::sync::Arc<TerraneSharedCell<Base>>,
     right: std::sync::Arc<TerraneSharedCell<Base>>,
 ) -> terrane_int_support::Int {
-    return inner(left.clone(), right.clone());
+    return {
+        let __terrane_shared_argument_0 = right.clone();
+        let __terrane_shared_argument_1 = left.clone();
+        inner(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
 }
 fn outer(
     alpha: std::sync::Arc<TerraneSharedCell<Base>>,
     beta: std::sync::Arc<TerraneSharedCell<Base>>,
 ) -> terrane_int_support::Int {
-    return middle(alpha.clone(), beta.clone());
+    return {
+        let __terrane_shared_argument_0 = beta.clone();
+        let __terrane_shared_argument_1 = alpha.clone();
+        middle(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
 }
 fn main() {
     let a: std::sync::Arc<TerraneSharedCell<Base>>;
@@ -59,6 +67,8 @@ fn main() {
     a = std::sync::Arc::new(TerraneSharedCell::new(Base::terrane_construct()));
     held = a.clone();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&outer(held.clone(), held.clone()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        held.clone(); let __terrane_shared_argument_1 = held.clone();
+        outer(__terrane_shared_argument_1, __terrane_shared_argument_0) })
     );
 }

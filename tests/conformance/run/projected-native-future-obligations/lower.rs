@@ -18,7 +18,7 @@ impl ServiceProtocol for AppService {
     }
     fn service_number(
         &self,
-    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + Send + '_>> {
         Box::pin(async move {
             async move {
                 let __terrane_default = <AppService as renamed_witness::Service>::service_number(
@@ -240,7 +240,9 @@ fn main() {
                                                             fn service_number(
                                                                 &self,
                                                             ) -> std::pin::Pin<
-                                                                Box<dyn Future<Output = terrane_int_support::Int> + '_>,
+                                                                Box<
+                                                                    dyn Future<Output = terrane_int_support::Int> + Send + '_,
+                                                                >,
                                                             > {
                                                                 let future = {
                                                                     let receiver = self

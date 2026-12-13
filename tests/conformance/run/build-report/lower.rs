@@ -25,7 +25,16 @@ fn report(name: String, passed: bool, attempts: terrane_int_support::Int) {
 }
 fn main() {
     report(String::from("lexer"), true, terrane_int_support::Int::from(1_i128));
-    report(String::from("parser"), true, terrane_int_support::Int::from(2_i128));
+    {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128);
+        let __terrane_shared_argument_1 = String::from("parser");
+        let __terrane_shared_argument_2 = true;
+        report(
+            __terrane_shared_argument_1,
+            __terrane_shared_argument_2,
+            __terrane_shared_argument_0,
+        )
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let mut __terrane_text =
         String::with_capacity(9); terrane_scalar_support::ScalarDisplay::write_scalar(&*
