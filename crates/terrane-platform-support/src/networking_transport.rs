@@ -1103,27 +1103,27 @@ mod backlog_tests {
             .trim()
             .parse::<u32>()
             .expect("Linux somaxconn must contain an unsigned 32-bit integer");
-        let expected = if configured == 0 {
-            128
-        } else {
-            i32::try_from(configured).unwrap_or(i32::MAX)
-        };
+        let discovered = (configured != 0).then(|| i32::try_from(configured).unwrap_or(i32::MAX));
+        assert_eq!(discovered_tcp_backlog(), discovered);
         assert_eq!(
             resolve_tcp_backlog(-1).unwrap_or_else(|error| panic!("{}", error.message)),
-            expected,
+            discovered.unwrap_or(128),
         );
     }
 
     #[test]
     fn policy_parses_and_clamps_capacity() {
         for (input, expected) in [
+            (b"128\n".as_slice(), 128),
             (b" \t4096\r\n".as_slice(), 4096),
             (b"2147483648\n".as_slice(), i32::MAX),
             (b"999999999999999999999999\n".as_slice(), i32::MAX),
         ] {
             let mut reader = Cursor::new(input);
+            let discovered = read_somaxconn(&mut reader);
+            assert_eq!(discovered, Some(expected));
             assert_eq!(
-                resolve_tcp_backlog_with(-1, || read_somaxconn(&mut reader))
+                resolve_tcp_backlog_with(-1, || discovered)
                     .unwrap_or_else(|error| panic!("{}", error.message)),
                 expected,
             );
@@ -1160,8 +1160,10 @@ mod backlog_tests {
             b"\xff",
         ] {
             let mut reader = Cursor::new(input);
+            let discovered = read_somaxconn(&mut reader);
+            assert_eq!(discovered, None);
             assert_eq!(
-                resolve_tcp_backlog_with(-1, || read_somaxconn(&mut reader))
+                resolve_tcp_backlog_with(-1, || discovered)
                     .unwrap_or_else(|error| panic!("{}", error.message)),
                 128,
             );
