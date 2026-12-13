@@ -46,28 +46,36 @@ impl Emitter<'_> {
         else {
             return false;
         };
-        let (root, field) = match (place.kind, place.children.as_slice()) {
-            (SyntaxKind::Name, _) => (place, None),
-            (SyntaxKind::MemberExpression, [base, name]) => {
-                (ungrouped_expression(base), Some(text(self.unit, name)))
+        // Every intermediate owner must be plain local storage. A reference
+        // boundary or destructor could expose the cell beyond the fork.
+        let mut root = place;
+        while let (SyntaxKind::MemberExpression, [base, name]) =
+            (root.kind, root.children.as_slice())
+        {
+            root = ungrouped_expression(base);
+            if !matches!(self.value_type(root), Some(ValueType::Object(identity))
+                if self.plain_holder(&identity).is_some())
+                || !self.object_field(root, text(self.unit, name))
+            {
+                return false;
             }
-            _ => return false,
-        };
+        }
         let Some(destination) = self.local_typed_binding(root) else {
             return false;
         };
-        // Check the whole owner, not just the selected field. An earlier
-        // alias, capture or destructor could expose the original cell.
-        let local = match (&destination.value_type, field) {
-            (ValueType::List(_), None) => true,
-            (ValueType::Object(identity), Some(name)) => {
-                self.object_field(root, name) && self.inert_initial_holder(identity)
-            }
-            _ => false,
-        };
-        local
-            && prefix.iter().any(|node| node.span == destination.span)
-            && binding_reads_confined(self.package, destination.span, |read| {
+        if root.kind != SyntaxKind::Name
+            || !matches!(self.value_type(place), Some(ValueType::List(_)))
+            || !prefix.iter().any(|node| node.span == destination.span)
+        {
+            return false;
+        }
+        // Check the whole owner, then every local reborrow by binding
+        // identity. A read through a view never authorizes another store.
+        let mut views = Vec::new();
+        let mut binding = destination.span;
+        loop {
+            let original = binding == destination.span;
+            if !binding_reads_confined(self.package, binding, |read| {
                 let in_branch = contains(branch, read);
                 let site = if in_branch {
                     branch
@@ -76,11 +84,22 @@ impl Emitter<'_> {
                 } else {
                     return false;
                 };
-                let Some(place) = writer_place(self.unit, site, read, field) else {
+                let Some(target) =
+                    writer_place(self.unit, site, read, if original { place } else { root })
+                else {
                     return false;
                 };
-                proof.writer_use(self.unit, site, place, !in_branch)
-            })
+                if let Some(view) = local_view(self.unit, site, target) {
+                    views.push(view);
+                    return true;
+                }
+                proof.writer_use(self.unit, site, target, original && !in_branch)
+            }) {
+                return false;
+            }
+            let Some(view) = views.pop() else { return true };
+            binding = view;
+        }
     }
 }
 
@@ -423,25 +442,57 @@ fn text<'a>(unit: &'a SemanticUnit, node: &'a SyntaxNode) -> &'a str {
         .unwrap_or_else(|| &unit.source.text()[node.span.start..node.span.end])
 }
 
-// Resolve a field separately at each lexical use of its root. A whole-owner
-// use or a different projection is not a use of this destination.
+// Match the complete path at each lexical use of the same root binding.
 fn writer_place(
     unit: &SemanticUnit,
     mut node: &SyntaxNode,
     read: Span,
-    field: Option<&str>,
+    path: &SyntaxNode,
 ) -> Option<Span> {
-    let Some(field) = field else {
+    if path.kind == SyntaxKind::Name {
         return Some(read);
-    };
+    }
     loop {
-        if node.kind == SyntaxKind::MemberExpression
-            && let [base, name] = node.children.as_slice()
-            && direct_read(base, read)
-        {
-            return (text(unit, name) == field).then_some(node.span);
+        if node.kind == SyntaxKind::MemberExpression {
+            let (mut actual, mut expected) = (node, path);
+            while let (SyntaxKind::MemberExpression, [base, field]) =
+                (expected.kind, expected.children.as_slice())
+            {
+                let (SyntaxKind::MemberExpression, [receiver, name]) =
+                    (actual.kind, actual.children.as_slice())
+                else {
+                    break;
+                };
+                if text(unit, name) != text(unit, field) {
+                    break;
+                }
+                actual = ungrouped_expression(receiver);
+                expected = ungrouped_expression(base);
+            }
+            if expected.kind == SyntaxKind::Name && direct_read(actual, read) {
+                return Some(node.span);
+            }
         }
         node = node.children.iter().find(|child| contains(child, read))?;
+    }
+}
+
+fn local_view(unit: &SemanticUnit, mut site: &SyntaxNode, target: Span) -> Option<Span> {
+    loop {
+        match site.kind {
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => return None,
+            SyntaxKind::Binding | SyntaxKind::Assignment => {
+                let value = ungrouped_expression(site.children.last()?);
+                return (value.unary_operator_text(unit.source.text()) == Some("ref")
+                    && ungrouped_expression(value.children.last()?).span == target
+                    && unit.typed_bindings.iter().any(|binding| {
+                        binding.span == site.span
+                            && matches!(binding.value_type, ValueType::Reference(_))
+                    }))
+                .then_some(site.span);
+            }
+            _ => site = site.children.iter().find(|child| contains(child, target))?,
+        }
     }
 }
 

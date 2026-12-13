@@ -606,52 +606,58 @@ impl<'unit> Emitter<'unit> {
         Some(index + 1)
     }
 
-    pub(super) fn inert_initial_holder(&self, identity: &ObjectIdentity) -> bool {
-        let Some(class) = self
+    // An observed destination is never reconstructed. Its intermediate
+    // owners need ordinary fields and no custom lifecycle, not empty lists.
+    pub(super) fn plain_holder(
+        &self,
+        identity: &ObjectIdentity,
+    ) -> Option<(&SemanticUnit, &DescriptorContract)> {
+        let class = self
             .package
             .find_nominal_descriptor(identity, |descriptor| {
                 descriptor.kind == ObjectKind::Class
                     && descriptor.builtin.is_none()
                     && descriptor.base.is_none()
                     && !descriptor.resource_owning
-            })
-        else {
-            return false;
-        };
+            })?;
         if identity.native_projection.is_some() {
-            return false;
+            return None;
         }
-        let Some(unit) = self
+        let unit = self
             .package
             .units
             .iter()
-            .find(|unit| unit.source.id() == class.span.file)
-        else {
+            .find(|unit| unit.source.id() == class.span.file)?;
+        (!effective_object_methods(unit, class)
+            .iter()
+            .any(|method| matches!(method.name.as_str(), "construct" | "destruct")))
+        .then_some((unit, class))
+    }
+
+    fn inert_initial_holder(&self, identity: &ObjectIdentity) -> bool {
+        let Some((unit, class)) = self.plain_holder(identity) else {
             return false;
         };
-        !effective_object_methods(unit, class)
+        class
+            .fields
             .iter()
-            .any(|method| matches!(method.name.as_str(), "construct" | "destruct"))
-            && class
-                .fields
-                .iter()
-                .filter(|field| !field.is_static)
-                .all(|field| {
-                    !field.required
-                        && matches!(field.value_type, ValueType::List(_))
-                        && field.initializer_span.is_none_or(|span| {
-                            find_node_by_span(&unit.tree.root, span)
-                                .and_then(|initializer| {
-                                    empty_collection_identity(
-                                        unit,
-                                        ungrouped_expression(initializer),
-                                        &unit.typed_bindings,
-                                    )
-                                })
-                                .is_some_and(|identity| {
-                                    matches!(identity, "list" | "/core/collections::list")
-                                })
-                        })
-                })
+            .filter(|field| !field.is_static)
+            .all(|field| {
+                !field.required
+                    && matches!(field.value_type, ValueType::List(_))
+                    && field.initializer_span.is_none_or(|span| {
+                        find_node_by_span(&unit.tree.root, span)
+                            .and_then(|initializer| {
+                                empty_collection_identity(
+                                    unit,
+                                    ungrouped_expression(initializer),
+                                    &unit.typed_bindings,
+                                )
+                            })
+                            .is_some_and(|identity| {
+                                matches!(identity, "list" | "/core/collections::list")
+                            })
+                    })
+            })
     }
 }
