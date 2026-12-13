@@ -2,7 +2,8 @@ use super::super::prelude::*;
 use crate::checked_program::{
     CheckedExpr, CheckedStmt,
     expr::{
-        BinaryExpr, BinaryOperator, CheckedLiteral, InterpolationPart, UnaryExpr, UnaryOperator,
+        BinaryExpr, BinaryOperator, CheckedLiteral, FixedIntegerArithmetic, InterpolationPart,
+        UnaryExpr, UnaryOperator,
     },
 };
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
@@ -43,20 +44,6 @@ fn binary_token(operator: BinaryOperator) -> &'static str {
         Op::Divide => "/",
         Op::Remainder => "%",
         Op::Identity => unreachable!("identity is not a Rust binary token"),
-    }
-}
-
-fn fixed_operation(operator: BinaryOperator) -> Option<&'static str> {
-    use BinaryOperator as Op;
-    match operator {
-        Op::Add => Some("addition"),
-        Op::Subtract => Some("subtraction"),
-        Op::Multiply => Some("multiplication"),
-        Op::Divide => Some("division"),
-        Op::Remainder => Some("remainder"),
-        Op::ShiftLeft => Some("shift_left"),
-        Op::ShiftRight => Some("shift_right"),
-        _ => None,
     }
 }
 
@@ -2573,15 +2560,8 @@ impl<'facts> Emitter<'facts> {
             return self.adaptive_binary(operation);
         }
         if let Some(operation_type) = result_type
-            && operation_type.is_integer()
-            && operation_type != ScalarType::Int
-            && let Some(operation) = fixed_operation(operator)
+            && let Some(arithmetic) = operation.fixed_integer_arithmetic(self.unit, operation_type)
         {
-            let positive_literal_remainder = operator == Op::Remainder
-                && matches!(
-                    contextual_constant(self.source, right, operation_type),
-                    Some(Ok(ContextualConstant::Integer(value))) if value > BigInt::from(0_u8)
-                );
             let operation_type = ValueType::Scalar(operation_type);
             let left = Self::unwrapped_expression(self.expression_as(left, operation_type.clone()));
             let right = if matches!(operator, Op::ShiftLeft | Op::ShiftRight) {
@@ -2594,11 +2574,15 @@ impl<'facts> Emitter<'facts> {
             } else {
                 right
             };
-            if positive_literal_remainder {
-                return format!("({left}).rem_euclid({right})");
-            }
-            let call = format!("terrane_int_support::fixed_{operation}({left}, {right})");
-            return self.fallible(call, node);
+            return match arithmetic {
+                FixedIntegerArithmetic::Checked(helper) => {
+                    let call = format!("terrane_int_support::fixed_{helper}({left}, {right})");
+                    self.fallible(call, node)
+                }
+                FixedIntegerArithmetic::PositiveRemainder => {
+                    format!("({left}).rem_euclid({right})")
+                }
+            };
         }
         let operation_type = if comparison {
             self.numeric_operation_type_with_references(left, right, true)

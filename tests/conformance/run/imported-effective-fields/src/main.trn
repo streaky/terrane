@@ -1,6 +1,7 @@
 namespace app
 
 from /app/mounted import api as imported-api
+from /app/context import parent
 
 function main;
     value = instance imported-api;
@@ -11,3 +12,5 @@ function main;
         print; request
     print; value.response
     print; value.origin
+    widened parent = value
+    print; widened.origin

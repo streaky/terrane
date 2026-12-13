@@ -1205,6 +1205,14 @@ impl ArithmeticFamily {
         }
     }
 
+    pub(crate) fn fixed_helper_can_fail(self, policy: &str) -> bool {
+        policy == "default"
+            || matches!(
+                self,
+                Self::Divide | Self::Remainder | Self::DivRem | Self::ShiftLeft | Self::ShiftRight
+            )
+    }
+
     pub(super) fn from_source_name(name: &str) -> Option<Self> {
         match name {
             "add" => Some(Self::Add),

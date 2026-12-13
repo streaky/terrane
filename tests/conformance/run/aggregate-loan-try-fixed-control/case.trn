@@ -1,0 +1,52 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function add-one int8; value int8
+    return value + 1
+
+function trial; operation int
+    source = 'caught'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    value int8 = 127
+    other int8 = 0
+    adaptive int = 4
+    try
+        if operation == 1
+            value++
+            print; value
+        if operation == 2
+            print; value + 1
+        if operation == 3
+            print; value / other
+        owned.remember; handle
+        print; value % 2
+        print; value & 3
+        checked = value.add.checked; 1
+        print; checked == none
+        adaptive++
+        print; adaptive
+        print; adaptive - 1
+    catch
+        moved = move source
+        print; moved
+        return
+    print; owned.items.length
+
+function main;
+    trial; 1
+    trial; 2
+    trial; 3
+    trial; 0
+    increment function from int8 to int8 = add-one
+    tiny int8 = 2
+    print; (increment; tiny)

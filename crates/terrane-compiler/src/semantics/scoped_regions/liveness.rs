@@ -252,6 +252,9 @@ struct Builder<'a> {
     ordinary: bool,
     summaries: Option<&'a HelperLoanSummaries>,
     symbolic_result: Option<Span>,
+    // Inspect only the outermost try: if it is synchronous, so are all
+    // nested attempts; otherwise its async capture encloses them all.
+    outer_try: Option<(usize, bool)>,
 }
 
 impl Builder<'_> {
@@ -452,18 +455,12 @@ impl Builder<'_> {
         for (&writer, stored) in &call.summary.writes {
             let writer_input = writer.previous_contents();
             let receiver = writer == HelperLoanWriter::Receiver;
-            // Receiver fields share a single storage key, so a write to one
-            // field must not kill loans that still live in other fields.
-            let replaces = !receiver && !stored.contains(&writer_input);
             let additional_stores = call
                 .summary
                 .stored
                 .get(&writer)
                 .filter(|ever_stored| !ever_stored.is_subset(stored));
-            if !replaces
-                && stored.iter().all(|&source| source == writer_input)
-                && additional_stores.is_none()
-            {
+            if stored.iter().all(|&source| source == writer_input) && additional_stores.is_none() {
                 continue;
             }
             let targets = if receiver {
@@ -484,9 +481,11 @@ impl Builder<'_> {
                 };
                 aggregate_loans::writer_targets(self.package, self.unit, argument.value)
             };
+            // Receiver writes already update one part of the receiver. A
+            // mutable parameter can replace its entire pointee, but even that
+            // leaves the caller's lifetime-bearing storage in place.
             let mut transfer = WriterTransfer {
                 targets,
-                replaces,
                 ..WriterTransfer::default()
             };
             if transfer.targets.is_empty() {
@@ -842,7 +841,18 @@ impl Builder<'_> {
             SyntaxKind::WhileStatement | SyntaxKind::ForStatement => {
                 return self.loop_statement(node, exits);
             }
-            SyntaxKind::TryStatement => return self.try_statement(node, exits),
+            SyntaxKind::TryStatement => {
+                let outer = self.outer_try;
+                if self.ordinary && outer.is_none() {
+                    self.outer_try = Some((
+                        node.span.start,
+                        crate::syntax::contains_await(node, self.unit.source.text()),
+                    ));
+                }
+                let entry = self.try_statement(node, exits);
+                self.outer_try = outer;
+                return entry;
+            }
             SyntaxKind::SwitchStatement => return self.switch_statement(node, exits),
             SyntaxKind::MatchStatement | SyntaxKind::SelectStatement => {
                 let mut entries = Vec::new();
@@ -993,6 +1003,18 @@ impl Builder<'_> {
                 event.partial_writes =
                     super::aggregate_loans::write_targets(self.package, self.unit, target);
                 event.reads.extend(&event.partial_writes);
+            } else if self.ordinary
+                && let Some((start, true)) = self.outer_try
+                && let Some(binding) = event.definition
+                && binding.start < start
+                && matches!(
+                    self.unit.inferred_value_type(target),
+                    Some(ValueType::Reference(_))
+                )
+            {
+                // A completion closure can update a captured view, but the
+                // caller cannot rely on it having released the old lifetime.
+                event.sources.insert(binding);
             }
             if let Some(value) = node.children.last() {
                 if self.ordinary {
@@ -1033,18 +1055,47 @@ impl Builder<'_> {
         // Implicit conversions and builtins can fail after operand evaluation
         // but before the assignment or call commits its writes. Only a local
         // handler or finalizer can observe the incoming state on this edge.
-        if self.ordinary
-            && !self.steps[exits.thrown].next.is_empty()
-            && super::super::contracts::operation_may_fail_before_commit(
-                self.package,
-                self.unit,
-                node,
-            )
+        let handled = self.ordinary && !self.steps[exits.thrown].next.is_empty();
+        let bounds = handled && super::super::contracts::checks_list_bounds(self.unit, node);
+        if bounds
+            || (handled
+                && super::super::contracts::operation_may_fail_before_commit(
+                    self.package,
+                    self.unit,
+                    node,
+                ))
         {
-            next = self.step(Step {
-                next: vec![next, exits.thrown],
-                ..Step::default()
-            });
+            next = self.fallible_step(next, exits.thrown);
+        }
+        // Build backwards: set checks bounds after both arguments, but
+        // converts the index before even starting the value expression.
+        if bounds
+            && node.kind == SyntaxKind::CallExpression
+            && let [callee, args] = node.children.as_slice()
+            && let [index, value] = args.children.as_slice()
+        {
+            let rhs = self.build(
+                value,
+                Exits {
+                    normal: next,
+                    ..exits
+                },
+            );
+            let conversion = self.fallible_step(rhs, exits.thrown);
+            let first = self.build(
+                index,
+                Exits {
+                    normal: conversion,
+                    ..exits
+                },
+            );
+            return self.build(
+                callee,
+                Exits {
+                    normal: first,
+                    ..exits
+                },
+            );
         }
         for (index, child) in node.children.iter().enumerate().rev() {
             if super::super::scope_flow::is_flow_value_child(node, index, child) {
@@ -1059,15 +1110,20 @@ impl Builder<'_> {
         }
         if self.ordinary
             && node.kind == SyntaxKind::Assignment
-            && let Some(target) = node
-                .assignment_target()
-                .filter(|target| target.kind == SyntaxKind::IndexExpression)
+            && let Some(target) = node.assignment_target()
         {
-            // The target is not a value read, but its receiver and index are
-            // evaluated before the RHS. In particular, don't model a map
-            // insertion's target as a fallible indexed lookup.
+            // Evaluate the place, not the destination slot. A nested receiver
+            // such as targets[i] in targets[i].value *is* a fallible read.
+            let operands = match target.kind {
+                SyntaxKind::IndexExpression => target.children.as_slice(),
+                SyntaxKind::MemberExpression => &target.children[..1],
+                _ => return next,
+            };
+            if bounds {
+                next = self.fallible_step(next, exits.thrown);
+            }
             next = self.sequence(
-                &target.children,
+                operands,
                 Exits {
                     normal: next,
                     ..exits
@@ -1075,6 +1131,13 @@ impl Builder<'_> {
             );
         }
         next
+    }
+
+    fn fallible_step(&mut self, normal: usize, thrown: usize) -> usize {
+        self.step(Step {
+            next: vec![normal, thrown],
+            ..Step::default()
+        })
     }
 
     fn may_throw_here(&self, node: &SyntaxNode) -> bool {
@@ -1678,6 +1741,7 @@ impl Flow {
                 ordinary: true,
                 summaries: Some(summaries),
                 symbolic_result: Some(function.span),
+                outer_try: None,
             },
             function,
             Exits {
@@ -1806,6 +1870,7 @@ impl Flow {
             ordinary,
             summaries,
             symbolic_result: None,
+            outer_try: None,
         };
         let exits = Exits {
             normal: 0,

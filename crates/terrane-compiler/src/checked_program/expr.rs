@@ -3,8 +3,8 @@ use crate::{
     checked_program::CheckedFunction,
     rust_interop::projection::ProjectedFunction,
     semantics::{
-        self, FunctionContract, ProjectedCallSpecialization, SemanticPackage, SemanticUnit,
-        ValueType,
+        self, ContextualConstant, FunctionContract, ProjectedCallSpecialization, SemanticPackage,
+        SemanticUnit, ValueType, contextual_constant,
         pipelines::{PipelinePlan, pipeline_plan},
     },
     syntax::{SyntaxKind, SyntaxNode},
@@ -528,6 +528,11 @@ pub(crate) enum BinaryOperator {
     Remainder,
 }
 
+pub(crate) enum FixedIntegerArithmetic {
+    Checked(&'static str),
+    PositiveRemainder,
+}
+
 impl<'a> BinaryExpr<'a> {
     pub(crate) fn new(node: &'a SyntaxNode, unit: &SemanticUnit) -> Self {
         let (left, right) = pair(node);
@@ -550,17 +555,52 @@ impl<'a> BinaryExpr<'a> {
     /// Binary nodes have no backend-contextual type fallback (unlike names,
     /// and calls to `instance self` in inherited bodies).
     pub(crate) fn scalar_type(self, unit: &SemanticUnit) -> Option<ScalarType> {
-        let span = self.node.span;
-        if let Some(value_type) = unit.flow_types.get(&(span.file, span.start, span.end)) {
-            return match value_type {
-                ValueType::Scalar(scalar) => Some(*scalar),
-                _ => None,
-            };
+        scalar_type_at(unit, self.node)
+    }
+
+    pub(crate) fn fixed_integer_arithmetic(
+        self,
+        unit: &SemanticUnit,
+        scalar: ScalarType,
+    ) -> Option<FixedIntegerArithmetic> {
+        use BinaryOperator as Op;
+        use FixedIntegerArithmetic as Fixed;
+        if !scalar.conforms_to(TypeCategory::FixedInteger) {
+            return None;
         }
-        match unit.inferred_value_type(self.node)? {
-            ValueType::Scalar(scalar) => Some(scalar),
+        Some(Fixed::Checked(match self.operator {
+            Op::Add => "addition",
+            Op::Subtract => "subtraction",
+            Op::Multiply => "multiplication",
+            Op::Divide => "division",
+            Op::Remainder => {
+                if matches!(
+                    contextual_constant(&unit.source, self.right, scalar),
+                    Some(Ok(ContextualConstant::Integer(value)))
+                        if value.sign() == num_bigint::Sign::Plus
+                ) {
+                    return Some(Fixed::PositiveRemainder);
+                }
+                "remainder"
+            }
+            Op::ShiftLeft => "shift_left",
+            Op::ShiftRight => "shift_right",
+            _ => return None,
+        }))
+    }
+}
+
+pub(crate) fn scalar_type_at(unit: &SemanticUnit, node: &SyntaxNode) -> Option<ScalarType> {
+    let span = node.span;
+    if let Some(value_type) = unit.flow_types.get(&(span.file, span.start, span.end)) {
+        return match value_type {
+            ValueType::Scalar(scalar) => Some(*scalar),
             _ => None,
-        }
+        };
+    }
+    match unit.inferred_value_type(node)? {
+        ValueType::Scalar(scalar) => Some(scalar),
+        _ => None,
     }
 }
 

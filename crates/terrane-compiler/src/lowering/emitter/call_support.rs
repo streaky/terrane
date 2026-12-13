@@ -536,16 +536,7 @@ impl<'a> Emitter<'a> {
                 argument.unwrap()
             )
         };
-        let fallible = child == "default"
-            || matches!(
-                family,
-                ArithmeticFamily::Divide
-                    | ArithmeticFamily::Remainder
-                    | ArithmeticFamily::DivRem
-                    | ArithmeticFamily::ShiftLeft
-                    | ArithmeticFamily::ShiftRight
-            );
-        if fallible {
+        if family.fixed_helper_can_fail(child) {
             self.fallible(expression, call)
         } else {
             expression

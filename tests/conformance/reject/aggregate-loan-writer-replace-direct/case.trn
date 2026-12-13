@@ -1,0 +1,18 @@
+namespace app
+
+from /core/collections import list
+
+class parent
+    function keep; writer mutable ref list of ref string
+        empty list of ref string = list
+        writer = empty
+
+function main;
+    x = instance parent;
+    a = 'original'
+    loan = ref a
+    saved = list; loan
+    x.keep; saved
+    moved = move a
+    print; moved
+    print; saved.length

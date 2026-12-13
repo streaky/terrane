@@ -995,9 +995,30 @@ impl Emitter<'_> {
         self.current_error = outer_error;
     }
 
-    fn try_transfers_reference_owner(&self, node: &SyntaxNode) -> bool {
+    fn try_needs_inline_borrows(&self, node: &SyntaxNode) -> bool {
         let operand = match node.kind {
             SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => return false,
+            // A closure ties a retargeted reference to its previous lifetime
+            // and captures a writer alongside the owner's handler reads.
+            SyntaxKind::Assignment | SyntaxKind::Argument => {
+                let value = if node.kind == SyntaxKind::Assignment {
+                    node.assignment_target()
+                } else {
+                    node.children
+                        .last()
+                        .map(crate::semantics::ungrouped_expression)
+                };
+                if let Some(value) = value
+                    && value.kind == SyntaxKind::Name
+                    && matches!(
+                        self.unit.inferred_value_type(value),
+                        Some(ValueType::Reference(_) | ValueType::MutableReference(_))
+                    )
+                {
+                    return true;
+                }
+                None
+            }
             SyntaxKind::UnaryExpression if self.unary_operator(node).as_deref() == Some("move") => {
                 node.children.last()
             }
@@ -1024,7 +1045,7 @@ impl Emitter<'_> {
         }
         node.children
             .iter()
-            .any(|child| self.try_transfers_reference_owner(child))
+            .any(|child| self.try_needs_inline_borrows(child))
     }
 
     fn loop_needs_completion_label(&self, node: &SyntaxNode) -> bool {
@@ -1036,7 +1057,7 @@ impl Emitter<'_> {
             SyntaxKind::TryStatement => {
                 !self.contains_await(node)
                     && ((self.try_completion && self.completion_label.is_some())
-                        || self.try_transfers_reference_owner(node))
+                        || self.try_needs_inline_borrows(node))
             }
             _ => node
                 .children
@@ -1164,7 +1185,7 @@ impl Emitter<'_> {
         );
         if !asynchronous
             && ((self.try_completion && self.completion_label.is_some())
-                || self.try_transfers_reference_owner(node))
+                || self.try_needs_inline_borrows(node))
         {
             let referenced = self.fresh_lists_referenced_by(node);
             self.invalidate_fresh_lists(&referenced);

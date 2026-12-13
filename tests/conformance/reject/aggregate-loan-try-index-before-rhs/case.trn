@@ -1,0 +1,23 @@
+namespace app
+from /core/collections import list
+
+function clear int; writer mutable ref list of ref string
+    empty list of ref string = list
+    writer = empty
+    return 1
+
+function trial; index int
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    writer = mutable ref bag
+    numbers = list; 0
+    try
+        numbers[index] = (clear; writer)
+    catch
+        moved = move source
+        print; moved
+        print; bag.length
+
+function main;
+    trial; -1

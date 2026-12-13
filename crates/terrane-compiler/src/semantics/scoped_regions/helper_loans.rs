@@ -52,8 +52,9 @@ impl HelperLoanWriter {
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct HelperLoans {
     pub(crate) result: BTreeSet<HelperLoanInput>,
-    // Which input contents each writer may contain after completion. A
-    // destination's own input denotes preservation of its previous contents.
+    // Which input contents each writer may contain after completion. The
+    // writer's own input tracks old contents, not the lifetime of its storage:
+    // a caller's mutable reborrow retains that lifetime even after replacement.
     pub(super) writes: BTreeMap<HelperLoanWriter, BTreeSet<HelperLoanInput>>,
     // Include intermediate stores as well: their lifetimes must typecheck even
     // when a later replacement removes them from the caller-visible effect.
