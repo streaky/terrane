@@ -1135,14 +1135,12 @@ fn call_argument_errors(
         if conversion_can_fail {
             errors.insert("/core/errors::integer-conversion-overflow".to_owned());
         }
-        match (&receiver_type, node_text(&unit.source, member)) {
-            (ValueType::List(_), "set" | "remove") => {
-                errors.insert("/core/errors::index-error".to_owned());
-            }
-            (ValueType::Map(_, _) | ValueType::UnorderedMap(_, _), "remove") => {
-                errors.insert("/core/errors::missing-key".to_owned());
-            }
-            _ => {}
+        if matches!(
+            receiver_type,
+            ValueType::Map(_, _) | ValueType::UnorderedMap(_, _)
+        ) && node_text(&unit.source, member) == "remove"
+        {
+            errors.insert("/core/errors::missing-key".to_owned());
         }
     }
     let Some(parameters) = function_parameters(package, unit, callee) else {
@@ -1222,7 +1220,6 @@ fn assignment_errors(
     {
         match (target.kind, receiver_type) {
             (SyntaxKind::IndexExpression, ValueType::List(item)) => {
-                errors.insert("/core/errors::index-error".to_owned());
                 return destination_conversion_can_fail(unit, item.value_type_ref(), value);
             }
             (
@@ -1439,6 +1436,32 @@ fn implicit_callbacks<'a>(
     )
 }
 
+// Like indexed reads, list writes and removals have a runtime bounds check
+// that can enter a local handler. This is not a new callable throws bound.
+fn checks_list_bounds(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
+    let receiver = match node.kind {
+        SyntaxKind::Assignment => node
+            .assignment_target()
+            .filter(|target| target.kind == SyntaxKind::IndexExpression)
+            .and_then(|target| target.children.first()),
+        SyntaxKind::CallExpression => node.children.first().and_then(|callee| {
+            let [receiver, member] = callee.children.as_slice() else {
+                return None;
+            };
+            (callee.kind == SyntaxKind::MemberExpression
+                && matches!(node_text(&unit.source, member), "set" | "remove"))
+            .then_some(receiver)
+        }),
+        _ => None,
+    };
+    receiver.is_some_and(|receiver| {
+        matches!(
+            infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
+            Ok(Some(ValueType::List(_)))
+        )
+    })
+}
+
 /// Errors raised by the operation itself, before a binding or builtin mutation
 /// commits. A call to an authored function can also throw after writing; the
 /// CFG handles that invocation separately.
@@ -1448,6 +1471,7 @@ pub(super) fn operation_may_fail_before_commit(
     node: &SyntaxNode,
 ) -> bool {
     !local_builtin_errors(package, unit, node).is_empty()
+        || checks_list_bounds(unit, node)
         || implicit_callbacks(unit, node).any(|callback| {
             matches!(
                 unit.inferred_value_type(callback),

@@ -255,7 +255,7 @@ fn main() {
     let first_returned: terrane_collection_support::List<i64>;
     let second_returned: terrane_collection_support::List<i64>;
     let inferred_capture: terrane_collection_support::List<i64>;
-    let inspect_capture: TerraneMutableCallable<(), i64>;
+    let inspect_capture: TerraneMutableCallable<(), Result<i64, TerraneError>>;
     validate_large_literal(false);
     values = terrane_collection_support::List::<i64>::new(Vec::new());
     index = 0;
@@ -1082,15 +1082,15 @@ fn main() {
     inferred_capture = terrane_collection_support::List::<i64>::new(vec![2, 3]);
     inspect_capture = {
         let mut inferred_capture = inferred_capture.clone();
-        TerraneMutableCallable::new(move |(): ()| -> i64 {
+        TerraneMutableCallable::new(move |(): ()| -> Result<i64, TerraneError> {
             let mut inferred_total: i64;
             let mut inferred_value: i64;
-            inferred_total = __terrane_raised(
+            inferred_total = __terrane_raised_err(
                 terrane_int_support::coerce::<
                     i64,
                 >(&terrane_int_support::Int::from(inferred_capture.length())),
                 33 /* terrane-site: case.trn:264:28-264:51 */,
-            );
+            )?;
             {
                 let __terrane_collection_argument_0 = 4;
                 inferred_capture.append(__terrane_collection_argument_0);
@@ -1104,15 +1104,18 @@ fn main() {
                     terrane_collection_support::IterationStep::Item(item) => item,
                     terrane_collection_support::IterationStep::End => break,
                 };
-                inferred_total = __terrane_raised(
+                inferred_total = __terrane_raised_err(
                     terrane_int_support::fixed_addition(inferred_total, inferred_value),
                     34 /* terrane-site: case.trn:267:24-267:55 */,
-                );
+                )?;
             }
-            return inferred_total;
+            return Ok(inferred_total);
         })
     };
-    println!("{}", terrane_scalar_support::scalar_text(&inspect_capture.call(())));
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_traced(inspect_capture
+        .call(()), 35 /* terrane-site: case.trn:269:11-269:27 */))
+    );
     println!("{}", terrane_scalar_support::scalar_text(&validate_return()));
     validate_throw();
     validate_exit();
