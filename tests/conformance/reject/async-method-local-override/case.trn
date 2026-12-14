@@ -1,0 +1,25 @@
+namespace async-method-local-override
+
+async function read; text ref string
+    print; text
+
+trait reader
+    async function show; text ref string
+        await read; text
+
+class base uses reader
+class middle extends base
+class leaf extends middle
+    async function show; text ref string
+        erased = read
+        await erased; text
+
+async function handle; value base
+    message = 'local'
+    await value.show; message
+
+async function invoke; handler async function from base to none
+    await handler; (instance leaf;)
+
+async function main;
+    await invoke; handle

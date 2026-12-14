@@ -1,0 +1,19 @@
+namespace async-method-local-interface
+
+interface reader
+    async function show; text ref string
+
+class printer implements reader
+    async function show; text ref string
+        print; text
+
+async function handle;
+    value reader = instance printer;
+    message = 'local'
+    await value.show; message
+
+async function invoke; handler async function to none
+    await handler;
+
+async function main;
+    await invoke; handle

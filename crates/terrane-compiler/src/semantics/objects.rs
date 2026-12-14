@@ -6,8 +6,8 @@ mod native_associated;
 mod native_factories;
 mod native_scoped_await;
 pub(super) use class_dispatch::{
-    ClassDispatch, ClassUpcasts, TraitSlotEffects, override_effect_edges, record_class_upcast,
-    trait_slot,
+    ClassDispatch, ClassUpcasts, OverrideEffectEdges, TraitSlot, TraitSlotEffects,
+    override_effect_edges, record_class_upcast, trait_slot,
 };
 
 impl FunctionContract {

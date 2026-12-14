@@ -1,0 +1,5 @@
+phase = "run"
+status = "accept"
+suite = "object-protocols"
+test = "/direct-async-method-loans::test-scenario"
+stdout = "stdout.txt"

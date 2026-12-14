@@ -1,0 +1,19 @@
+namespace async-method-local-static
+
+async function read; text ref string
+    print; text
+
+class session
+    static async function report; message ref string
+        erased = read
+        await erased; message
+
+async function handle;
+    message = 'local'
+    await session::report; message
+
+async function invoke; handler async function to none
+    await handler;
+
+async function main;
+    await invoke; handle

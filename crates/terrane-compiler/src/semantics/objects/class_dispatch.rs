@@ -311,9 +311,9 @@ fn dispatchable_methods<'a>(
         .collect()
 }
 
-/// The declaration selected in a base-class slot must admit every error
-/// produced by an override. Use nominal edges here: the physical carrier
-/// inventory can still gain cross-namespace upcasts during final validation.
+/// Include every overriding body when checking escaping errors and async
+/// transfer. The physical carrier inventory can still gain cross-namespace
+/// upcasts during final validation, so both analyses need nominal edges.
 pub(in crate::semantics) fn override_effect_edges(
     package: &SemanticPackage,
 ) -> OverrideEffectEdges {

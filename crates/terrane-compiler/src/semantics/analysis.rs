@@ -1229,7 +1229,8 @@ fn analyze_parsed_with_projection(
     validate_error_clauses(&semantic)?;
     analyze_reference_provenance(&mut semantic)?;
     super::scoped_regions::record_native_lender_owners(&mut semantic);
-    infer_throwing_effects(&mut semantic)?;
+    let overrides = super::objects::override_effect_edges(&semantic);
+    infer_throwing_effects(&mut semantic, &overrides)?;
     interface_slots.validate_effects(&semantic)?;
     stage.finish();
     record_binding_mutability(&mut semantic);
@@ -1279,7 +1280,8 @@ fn analyze_parsed_with_projection(
     super::ownership::validate_return_preservation(&semantic)?;
     // Callable values and pending tasks carry the producer's execution
     // contract. A newly local producer may change a caller on the next pass.
-    while infer_task_transferability(&mut semantic) {
+    let mut futures = super::bindings::FutureOverrides::new(&overrides);
+    while infer_task_transferability(&mut semantic, &mut futures) {
         refresh_typed_bindings_after_effect_inference(&mut semantic)?;
         record_binding_mutability(&mut semantic);
         record_binding_events(&mut semantic);

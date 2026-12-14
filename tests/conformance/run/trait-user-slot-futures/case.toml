@@ -1,0 +1,5 @@
+phase = "run"
+status = "accept"
+suite = "object-protocols"
+test = "/trait-user-slot-futures::test-scenario"
+stdout = "stdout.txt"
