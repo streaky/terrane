@@ -538,10 +538,7 @@ fn validate_node_call_contracts<'a>(
     }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, _] = node.children.as_slice()
-        && callee.kind == SyntaxKind::Name
-        && package
-            .resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))
-            .is_some_and(|symbol| symbol.identity == "/core/output::print")
+        && super::display::is_print_callee(package, unit, callee)
     {
         return Ok(CallTraversal::Print);
     }

@@ -609,8 +609,10 @@ impl<'a> Emitter<'a> {
                 callee.span.start, callee.span.end
             );
         };
-        let receiver_is_borrowed = receiver.kind == SyntaxKind::Name
-            && self.lazy_namespace_binding_type(receiver).is_some();
+        let operand = crate::semantics::ungrouped_expression(receiver);
+        let receiver_is_borrowed = source == ScalarType::Int
+            && operand.kind == SyntaxKind::Name
+            && self.lazy_namespace_binding_type(operand).is_some();
 
         if destination.is_integer() {
             if policy == CoercionPolicy::Default && !receiver_is_borrowed {
@@ -888,6 +890,22 @@ impl<'a> Emitter<'a> {
             )
         {
             let is_static = callee.kind == SyntaxKind::StaticMemberExpression;
+            if is_static
+                && receiver
+                    .type_designator_head()
+                    .is_some_and(|head| head.kind == SyntaxKind::Name && self.text(head) == "self")
+            {
+                // `self::`'s target is specialized later; operand and callable
+                // lowering still use the checked declaration's lexical ABI.
+                let lexical = crate::semantics::class_designator_identity(self.unit, receiver)?;
+                return crate::semantics::method_contract_with_safety(
+                    self.package,
+                    &lexical,
+                    self.text(member),
+                    true,
+                    is_unsafe,
+                );
+            }
             let object = if is_static {
                 self.class_designator(receiver)
             } else {
@@ -938,6 +956,36 @@ impl<'a> Emitter<'a> {
             .iter()
             .flat_map(|unit| &unit.functions)
             .find(|contract| contract.span == span)
+    }
+
+    pub(super) fn trait_dispatch_throws(
+        &self,
+        callee: &SyntaxNode,
+        contract: &FunctionContract,
+    ) -> bool {
+        if contract.is_static || !self.unit.has_trait_slot_effects() {
+            return false;
+        }
+        let Some(callee) = callee.type_designator_head() else {
+            return false;
+        };
+        if callee.kind != SyntaxKind::MemberExpression {
+            return false;
+        }
+        let Some(receiver) = callee.children.first() else {
+            return false;
+        };
+        // A method body calls its own storage, not the virtual class carrier.
+        if receiver
+            .type_designator_head()
+            .is_some_and(|head| head.kind == SyntaxKind::Name && self.text(head) == "this")
+        {
+            return false;
+        }
+        self.receiver_value_type(receiver).is_some_and(|receiver| {
+            self.package
+                .trait_carrier_throws(self.unit, &receiver, contract)
+        })
     }
 
     pub(super) fn contract_requires_throwing_abi(

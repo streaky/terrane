@@ -1,6 +1,6 @@
 namespace app
 from /base-classes import grand, parent
-from /derived-classes import leaf
+from /derived-classes import leaf, delegated-leaf, explicit-leaf, local-leaf, structured-leaf
 
 function main;
     base grand = parent::make-base;
@@ -9,3 +9,19 @@ function main;
     choice-base grand = leaf::make-choice; false
     choice-leaf grand = leaf::make-choice; true
     print; (base.identify;), (cross.identify;), (late.leaf-only;), (choice-base.identify;), (choice-leaf.identify;)
+    delegated = delegated-leaf::make; true
+    explicit = delegated-leaf::make; false
+    selected = delegated-leaf::via-value;
+    sibling = delegated-leaf::mixed-sibling; false
+    self-result = delegated-leaf::mixed-sibling; true
+    print; (delegated.identify;), '/', (explicit.identify;), '/', (selected.identify;), '/', (sibling.identify;), '/', (self-result.identify;)
+    overridden = explicit-leaf::make; true
+    captured-override = explicit-leaf::via-value;
+    print; (overridden.identify;), '/', (captured-override.identify;)
+    inferred = local-leaf::inferred;
+    declared = local-leaf::declared; true
+    nominal = local-leaf::declared; false
+    print; (inferred.identify;), '/', (declared.identify;), '/', (nominal.identify;)
+    structured = structured-leaf::decorated;
+    through-local = structured-leaf::via-local;
+    print; (structured.leaf-score;), '/', (through-local.identify;), '/', through-local.score

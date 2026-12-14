@@ -1,0 +1,9 @@
+namespace app
+from /contracts import decoder as imported-decoder
+
+class invalid implements imported-decoder of int
+    function decode int; value int
+        return value
+
+function main;
+    return

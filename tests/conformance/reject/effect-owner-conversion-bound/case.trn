@@ -1,0 +1,13 @@
+namespace effect-owner-conversion-bound
+from /core/errors import coercion-error
+
+class sink of (T)
+    function accept int; value T
+        return 3
+
+function forward int throws coercion-error; wide int16
+    receiver = instance sink of int8;
+    return receiver.accept; wide
+
+function main;
+    print; (forward; 300)

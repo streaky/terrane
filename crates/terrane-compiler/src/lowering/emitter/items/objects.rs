@@ -186,6 +186,122 @@ impl<'a> Emitter<'a> {
         });
     }
 
+    /// `self::` calls select on the emitted class, but their consumers were
+    /// checked against the lexical signature. Preserve that signature when
+    /// an effective factory result is carried as its nominal base.
+    pub(in crate::lowering::emitter) fn self_static_method_target(
+        &self,
+        receiver: &crate::syntax::SyntaxNode,
+        member: &crate::syntax::SyntaxNode,
+        is_unsafe: bool,
+        type_arguments: &[String],
+    ) -> Option<String> {
+        let head = receiver.type_designator_head()?;
+        if head.kind != SyntaxKind::Name || self.text(head) != "self" {
+            return None;
+        }
+        let effective = self.current_object.as_ref()?;
+        let member = self.text(member);
+        let mut path = format!(
+            "{}::terrane_static_{}",
+            rust_source_type_application(self.package, effective).replacen('<', "::<", 1),
+            rust_name(member)
+        );
+        if !type_arguments.is_empty() {
+            write!(path, "::<{}>", type_arguments.join(", ")).expect("String output");
+        }
+        let lexical = crate::semantics::class_designator_identity(self.unit, receiver)?;
+        if lexical == *effective {
+            return Some(path);
+        }
+        let method = |owner| {
+            crate::semantics::method_contract_with_safety(
+                self.package,
+                owner,
+                member,
+                true,
+                is_unsafe,
+            )
+        };
+        let (Some(written), Some(selected)) = (method(&lexical), method(effective)) else {
+            return Some(path);
+        };
+        let expected = written
+            .effective_static_result(&lexical)
+            .or_else(|| written.return_type.clone());
+        let (Some(ValueType::Object(expected)), Some(ValueType::Object(actual))) =
+            (expected, selected.effective_static_result(effective))
+        else {
+            return Some(path);
+        };
+        if expected == actual {
+            return Some(path);
+        }
+        let upcast = format!(
+            "{}::{}",
+            rust_object_type_base_name(self.package, &expected),
+            rust_object_type_base_name(self.package, &actual),
+        );
+        let arguments = (0..selected.parameters.len())
+            .map(|index| format!("__terrane_factory_arg_{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let convert = |call| {
+            if selected.throws {
+                format!("({call}).map({upcast})")
+            } else if written.throws {
+                format!("Ok({upcast}({call}))")
+            } else {
+                format!("{upcast}({call})")
+            }
+        };
+        if selected.is_async {
+            let result = convert("__terrane_factory_task.await");
+            Some(format!(
+                "(|{arguments}| {{ let __terrane_factory_task = {path}({arguments}); async move {{ {result} }} }})"
+            ))
+        } else {
+            let call = format!("{path}({arguments})");
+            let result = convert(&call);
+            Some(format!("(|{arguments}| {result})"))
+        }
+    }
+
+    fn constructor_signature(&mut self, owner: &ObjectIdentity, construct: &FunctionContract) {
+        let loans = LoanSignature::new(self.package, Some(owner), construct, None, None);
+        let generics = loans.generics(false);
+        self.line_start();
+        self.output.push_str("pub fn terrane_construct");
+        if !generics.is_empty() {
+            write!(self.output, "<{}>", generics.join(", ")).unwrap();
+        }
+        self.output.push('(');
+        for (index, parameter) in construct.parameters.iter().enumerate() {
+            if index != 0 {
+                self.output.push_str(", ");
+            }
+            let binding_type = parameter.binding_value_type();
+            let ty = binding_type
+                .as_ref()
+                .and_then(|ty| loans.parameter_type(self.package, ty, index, ""))
+                .unwrap_or_else(|| {
+                    binding_type
+                        .map_or_else(|| "i128".to_owned(), |ty| rust_value_type(self.package, ty))
+                });
+            let name = self.parameter_source_name(&parameter.name, parameter.span);
+            write!(self.output, "{name}: {ty}").unwrap();
+        }
+        self.output.push_str(if construct.throws {
+            ") -> Result<Self, TerraneError>"
+        } else {
+            ") -> Self"
+        });
+        if let Some(bound) = loans.receiver_contents_bound() {
+            write!(self.output, " where {bound}").unwrap();
+        }
+        self.output.push_str(" {\n");
+    }
+
     // The public forwarding signature and each dynamic arm must agree on
     // the slot's lenders, even when a concrete body retains fewer inputs.
     fn dispatch_signature(
@@ -217,16 +333,18 @@ impl<'a> Emitter<'a> {
         }
         write!(self.output, "fn {}", function_name(self.package, method)).unwrap();
         self.dispatch_parameters(method, receiver, &loans, class.is_none());
+        let throws = method.throws
+            || class.is_some_and(|class| self.unit.trait_slot_errors(class, method).is_some());
         let result = method
             .return_type
             .as_ref()
-            .filter(|ty| method.throws || **ty != ValueType::Scalar(ScalarType::None))
+            .filter(|ty| throws || **ty != ValueType::Scalar(ScalarType::None))
             .map(|ty| {
                 loans
                     .result_type(self.package, ty)
                     .unwrap_or_else(|| rust_value_type(self.package, ty.clone()))
             });
-        let result = if method.throws {
+        let result = if throws {
             Some(format!(
                 "Result<{}, TerraneError>",
                 result.as_deref().unwrap_or("()")
@@ -836,7 +954,13 @@ impl<'a> Emitter<'a> {
                         !Self::omit_advanced_stream_method(advanced_streams, self.unit, method)
                     })
                     .collect::<Vec<_>>();
-                let descendant_throwing_methods = if methods.iter().any(|method| method.throws) {
+                let descendant_throwing_methods = if methods.iter().any(|method| {
+                    method.throws
+                        || self
+                            .unit
+                            .trait_slot_errors(&object.identity, method)
+                            .is_some()
+                }) {
                     descendants
                         .iter()
                         .map(|descendant| {
@@ -848,7 +972,16 @@ impl<'a> Emitter<'a> {
                                 .expect("class dispatch variant retains its source");
                             effective_object_methods(unit, descendant)
                                 .into_iter()
-                                .filter(|method| !method.is_static && method.throws)
+                                .filter(|method| {
+                                    !method.is_static
+                                        && (method.throws
+                                            || unit
+                                                .trait_slot_errors(&descendant.identity, method)
+                                                .is_some()
+                                                && self.package.class_has_dispatch_variants(
+                                                    &descendant.identity,
+                                                ))
+                                })
                                 .map(|method| (method.name.as_str(), method.is_unsafe))
                                 .collect::<BTreeSet<_>>()
                         })
@@ -857,8 +990,9 @@ impl<'a> Emitter<'a> {
                     Vec::new()
                 };
                 let has_destructor = methods.iter().any(|method| method.name == "destruct");
-                let has_required_fields = instance_fields.iter().any(|field| field.field.required);
-                let tracks_construction = has_destructor && has_required_fields;
+                let constructor = methods.iter().find(|method| method.name == "construct");
+                // A fully defaulted field set is not a completed constructor.
+                let tracks_construction = has_destructor && constructor.is_some();
                 let fields_cloneable = instance_fields.iter().all(|field| {
                     crate::semantics::value_type_is_cloneable(
                         self.package,
@@ -966,7 +1100,7 @@ impl<'a> Emitter<'a> {
                 self.line("}");
                 self.line(&format!("impl{generic_declaration} {storage_type} {{"));
                 self.indent += 1;
-                if let Some(construct) = methods.iter().find(|method| method.name == "construct") {
+                if let Some(construct) = constructor {
                     let required_fields = instance_fields
                         .iter()
                         .filter(|field| field.field.required)
@@ -977,23 +1111,7 @@ impl<'a> Emitter<'a> {
                     {
                         unreachable!("semantic analysis must prove required field initialization");
                     }
-                    self.output.push_str("pub fn terrane_construct(");
-                    for (index, parameter) in construct.parameters.iter().enumerate() {
-                        if index != 0 {
-                            self.output.push_str(", ");
-                        }
-                        let ty = parameter.binding_value_type().map_or_else(
-                            || "i128".to_owned(),
-                            |value_type| rust_value_type(self.package, value_type),
-                        );
-                        let name = self.parameter_source_name(&parameter.name, parameter.span);
-                        write!(self.output, "{name}: {ty}").unwrap();
-                    }
-                    if construct.throws {
-                        self.output.push_str(") -> Result<Self, TerraneError> {\n");
-                    } else {
-                        self.output.push_str(") -> Self {\n");
-                    }
+                    self.constructor_signature(&object.identity, construct);
                     self.indent += 1;
                     let parameter_names = construct
                         .parameters
@@ -1053,9 +1171,6 @@ impl<'a> Emitter<'a> {
                     self.indent += 1;
                     self.line("Self {");
                     self.indent += 1;
-                    if tracks_construction {
-                        self.line("__terrane_constructed: true,");
-                    }
                     if phantom_type.is_some() {
                         self.line("__terrane_phantom: std::marker::PhantomData,");
                     }
@@ -1090,6 +1205,12 @@ impl<'a> Emitter<'a> {
                     self.with_source_unit(method_unit, |emitter| {
                         emitter.object_method(function, None);
                         if method.is_async
+                            && !emitter
+                                .unit
+                                .field_observations
+                                .shared_async
+                                .unavailable
+                                .contains(&method.span)
                             && matches!(
                                 method.written_invocation_mode,
                                 InvocationMode::Shared | InvocationMode::Mutable
@@ -1217,24 +1338,7 @@ impl<'a> Emitter<'a> {
                     if let Some(construct) =
                         methods.iter().find(|method| method.name == "construct")
                     {
-                        self.line_start();
-                        self.output.push_str("pub fn terrane_construct(");
-                        for (index, parameter) in construct.parameters.iter().enumerate() {
-                            if index != 0 {
-                                self.output.push_str(", ");
-                            }
-                            let ty = parameter.binding_value_type().map_or_else(
-                                || "i128".to_owned(),
-                                |value_type| rust_value_type(self.package, value_type),
-                            );
-                            let name = self.parameter_source_name(&parameter.name, parameter.span);
-                            write!(self.output, "{name}: {ty}").unwrap();
-                        }
-                        if construct.throws {
-                            self.output.push_str(") -> Result<Self, TerraneError> {\n");
-                        } else {
-                            self.output.push_str(") -> Self {\n");
-                        }
+                        self.constructor_signature(&object.identity, construct);
                         self.indent += 1;
                         let arguments = construct
                             .parameters
@@ -1345,18 +1449,19 @@ impl<'a> Emitter<'a> {
                             receiver_binding.push('_');
                         }
                         let method_name = function_name(self.package, method);
-                        let lift = |target: String, index: usize| {
-                            if method.throws
-                                && index != 0
-                                && !descendant_throwing_methods[index - 1]
-                                    .contains(&(method.name.as_str(), method.is_unsafe))
-                            {
-                                format!("Ok({target})")
+                        let throws = method.throws
+                            || self
+                                .unit
+                                .trait_slot_errors(&object.identity, method)
+                                .is_some();
+                        let forward = |target: String, variant: usize| {
+                            let target_throws = if variant == 0 {
+                                method.throws
                             } else {
-                                target
-                            }
-                        };
-                        let forward = |target: String, index: usize| {
+                                throws
+                                    && descendant_throwing_methods[variant - 1]
+                                        .contains(&(method.name.as_str(), method.is_unsafe))
+                            };
                             let target = if method.is_async {
                                 format!("{target}.await")
                             } else {
@@ -1367,7 +1472,11 @@ impl<'a> Emitter<'a> {
                             } else {
                                 target
                             };
-                            lift(target, index)
+                            if throws && !target_throws {
+                                format!("Ok({target})")
+                            } else {
+                                target
+                            }
                         };
                         self.line(&format!(
                             "Self::Own({receiver_binding}) => {},",
@@ -1389,6 +1498,9 @@ impl<'a> Emitter<'a> {
                         self.indent -= 1;
                         self.line("}");
                         if method.is_async
+                            && self
+                                .package
+                                .shared_async_slot_available(&object.identity, method)
                             && matches!(
                                 method.written_invocation_mode,
                                 InvocationMode::Shared | InvocationMode::Mutable
@@ -1444,10 +1556,10 @@ impl<'a> Emitter<'a> {
                             {
                                 let target = target.replacen('<', "::<", 1);
                                 let call = format!(
-                                    "{target}::__terrane_shared_async_{method_name}(TerraneSharedProjection::new(__terrane_shared_handle, |value: &Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}, |value: &mut Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}){}{arguments}).await",
+                                    "{target}::__terrane_shared_async_{method_name}(TerraneSharedProjection::new(__terrane_shared_handle, |value: &Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}, |value: &mut Self| match value {{ Self::{variant}(value) => value, _ => unreachable!(\"shared receiver variant changed\") }}){}{arguments})",
                                     if arguments.is_empty() { "" } else { ", " }
                                 );
-                                self.line(&format!("{index} => {},", lift(call, index)));
+                                self.line(&format!("{index} => {},", forward(call, index)));
                             }
                             self.line("_ => unreachable!(\"invalid shared receiver variant\"),");
                             self.indent -= 1;
@@ -1798,7 +1910,13 @@ impl<'a> Emitter<'a> {
                             } else {
                                 call
                             };
-                            let call = if method.throws && !implementation.throws {
+                            let implementation_throws = implementation.throws
+                                || !descendants.is_empty()
+                                    && self
+                                        .unit
+                                        .trait_slot_errors(&object.identity, implementation)
+                                        .is_some();
+                            let call = if method.throws && !implementation_throws {
                                 format!("Ok({call})")
                             } else {
                                 call

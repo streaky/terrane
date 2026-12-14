@@ -1,0 +1,4 @@
+namespace contracts
+
+interface decoder of (E)
+    function decode int throws E;

@@ -244,13 +244,8 @@ fn constant_duration_factory_value(
         node = node.children.first()?;
     }
     if node.kind == SyntaxKind::Name {
-        let binding = bindings
-            .iter()
-            .filter(|binding| {
-                binding.name == node_text(&unit.source, node)
-                    && binding.is_visible_at(unit.source.id(), node.span.start)
-            })
-            .max_by_key(|binding| binding.visible_from)?;
+        let binding =
+            unit.visible_binding_in(bindings, node_text(&unit.source, node), node.span.start)?;
         if !visited.insert((binding.span.file, binding.span.start, binding.span.end)) {
             return None;
         }
@@ -355,7 +350,7 @@ fn infer_value_type_uncached(
 ) -> Result<Option<ValueType>, SemanticFailure> {
     if node.kind == SyntaxKind::PipelineExpression {
         return super::pipelines::pipeline_plan(unit, node, bindings)
-            .map(|plan| plan.map(|plan| plan.result_type));
+            .map(|plan| plan.map(|plan| ValueType::List(plan.output_item)));
     }
     if matches!(node.kind, SyntaxKind::Name | SyntaxKind::CallExpression)
         && collection_constructor_identity(unit, node, bindings).is_some()
@@ -614,9 +609,8 @@ fn infer_nonbinary_value_type(
             return Ok(Some(ValueType::ChannelOverflowPolicy));
         }
         if let Some(scalar) = ScalarType::from_source_name(name).or_else(|| {
-            visible_descriptor_aliases(&unit.descriptor_aliases, unit.source.id(), node.span.start)
-                .get(name)
-                .copied()
+            let history = unit.descriptor_aliases.get(name)?;
+            visible_scalar_alias(history, unit.source.id(), node.span.start)
         }) {
             return Ok(Some(ValueType::Descriptor(scalar.source_name().to_owned())));
         }
@@ -635,13 +629,7 @@ fn infer_nonbinary_value_type(
                 narrowed_value_type(unit, node, bindings).unwrap_or_else(|| value_type.clone()),
             ));
         }
-        if let Some(binding) = bindings
-            .iter()
-            .filter(|binding| {
-                binding.name == name && binding.is_visible_at(unit.source.id(), node.span.start)
-            })
-            .max_by_key(|binding| binding.visible_from)
-        {
+        if let Some(binding) = unit.visible_binding_in(bindings, name, node.span.start) {
             return Ok(Some(
                 narrowed_value_type(unit, node, bindings).unwrap_or(binding.value_type.clone()),
             ));
@@ -2220,14 +2208,7 @@ fn infer_nonbinary_value_type(
                     result.value_type()
                 }));
             }
-            if let Some(binding) = bindings
-                .iter()
-                .filter(|binding| {
-                    binding.name == name
-                        && binding.is_visible_at(unit.source.id(), callee.span.start)
-                })
-                .max_by_key(|binding| binding.visible_from)
-            {
+            if let Some(binding) = unit.visible_binding_in(bindings, name, callee.span.start) {
                 let value_type = infer_value_type(unit, callee, bindings)?
                     .unwrap_or_else(|| binding.value_type.clone());
                 return match &value_type {

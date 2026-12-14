@@ -1,0 +1,105 @@
+namespace app
+
+from /core/collections import entry, list, map, tuple, unordered-map
+
+async function left list of ref string; a ref string, b ref string, c ref string, spare ref string
+    return list; a
+
+async function middle list of ref string; a ref string, b ref string, c ref string, spare ref string
+    return list; b
+
+async function right list of ref string; a ref string, b ref string, c ref string, spare ref string
+    return list; c
+
+class rack
+    callback async function from ref string, ref string, ref string, ref string to list of ref string = left
+
+function choose async function from ref string, ref string, ref string, ref string to list of ref string; alternate bool
+    callback = left
+    if alternate
+        callback = right
+    return callback
+
+async function invoke list of ref string; callback async function from ref string, ref string, ref string, ref string to list of ref string, a ref string, b ref string, c ref string, d ref string
+    return await (callback; a, b, c, d)
+
+async function sequences; index int
+    a = 'a'
+    b = 'b'
+    c = 'c'
+    spare = 'spare'
+    callbacks = list; left, middle
+    callbacks.append; right
+    get = callbacks.get; index
+    indexed = callbacks[index]
+    callbacks.set; 0, right
+    callbacks[1] = right
+    removed = callbacks.remove; 1
+    from-get = await (get; a, b, c, spare)
+    from-index = await (indexed; a, b, c, spare)
+    from-remove = await (removed; a, b, c, spare)
+    moved = move spare
+    print; moved, ':', from-get[0], from-index[0], from-remove[0]
+
+async function stored-join; index int
+    a = 'a'
+    b = 'b'
+    c = 'c'
+    spare = 'joined'
+    callback = left
+    if index == 1
+        callback = middle
+    if index == 2
+        callback = right
+    alias = callback
+    callbacks = list; alias
+    pair = tuple; callback, left
+    mapped = map; current=callback
+    unordered = unordered-map; current=callback
+    from-list = await (callbacks[0]; a, b, c, spare)
+    from-tuple = await (pair[0]; a, b, c, spare)
+    from-map = await (mapped['current']; a, b, c, spare)
+    from-unordered = await (unordered['current']; a, b, c, spare)
+    moved = move spare
+    print; moved, ':', from-list[0], from-tuple[0], from-map[0], from-unordered[0]
+
+async function keyed;
+    a = 'a'
+    b = 'b'
+    c = 'c'
+    spare = 'keyed'
+    first-entry = entry; 'one', left
+    callbacks = map; first-entry, two=middle
+    callbacks.set; 'two', right
+    callbacks['one'] = middle
+    from-map = await (callbacks['two']; a, b, c, spare)
+    both = tuple; middle, left
+    picked = both.get; 0
+    from-tuple = await (picked; a, b, c, spare)
+    moved = move spare
+    print; moved, ':', from-map[0], from-tuple[0]
+
+async function interfaces;
+    a = 'a'
+    b = 'b'
+    c = 'c'
+    spare = 'opaque'
+    box = instance rack;
+    original = await (box.callback; a, b, c, spare)
+    print; original[0]
+    box.callback = choose; true
+    replaced = await (box.callback; a, b, c, spare)
+    print; replaced[0]
+    forwarded = await (invoke; middle, a, b, c, spare)
+    print; forwarded[0]
+    print; move spare
+
+async function main;
+    await sequences; 0
+    await sequences; 1
+    await sequences; 2
+    await stored-join; 0
+    await stored-join; 1
+    await stored-join; 2
+    await keyed;
+    await interfaces;

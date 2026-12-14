@@ -1,0 +1,13 @@
+namespace app
+from /core/errors import coercion-error
+
+trait fallback
+    function decode int throws coercion-error; _divisor int
+        return 42
+
+class root uses fallback
+class branch extends root
+
+class leaf extends branch
+    function decode int; divisor int
+        return 21 / divisor

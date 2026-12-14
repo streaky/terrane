@@ -13,6 +13,20 @@ impl Emitter<'_> {
         if let Some(name) = self.borrowed_key_name(node) {
             return name.to_owned();
         }
+        if self.is_async_mutable_capture(node)
+            && !matches!(self.value_type(node), Some(ValueType::SharedReference(_)))
+            && !self.reference_uses_shared_storage(node)
+        {
+            let guard = if self.reference_backed_name(node).is_some() {
+                self.receiver_guard_expression(node)
+            } else {
+                format!("{}.lock()", self.local_storage_name(node))
+            };
+            let value = self
+                .narrowed_storage_projection(node, &guard, false)
+                .unwrap_or(guard);
+            return format!("*({value})");
+        }
         if let Some(value) = self.narrowed_storage_name(node, false, false) {
             return value;
         }
@@ -63,7 +77,11 @@ impl Emitter<'_> {
             .expect("display operand has an inferred type");
         if let Some(method) = display_method(self.unit, &value_type, node.span.start) {
             let name = function_name(self.package, method);
-            let throws = method.throws;
+            let throws = method.throws
+                || self.text(node) != "this"
+                    && self
+                        .package
+                        .trait_carrier_throws(self.unit, &value_type, method);
             let receiver = self.display_receiver(node);
             let call = format!("({receiver}).{name}()");
             let call = if throws {
@@ -147,7 +165,11 @@ impl Emitter<'_> {
             _ => {
                 if let Some(method) = display_method(self.unit, value_type, node.span.start) {
                     let method_name = function_name(self.package, method);
-                    let throws = method.throws;
+                    let throws = method.throws
+                        || self.text(node) != "this"
+                            && self
+                                .package
+                                .trait_carrier_throws(self.unit, value_type, method);
                     let call = format!("({value}).{method_name}()");
                     let text = if throws {
                         self.display_call_error(&call, node)

@@ -2,7 +2,7 @@ use super::prelude::*;
 
 fn collect_shared_operands(unit: &SemanticUnit, node: &SyntaxNode, operands: &mut Vec<Span>) {
     if node.kind == SyntaxKind::UnaryExpression
-        && let Some(operand) = node.children.last()
+        && let Some(operand) = node.children.last().map(ungrouped_expression)
         && operand.kind == SyntaxKind::Name
         && unary_operator_text(unit, node).as_deref() == Some("shared ref")
     {
@@ -64,6 +64,9 @@ impl SemanticPackage {
             for shared in self.shared_storage_owners(unit) {
                 roots.remove(&shared);
             }
+            for shared in &unit.mutations.shared_arguments {
+                roots.remove(shared);
+            }
             roots
         })
     }
@@ -79,8 +82,10 @@ impl SemanticPackage {
         ) {
             return false;
         }
-        self.shared_storage_owners(unit)
-            .any(|owner| owner == binding.span)
+        unit.mutations.shared_arguments.contains(&binding.span)
+            || self
+                .shared_storage_owners(unit)
+                .any(|owner| owner == binding.span)
     }
 
     pub(crate) fn reference_owner_uses_shared_storage(
@@ -88,12 +93,9 @@ impl SemanticPackage {
         unit: &SemanticUnit,
         owner: Span,
     ) -> bool {
-        unit.typed_bindings
-            .iter()
-            .find(|binding| binding.span == owner)
-            .is_some_and(|binding| {
-                matches!(binding.value_type, ValueType::SharedReference(_))
-                    || self.binding_uses_shared_storage(unit, binding)
-            })
+        unit.binding_by_span(owner).is_some_and(|binding| {
+            matches!(binding.value_type, ValueType::SharedReference(_))
+                || self.binding_uses_shared_storage(unit, binding)
+        })
     }
 }

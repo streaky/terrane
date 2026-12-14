@@ -1,0 +1,21 @@
+6
+6
+new
+6
+0
+6
+2 1
+7
+2
+before
+after
+again
+after
+88
+88
+bad receiver index
+list receiver
+receiver rejected
+tuple receiver
+0
+10

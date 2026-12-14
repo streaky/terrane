@@ -21,3 +21,9 @@ function main;
     print; (flag-value; flagged)
     other = (Builder of bool)::flagged;
     print; (flag-value; other)
+    make = (Builder of bool)::new
+    print; (flag-value; (make;))
+    make-default = Builder::flagged
+    print; (flag-value; (make-default;))
+    make-string = (Builder of string)::flagged
+    print; (flag-value; (make-string;))

@@ -1,0 +1,5 @@
+indexed inner
+indexed outer
+get caught
+17
+async caught

@@ -152,6 +152,7 @@ fn new_unit(
         scopes: Vec::new(),
         declaration_metadata: Vec::new(),
         typed_bindings: Vec::new(),
+        binding_index: std::sync::OnceLock::new(),
         mutations: super::mutation::MutationState::default(),
         functions: Vec::new(),
         source_enums: Vec::new(),
@@ -165,6 +166,7 @@ fn new_unit(
         reference_return_lenders: BTreeMap::new(),
         descriptors: Vec::new(),
         class_upcasts: std::sync::OnceLock::new(),
+        trait_slot_effects: std::sync::Arc::default(),
         builtin_descriptors: builtin_descriptor_contracts(),
         comparable_foreign_objects: BTreeSet::new(),
         nonclone_foreign_objects: BTreeSet::new(),
@@ -1190,6 +1192,7 @@ fn analyze_parsed_with_projection(
     validate_projected_static_declines(&semantic)?;
     super::ownership::validate_reference_expression_sites(&semantic)?;
     let interface_slots = analyze_types(&mut semantic)?;
+    super::mutation::record_shared_arguments(&mut semantic);
     super::written_types::validate(&semantic)?;
     validate_global_writes(&semantic)?;
     stage.finish();
@@ -1321,6 +1324,7 @@ fn analyze_parsed_with_projection(
     }
     super::scoped_regions::record_completion_capture_slots(&mut semantic);
     super::scoped_regions::record_field_observations(&mut semantic);
+    super::scoped_regions::record_shared_async_views(&mut semantic)?;
     for unit in &semantic.units {
         super::scoped_regions::validate_aggregate_loan_invalidations(&semantic, unit)?;
     }

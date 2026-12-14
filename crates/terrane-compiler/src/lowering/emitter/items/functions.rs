@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use crate::{
     ScalarType,
@@ -429,7 +429,7 @@ impl Emitter<'_> {
             && (!matches!(binding_type, Some(ValueType::SharedReference(_)))
                 || binding_storage_is_replaced(
                     self.package,
-                    self.unit,
+                    self.binding_storage(),
                     parameter.span,
                     ClosureWrites::Include,
                     false,
@@ -887,6 +887,12 @@ impl Emitter<'_> {
         for binding in &unit.typed_bindings {
             let key = (binding.span.file, binding.span.start, binding.span.end);
             if !self.active_function_bindings.contains_key(&binding.span)
+                || (self.shared_async_receiver
+                    && unit
+                        .field_observations
+                        .shared_async
+                        .fields
+                        .contains_key(&binding.span))
                 || contract
                     .parameters
                     .iter()
@@ -895,10 +901,7 @@ impl Emitter<'_> {
                     .flow_binding_ids
                     .get(&key)
                     .is_some_and(|identity| *identity != binding.span)
-                || !unit
-                    .flow_binding_ids
-                    .values()
-                    .any(|identity| *identity == binding.span)
+                || !self.binding_storage().has_flow_slot(binding.span)
             {
                 continue;
             }
@@ -932,7 +935,7 @@ impl Emitter<'_> {
                 } else if self.reference_backed(binding) {
                     binding_storage_is_replaced(
                         self.package,
-                        unit,
+                        self.binding_storage(),
                         binding.span,
                         self.local_binding_closure_writes(),
                         true,
@@ -940,7 +943,7 @@ impl Emitter<'_> {
                 } else {
                     binding_requires_mutable_storage(
                         self.package,
-                        unit,
+                        self.binding_storage(),
                         binding.span,
                         false,
                         self.local_binding_closure_writes(),
@@ -959,7 +962,7 @@ impl Emitter<'_> {
             if let Some(fields) = unit.field_observations.borrows.get(&binding.span) {
                 let repeated = binding_storage_is_replaced(
                     self.package,
-                    unit,
+                    self.binding_storage(),
                     binding.span,
                     self.local_binding_closure_writes(),
                     true,
@@ -982,6 +985,8 @@ impl Emitter<'_> {
     ) -> String {
         let node = function.syntax;
         let contract = function.contract;
+        let (mut captures, mut invocation_captures, mutable_captures) =
+            self.anonymous_function_captures(node, contract);
         let parameter_layout = contract
             .parameters
             .iter()
@@ -1071,14 +1076,11 @@ impl Emitter<'_> {
                 })
                 .collect(),
         );
-        let outer_async_mutable_captures = std::mem::take(&mut self.async_mutable_captures);
+        let outer_async_mutable_captures =
+            std::mem::replace(&mut self.async_mutable_captures, mutable_captures);
         let outer_fresh_empty_lists = std::mem::take(&mut self.fresh_empty_lists);
         let outer_active_bindings = std::mem::take(&mut self.active_function_bindings);
         let outer_active_local_functions = std::mem::take(&mut self.active_local_functions);
-        if contract.is_async && contract.written_invocation_mode == InvocationMode::Mutable {
-            self.async_mutable_captures
-                .extend(contract.captures.iter().cloned());
-        }
         self.closure_depth += 1;
         self.indent = outer_indent + 1;
         self.emit_select_cursors(contract.span);
@@ -1117,11 +1119,9 @@ impl Emitter<'_> {
         self.fresh_empty_lists = outer_fresh_empty_lists;
         self.active_function_bindings = outer_active_bindings;
         self.active_local_functions = outer_active_local_functions;
-        let (mut captures, mut invocation_captures) =
-            self.anonymous_function_captures(node, contract);
         let invocation_guard =
             if contract.is_async && contract.written_invocation_mode == InvocationMode::Mutable {
-                self.registry.uses_async_mutable_state.set(true);
+                self.registry.uses_async_invocation_gate.set(true);
                 captures.push_str("let __terrane_invocation = TerraneAsyncInvocationGate::new(); ");
                 invocation_captures
                     .push_str("let __terrane_invocation = __terrane_invocation.share(); ");
@@ -1260,9 +1260,10 @@ impl Emitter<'_> {
         &self,
         node: &SyntaxNode,
         contract: &FunctionContract,
-    ) -> (String, String) {
+    ) -> (String, String, BTreeMap<String, Option<crate::Span>>) {
         let mut captures = String::new();
         let mut invocation_captures = String::new();
+        let mut mutable_captures = BTreeMap::new();
         for capture in &contract.captures {
             let binding = self.unit.typed_bindings.iter().rev().find(|binding| {
                 binding.name == *capture && binding.is_visible_at(self.source.id(), node.span.start)
@@ -1283,6 +1284,12 @@ impl Emitter<'_> {
                 .is_some_and(|binding| Some(binding.span) == self.borrowed_interpolation_key)
             {
                 "to_owned"
+            } else if self
+                .async_mutable_captures
+                .get(capture)
+                .is_some_and(|span| *span == binding.map(|binding| binding.span))
+            {
+                "snapshot"
             } else {
                 "clone"
             };
@@ -1306,6 +1313,7 @@ impl Emitter<'_> {
                 );
             if contract.is_async && contract.written_invocation_mode == InvocationMode::Mutable {
                 self.registry.uses_async_mutable_state.set(true);
+                mutable_captures.insert(capture.clone(), binding.map(|binding| binding.span));
                 write!(
                     captures,
                     "let {name} = TerraneAsyncMutableState::new({source}.{snapshot_method}()); "
@@ -1353,7 +1361,7 @@ impl Emitter<'_> {
                 .expect("writing to a String cannot fail");
             }
         }
-        (captures, invocation_captures)
+        (captures, invocation_captures, mutable_captures)
     }
 
     pub(in crate::lowering::emitter) fn block(

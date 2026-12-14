@@ -1,0 +1,17 @@
+namespace partial-field-finalizer-throw-to-break
+
+from /core/errors import coercion-error
+
+class record
+    value string = 'saved'
+
+function main;
+    owned = instance record;
+    for i = 0; i < 1; i++
+        try
+            throw coercion-error
+        finally
+            taken = move owned.value
+            print; taken
+            break
+    print; owned.value

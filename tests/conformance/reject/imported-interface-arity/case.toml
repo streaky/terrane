@@ -1,0 +1,7 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0001"
+contains = "`imported-decoder` requires 2 type arguments, found 1"
+source = "src/main.trn"
+line = "4"

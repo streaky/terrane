@@ -1,0 +1,7 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0002"
+contains = "`bad` requires `decoder of (int, string)`, found `concrete`"
+source = "src/main.trn"
+line = "9"

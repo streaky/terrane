@@ -95,7 +95,9 @@ impl Emitter<'_> {
             _ => {
                 let method = interpolatable::method(self.unit, ty, node.span.start)
                     .expect("validated interpolation protocol");
-                let throws = method.throws;
+                let throws = method.throws
+                    || self.text(node) != "this"
+                        && self.package.trait_carrier_throws(self.unit, ty, method);
                 if matches!(ty, ValueType::TypeParameter(_))
                     || matches!(ty, ValueType::Object(owner) if interpolatable::is_protocol(owner))
                 {

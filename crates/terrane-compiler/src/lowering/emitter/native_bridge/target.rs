@@ -29,6 +29,7 @@ pub(super) struct InvocationTarget {
     pub(super) native_input_setup: String,
     pub(super) native_receiver_setup: String,
     pub(super) native_member_receiver: Option<String>,
+    pub(super) owns_async_receiver: bool,
 }
 
 impl Emitter<'_> {
@@ -107,6 +108,7 @@ impl Emitter<'_> {
                     })));
         let mut native_input_setup = String::new();
         let mut native_receiver_setup = String::new();
+        let mut owns_async_receiver = false;
         let mut native_input_index = 0;
         let mut stage_native_input = |value: String| {
             let name = format!("__terrane_native_input_{native_input_index}");
@@ -118,6 +120,14 @@ impl Emitter<'_> {
             path.to_owned()
         } else if let Some(function) = self.source_applied_function(callee) {
             function
+        } else if callee.kind == SyntaxKind::ConstructionExpression
+            && crate::semantics::self_construction_designator(self.unit, node).is_some()
+            && let Some(ValueType::Object(effective)) = self.value_type(node)
+        {
+            format!(
+                "{}::terrane_construct",
+                rust_source_type_application(self.package, &effective).replacen('<', "::<", 1)
+            )
         } else if callee.kind == SyntaxKind::ConstructionExpression {
             callee
                 .children
@@ -144,6 +154,16 @@ impl Emitter<'_> {
             format!("({})", self.expression(callee))
         } else if let [receiver, member] = callee.children.as_slice()
             && callee.kind == SyntaxKind::StaticMemberExpression
+            && let Some(target) = self.self_static_method_target(
+                receiver,
+                member,
+                crate::syntax::call_is_unsafe(node),
+                &[],
+            )
+        {
+            target
+        } else if let [receiver, member] = callee.children.as_slice()
+            && callee.kind == SyntaxKind::StaticMemberExpression
             && let Some(object) = self.class_designator(receiver)
         {
             let applied_identity = crate::semantics::class_designator_identity(self.unit, receiver)
@@ -159,61 +179,7 @@ impl Emitter<'_> {
                 .as_ref()
                 .filter(|_| projected_static_owner.is_some())
             {
-                let name = crate::lowering::dependencies::projected_static_shim_name(
-                    self.package,
-                    contract,
-                );
-                // Shim parameters belong to the selected owner. The result
-                // can be another application of that nominal, or not use
-                // the owner parameters at all.
-                let parameters = match operation {
-                    Some(operation) if operation.native_owner.is_some() => {
-                        operation.operation_owner_generics.as_slice()
-                    }
-                    _ => match self
-                        .package
-                        .projection
-                        .item(&applied_identity.namespace, &applied_identity.name)
-                        .map(|item| &item.kind)
-                    {
-                        Some(
-                            crate::rust_interop::projection::ProjectedKind::ForeignType {
-                                generic_parameters,
-                                ..
-                            }
-                            | crate::rust_interop::projection::ProjectedKind::Enum {
-                                generic_parameters,
-                                ..
-                            },
-                        ) => generic_parameters.as_slice(),
-                        _ => &[],
-                    },
-                };
-                if !parameters.is_empty()
-                    && let Some(owner) = crate::semantics::close_written_native_nominal(
-                        self.package,
-                        &applied_identity,
-                    )
-                {
-                    let arguments = parameters
-                        .iter()
-                        .map(|parameter| {
-                            owner
-                                .native_owner_argument(&parameter.name)
-                                .and_then(|(_, value)| {
-                                    crate::semantics::destination_projected_type(
-                                        self.package,
-                                        value,
-                                    )
-                                    .ok()
-                                })
-                                .map_or_else(|| "_".to_owned(), |projected| projected.rust_type())
-                        })
-                        .collect::<Vec<_>>();
-                    format!("{name}::<{}>", arguments.join(", "))
-                } else {
-                    name
-                }
+                self.projected_static_target(contract, operation, &applied_identity)
             } else {
                 let rust_type = rust_source_type_application(self.package, &applied_identity);
                 format!(
@@ -467,6 +433,25 @@ impl Emitter<'_> {
             let mut receiver_setup = String::new();
             let receiver_expression = if let Some((_, receiver)) = &guarded_method_receiver {
                 receiver.clone()
+            } else if projected_function.is_none() {
+                if contract.written_invocation_mode == InvocationMode::Consuming {
+                    let owned = self.consuming_native_receiver_expression(receiver);
+                    if shared_argument_setup.is_empty() {
+                        owned
+                    } else {
+                        let name = self.fresh_read_binding_name("call_receiver");
+                        receiver_setup = format!("let {name} = {owned}; ");
+                        name
+                    }
+                } else {
+                    let staged = self.stage_receiver(
+                        receiver,
+                        contract.written_invocation_mode == InvocationMode::Mutable,
+                    );
+                    owns_async_receiver = contract.is_async && staged.owns_value;
+                    receiver_setup = staged.setup;
+                    staged.place
+                }
             } else if !contract.is_async
                 && matches!(
                     projected_receiver,
@@ -516,45 +501,14 @@ impl Emitter<'_> {
                 receiver_setup = setup;
                 place
             } else if contract.written_invocation_mode == InvocationMode::Mutable {
-                if projected_function.is_none() && contract.owner.is_some() {
-                    let (setup, place) =
-                        self.receiver_place_parts(receiver, true, GuardScope::Expression);
-                    receiver_setup = setup;
-                    place
-                } else {
-                    self.native_receiver_expression(receiver, true)
-                }
+                self.native_receiver_expression(receiver, true)
             } else {
                 self.receiver_expression(receiver)
             };
-            // Argument setup must not move a computed receiver past an
-            // argument effect. Guarded receivers already capture their handle
-            // before setup, and a bare local is already a stable place.
-            let receiver_expression = if !receiver_setup.is_empty() {
-                // A checked place (e.g. items[i]) already binds the receiver.
-                // Its setup must precede both the use and any argument setup.
-                shared_argument_setup.insert_str(0, &receiver_setup);
-                receiver_expression
-            } else if projected_function.is_none()
-                && guarded_method_receiver.is_none()
-                && !shared_argument_setup.is_empty()
-                && crate::semantics::ungrouped_expression(receiver).kind != SyntaxKind::Name
+            shared_argument_setup.insert_str(0, &receiver_setup);
+            let receiver = if projected_function.is_none()
+                || self.text(receiver) == "this" && self.closure_depth == 0
             {
-                let borrow = match contract.written_invocation_mode {
-                    InvocationMode::Shared => "&",
-                    InvocationMode::Mutable => "&mut ",
-                    InvocationMode::Consuming => "",
-                };
-                let name = self.fresh_read_binding_name("call_receiver");
-                shared_argument_setup.insert_str(
-                    0,
-                    &format!("let {name} = {borrow}({receiver_expression}); "),
-                );
-                name
-            } else {
-                receiver_expression
-            };
-            let receiver = if self.text(receiver) == "this" && self.closure_depth == 0 {
                 receiver_expression
             } else if contract.is_async {
                 match projected_receiver {
@@ -622,23 +576,26 @@ impl Emitter<'_> {
                 .is_some_and(|contract| contract.owner.is_some())
         {
             let contract = contract.as_ref().expect("bounded method contract exists");
-            let receiver_expression = match contract.written_invocation_mode {
-                InvocationMode::Consuming => format!(
-                    "Box::new({})",
-                    self.consuming_native_receiver_expression(receiver)
-                ),
-                InvocationMode::Mutable => {
-                    let (setup, place) =
-                        self.receiver_place_parts(receiver, true, GuardScope::Expression);
-                    shared_argument_setup.push_str(&setup);
-                    place
+            let receiver_expression = if let Some((_, receiver)) = guarded_method_receiver {
+                receiver.clone()
+            } else if contract.written_invocation_mode == InvocationMode::Consuming {
+                let value = self.consuming_native_receiver_expression(receiver);
+                if shared_argument_setup.is_empty() {
+                    format!("Box::new({value})")
+                } else {
+                    let name = self.fresh_read_binding_name("call_receiver");
+                    shared_argument_setup
+                        .insert_str(0, &format!("let {name} = Box::new({value}); "));
+                    name
                 }
-                InvocationMode::Shared => {
-                    let (setup, place) =
-                        self.receiver_place_parts(receiver, false, GuardScope::Expression);
-                    shared_argument_setup.push_str(&setup);
-                    place
-                }
+            } else {
+                let staged = self.stage_receiver(
+                    receiver,
+                    contract.written_invocation_mode == InvocationMode::Mutable,
+                );
+                shared_argument_setup.insert_str(0, &staged.setup);
+                owns_async_receiver = contract.is_async && staged.owns_value;
+                staged.place
             };
             format!("({receiver_expression}).{}", rust_name(self.text(member)))
         } else if matches!(
@@ -708,6 +665,7 @@ impl Emitter<'_> {
             native_input_setup,
             native_receiver_setup,
             native_member_receiver,
+            owns_async_receiver,
         }
     }
 

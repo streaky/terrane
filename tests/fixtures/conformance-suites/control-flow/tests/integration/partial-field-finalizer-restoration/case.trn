@@ -1,0 +1,18 @@
+namespace partial-field-finalizer-restoration
+
+class record
+    value string = 'saved'
+
+function test-scenario;
+    owned = instance record;
+    for i = 0; i < 2; i++
+        try
+            continue
+        finally
+            if i == 1
+                taken = move owned.value
+                print; taken
+                break
+            print; 'continue'
+    owned.value = 'restored'
+    print; owned.value

@@ -7,6 +7,8 @@ constant base int = -1
 constant two int = 2
 constant zero int = two - two
 constant negative int = base - 1
+constant fixed int8 = 2
+constant limit float64 = 3.5
 
 function divide-infix int; value int
     return value / two
@@ -35,6 +37,15 @@ function shift-zero int;
 function shift-right-far int; value int
     return value >> huge
 
+function remainder-fixed int; value int
+    return value % (fixed + 3)
+
+function shift-fixed int; value int
+    return value << (fixed-count + 3)
+
+function scale float64; input float64, factor int8
+    return input * (factor.coerce; float64)
+
 function apply int; operation function from int to int, value int
     return (operation; value)
 
@@ -48,6 +59,9 @@ function main;
     zero-shift function to int = shift-zero
     print; (zero-shift;)
     print; (apply; shift-right-far, -9)
+    print; (apply; remainder-fixed, 10)
+    print; (apply; shift-fixed, 10)
+    print; (scale; limit, fixed-count)
     value int = 9
     try
         print; value / zero

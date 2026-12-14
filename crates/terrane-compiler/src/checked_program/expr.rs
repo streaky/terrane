@@ -15,7 +15,7 @@ use crate::{
 pub(crate) enum CheckedExpr<'a, 'facts> {
     Pipeline {
         node: &'a SyntaxNode,
-        plan: PipelinePlan,
+        plan: Box<PipelinePlan>,
     },
     Initialize {
         storage: &'a SyntaxNode,
@@ -34,10 +34,7 @@ pub(crate) enum CheckedExpr<'a, 'facts> {
         unsafe_boundary: bool,
     },
     SelfDescriptor,
-    Read {
-        node: &'a SyntaxNode,
-        name: &'a str,
-    },
+    Read(&'a SyntaxNode),
     Group(&'a SyntaxNode),
     Unary(UnaryExpr<'a>),
     Binary(BinaryExpr<'a>),
@@ -73,9 +70,11 @@ impl<'a, 'facts: 'a> CheckedExpr<'a, 'facts> {
         match node.kind {
             K::PipelineExpression => Self::Pipeline {
                 node,
-                plan: pipeline_plan(unit, node, &unit.typed_bindings)
-                    .expect("validated pipeline contracts")
-                    .expect("pipeline types are resolved before lowering"),
+                plan: Box::new(
+                    pipeline_plan(unit, node, &unit.typed_bindings)
+                        .expect("validated pipeline contracts")
+                        .expect("pipeline types are resolved before lowering"),
+                ),
             },
             K::InitializationExpression => {
                 let [binding, block, _] = node.children.as_slice() else {
@@ -100,7 +99,7 @@ impl<'a, 'facts: 'a> CheckedExpr<'a, 'facts> {
             },
             K::Name => match text(unit, node) {
                 "self" => Self::SelfDescriptor,
-                name => Self::Read { node, name },
+                _ => Self::Read(node),
             },
             K::GroupExpression => Self::Group(first(node)),
             K::UnaryExpression => Self::Unary(UnaryExpr::new(node, unit)),

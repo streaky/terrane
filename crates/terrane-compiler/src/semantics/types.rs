@@ -241,6 +241,15 @@ pub(super) fn analyze_binding_node(
                     initializer,
                     "T0002",
                 )?;
+            } else if matches!(previous.value_type, ValueType::Object(_)) {
+                validate_value_destination(
+                    unit,
+                    &name,
+                    &previous.value_type,
+                    &actual,
+                    initializer,
+                    "T0002",
+                )?;
             }
         } else if matches!(actual, ValueType::Union(_)) {
             validate_value_destination(
@@ -496,15 +505,31 @@ pub(super) fn declared_value_type(
     declared_value_type_with_visible_objects(unit, type_node, aliases, &BTreeMap::new())
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "type-shape validation keeps all supported composite forms in one ordered match"
-)]
 pub(super) fn declared_value_type_with_visible_objects(
     unit: &SemanticUnit,
     type_node: &SyntaxNode,
     aliases: &BTreeMap<String, ScalarType>,
     visible_objects: &BTreeMap<String, ObjectIdentity>,
+) -> Result<ValueType, SemanticFailure> {
+    declared_value_type_with_source_interfaces(
+        unit,
+        type_node,
+        aliases,
+        visible_objects,
+        &BTreeMap::new(),
+    )
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "type-shape validation keeps all supported composite forms in one ordered match"
+)]
+pub(super) fn declared_value_type_with_source_interfaces(
+    unit: &SemanticUnit,
+    type_node: &SyntaxNode,
+    aliases: &BTreeMap<String, ScalarType>,
+    visible_objects: &BTreeMap<String, ObjectIdentity>,
+    source_interfaces: &BTreeMap<ObjectIdentity, usize>,
 ) -> Result<ValueType, SemanticFailure> {
     if let Some(selected) = unit.selected_expression_types.get(&(
         type_node.span.file,
@@ -513,6 +538,15 @@ pub(super) fn declared_value_type_with_visible_objects(
     )) {
         return Ok(selected.clone());
     }
+    let resolve_nested = |node: &SyntaxNode| {
+        declared_value_type_with_source_interfaces(
+            unit,
+            node,
+            aliases,
+            visible_objects,
+            source_interfaces,
+        )
+    };
     let shape = if type_node.kind == SyntaxKind::TypeExpression {
         type_node.children.first().unwrap_or(type_node)
     } else {
@@ -522,8 +556,7 @@ pub(super) fn declared_value_type_with_visible_objects(
         && let Some(inner) = shape.children.first()
     {
         if node_text(&unit.source, shape).split_whitespace().next() == Some("unsafe") {
-            let resolved =
-                declared_value_type_with_visible_objects(unit, inner, aliases, visible_objects)?;
+            let resolved = resolve_nested(inner)?;
             let ValueType::Object(identity) = resolved else {
                 return Err(failure(
                     &unit.source,
@@ -554,12 +587,7 @@ pub(super) fn declared_value_type_with_visible_objects(
             }
             return Ok(ValueType::Object(unsafe_identity));
         }
-        let inner = ElementType::new(declared_value_type_with_visible_objects(
-            unit,
-            inner,
-            aliases,
-            visible_objects,
-        )?);
+        let inner = ElementType::new(resolve_nested(inner)?);
         let reference_kind = node_text(&unit.source, shape)
             .split_whitespace()
             .take(2)
@@ -605,7 +633,7 @@ pub(super) fn declared_value_type_with_visible_objects(
             .into_iter()
             .enumerate()
             .map(|(index, parameter)| {
-                declared_value_type_with_visible_objects(unit, parameter, aliases, visible_objects)
+                resolve_nested(parameter)
                     .map(ElementType::new)
                     .map(|element| {
                         if variadic && index + 1 == parameter_count {
@@ -616,20 +644,13 @@ pub(super) fn declared_value_type_with_visible_objects(
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let result = ElementType::new(declared_value_type_with_visible_objects(
-            unit,
-            result,
-            aliases,
-            visible_objects,
-        )?);
+        let result = ElementType::new(resolve_nested(result)?);
         let upper_bound = function
             .children
             .iter()
             .find(|child| child.kind == SyntaxKind::EffectClause)
             .and_then(|effect| effect.children.first())
-            .map(|bound| {
-                declared_value_type_with_visible_objects(unit, bound, aliases, visible_objects)
-            })
+            .map(resolve_nested)
             .transpose()?;
         let has_qualifier = |qualifier| {
             function.children.iter().any(|child| {
@@ -653,6 +674,7 @@ pub(super) fn declared_value_type_with_visible_objects(
             escaping: BTreeSet::new(),
             borrowed_environment: false,
             async_result_lenders: None,
+            async_writer_lenders: Vec::new(),
         };
         if let Some(bound) = &upper_bound {
             let throwable = ValueType::Object(ObjectIdentity::new("/core/errors", "throwable"));
@@ -695,8 +717,7 @@ pub(super) fn declared_value_type_with_visible_objects(
     {
         let mut arms = Vec::new();
         for arm in &union.children {
-            let value =
-                declared_value_type_with_visible_objects(unit, arm, aliases, visible_objects)?;
+            let value = resolve_nested(arm)?;
             if !arms.contains(&value) {
                 arms.push(value);
             }
@@ -730,15 +751,12 @@ pub(super) fn declared_value_type_with_visible_objects(
     if shape.kind == SyntaxKind::GroupExpression
         && let Some(inner) = shape.children.first()
     {
-        return declared_value_type_with_visible_objects(unit, inner, aliases, visible_objects);
+        return resolve_nested(inner);
     }
     if shape.kind == SyntaxKind::AppliedType
         && let Some((base, arguments)) = shape.children.split_first()
     {
         let base_name = node_text(&unit.source, base).trim();
-        let resolve_argument = |argument: &SyntaxNode| {
-            declared_value_type_with_visible_objects(unit, argument, aliases, visible_objects)
-        };
         if let [argument] = arguments {
             let construct = match base_name {
                 "list" => Some(ValueType::List as fn(ElementType) -> ValueType),
@@ -759,7 +777,7 @@ pub(super) fn declared_value_type_with_visible_objects(
                 _ => None,
             };
             if let Some(construct) = construct {
-                let item = ElementType::new(resolve_argument(argument)?);
+                let item = ElementType::new(resolve_nested(argument)?);
                 if matches!(base_name, "set" | "unordered-set")
                     && item.scalar().is_none()
                     && !(base_name == "set"
@@ -789,7 +807,7 @@ pub(super) fn declared_value_type_with_visible_objects(
                 _ => None,
             }
         {
-            let key = ElementType::new(resolve_argument(key_node)?);
+            let key = ElementType::new(resolve_nested(key_node)?);
             if key.scalar().is_none() {
                 return Err(failure(
                     &unit.source,
@@ -800,7 +818,7 @@ pub(super) fn declared_value_type_with_visible_objects(
             }
             return Ok(construct(
                 key,
-                ElementType::new(resolve_argument(value_node)?),
+                ElementType::new(resolve_nested(value_node)?),
             ));
         }
         let lexical_identity = lexical_scope_chain(unit, base.span.start).find_map(|scope| {
@@ -832,6 +850,7 @@ pub(super) fn declared_value_type_with_visible_objects(
                 .find(|descriptor| descriptor.identity == identity);
             let expected = descriptor
                 .map(|descriptor| descriptor.generic_parameters.len())
+                .or_else(|| source_interfaces.get(&identity).copied())
                 .or_else(|| {
                     (identity.namespace == unit.namespace).then(|| {
                         unit.tree
@@ -852,12 +871,6 @@ pub(super) fn declared_value_type_with_visible_objects(
                     })
                 })
                 .unwrap_or(0);
-            let resolved_arguments = || {
-                arguments
-                    .iter()
-                    .map(resolve_argument)
-                    .collect::<Result<Vec<_>, _>>()
-            };
             if expected != 0 && arguments.len() != expected {
                 return Err(failure(
                     &unit.source,
@@ -878,17 +891,21 @@ pub(super) fn declared_value_type_with_visible_objects(
                 .contains(&identity.base())
                 && let [argument] = arguments
             {
-                let argument = resolve_argument(argument)?;
-                return Ok(ValueType::Object(identity.with_application(argument)));
+                return Ok(ValueType::Object(
+                    identity.with_application(resolve_nested(argument)?),
+                ));
             }
             if !arguments.is_empty() && (expected != 0 || identity.namespace.starts_with("/deps/"))
             {
-                let resolved = resolved_arguments()?;
-                return Ok(ValueType::Object(identity.with_type_arguments(resolved)));
+                let arguments = arguments
+                    .iter()
+                    .map(resolve_nested)
+                    .collect::<Result<_, _>>()?;
+                return Ok(ValueType::Object(identity.with_type_arguments(arguments)));
             }
             if let [argument] = arguments {
                 return Ok(ValueType::Object(
-                    identity.with_application(resolve_argument(argument)?),
+                    identity.with_application(resolve_nested(argument)?),
                 ));
             }
             return Ok(ValueType::Object(identity));
@@ -1525,6 +1542,9 @@ fn merge_callable_destination_effects(expected: ValueType, actual: &ValueType) -
             effects
                 .async_result_lenders
                 .clone_from(&actual_effects.async_result_lenders);
+            effects
+                .async_writer_lenders
+                .clone_from(&actual_effects.async_writer_lenders);
             ValueType::AsyncFunction(parameters, result, transferability, effects)
         }
         (expected, _) => expected,

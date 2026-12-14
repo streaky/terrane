@@ -1,5 +1,5 @@
 namespace derived-classes
-from /base-classes import parent
+from /base-classes import parent, delegating, delegation-middle, local-origin, structured-origin
 
 class leaf extends parent
     function identify string;
@@ -7,3 +7,24 @@ class leaf extends parent
 
     function leaf-only string;
         return 'leaf-only'
+
+class delegated-leaf extends delegation-middle
+    function identify string;
+        return 'delegated-leaf'
+
+class explicit-leaf extends delegation-middle
+    static function fresh delegating;
+        return instance delegating;
+
+class local-leaf extends local-origin
+    function identify string;
+        return 'local-leaf'
+
+class structured-leaf extends structured-origin
+    function identify string;
+        return 'structured-leaf'
+
+    function leaf-score int;
+        return this.score
+
+class structured-child extends structured-leaf

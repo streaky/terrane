@@ -23,10 +23,11 @@ pub(super) fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool 
 /// completed value.
 #[derive(PartialEq)]
 pub(super) struct AsyncLoanAbi<'a> {
-    lenders: &'a [usize],
+    lenders: std::borrow::Cow<'a, [usize]>,
     split: bool,
     invariant_result: bool,
     independent_payloads: Vec<usize>,
+    writer_lenders: Vec<(usize, usize, bool)>,
 }
 
 impl<'a> AsyncLoanAbi<'a> {
@@ -39,19 +40,32 @@ impl<'a> AsyncLoanAbi<'a> {
         if effects.modes.written != InvocationMode::Shared || effects.borrowed_environment {
             return None;
         }
-        let has_loans = |ty| {
+        let has_loans = |ty: &ValueType| {
             has_explicit_loans(ty, &|identity| {
                 class_has_concrete_field_loans(package, identity)
             })
         };
         let result_type = result.value_type_ref();
-        // A missing result summary is harmless for loan-free outputs.
-        let lenders = match effects.async_result_lenders.as_deref() {
-            Some(lenders) => lenders,
-            None if !has_loans(result_type) => &[],
-            None => return None,
-        };
+        let lenders = effects.invocation_result_lenders(parameters, result_type, has_loans);
         let invariant_result = has_invariant_loans(package, result_type);
+        let mut writer_parameters = std::collections::BTreeSet::new();
+        let writer_lenders: Vec<_> = effects
+            .async_writer_lenders
+            .iter()
+            .filter_map(|&(writer, input)| {
+                let destination = parameters[writer].value_type_ref();
+                let source = parameters[input].value_type_ref();
+                if !has_loans(destination) || !has_loans(source) {
+                    return None;
+                }
+                writer_parameters.extend([writer, input]);
+                Some((
+                    writer,
+                    input,
+                    crate::semantics::retains_shared_loan(package, source, Some(destination)),
+                ))
+            })
+            .collect();
         let mut borrowed = false;
         let mut execution_only = false;
         let mut independent_payloads = Vec::new();
@@ -64,7 +78,8 @@ impl<'a> AsyncLoanAbi<'a> {
                 let invariant = has_invariant_loans(package, ty)
                     || (parameter.requires_mutable_reference()
                         && matches!(ty, ValueType::Reference(item) if has_loans(item.value_type_ref())));
-                if invariant && !(lends && invariant_result) {
+                if (invariant || writer_parameters.contains(&index)) && !(lends && invariant_result)
+                {
                     independent_payloads.push(index);
                 }
             }
@@ -82,6 +97,7 @@ impl<'a> AsyncLoanAbi<'a> {
             split,
             invariant_result,
             independent_payloads,
+            writer_lenders,
         })
     }
 
@@ -113,10 +129,15 @@ impl<'a> AsyncLoanAbi<'a> {
             } else {
                 parameter.element_type().value_type()
             };
+            let has_inner_loans = |item: &ElementType| {
+                has_explicit_loans(item.value_type_ref(), &|identity| {
+                    class_has_concrete_field_loans(package, identity)
+                })
+            };
             let input = if self.independent_payloads.binary_search(&index).is_ok() {
                 let payload = format!("'arg{index}");
                 match ty {
-                    ValueType::MutableReference(item) => format!(
+                    ValueType::MutableReference(item) if has_inner_loans(&item) => format!(
                         "&{outer} mut {}",
                         super::helpers::rust_value_type_named_loans(
                             package,
@@ -124,7 +145,7 @@ impl<'a> AsyncLoanAbi<'a> {
                             &payload
                         )
                     ),
-                    ValueType::Reference(item) => format!(
+                    ValueType::Reference(item) if has_inner_loans(&item) => format!(
                         "&{outer} {}",
                         super::helpers::rust_value_type_named_loans(
                             package,
@@ -139,26 +160,7 @@ impl<'a> AsyncLoanAbi<'a> {
             };
             inputs.push(input);
         }
-        let mut binder = if self.split { "'run, 'loan" } else { "'loan" }.to_owned();
-        if self.split {
-            // References in this zero-storage witness express outlives
-            // bounds that cannot be written on a higher-ranked Fn binder.
-            let mut witness = "&'run &'loan ()".to_owned();
-            for &index in &self.independent_payloads {
-                let target = if self.lenders.contains(&index) {
-                    "'loan"
-                } else {
-                    "'run"
-                };
-                write!(binder, ", 'arg{index}").expect("writing to String");
-                write!(witness, ", &{target} &'arg{index} ()").expect("writing to String");
-            }
-            if self.independent_payloads.is_empty() {
-                inputs.push(format!("Option<{witness}>"));
-            } else {
-                inputs.push(format!("Option<({witness})>"));
-            }
-        }
+        let binder = self.bind_input_lifetimes(&mut inputs);
         let result_lifetime = if self.lenders.is_empty() && !self.invariant_result {
             "'static"
         } else {
@@ -180,6 +182,47 @@ impl<'a> AsyncLoanAbi<'a> {
             "std::sync::Arc<dyn for<{binder}> Fn({}) -> std::pin::Pin<Box<dyn Future<Output = {output}>{send} + {future_lifetime}>> + Send + Sync>",
             inputs.join(", "),
         )
+    }
+
+    fn bind_input_lifetimes(&self, inputs: &mut Vec<String>) -> String {
+        let mut binder = if self.split { "'run, 'loan" } else { "'loan" }.to_owned();
+        if self.split {
+            // References in this zero-storage witness express outlives
+            // bounds that cannot be written on a higher-ranked Fn binder.
+            let mut witness = "&'run &'loan ()".to_owned();
+            for &index in &self.independent_payloads {
+                let target = if self.lenders.contains(&index) {
+                    "'loan"
+                } else {
+                    "'run"
+                };
+                write!(binder, ", 'arg{index}").expect("writing to String");
+                write!(witness, ", &{target} &'arg{index} ()").expect("writing to String");
+            }
+            let parameter_lifetime = |index| {
+                if self.independent_payloads.binary_search(&index).is_ok() {
+                    format!("'arg{index}")
+                } else if self.lenders.contains(&index) {
+                    "'loan".to_owned()
+                } else {
+                    "'run".to_owned()
+                }
+            };
+            for &(writer, input, invariant) in &self.writer_lenders {
+                let writer = parameter_lifetime(writer);
+                let input = parameter_lifetime(input);
+                write!(witness, ", &{writer} &{input} ()").expect("writing to String");
+                if invariant {
+                    write!(witness, ", &{input} &{writer} ()").expect("writing to String");
+                }
+            }
+            if self.independent_payloads.is_empty() && self.writer_lenders.is_empty() {
+                inputs.push(format!("Option<{witness}>"));
+            } else {
+                inputs.push(format!("Option<({witness})>"));
+            }
+        }
+        binder
     }
 
     pub(super) fn closure(

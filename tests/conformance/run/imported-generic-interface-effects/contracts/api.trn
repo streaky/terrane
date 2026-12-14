@@ -1,0 +1,8 @@
+namespace contracts
+
+interface parser of (E)
+    function parse-value int throws E; source string
+
+interface paired-parser of (E, F)
+    function parse-first int throws E; source string
+    function parse-second int throws F;

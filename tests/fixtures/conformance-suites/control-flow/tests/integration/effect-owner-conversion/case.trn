@@ -1,0 +1,45 @@
+namespace effect-owner-conversion
+from /core/collections import list
+from /core/errors import integer-conversion-overflow
+
+class sink of (T)
+    function accept; first T, second T
+        print; 'accepted'
+
+function forward; value int16
+    receiver = instance sink of int8;
+    receiver.accept; 1, value
+
+function forward-alias throws integer-conversion-overflow; value int16
+    receiver = instance sink of int8;
+    callback = receiver.accept
+    (callback); 1, value
+
+function fill int8; writer mutable ref list of ref string, item ref string
+    print; 'fill'
+    writer.append; item
+    return 1
+
+function fail-first; wide int16
+    source = 'retained'
+    saved list of ref string = list
+    receiver = instance sink of int8;
+    try
+        receiver.accept; second=wide, first=(fill; saved, source)
+    catch integer-conversion-overflow
+        moved = move source
+        print; moved
+        print; saved.length
+
+function test-scenario;
+    forward; 2
+    try
+        forward; 300
+    catch integer-conversion-overflow
+        print; 'caught method'
+    forward-alias; 2
+    try
+        forward-alias; 300
+    catch integer-conversion-overflow
+        print; 'caught alias'
+    fail-first; 300

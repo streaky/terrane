@@ -647,6 +647,9 @@ pub struct CallableEffects {
     /// native projection (including the hash of already cached projections).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) async_result_lenders: Option<Vec<usize>>,
+    /// (Writer, lender) input pairs retained in the callable's Rust ABI.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) async_writer_lenders: Vec<(usize, usize)>,
 }
 
 impl CallableEffects {
@@ -657,10 +660,35 @@ impl CallableEffects {
             escaping: BTreeSet::new(),
             borrowed_environment: false,
             async_result_lenders: None,
+            async_writer_lenders: Vec::new(),
         }
     }
     pub(crate) fn requires_throwing_abi(&self) -> bool {
         self.upper_bound.is_some() || !self.escaping.is_empty()
+    }
+
+    /// A signature without a producer summary may lend from any loan-bearing
+    /// input. This is also the ABI of an explicitly written callable type.
+    pub(crate) fn invocation_result_lenders<'a>(
+        &'a self,
+        parameters: &[CallableParameterType],
+        result: &ValueType,
+        has_loans: impl Fn(&ValueType) -> bool,
+    ) -> std::borrow::Cow<'a, [usize]> {
+        if let Some(lenders) = &self.async_result_lenders {
+            std::borrow::Cow::Borrowed(lenders)
+        } else if has_loans(result) {
+            std::borrow::Cow::Owned(
+                parameters
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, parameter)| has_loans(parameter.value_type_ref()))
+                    .map(|(index, _)| index)
+                    .collect(),
+            )
+        } else {
+            std::borrow::Cow::Borrowed(&[])
+        }
     }
 
     pub(crate) fn possible_throwables(&self) -> BTreeSet<String> {
@@ -686,6 +714,7 @@ impl CallableEffects {
             escaping: contract.escaping_throwables.clone(),
             borrowed_environment: false,
             async_result_lenders: contract.async_result_lenders.clone(),
+            async_writer_lenders: contract.async_writer_lenders.clone(),
         }
     }
 }
@@ -1696,6 +1725,8 @@ pub struct FunctionContract {
     /// Exact parameter lenders of a source async result, when its body was analyzed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) async_result_lenders: Option<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) async_writer_lenders: Vec<(usize, usize)>,
     pub is_static: bool,
     #[serde(skip)]
     pub(super) static_class_result: StaticClassResult,
@@ -2089,6 +2120,7 @@ pub struct SemanticUnit {
 
     pub scopes: Vec<LexicalScope>,
     pub typed_bindings: Vec<TypedBinding>,
+    pub(super) binding_index: std::sync::OnceLock<super::bindings::BindingIndex>,
     pub(super) mutations: super::mutation::MutationState,
     /// Lazily rendered backend identifiers; invalidated when flow storage is rebuilt.
     pub(crate) rust_storage_names: std::sync::OnceLock<crate::lowering::StorageNames>,
@@ -2096,6 +2128,7 @@ pub struct SemanticUnit {
     pub(super) plain_field_roots: std::sync::OnceLock<BTreeSet<Span>>,
     pub(crate) field_observations: super::scoped_regions::FieldObservations,
     pub(super) class_upcasts: std::sync::OnceLock<std::sync::Arc<super::objects::ClassUpcasts>>,
+    pub(super) trait_slot_effects: std::sync::Arc<super::objects::TraitSlotEffects>,
     pub flow_types: BTreeMap<(u32, usize, usize), ValueType>,
     pub flow_binding_ids: BTreeMap<(u32, usize, usize), Span>,
     pub flow_binding_types: BTreeMap<Span, ValueType>,
@@ -2304,6 +2337,20 @@ impl DescriptorAlias {
     }
 }
 
+pub(super) fn visible_scalar_alias(
+    history: &[DescriptorAlias],
+    file: u32,
+    position: usize,
+) -> Option<ScalarType> {
+    history
+        .iter()
+        .rev()
+        .find(|alias| alias.is_visible_at(file, position))?
+        .identity
+        .strip_prefix("/core/types::")
+        .and_then(ScalarType::from_source_name)
+}
+
 pub(super) fn visible_descriptor_aliases(
     aliases: &BTreeMap<String, Vec<DescriptorAlias>>,
     file: u32,
@@ -2312,14 +2359,7 @@ pub(super) fn visible_descriptor_aliases(
     aliases
         .iter()
         .filter_map(|(name, history)| {
-            let alias = history
-                .iter()
-                .rev()
-                .find(|alias| alias.is_visible_at(file, position))?;
-            let scalar = alias
-                .identity
-                .strip_prefix("/core/types::")
-                .and_then(ScalarType::from_source_name)?;
+            let scalar = visible_scalar_alias(history, file, position)?;
             Some((name.clone(), scalar))
         })
         .collect()

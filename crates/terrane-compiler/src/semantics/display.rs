@@ -52,18 +52,30 @@ pub(crate) fn supports_display(unit: &SemanticUnit, value_type: &ValueType, at: 
     }
 }
 
+pub(super) fn is_print_callee(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    callee: &SyntaxNode,
+) -> bool {
+    let callee = callee.type_designator_head().unwrap_or(callee);
+    callee.kind == SyntaxKind::Name
+        && package
+            .resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))
+            .is_some_and(|symbol| symbol.compiler_identity() == "/core/output::print")
+}
+
 pub(super) fn implicit_display_methods(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    mut visit: impl FnMut(crate::Span, &FunctionContract),
+    mut visit: impl FnMut(crate::Span, &ValueType, &FunctionContract),
 ) {
     fn collect(
         unit: &SemanticUnit,
         value: &ValueType,
         operand: crate::Span,
         interpolation: bool,
-        visit: &mut impl FnMut(crate::Span, &FunctionContract),
+        visit: &mut impl FnMut(crate::Span, &ValueType, &FunctionContract),
     ) {
         match value {
             ValueType::Union(arms) => {
@@ -79,7 +91,7 @@ pub(super) fn implicit_display_methods(
                     display_method(unit, value, operand.start)
                 };
                 if let Some(method) = method {
-                    visit(operand, method);
+                    visit(operand, value, method);
                 }
             }
         }
@@ -115,10 +127,8 @@ pub(super) fn implicit_display_methods(
             let [callee, arguments] = node.children.as_slice() else {
                 return;
             };
-            let print = callee.kind == SyntaxKind::Name
-                && package
-                    .resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))
-                    .is_some_and(|symbol| symbol.identity == "/core/output::print");
+            let print = is_print_callee(package, unit, callee);
+            let callee = callee.type_designator_head().unwrap_or(callee);
             let composition = if callee.kind == SyntaxKind::MemberExpression
                 && let [receiver, member] = callee.children.as_slice()
             {

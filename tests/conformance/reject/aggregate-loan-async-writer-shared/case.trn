@@ -1,0 +1,14 @@
+namespace async-writer-shared
+from /core/collections import list
+
+async function store; dst shared ref list of ref string, value ref string
+    dst.append; value
+
+async function main;
+    owner = 'shared'
+    dst list of ref string = list
+    writer = store
+    pending = writer; dst, owner
+    await pending
+    moved = move owner
+    print; moved, dst[0]

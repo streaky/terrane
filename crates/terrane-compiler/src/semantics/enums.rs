@@ -693,6 +693,9 @@ pub(crate) fn validate_enum_matches(package: &mut SemanticPackage) -> Result<(),
         }
         let unit = &mut package.units[index];
         unit.rust_storage_names.take();
+        if !bindings.is_empty() {
+            unit.binding_index.take();
+        }
         for binding in bindings {
             if let Some(existing) = unit
                 .typed_bindings
@@ -1513,6 +1516,7 @@ fn enum_constructor_contract(
         is_unsafe: false,
         task_transferability: TaskTransferability::Transferable,
         async_result_lenders: None,
+        async_writer_lenders: Vec::new(),
         execution_requirements: crate::execution::ExecutionRequirements::default(),
         is_static: true,
         static_class_result: StaticClassResult::Declared,

@@ -1,0 +1,40 @@
+namespace promoted-owner-move
+
+trait storage
+    payload shared ref string
+    function display;
+        print; this.payload
+trait inherited-storage uses storage
+class keeper uses inherited-storage
+    function construct; value shared ref string
+        this.payload = value
+
+function observe; value shared ref string
+    print; value
+
+function conditional; initialize bool
+    if initialize
+        item = 'initial'
+    item = 'ready'
+    handle = shared ref item
+    item = 'updated'
+    print; handle
+
+function test-scenario;
+    owner = 'aliased'
+    keeper-value = instance keeper; shared ref owner
+    keeper-value.display;
+    print; move owner
+    keeper-value.display;
+
+    sole = 'sole'
+    observe; shared ref sole
+    shifted = move (sole)
+    print; shifted
+
+    number = 12
+    alias = shared ref number
+    transferred = (move number)
+    print; transferred + 1, '/', alias
+    conditional; false
+    conditional; true

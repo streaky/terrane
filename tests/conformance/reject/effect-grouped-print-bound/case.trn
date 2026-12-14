@@ -1,0 +1,13 @@
+namespace effect-grouped-print-bound
+from /core/errors import coercion-error, division-by-zero
+
+class broken
+    function to-string string;
+        throw coercion-error
+
+function forward throws division-by-zero;
+    bad = instance broken;
+    ((print)); bad
+
+function main;
+    forward;

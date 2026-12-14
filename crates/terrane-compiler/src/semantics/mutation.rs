@@ -1,5 +1,5 @@
 //! File-local mutation candidates, reconciled against the current semantic snapshot.
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,8 @@ pub(crate) enum ClosureWrites {
 pub(super) struct MutationState {
     sites: MutationSites,
     index: Option<MutationIndex>,
+    pub(super) shared_arguments: BTreeSet<Span>,
+    pub(crate) conditional_updates: BTreeSet<Span>,
 }
 
 /// Paths are relative to one syntax tree, independent of composition-local file IDs.
@@ -153,6 +155,82 @@ pub(super) fn prepare_sites(package: &mut SemanticPackage) {
         unit.mutations.sites = MutationSites::load_or_collect(&package.root, unit);
     }
     phase.finish();
+}
+
+// A shared aggregate argument must retain the identity on which the callee
+// operates. Implicit scalar arguments, unlike an explicit `shared ref`, are
+// materialized values and must not turn earlier plain borrows into observers.
+fn shares_argument_storage(destination: &ValueType) -> bool {
+    matches!(destination, ValueType::SharedReference(item)
+        if !matches!(item.value_type_ref(), ValueType::Scalar(_)))
+}
+
+pub(super) fn record_shared_arguments(package: &mut SemanticPackage) {
+    for index in 0..package.units.len() {
+        let unit = &package.units[index];
+        let mut owners = BTreeSet::new();
+        for site in &unit.mutations.sites.0 {
+            let node = site
+                .path
+                .iter()
+                .fold(&unit.tree.root, |node, &i| &node.children[i]);
+            if node.kind != SyntaxKind::CallExpression {
+                continue;
+            }
+            let [callee, arguments] = node.children.as_slice() else {
+                continue;
+            };
+            if !arguments.children.iter().any(|argument| {
+                argument
+                    .children
+                    .last()
+                    .is_some_and(|value| ungrouped_expression(value).kind == SyntaxKind::Name)
+            }) {
+                continue;
+            }
+            let mut record = |argument: &SyntaxNode| {
+                if let Some(value) = argument.children.last().map(ungrouped_expression)
+                    && value.kind == SyntaxKind::Name
+                    && let Some(&binding) = unit
+                        .flow_binding_ids
+                        .get(&super::bindings::span_key(value.span))
+                {
+                    owners.insert(binding);
+                }
+            };
+            let head = callee.type_designator_head().unwrap_or(callee);
+            if let Some(contract) = super::contracts::direct_callable_contract(
+                package,
+                unit,
+                head,
+                crate::syntax::call_is_unsafe(node) || crate::syntax::call_is_unsafe(head),
+            ) {
+                matching_arguments(
+                    unit,
+                    arguments,
+                    &contract.parameters,
+                    |p| &p.name,
+                    |p| p.value_type.as_ref().is_some_and(shares_argument_storage),
+                    &mut record,
+                );
+            } else if let Some(
+                ValueType::Function(parameters, _, _)
+                | ValueType::AsyncFunction(parameters, _, _, _),
+            ) = unit.inferred_value_type(callee)
+            {
+                for (argument, parameter) in arguments.children.iter().zip(&parameters) {
+                    if shares_argument_storage(parameter.value_type_ref()) {
+                        record(argument);
+                    }
+                }
+            }
+        }
+        let unit = &mut package.units[index];
+        if unit.mutations.shared_arguments != owners {
+            unit.mutations.shared_arguments = owners;
+            unit.plain_field_roots.take();
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -618,7 +696,7 @@ impl SiteWrites<'_> {
                 .map(|function| function.parameters.as_slice())
             });
         if let Some(parameters) = projected {
-            mutable_arguments(
+            matching_arguments(
                 unit,
                 arguments,
                 parameters,
@@ -636,7 +714,7 @@ impl SiteWrites<'_> {
                 .flat_map(|unit| &unit.functions)
                 .find(|function| function.span == declaration)
                 .unwrap_or(contract);
-            mutable_arguments(
+            matching_arguments(
                 unit,
                 arguments,
                 &contract.parameters,
@@ -670,12 +748,12 @@ impl SiteWrites<'_> {
     }
 }
 
-fn mutable_arguments<P>(
+fn matching_arguments<P>(
     unit: &SemanticUnit,
     arguments: &SyntaxNode,
     parameters: &[P],
     name: impl Fn(&P) -> &str,
-    is_mutable: impl Fn(&P) -> bool,
+    matches: impl Fn(&P) -> bool,
     record: &mut impl FnMut(&SyntaxNode),
 ) {
     let mut positional = 0;
@@ -697,7 +775,7 @@ fn mutable_arguments<P>(
                     .unwrap_or(usize::MAX)
             },
         );
-        if parameters.get(index).is_some_and(&is_mutable) {
+        if parameters.get(index).is_some_and(&matches) {
             record(argument);
         }
     }

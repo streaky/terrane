@@ -1,0 +1,10 @@
+namespace app
+from /core/errors import coercion-error, division-by-zero as zero-divisor
+from /contracts import decoder as imported-decoder
+
+class invalid implements imported-decoder of (int, zero-divisor)
+    function decode int throws coercion-error;
+        throw coercion-error
+
+function main;
+    return

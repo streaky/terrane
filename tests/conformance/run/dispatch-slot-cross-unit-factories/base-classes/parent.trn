@@ -3,3 +3,7 @@ namespace base-classes
 class parent extends grand
     function identify string;
         return 'parent'
+
+class delegation-middle extends delegating
+    function identify string;
+        return 'delegation-middle'

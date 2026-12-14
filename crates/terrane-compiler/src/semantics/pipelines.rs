@@ -4,7 +4,7 @@ use super::prelude::*;
 pub(crate) struct PipelinePlan {
     pub source_type: ValueType,
     pub stages: Vec<PipelineStage>,
-    pub result_type: ValueType,
+    pub output_item: ElementType,
 }
 
 #[derive(Clone, Debug)]
@@ -167,7 +167,7 @@ pub(crate) fn pipeline_plan(
     Ok(Some(PipelinePlan {
         source_type,
         stages,
-        result_type: ValueType::List(item_type),
+        output_item: item_type,
     }))
 }
 

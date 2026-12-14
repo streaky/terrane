@@ -22,7 +22,7 @@ pub(in crate::lowering::emitter::items) struct LoanSignature {
 }
 
 impl LoanSignature {
-    pub(super) fn new(
+    pub(in crate::lowering::emitter::items) fn new(
         package: &SemanticPackage,
         receiver: Option<&ObjectIdentity>,
         contract: &FunctionContract,
@@ -139,7 +139,7 @@ impl LoanSignature {
         if !aggregate_result
             && !receiver_has_field_lifetime
             && !contract.parameters.iter().any(|parameter| {
-                matches!(&parameter.value_type, Some(ValueType::MutableReference(item))
+                matches!(&parameter.value_type, Some(ValueType::MutableReference(item) | ValueType::SharedReference(item))
                 if has_source_reference(item.value_type_ref()))
             })
         {
@@ -182,7 +182,7 @@ impl LoanSignature {
             }
         }
         for (writer, sources) in summary.parameter_stores() {
-            if !matches!(&contract.parameters[writer].value_type, Some(ValueType::MutableReference(item))
+            if !matches!(&contract.parameters[writer].value_type, Some(ValueType::MutableReference(item) | ValueType::SharedReference(item))
                 if has_source_reference(item.value_type_ref()))
                 || sources
                     .iter()

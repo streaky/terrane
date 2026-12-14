@@ -1007,8 +1007,17 @@ fn lower_with_tests(
             items: vec![Item::generated(&support)],
         });
     }
-    let has_async_mutable_callables = registry.uses_async_mutable_state.get();
+    let has_async_mutable_callables = registry.uses_async_invocation_gate.get();
     if has_async_mutable_callables {
+        runtime.push(GeneratedModule {
+            name: "async-invocation-gate",
+            source_files: vec!["async_invocation_gate.rs"],
+            items: vec![Item::generated(include_str!(
+                "../../runtime/async_invocation_gate.rs"
+            ))],
+        });
+    }
+    if registry.uses_async_mutable_state.get() {
         runtime.push(GeneratedModule {
             name: "async-mutable-state",
             source_files: vec!["async_mutable_state.rs"],

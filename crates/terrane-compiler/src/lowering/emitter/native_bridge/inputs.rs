@@ -201,6 +201,14 @@ impl Emitter<'_> {
                     receiver,
                     function.native_receiver() == Some(Receiver::MutableBorrow),
                 ))
+            } else if projected_function.is_none() {
+                let staged = self.stage_receiver(
+                    receiver,
+                    contract.is_some_and(|contract| {
+                        contract.written_invocation_mode == InvocationMode::Mutable
+                    }),
+                );
+                Some((staged.setup, staged.place))
             } else {
                 Some(self.live_receiver_parts(receiver))
             }
@@ -261,7 +269,13 @@ impl Emitter<'_> {
                     if name.kind == SyntaxKind::Name
                         && contract.parameters.get(position).is_none_or(|parameter| parameter.name != self.text(name)))
             });
+            let staged_source_receiver = projected_function.is_none()
+                && contract.owner.is_some()
+                && !contract.is_static
+                && callee.kind == SyntaxKind::MemberExpression
+                && contract.written_invocation_mode != InvocationMode::Consuming;
             let stage_explicit = reorder
+                || staged_source_receiver
                 || guarded_method_receiver.is_some()
                 || shared_async_method
                 || projected_function.is_some_and(|function| function.scoped_await.is_some());
@@ -641,7 +655,11 @@ impl Emitter<'_> {
                 ));
             }
             self.append_defaults(contract, &mut ordered);
-            if !checked_native && (guarded_method_receiver.is_some() || shared_async_method) {
+            if !checked_native
+                && (guarded_method_receiver.is_some()
+                    || shared_async_method
+                    || staged_source_receiver && contract.is_async)
+            {
                 for expression in ordered.iter_mut().flatten() {
                     let name = format!("__terrane_shared_argument_{shared_argument_index}");
                     shared_argument_index += 1;

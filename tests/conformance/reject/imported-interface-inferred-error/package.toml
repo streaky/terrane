@@ -1,0 +1,5 @@
+package = "imported-interface-inferred-error"
+
+[namespaces]
+app = "src"
+contracts = "contracts"

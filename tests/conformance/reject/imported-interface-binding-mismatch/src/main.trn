@@ -1,0 +1,10 @@
+namespace app
+from /contracts import decoder as imported-decoder
+
+class concrete implements imported-decoder of (string, int)
+    function decode int; value string
+        return value.length
+
+function main;
+    bad imported-decoder of (int, string) = instance concrete;
+    print; (bad.decode; 7)

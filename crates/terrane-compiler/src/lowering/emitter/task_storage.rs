@@ -71,7 +71,9 @@ impl<'a> Emitter<'a> {
                 .projected_function_for_call(callee, unsafe_call)
                 .is_some()
                 && !self.interface_call_dispatch(callee))
-                || contract.as_ref().is_some_and(|contract| contract.throws)
+                || contract.is_some_and(|contract| {
+                    contract.throws || self.trait_dispatch_throws(callee, contract)
+                })
                 || (contract.is_none()
                     && self.value_type(callee).is_some_and(|value_type| {
                         matches!(value_type, ValueType::AsyncFunction(_, _, _, effects)
@@ -79,6 +81,11 @@ impl<'a> Emitter<'a> {
                     }))
             {
                 return true;
+            }
+            if contract.is_some_and(|contract| self.unit.trait_call_throws(callee, contract)) {
+                // A nominal override without an emitted carrier variant
+                // does not change the concrete method's future output type.
+                return false;
             }
         }
         !crate::semantics::task_expression_throwables(self.package, self.unit, value).is_empty()

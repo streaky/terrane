@@ -102,6 +102,7 @@ impl Emitter<'_> {
                     parameter.mutable = current.mutable;
                 }
             }
+            contract.throws = contract.throws || self.trait_dispatch_throws(callee, &contract);
             contract
         });
         let contract = bridge.checked_contract.or(legacy_contract.as_ref());
@@ -202,12 +203,14 @@ impl Emitter<'_> {
             mut native_input_setup,
             native_receiver_setup,
             native_member_receiver,
+            owns_async_receiver,
         } = if joined_async.is_some() {
             InvocationTarget {
                 name: String::new(),
                 native_input_setup: String::new(),
                 native_receiver_setup: String::new(),
                 native_member_receiver: None,
+                owns_async_receiver: false,
             }
         } else {
             self.invocation_target(
@@ -322,6 +325,13 @@ impl Emitter<'_> {
             )
         } else {
             format!("{name}({})", values.join(", "))
+        };
+        let call = if owns_async_receiver {
+            // The owner and explicit operands were evaluated in the caller.
+            // Move those values into the task before constructing its loan.
+            format!("async move {{ {call}.await }}")
+        } else {
+            call
         };
         self.complete_invocation(
             site,

@@ -1,3 +1,9 @@
 nested loan
 trait override
 class override
+constructor observation
+constructor observation
+stored list loan
+stored list loan
+stored optional loan
+stored optional loan

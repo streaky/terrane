@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0135"
+contains = "borrows an inline field beyond a bounded shared receiver observation"
+line = "17"

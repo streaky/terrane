@@ -771,11 +771,7 @@ impl<'unit> Emitter<'unit> {
         self.line("__terrane_empty");
         self.indent -= 1;
         self.line("};");
-        if !crate::semantics::binding_store_value_is_read(
-            self.package,
-            binding.span,
-            replacement.span,
-        ) {
+        if !self.emitted_store_is_read(binding.span, replacement.span) {
             self.line(&format!("let _ = &{name};"));
         }
         self.emit_callable_drops_after(replacement);

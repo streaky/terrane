@@ -4,63 +4,48 @@ pub(super) enum GuardScope {
     Place,
 }
 
-fn contains_move_of(node: &SyntaxNode, target: crate::Span, emitter: &super::Emitter<'_>) -> bool {
-    let move_here = node.kind == SyntaxKind::UnaryExpression
-        && emitter.unary_operator(node).as_deref() == Some("move")
-        && node
-            .children
-            .last()
-            .is_some_and(|operand| operand.span == target);
-    let consumes_here = if node.kind == SyntaxKind::CallExpression {
-        node.children
-            .first()
-            .map(|mut callee| {
-                while callee.kind == SyntaxKind::GroupExpression {
-                    let Some(grouped) = callee.children.first() else {
-                        break;
-                    };
-                    callee = grouped;
-                }
-                callee
-            })
-            .filter(|callee| callee.kind == SyntaxKind::MemberExpression)
-            .and_then(|callee| {
-                let mut receiver = callee.children.first()?;
-                while receiver.kind == SyntaxKind::GroupExpression {
-                    receiver = receiver.children.first()?;
-                }
-                let member = callee.children.last()?;
-                Some(
-                    receiver.span == target
-                        && crate::semantics::field_access_transfers(
-                            emitter.package,
-                            emitter.unit,
-                            receiver,
-                            true,
-                        )
-                        .expect("field transfer must be validated before lowering")
-                        && emitter.value_type(receiver).is_some_and(|ty| {
-                            crate::semantics::member_invocation_mode_at(
-                                emitter.package,
-                                emitter.unit,
-                                receiver,
-                                &ty,
-                                emitter.text(member),
-                            ) == InvocationMode::Consuming
-                        }),
-                )
-            })
-            .unwrap_or(false)
-    } else {
-        false
-    };
-    move_here
-        || consumes_here
-        || node
-            .children
-            .iter()
-            .any(|child| contains_move_of(child, target, emitter))
+pub(super) struct StagedReceiver {
+    pub(super) setup: String,
+    pub(super) place: String,
+    pub(super) owns_value: bool,
 }
+
+struct ReceiverPath {
+    read: String,
+    write: Option<String>,
+    owns_value: bool,
+}
+
+// Index syntax once per source. None denotes an explicit move; for a method
+// receiver keep the member so the active lowering context can check its mode.
+fn collect_member_moves<'a>(
+    emitter: &Emitter<'_>,
+    node: &'a SyntaxNode,
+    sites: &mut std::collections::HashMap<crate::Span, Option<&'a SyntaxNode>>,
+) {
+    use crate::semantics::ungrouped_expression;
+
+    if node.kind == SyntaxKind::UnaryExpression
+        && emitter.unary_operator(node).as_deref() == Some("move")
+        && let Some(operand) = node.children.last().map(ungrouped_expression)
+        && operand.kind == SyntaxKind::MemberExpression
+    {
+        sites.insert(operand.span, None);
+    }
+    if node.kind == SyntaxKind::CallExpression
+        && let Some(callee) = node.children.first().map(ungrouped_expression)
+        && callee.kind == SyntaxKind::MemberExpression
+        && let [receiver, member] = callee.children.as_slice()
+        && let receiver = ungrouped_expression(receiver)
+        && receiver.kind == SyntaxKind::MemberExpression
+    {
+        sites.insert(receiver.span, Some(member));
+    }
+    for child in &node.children {
+        collect_member_moves(emitter, child, sites);
+    }
+}
+
 use super::super::prelude::*;
 
 fn float_target_method(operation: FloatMemberOperation) -> Option<&'static str> {
@@ -142,6 +127,29 @@ fn float_extreme_call(
 }
 
 impl Emitter<'_> {
+    pub(super) fn moves_member(&self, node: &SyntaxNode) -> bool {
+        let sites = self.indexes.member_moves.get_or_init(|| {
+            let mut sites = std::collections::HashMap::new();
+            collect_member_moves(self, &self.unit.tree.root, &mut sites);
+            sites
+        });
+        let Some(method) = sites.get(&node.span) else {
+            return false;
+        };
+        method.is_none_or(|member| {
+            self.value_type(node).is_some_and(|ty| {
+                crate::semantics::member_invocation_mode_at(
+                    self.package,
+                    self.unit,
+                    node,
+                    &ty,
+                    self.text(member),
+                ) == InvocationMode::Consuming
+            }) && crate::semantics::field_access_transfers(self.package, self.unit, node, true)
+                .expect("field transfer must be validated before lowering")
+        })
+    }
+
     pub(super) fn length_yields_int(receiver_type: &ValueType) -> bool {
         matches!(
             receiver_type,
@@ -208,12 +216,71 @@ impl Emitter<'_> {
         })
     }
 
+    fn collection_index(&mut self, node: &SyntaxNode) -> String {
+        if self.value_type(node) == Some(ValueType::Scalar(ScalarType::Int)) {
+            let value = self.expression_as(node, ValueType::Scalar(ScalarType::Int));
+            self.fallible(
+                format!("terrane_collection_support::index_from_int(&({value}))"),
+                node,
+            )
+        } else {
+            format!("({}) as usize", self.expression(node))
+        }
+    }
+
+    /// Bracket reads of guarded storage observe a value before a competing
+    /// selector, unlike a method call, which captures the receiver identity.
+    /// Borrowed and owned results must observe the same version.
+    fn indexed_collection_parts(
+        &mut self,
+        collection: &SyntaxNode,
+        selector: &SyntaxNode,
+        collection_type: &ValueType,
+        scope: GuardScope,
+    ) -> (String, String) {
+        if self.receiver_needs_live_guard(collection) {
+            if self.read_index_needs_snapshot(collection, selector)
+                && !crate::semantics::collection_uses_unique_storage(self.package, collection_type)
+            {
+                let snapshot = self.read_snapshot(collection);
+                let name = self.fresh_read_binding_name("index_collection");
+                return (format!("let {name} = {snapshot}; "), name);
+            }
+            return self.receiver_place_parts(collection, false, scope);
+        }
+        if matches!(scope, GuardScope::Place) && self.read_borrow_is_stable_in(collection, selector)
+        {
+            return self.receiver_place_parts(collection, false, scope);
+        }
+        let staged = self.stage_receiver(collection, false);
+        (staged.setup, staged.place)
+    }
+
     pub(super) fn index(&mut self, node: &SyntaxNode) -> String {
         let [receiver, index] = node.children.as_slice() else {
             return String::new();
         };
         let receiver_type = self.receiver_value_type(receiver);
-        let (setup, receiver) = self.index_read_receiver_parts(receiver, index);
+        let indexed_collection = receiver_type.as_ref().filter(|ty| {
+            !self.assignment_target
+                && match ty {
+                    ValueType::List(item) => !matches!(
+                        item.value_type_ref(),
+                        ValueType::InvocationScopedNative { .. }
+                    ),
+                    ValueType::Tuple(..)
+                    | ValueType::StringList
+                    | ValueType::Map(..)
+                    | ValueType::UnorderedMap(..) => true,
+                    _ => false,
+                }
+        });
+        let staged_index = indexed_collection.is_some();
+        let (setup, receiver) = if let Some(ty) = indexed_collection {
+            self.indexed_collection_parts(receiver, index, ty, GuardScope::Expression)
+        } else {
+            self.index_read_receiver_parts(receiver, index)
+        };
         let result = match receiver_type {
             Some(ValueType::Scalar(ScalarType::Bytes)) => {
                 if self.value_type(index) == Some(ValueType::Range) {
@@ -225,18 +292,7 @@ impl Emitter<'_> {
                         node,
                     )
                 } else {
-                    let index = if self.value_type(index)
-                        == Some(ValueType::Scalar(ScalarType::Int))
-                    {
-                        let index_value =
-                            self.expression_as(index, ValueType::Scalar(ScalarType::Int));
-                        self.fallible(
-                            format!("terrane_collection_support::index_from_int(&({index_value}))"),
-                            node,
-                        )
-                    } else {
-                        format!("({}) as usize", self.expression(index))
-                    };
+                    let index = self.collection_index(index);
                     self.fallible(
                         format!("terrane_collection_support::byte_at(&({receiver}), {index})"),
                         node,
@@ -249,15 +305,7 @@ impl Emitter<'_> {
                     ValueType::InvocationScopedNative { .. }
                 ) && !self.package.native_value_is_copyable(item.value_type_ref()) =>
             {
-                let index = if self.value_type(index) == Some(ValueType::Scalar(ScalarType::Int)) {
-                    let index_value = self.expression_as(index, ValueType::Scalar(ScalarType::Int));
-                    self.fallible(
-                        format!("terrane_collection_support::index_from_int(&({index_value}))"),
-                        node,
-                    )
-                } else {
-                    format!("({}) as usize", self.expression(index))
-                };
+                let index = self.collection_index(index);
                 self.fallible(
                     format!(
                         "{{ let __terrane_receiver = {receiver}; let __terrane_index = {index}; __terrane_receiver.into_unique_vec().into_iter().nth(__terrane_index).ok_or_else(|| terrane_collection_support::IndexError::from_usize(__terrane_index)) }}"
@@ -266,29 +314,31 @@ impl Emitter<'_> {
                 )
             }
             Some(ValueType::List(_) | ValueType::Tuple(_, _) | ValueType::StringList) => {
-                let index = if self.value_type(index) == Some(ValueType::Scalar(ScalarType::Int)) {
-                    let index_value = self.expression_as(index, ValueType::Scalar(ScalarType::Int));
-                    self.fallible(
-                        format!("terrane_collection_support::index_from_int(&({index_value}))"),
-                        node,
-                    )
-                } else {
-                    format!("({}) as usize", self.expression(index))
-                };
+                let index = self.collection_index(index);
                 if receiver_type == Some(ValueType::StringList) {
                     self.fallible(
                         format!(
-                            "{{ let __terrane_receiver = &({receiver}); let __terrane_index = {index}; __terrane_receiver.get(__terrane_index).cloned().ok_or_else(|| terrane_collection_support::IndexError::from_usize(__terrane_index)) }}"
+                            "{{ let __terrane_index = {index}; ({receiver}).get(__terrane_index).cloned().ok_or_else(|| terrane_collection_support::IndexError::from_usize(__terrane_index)) }}"
                         ),
                         node,
                     )
+                } else if staged_index {
+                    let lookup =
+                        self.fallible(format!("({receiver}).get_or_error(__terrane_index)"), node);
+                    format!("{{ let __terrane_index = {index}; {lookup} }}")
                 } else {
                     self.fallible(format!("({receiver}).get_or_error({index})"), node)
                 }
             }
             Some(ValueType::Map(key, _) | ValueType::UnorderedMap(key, _)) => {
                 let index_value = self.expression_as(index, key.value_type());
-                self.fallible(format!("({receiver}).get_or_error(&({index_value}))"), node)
+                if staged_index {
+                    let lookup =
+                        self.fallible(format!("({receiver}).get_or_error(__terrane_key)"), node);
+                    format!("{{ let __terrane_key = &({index_value}); {lookup} }}")
+                } else {
+                    self.fallible(format!("({receiver}).get_or_error(&({index_value}))"), node)
+                }
             }
             _ => String::new(),
         };
@@ -354,7 +404,6 @@ impl Emitter<'_> {
                 if receiver.kind != SyntaxKind::Name
                     || self.assignment_target
                     || self.receiver_needs_live_guard(receiver)
-                    || self.async_mutable_captures.contains(name)
                     || (self.closure_depth != 0 && name == "this")
                     || (self.closure_depth != 0
                         && self
@@ -594,6 +643,7 @@ impl Emitter<'_> {
 
     pub(super) fn receiver_needs_live_guard(&self, receiver: &SyntaxNode) -> bool {
         self.shared_async_receiver && self.text(receiver) == "this"
+            || self.is_async_mutable_capture(receiver)
             || self.static_storage_name(receiver).is_some()
             || matches!(
                 self.value_type(receiver),
@@ -643,7 +693,219 @@ impl Emitter<'_> {
         self.receiver_place_parts(receiver, false, GuardScope::Expression)
     }
 
+    /// Evaluate the receiver's selectors and retain its owner, not a loan of
+    /// the selected payload. Only the invocation may borrow the returned place.
+    pub(super) fn stage_receiver(
+        &mut self,
+        receiver: &SyntaxNode,
+        mutable: bool,
+    ) -> StagedReceiver {
+        let mut setup = String::new();
+        let ReceiverPath {
+            read,
+            write,
+            owns_value,
+        } = self.stage_receiver_path(receiver, mutable, &mut setup);
+        StagedReceiver {
+            setup,
+            place: write.unwrap_or(read),
+            owns_value,
+        }
+    }
+
+    fn stage_receiver_path(
+        &mut self,
+        receiver: &SyntaxNode,
+        mutable: bool,
+        setup: &mut String,
+    ) -> ReceiverPath {
+        let receiver = crate::semantics::ungrouped_expression(receiver);
+        // Use the live-place owner capture (including promotion and weak
+        // upgrade) even for a read. Do not take the guard until a place is used.
+        if let Some((prefix, place)) = self
+            .static_receiver_parts(receiver)
+            .or_else(|| self.guarded_receiver_parts(receiver, true, GuardScope::Expression))
+        {
+            setup.push_str(&prefix);
+            return ReceiverPath {
+                read: place,
+                write: None,
+                owns_value: false,
+            };
+        }
+        if let Some(place) = self.staged_reference_receiver_place(receiver, mutable, setup) {
+            return ReceiverPath {
+                read: place,
+                write: None,
+                owns_value: false,
+            };
+        }
+        if receiver.kind == SyntaxKind::Name
+            && (self.text(receiver) == "this"
+                || self
+                    .local_typed_binding(receiver)
+                    .is_some_and(|binding| binding.scope.is_some()))
+        {
+            let (prefix, place) =
+                self.receiver_place_parts(receiver, mutable, GuardScope::Expression);
+            setup.push_str(&prefix);
+            return ReceiverPath {
+                read: place,
+                write: None,
+                owns_value: false,
+            };
+        }
+        if receiver.kind == SyntaxKind::MemberExpression
+            && let [holder, member] = receiver.children.as_slice()
+            && self.is_physical_field_place(receiver, holder, member)
+            && self
+                .native_field_type(receiver)
+                .is_none_or(|field| field.has_identity_representation())
+        {
+            let holder_path = self.stage_receiver_path(holder, mutable, setup);
+            let read = self
+                .object_field_place(holder, member, false, &holder_path.read)
+                .0;
+            let write = mutable.then(|| {
+                self.object_field_place(
+                    holder,
+                    member,
+                    true,
+                    holder_path.write.as_deref().unwrap_or(&holder_path.read),
+                )
+                .0
+            });
+            return ReceiverPath {
+                read,
+                write,
+                owns_value: holder_path.owns_value,
+            };
+        }
+        if receiver.kind == SyntaxKind::IndexExpression
+            && let [collection, selector] = receiver.children.as_slice()
+            && let Some(
+                collection_type @ (ValueType::List(_)
+                | ValueType::Tuple(_, _)
+                | ValueType::StringList
+                | ValueType::Map(_, _)
+                | ValueType::UnorderedMap(_, _)),
+            ) = self.receiver_value_type(collection)
+        {
+            return self.stage_receiver_index(
+                receiver,
+                collection,
+                selector,
+                &collection_type,
+                mutable,
+                setup,
+            );
+        }
+        let name = self.fresh_read_binding_name("receiver_owner");
+        let value = self.expression(receiver);
+        let mutability = if mutable { "mut " } else { "" };
+        write!(setup, "let {mutability}{name} = {value}; ")
+            .expect("writing to a String cannot fail");
+        ReceiverPath {
+            read: name,
+            write: None,
+            owns_value: true,
+        }
+    }
+
+    fn stage_receiver_index(
+        &mut self,
+        receiver: &SyntaxNode,
+        collection: &SyntaxNode,
+        selector: &SyntaxNode,
+        collection_type: &ValueType,
+        mutable: bool,
+        setup: &mut String,
+    ) -> ReceiverPath {
+        let collection = self.stage_receiver_path(collection, mutable, setup);
+        let selector_name = self.fresh_read_binding_name("receiver_index");
+        let (selector, operand, error, item) = match collection_type {
+            ValueType::Map(key, item) | ValueType::UnorderedMap(key, item) => (
+                // The key selects a place before later arguments run. Keep its
+                // value, not a loan across those arguments or a move of a local.
+                if crate::semantics::ungrouped_expression(selector).kind == SyntaxKind::Name
+                    && !rust_value_is_copy(key.value_type_ref())
+                    && self.value_type(selector).as_ref() == Some(key.value_type_ref())
+                {
+                    self.read_snapshot(selector)
+                } else {
+                    self.expression_as(selector, key.value_type())
+                },
+                format!("&{selector_name}"),
+                "ok_or(terrane_collection_support::MissingKey)".to_owned(),
+                Some(item),
+            ),
+            _ => {
+                let value = self.expression_as(selector, ValueType::Scalar(ScalarType::Int));
+                (
+                    self.fallible(
+                        format!("terrane_collection_support::index_from_int(&({value}))"),
+                        receiver,
+                    ),
+                    selector_name.clone(),
+                    format!(
+                        "ok_or_else(|| terrane_collection_support::IndexError::from_usize({selector_name}))"
+                    ),
+                    match collection_type {
+                        ValueType::List(item) => Some(item),
+                        _ => None,
+                    },
+                )
+            }
+        };
+        let read = format!("({}).get({operand})", collection.read);
+        let present = match collection_type {
+            ValueType::Map(..) | ValueType::UnorderedMap(..) => format!("{read}.is_some()"),
+            ValueType::StringList => format!("{selector_name} < ({}).len()", collection.read),
+            _ => format!("({selector_name} as i128) < ({}).length()", collection.read),
+        };
+        let check = self.fallible(format!("({present}).then_some(()).{error}"), receiver);
+        // An invalid receiver index fails before any subsequent selector or
+        // argument. The check must neither pin a loan nor separate COW storage.
+        write!(setup, "let {selector_name} = {selector}; {check}; ")
+            .expect("writing to a String cannot fail");
+        let finish = |lookup| {
+            if collection.owns_value {
+                // Arguments cannot invalidate a selector into a fresh, owned
+                // receiver. This access may take place inside its async task.
+                format!("{lookup}.expect(\"checked receiver index\")")
+            } else {
+                self.fallible(format!("{lookup}.{error}"), receiver)
+            }
+        };
+        let write = item.filter(|_| mutable).map(|item| {
+            let accessor =
+                if crate::semantics::collection_uses_unique_storage(self.package, collection_type)
+                    || !crate::semantics::value_type_is_cloneable(
+                        self.package,
+                        self.unit,
+                        item.value_type_ref(),
+                    )
+                {
+                    "get_mut_unique"
+                } else {
+                    "get_mut"
+                };
+            finish(format!(
+                "({}).{accessor}({operand})",
+                collection.write.as_deref().unwrap_or(&collection.read)
+            ))
+        });
+        ReceiverPath {
+            read: finish(read),
+            write,
+            owns_value: collection.owns_value,
+        }
+    }
+
     fn borrowed_receiver_handle(&mut self, receiver: &SyntaxNode) -> String {
+        if self.is_async_mutable_capture(receiver) {
+            return format!("{}.snapshot()", self.local_storage_name(receiver));
+        }
         if receiver.kind == SyntaxKind::Name
             && let Some(binding) = self
                 .local_typed_binding(receiver)
@@ -656,6 +918,9 @@ impl Emitter<'_> {
     }
 
     fn borrowed_statement_owner(&self, receiver: &SyntaxNode) -> Option<String> {
+        if self.is_async_mutable_capture(receiver) {
+            return None;
+        }
         let receiver = crate::semantics::ungrouped_expression(receiver);
         let loan = self.unit.statement_owner_loans.get(&(
             receiver.span.file,
@@ -739,24 +1004,28 @@ impl Emitter<'_> {
         mutable: bool,
         scope: GuardScope,
     ) -> Option<(String, String, bool)> {
-        if !(Self::intrinsic_physical_field(
-            self.receiver_value_type(holder).as_ref(),
-            self.text(member),
-        ) || matches!(self.receiver_value_type(holder), Some(ValueType::Object(_)))
-            && !self.is_throwable_value(holder)
-            && self
-                .native_field_type(receiver)
-                .is_none_or(|field| {
-                    field.has_identity_representation()
-                        || matches!(field, crate::rust_interop::projection::ProjectedType::Sequence { item, .. }
-                            if item.has_identity_representation())
-                }))
-        {
+        if !self.is_physical_field_place(receiver, holder, member) {
             return None;
         }
         let (setup, holder_value) = self.receiver_place_parts(holder, mutable, scope);
         let (value, borrowed) = self.object_field_place(holder, member, mutable, &holder_value);
         Some((setup, value, borrowed))
+    }
+
+    fn is_physical_field_place(
+        &self,
+        receiver: &SyntaxNode,
+        holder: &SyntaxNode,
+        member: &SyntaxNode,
+    ) -> bool {
+        Self::intrinsic_physical_field(self.receiver_value_type(holder).as_ref(), self.text(member))
+            || matches!(self.receiver_value_type(holder), Some(ValueType::Object(_)))
+                && !self.is_throwable_value(holder)
+                && self.native_field_type(receiver).is_none_or(|field| {
+                    field.has_identity_representation()
+                        || matches!(field, crate::rust_interop::projection::ProjectedType::Sequence { item, .. }
+                            if item.has_identity_representation())
+                })
     }
 
     pub(super) fn object_field_place(
@@ -790,6 +1059,9 @@ impl Emitter<'_> {
         mutable: bool,
         scope: GuardScope,
     ) -> (String, String) {
+        if !mutable && let Some(field) = self.shared_async_view_source(receiver) {
+            return self.receiver_place_parts(field, false, scope);
+        }
         if !mutable && let Some(field) = self.unit.field_observations.reads.get(&receiver.span) {
             return (String::new(), format!("(*__terrane_field_{})", field.start));
         }
@@ -826,6 +1098,21 @@ impl Emitter<'_> {
         if let Some(parts) = self.guarded_receiver_parts(receiver, mutable, scope) {
             return parts;
         }
+        if let Some(guard) = self.async_mutable_capture_guard(receiver) {
+            // The state instance already fixes receiver identity. In
+            // expression scope, lock only where the receiver is used, after
+            // selectors and arguments have been evaluated.
+            let guard = if mutable && matches!(scope, GuardScope::Place) {
+                format!("&mut *({guard})")
+            } else {
+                guard
+            };
+            let (setup, guard) = self.capture_read_guard(String::new(), guard, scope);
+            let value = self
+                .narrowed_storage_projection(receiver, &guard, mutable)
+                .unwrap_or(guard);
+            return (setup, value);
+        }
         if receiver.kind == SyntaxKind::MemberExpression
             && let [holder, member] = receiver.children.as_slice()
             && let Some((setup, value, _)) =
@@ -860,11 +1147,16 @@ impl Emitter<'_> {
                 name,
             );
         }
-        let value = if receiver.kind == SyntaxKind::Name
-            && !matches!(
-                self.value_type(receiver),
-                Some(ValueType::Reference(_) | ValueType::MutableReference(_))
-            ) {
+        (String::new(), self.named_receiver_place(receiver, mutable))
+    }
+
+    fn named_receiver_place(&mut self, receiver: &SyntaxNode, mutable: bool) -> String {
+        if matches!(
+            self.value_type(receiver),
+            Some(ValueType::Reference(_) | ValueType::MutableReference(_))
+        ) {
+            self.expression(receiver)
+        } else {
             self.narrowed_storage_name(receiver, false, mutable)
                 .unwrap_or_else(|| {
                     self.local_typed_binding(receiver)
@@ -874,10 +1166,7 @@ impl Emitter<'_> {
                             |binding| self.available_storage_reference(binding, receiver, mutable),
                         )
                 })
-        } else {
-            self.expression(receiver)
-        };
-        (String::new(), value)
+        }
     }
     pub(super) fn borrowed_index_place_parts(
         &mut self,
@@ -889,25 +1178,17 @@ impl Emitter<'_> {
         if receiver.kind != SyntaxKind::IndexExpression {
             return None;
         }
-        let collection_type = self.receiver_value_type(collection);
-        let unique = collection_type
-            .as_ref()
-            .is_some_and(|ty| crate::semantics::collection_uses_unique_storage(self.package, ty));
+        let collection_type = self.receiver_value_type(collection)?;
         if matches!(
             collection_type,
-            Some(ValueType::List(_) | ValueType::Tuple(_, _) | ValueType::StringList)
+            ValueType::List(_) | ValueType::Tuple(_, _) | ValueType::StringList
         ) {
-            let (setup, place) = self.receiver_place_parts(collection, false, GuardScope::Place);
-            let (mut setup, collection) =
-                if !unique && self.read_index_needs_snapshot(collection, index) {
-                    let name = self.fresh_read_binding_name("index_collection");
-                    (
-                        format!("let {name} = {{ {setup}({place}).clone() }}; "),
-                        name,
-                    )
-                } else {
-                    (setup, place)
-                };
+            let (mut setup, collection) = self.indexed_collection_parts(
+                collection,
+                index,
+                &collection_type,
+                GuardScope::Place,
+            );
             let index = self.expression_as(index, ValueType::Scalar(ScalarType::Int));
             let index = self.fallible(
                 format!("terrane_collection_support::index_from_int(&({index}))"),
@@ -923,25 +1204,20 @@ impl Emitter<'_> {
             write!(setup, "let {reference} = {place}; ").expect("writing to a String cannot fail");
             return Some((setup, reference));
         }
-        if let Some(ValueType::Map(key, _) | ValueType::UnorderedMap(key, _)) = collection_type {
-            let (setup, place) = self.receiver_place_parts(collection, false, GuardScope::Place);
-            let (mut setup, collection) =
-                if !unique && self.read_index_needs_snapshot(collection, index) {
-                    let name = self.fresh_read_binding_name("index_collection");
-                    (
-                        format!("let {name} = {{ {setup}({place}).clone() }}; "),
-                        name,
-                    )
-                } else {
-                    (setup, place)
-                };
+        if let ValueType::Map(key, _) | ValueType::UnorderedMap(key, _) = &collection_type {
+            let (mut setup, collection) = self.indexed_collection_parts(
+                collection,
+                index,
+                &collection_type,
+                GuardScope::Place,
+            );
             let key_value = self.expression_as(index, key.value_type());
             let key_name = self.fresh_read_binding_name("map_key");
-            write!(setup, "let {key_name} = {key_value}; ")
+            write!(setup, "let {key_name} = &({key_value}); ")
                 .expect("writing to a String cannot fail");
             let place = self.fallible(
                 format!(
-                    "({collection}).get(&{key_name}).ok_or(terrane_collection_support::MissingKey)"
+                    "({collection}).get({key_name}).ok_or(terrane_collection_support::MissingKey)"
                 ),
                 receiver,
             );
@@ -984,10 +1260,12 @@ impl Emitter<'_> {
             }
             Some(ValueType::MutableReference(_)) => self.expression(receiver),
             _ if self.reference_backed_name(receiver).is_some() => {
-                format!(
-                    "{}.lock().expect(\"reference lock poisoned\")",
+                let owner = if self.is_async_mutable_capture(receiver) {
+                    format!("({}.snapshot())", self.local_storage_name(receiver))
+                } else {
                     self.raw_storage_name(receiver)
-                )
+                };
+                format!("{owner}.lock().expect(\"reference lock poisoned\")")
             }
             _ => self.expression(receiver),
         }
@@ -1000,6 +1278,8 @@ impl Emitter<'_> {
     ) -> String {
         if self.static_storage_name(receiver).is_some()
             || !self.assignment_target && self.reference_backed_name(receiver).is_some()
+            || self.is_async_mutable_capture(receiver)
+                && !self.reference_uses_shared_storage(receiver)
         {
             format!("{{ let __terrane_result = {expression}; __terrane_result }}")
         } else if self.reference_uses_shared_storage(receiver) {
@@ -1119,6 +1399,9 @@ impl Emitter<'_> {
             return format!(
                 "{{ let __terrane_value = {storage}.lock().expect(\"static field lock poisoned\").clone(); __terrane_value }}"
             );
+        }
+        if let Some(target) = self.self_static_method_target(receiver, member, false, &[]) {
+            return target;
         }
         let owner = crate::semantics::class_designator_identity(self.unit, receiver)
             .unwrap_or_else(|| object.identity.clone());
@@ -1388,8 +1671,7 @@ impl Emitter<'_> {
                 _ => None,
             });
         let required_field_copy = required_field_type.as_ref().is_some_and(rust_value_is_copy);
-        let explicit_field_move =
-            required_field && contains_move_of(&self.unit.tree.root, node.span, self);
+        let explicit_field_move = required_field && self.moves_member(node);
         let wrapped_field = self.wrapped_object_field(receiver, self.text(member));
         if (matches!(
             self.value_type(receiver),
@@ -1736,7 +2018,7 @@ impl Emitter<'_> {
     }
 
     pub(super) fn member_materializes_owned_value(&self, node: &SyntaxNode) -> bool {
-        if contains_move_of(&self.unit.tree.root, node.span, self) {
+        if self.moves_member(node) {
             return true;
         }
         let [receiver, member] = node.children.as_slice() else {

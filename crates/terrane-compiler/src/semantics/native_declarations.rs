@@ -549,6 +549,7 @@ impl<'a> Producer<'a> {
             is_unsafe: false,
             task_transferability: TaskTransferability::Local,
             async_result_lenders: None,
+            async_writer_lenders: Vec::new(),
             is_static: matches!(kind, CallableKind::Static(_)),
             static_class_result: StaticClassResult::Declared,
             written_invocation_mode: InvocationMode::Shared,

@@ -126,10 +126,10 @@ pub(crate) use analysis::{
     analyze_retaining_projection,
 };
 pub(crate) use bindings::{
-    binding_read_value_is_reused, binding_reads_confined, binding_requires_mutable_storage,
-    binding_storage_is_replaced, binding_storage_is_written_in, binding_store_value_is_read,
-    binding_stores_are_independent, binding_uses_confined, callback_contract,
-    descriptor_binding_is_materialized,
+    BindingStorage, binding_read_value_is_reused, binding_reads_confined,
+    binding_requires_mutable_storage, binding_storage_is_replaced, binding_storage_is_written_in,
+    binding_store_value_is_read, binding_stores_are_independent, binding_uses_confined,
+    callback_contract, descriptor_binding_is_materialized,
 };
 pub(crate) use bootstrap::BUILTIN_ERROR_NAMES;
 pub(crate) use calls::selected_callable_contract;
@@ -174,7 +174,7 @@ pub(crate) use objects::{
     EffectiveObjectField, bind_projected_requirement, canonicalize_native_value_type,
     close_written_native_nominal, destination_projected_type, effective_object_fields,
     effective_object_interfaces, effective_object_methods, native_alias_storage_type,
-    projected_stored_field_type,
+    projected_stored_field_type, self_construction_designator,
 };
 pub(crate) use objects::{value_type_is_cloneable, value_type_is_cloneable_assuming_parameters};
 pub(crate) use scope_validation::statement_may_continue;

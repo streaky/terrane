@@ -1,0 +1,8 @@
+namespace promoted-owner-move-reuse
+
+function main;
+    owner = 'retained'
+    alias = shared ref owner
+    print; move owner
+    print; alias
+    print; owner

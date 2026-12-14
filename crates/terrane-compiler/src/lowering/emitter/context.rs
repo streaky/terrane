@@ -118,9 +118,17 @@ impl<'unit> Emitter<'unit> {
                 self.local_storage_name(node)
             );
         }
-        let name = namespace_binding_name(span.file, &symbol.name);
-        if self.lazy_namespace_binding_type(node).is_some() {
-            format!("&*{name}")
+        self.binding_read_name(node, span, &symbol.name)
+    }
+
+    fn binding_read_name(&self, node: &SyntaxNode, span: crate::Span, name: &str) -> String {
+        let name = namespace_binding_name(span.file, name);
+        if let Some(ty) = self.lazy_namespace_binding_type(node) {
+            if rust_value_is_copy(&ty) {
+                format!("*{name}")
+            } else {
+                format!("&*{name}")
+            }
         } else if self.is_namespace_binding_span(span) {
             name
         } else {
@@ -238,12 +246,29 @@ impl<'unit> Emitter<'unit> {
         )
     }
 
+    pub(super) fn is_async_mutable_capture(&self, node: &SyntaxNode) -> bool {
+        node.kind == SyntaxKind::Name
+            && !self.async_mutable_captures.is_empty()
+            && self
+                .async_mutable_captures
+                .get(self.text(node))
+                .is_some_and(|span| *span == self.local_binding_identity(node))
+    }
+
+    pub(super) fn async_mutable_capture_guard(&self, node: &SyntaxNode) -> Option<String> {
+        self.is_async_mutable_capture(node)
+            .then(|| format!("{}.lock()", self.local_storage_name(node)))
+    }
+
+    pub(super) fn binding_storage(&self) -> &crate::semantics::BindingStorage<'unit> {
+        self.indexes
+            .binding_storage
+            .get_or_init(|| crate::semantics::BindingStorage::new(self.unit))
+    }
+
     pub(super) fn local_typed_binding(&self, node: &SyntaxNode) -> Option<&TypedBinding> {
         let identity = self.local_binding_identity(node)?;
-        self.unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == identity)
+        self.binding_storage().binding(identity)
     }
 
     pub(super) fn binding_scalar_storage_type(&self, binding: &TypedBinding) -> Option<ScalarType> {
@@ -265,20 +290,16 @@ impl<'unit> Emitter<'unit> {
     }
 
     pub(super) fn binding_may_be_unassigned(&self, binding: &TypedBinding) -> bool {
-        if self.unit.completion_capture_slots.contains(&binding.span) {
+        if self.unit.completion_capture_slots.contains(&binding.span)
+            || (self.binding_storage().has_conditional_update(binding.span)
+                && self.reference_backed(binding))
+        {
             return true;
         }
-        self.unit
-            .flow_availability
-            .iter()
-            .any(|(key, availability)| {
-                *availability == crate::semantics::FlowAvailability::MayBeUnassigned
-                    // Hoisted storage must be initialized before completion closures
-                    // capture it. Inline declarations already initialize their slots.
-                    && (self.active_function_bindings.contains_key(&binding.span)
-                        || (key.1, key.2) != (binding.span.start, binding.span.end))
-                    && self.unit.flow_binding_ids.get(key) == Some(&binding.span)
-            })
+        self.binding_storage().may_be_unassigned(
+            binding.span,
+            self.active_function_bindings.contains_key(&binding.span),
+        )
     }
 
     pub(super) fn initializer_consumes_binding(
@@ -579,7 +600,7 @@ impl<'unit> Emitter<'unit> {
         else {
             return storage;
         };
-        if rust_value_is_copy(&self.flow_binding_type(binding)) {
+        if !self.reference_backed(binding) && rust_value_is_copy(&self.flow_binding_type(binding)) {
             return format!(
                 "*({})",
                 self.available_storage_reference(binding, node, false)
@@ -1207,10 +1228,18 @@ impl<'unit> Emitter<'unit> {
         let ValueType::Object(identity) = self.receiver_value_type(receiver)? else {
             return None;
         };
+        self.nominal_instance_field(&identity, name)
+    }
+
+    fn nominal_instance_field(
+        &self,
+        identity: &ObjectIdentity,
+        name: &str,
+    ) -> Option<&crate::semantics::ObjectField> {
         // Like method lookup, match a non-exact receiver only for a type
         // application. Fields also require a generic storage declaration.
-        let object = self.package.find_nominal_descriptor(&identity, |object| {
-            object.identity == identity
+        let object = self.package.find_nominal_descriptor(identity, |object| {
+            object.identity == *identity
                 || (!identity.type_arguments.is_empty() && !object.generic_parameters.is_empty())
         })?;
         effective_object_fields(self.package, object)
@@ -1255,19 +1284,9 @@ impl<'unit> Emitter<'unit> {
         let Some(ValueType::Object(identity)) = self.receiver_value_type(receiver) else {
             return false;
         };
-        let Some(object) = self
-            .unit
-            .descriptors
-            .iter()
-            .find(|object| object.identity == identity)
-        else {
-            return false;
-        };
         self.package.class_has_dispatch_variants(&identity)
             && !(self.text(receiver) == "this" && self.current_object.is_some())
-            && effective_object_fields(self.package, object)
-                .iter()
-                .any(|field| field.name == name)
+            && self.nominal_instance_field(&identity, name).is_some()
     }
 
     pub(super) fn value_type_owns_resource(&self, value_type: &ValueType) -> bool {
@@ -1290,7 +1309,11 @@ impl<'unit> Emitter<'unit> {
     }
 
     pub(super) fn reference_storage_expression(&mut self, operand: &SyntaxNode) -> String {
+        let operand = crate::semantics::ungrouped_expression(operand);
         if let Some(binding) = self.reference_backed_name(operand) {
+            if self.is_async_mutable_capture(operand) {
+                return format!("{}.snapshot()", self.local_storage_name(operand));
+            }
             if self.binding_may_be_unassigned(binding) {
                 let handle = self.available_storage_reference(binding, operand, false);
                 return format!("({handle}).clone()");
@@ -1371,10 +1394,10 @@ impl<'unit> Emitter<'unit> {
             let key = self.expression_as(key, key_type.value_type());
             let (setup, receiver) = self.live_receiver_parts(receiver);
             let item = self.fallible(
-                format!("({receiver}).{accessor}(&(__terrane_key)).ok_or(terrane_collection_support::MissingKey)"),
+                format!("({receiver}).{accessor}(__terrane_key).ok_or(terrane_collection_support::MissingKey)"),
                 operand,
             );
-            return format!("{{ {setup}let __terrane_key = {key}; {item} }}");
+            return format!("{{ {setup}let __terrane_key = &({key}); {item} }}");
         }
         if let [receiver, member] = operand.children.as_slice()
             && operand.kind == SyntaxKind::MemberExpression
@@ -1543,10 +1566,9 @@ impl<'unit> Emitter<'unit> {
             .package
             .resolve_name_at(self.unit, node.span.start, self.text(node))?
             .declaration_span?;
-        self.unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == span && self.reference_backed(binding))
+        self.binding_storage()
+            .binding(span)
+            .filter(|binding| self.reference_backed(binding))
     }
 
     pub(super) fn reference_backed(&self, binding: &TypedBinding) -> bool {

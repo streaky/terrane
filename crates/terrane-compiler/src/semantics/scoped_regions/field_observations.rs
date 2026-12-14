@@ -12,6 +12,7 @@ pub(crate) struct FieldObservations {
     /// Field expression to the first use, which names the shared borrow.
     pub(crate) reads: BTreeMap<Span, Span>,
     pub(crate) borrows: BTreeMap<Span, Vec<(Span, Vec<String>)>>,
+    pub(crate) shared_async: super::shared_async_views::SharedAsyncViews,
 }
 
 #[derive(Default)]

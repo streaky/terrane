@@ -1,5 +1,10 @@
 use std::fmt::Write;
 
+#[path = "finalizer_growth/cases.rs"]
+mod cases;
+
+use cases::{Variant, distinct_finalizers};
+
 fn nested_finalizers(depth: usize, with_moves: bool) -> String {
     let mut source = String::from(
         "namespace app\n\nfunction trial int; stop bool\n    first = 'first'\n    next = 'next'\n    view = ref first\n    print; view\n",
@@ -53,5 +58,25 @@ fn nested_finalizers_share_compatible_routes() {
             lines[0],
             lines[1],
         );
+    }
+}
+
+#[test]
+fn distinct_finalizer_routes_scale() {
+    for variant in Variant::ALL {
+        let lines = [4, 10].map(|depth| {
+            let compilation = terrane_compiler::compile(
+                "distinct-finalizers.trn",
+                distinct_finalizers(depth, variant),
+            )
+            .unwrap();
+            assert_eq!(
+                compilation.rust.matches("distinct-cleanup").count(),
+                1,
+                "{variant:?} at depth {depth}",
+            );
+            compilation.rust.lines().count()
+        });
+        assert!(lines[1] < 3 * lines[0], "{variant:?}: {lines:?}");
     }
 }

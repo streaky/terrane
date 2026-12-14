@@ -203,6 +203,46 @@ pub(super) fn element_type(
         })
 }
 
+// The invocation lender set is representation metadata, not an element
+// type distinction. Join it at each homogeneous collection boundary.
+fn join_callable_element(existing: &mut ElementType, incoming: &ElementType) -> bool {
+    let (
+        ValueType::AsyncFunction(left_params, left_result, left_transfer, left_effects),
+        ValueType::AsyncFunction(right_params, right_result, right_transfer, right_effects),
+    ) = (existing.value_type_mut(), incoming.value_type_ref())
+    else {
+        return false;
+    };
+    if left_params != right_params
+        || left_result != right_result
+        || left_transfer != right_transfer
+        || left_effects.modes != right_effects.modes
+        || left_effects.upper_bound != right_effects.upper_bound
+        || left_effects.escaping != right_effects.escaping
+        || left_effects.async_writer_lenders != right_effects.async_writer_lenders
+        || left_effects.modes.written != crate::InvocationMode::Shared
+        || left_effects.borrowed_environment
+        || right_effects.borrowed_environment
+    {
+        return false;
+    }
+    match (
+        &mut left_effects.async_result_lenders,
+        &right_effects.async_result_lenders,
+    ) {
+        (Some(left), Some(right)) => {
+            if !right.iter().all(|index| left.contains(index)) {
+                left.extend(right.iter().copied());
+                left.sort_unstable();
+                left.dedup();
+            }
+        }
+        (left, None) => *left = None,
+        (None, Some(_)) => {}
+    }
+    true
+}
+
 pub(super) fn homogeneous_element_type(
     unit: &SemanticUnit,
     arguments: &SyntaxNode,
@@ -230,32 +270,9 @@ pub(super) fn homogeneous_element_type(
         let inferred = ElementType::new(erase_tuple_lengths(
             element_type(unit, value, bindings)?.value_type(),
         ));
-        if collection == "list"
-            && let Some(existing) = &mut item_type
-            && let (
-                ValueType::AsyncFunction(left_params, left_result, left_transfer, left_effects),
-                ValueType::AsyncFunction(right_params, right_result, right_transfer, right_effects),
-            ) = (existing.value_type_mut(), inferred.value_type_ref())
-            && left_params == right_params
-            && left_result == right_result
-            && left_transfer == right_transfer
-            && left_effects.modes == right_effects.modes
-            && left_effects.upper_bound == right_effects.upper_bound
-            && left_effects.escaping == right_effects.escaping
-            && !left_effects.borrowed_environment
-            && !right_effects.borrowed_environment
-            && let (Some(left), Some(right)) = (
-                &mut left_effects.async_result_lenders,
-                &right_effects.async_result_lenders,
-            )
+        if let Some(existing) = &mut item_type
+            && join_callable_element(existing, &inferred)
         {
-            // Lender positions are not different source element types. Use
-            // the common invocation ABI of the list's possible callables.
-            if !right.iter().all(|index| left.contains(index)) {
-                left.extend(right.iter().copied());
-                left.sort_unstable();
-                left.dedup();
-            }
             continue;
         }
         if let Some(existing) = &item_type
@@ -1180,19 +1197,19 @@ pub(super) fn infer_collection_call_type(
                         value_node.span,
                     ));
                 }
-                if value_type
-                    .as_ref()
-                    .is_some_and(|existing| existing != &value)
-                {
-                    return Err(failure(
-                        &unit.source,
-                        "T0042",
-                        "map values must have one statically known type",
-                        value_node.span,
-                    ));
+                if let Some(existing) = &mut value_type {
+                    if !join_callable_element(existing, &value) && existing != &value {
+                        return Err(failure(
+                            &unit.source,
+                            "T0042",
+                            "map values must have one statically known type",
+                            value_node.span,
+                        ));
+                    }
+                } else {
+                    value_type = Some(value);
                 }
                 key_type = Some(key);
-                value_type = Some(value);
             }
             let key = key_type.ok_or_else(|| {
                 failure(

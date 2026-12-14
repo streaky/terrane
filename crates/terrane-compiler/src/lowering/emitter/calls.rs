@@ -451,67 +451,63 @@ impl Emitter<'_> {
                 let remove = member == "remove.checked";
                 let checked = member != "get";
                 let argument = argument.children.last().unwrap_or(argument);
-                let (setup, receiver_value) = if remove {
-                    self.live_receiver_parts(receiver)
-                } else {
-                    (String::new(), self.receiver_expression(receiver))
-                };
+                let super::members::StagedReceiver {
+                    setup,
+                    place: receiver_value,
+                    ..
+                } = self.stage_receiver(receiver, remove);
                 let unique =
                     crate::semantics::collection_uses_unique_storage(self.package, &receiver_type);
                 let call = match receiver_type {
                     ValueType::List(_) | ValueType::Tuple(_, _) => {
                         let index =
                             self.expression_as(argument, ValueType::Scalar(ScalarType::Int));
-                        // Only the lookup belongs in and_then. Evaluate the
-                        // receiver first, in the caller's completion context.
-                        let lookup = if checked {
+                        let converted =
+                            format!("terrane_collection_support::index_from_int(&({index}))");
+                        if checked {
                             format!(
-                                "terrane_collection_support::index_from_int(&({index})).ok().and_then(|index| __terrane_collection.get(index).cloned())"
+                                "match {converted}.ok() {{ Some(index) => ({receiver_value}).get(index).cloned(), None => None }}"
                             )
                         } else {
-                            self.fallible(
-                                format!("terrane_collection_support::index_from_int(&({index})).and_then(|index| __terrane_collection.get_or_error(index))"),
+                            let index = self.fallible(converted, node);
+                            let lookup = self.fallible(
+                                format!("({receiver_value}).get_or_error(__terrane_index)"),
                                 node,
-                            )
-                        };
-                        format!("{{ let __terrane_collection = &({receiver_value}); {lookup} }}")
+                            );
+                            format!("{{ let __terrane_index = {index}; {lookup} }}")
+                        }
                     }
                     ValueType::Map(key, _) | ValueType::UnorderedMap(key, _) => {
                         let key = self.expression_as(argument, key.value_type());
-                        if remove {
+                        let lookup = if remove {
                             let method = if unique {
                                 "remove_checked_unique"
                             } else {
                                 "remove_checked"
                             };
-                            format!(
-                                "{{ let __terrane_key = {key}; ({receiver_value}).{method}(&__terrane_key) }}"
-                            )
+                            format!("({receiver_value}).{method}(__terrane_key)")
                         } else if checked {
-                            format!("({receiver_value}).get(&({key})).cloned()")
+                            format!("({receiver_value}).get(__terrane_key).cloned()")
                         } else {
                             self.fallible(
-                                format!("({receiver_value}).get_or_error(&({key}))"),
+                                format!("({receiver_value}).get_or_error(__terrane_key)"),
                                 node,
                             )
-                        }
+                        };
+                        format!("{{ let __terrane_key = &({key}); {lookup} }}")
                     }
                     _ => String::new(),
                 };
-                return if remove {
-                    format!("{{ {setup} let __terrane_result = {call}; __terrane_result }}")
-                } else {
-                    call
-                };
+                return format!("{{ {setup} let __terrane_result = {call}; __terrane_result }}");
             }
             if member == "sort.descending"
                 && let ValueType::List(item) = receiver_type
             {
-                let (setup, receiver_value) = if self.receiver_needs_live_guard(receiver) {
-                    self.live_receiver_parts(receiver)
-                } else {
-                    (String::new(), self.receiver_expression(receiver))
-                };
+                let super::members::StagedReceiver {
+                    setup,
+                    place: receiver_value,
+                    ..
+                } = self.stage_receiver(receiver, true);
                 let comparator = list_sort_comparator(&item, true);
                 let call = format!(
                     "({{ let collection = &mut ({receiver_value}); collection.sort_by({comparator}); collection.clone() }})"
@@ -540,14 +536,28 @@ impl Emitter<'_> {
             && let Some(receiver_type) = self.receiver_value_type(receiver)
         {
             let member_name = self.text(member).to_owned();
-            let remove_from_collection = member_name == "remove"
-                && matches!(
-                    receiver_type,
-                    ValueType::List(_) | ValueType::Map(_, _) | ValueType::UnorderedMap(_, _)
-                );
-            let (setup, receiver_value) = if remove_from_collection
-                || !matches!(receiver_type, ValueType::Scalar(_))
-                    && self.receiver_needs_live_guard(receiver)
+            let collection_mutator = matches!(
+                (&receiver_type, member_name.as_str()),
+                (
+                    ValueType::List(_),
+                    "append" | "set" | "clear" | "sort" | "remove"
+                ) | (
+                    ValueType::Map(..) | ValueType::UnorderedMap(..),
+                    "set" | "remove"
+                ) | (
+                    ValueType::Set(_) | ValueType::UnorderedSet(_),
+                    "add" | "remove"
+                )
+            );
+            let (setup, receiver_value) = if collection_mutator
+                || matches!(
+                    (&receiver_type, member_name.as_str()),
+                    (ValueType::Set(_) | ValueType::UnorderedSet(_), "contains")
+                ) {
+                let staged = self.stage_receiver(receiver, collection_mutator);
+                (staged.setup, staged.place)
+            } else if !matches!(receiver_type, ValueType::Scalar(_))
+                && self.receiver_needs_live_guard(receiver)
             {
                 self.live_receiver_parts(receiver)
             } else {
@@ -644,21 +654,18 @@ impl Emitter<'_> {
                     let key = self.expression_as(values[0], key.value_type());
                     let method = if unique { "remove_unique" } else { "remove" };
                     let mutation =
-                        self.fallible(format!("({receiver_value}).{method}(&__terrane_key)"), node);
-                    Some(format!("{{ let __terrane_key = {key}; {mutation} }}"))
+                        self.fallible(format!("({receiver_value}).{method}(__terrane_key)"), node);
+                    Some(format!("{{ let __terrane_key = &({key}); {mutation} }}"))
                 }
-                (ValueType::Set(item) | ValueType::UnorderedSet(item), "contains") => {
+                (ValueType::Set(item) | ValueType::UnorderedSet(item), "contains" | "remove") => {
+                    // Lookup observes the key; only insertion transfers ownership.
                     Some(format!(
-                        "({{ let __terrane_value = {}; ({receiver_value}).contains(&__terrane_value) }})",
+                        "({{ let __terrane_value = &({}); ({receiver_value}).{member_name}(__terrane_value) }})",
                         self.expression_as(values[0], item.value_type())
                     ))
                 }
                 (ValueType::Set(item) | ValueType::UnorderedSet(item), "add") => Some(format!(
                     "({{ let __terrane_value = {}; let collection = &mut ({receiver_value}); collection.add(__terrane_value); collection.clone() }})",
-                    self.expression_as(values[0], item.value_type())
-                )),
-                (ValueType::Set(item) | ValueType::UnorderedSet(item), "remove") => Some(format!(
-                    "({{ let __terrane_value = {}; ({receiver_value}).remove(&__terrane_value) }})",
                     self.expression_as(values[0], item.value_type())
                 )),
                 (

@@ -1,0 +1,51 @@
+namespace async-writer
+from /core/collections import list
+
+async function store-shared; dst shared ref list of ref string, note ref string, value ref string
+    print; note
+    dst.append; value
+
+async function store-mutable; dst mutable ref list of ref string, note ref string, value ref string
+    print; note
+    dst.append; value
+
+async function forward-mutable; dst mutable ref list of ref string, note ref string, value ref string
+    pending = store-mutable; dst, note, value
+    await pending
+
+async function main;
+    first = 'shared direct'
+    before = 'before shared effect'
+    direct list of ref string = list
+    await store-shared; direct, before, first
+    print; move before
+    print; direct[0]
+    print; move first
+
+    second = 'shared alias'
+    shared-note = 'before shared alias effect'
+    shared-list list of ref string = list
+    shared-writer = store-shared
+    shared-task = shared-writer; shared-list, shared-note, second
+    transferred-task = move shared-task
+    await transferred-task
+    print; move shared-note
+    print; shared-list[0]
+    print; move second
+
+    third = 'mutable direct'
+    mutable-note = 'before mutable effect'
+    mutable-list list of ref string = list
+    await forward-mutable; mutable-list, mutable-note, third
+    print; move mutable-note
+    print; mutable-list[0]
+    print; move third
+
+    fourth = 'mutable alias'
+    alias-note = 'before mutable alias effect'
+    alias-list list of ref string = list
+    mutable-writer = store-mutable
+    await mutable-writer; alias-list, alias-note, fourth
+    print; move alias-note
+    print; alias-list[0]
+    print; move fourth

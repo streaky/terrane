@@ -1,0 +1,35 @@
+namespace trait-user-slot-effects
+from /core/errors import coercion-error
+
+trait fallback
+    function decode int; _text string
+        return 42
+
+class root uses fallback
+class branch extends root
+class sibling extends root
+class separate uses fallback
+class separate-child extends separate
+
+class leaf extends branch
+    function decode int; text string
+        return text.radix; 16
+
+function invoke int; parser root, text string
+    callback = parser.decode
+    return ((callback); text)
+
+function test-scenario;
+    separate-owner = instance separate-child;
+    other-owner = instance sibling;
+    plain function from string to int = separate-owner.decode
+    inherited function from string to int = other-owner.decode
+    print; (plain; 'z'), (inherited; 'z')
+    base root = instance root;
+    print; (invoke; base, 'z')
+    dispatched root = instance leaf;
+    print; (invoke; dispatched, 'a')
+    try
+        print; (invoke; dispatched, 'z')
+    catch coercion-error
+        print; 'dispatch caught'

@@ -2,6 +2,100 @@ use super::super::prelude::*;
 use crate::lowering::borrowed_input_callable::AsyncLoanAbi;
 
 impl Emitter<'_> {
+    /// Render a widening adapter for the value named `callable`.
+    pub(super) fn async_callable_adapter(
+        &self,
+        destination: &ValueType,
+        source: &ValueType,
+    ) -> Option<String> {
+        let (
+            ValueType::AsyncFunction(parameters, result, transfer, effects),
+            ValueType::AsyncFunction(
+                source_parameters,
+                source_result,
+                source_transfer,
+                source_effects,
+            ),
+        ) = (destination, source)
+        else {
+            return None;
+        };
+        let abi = AsyncLoanAbi::new(self.package, parameters, result, effects)?;
+        let source_abi = AsyncLoanAbi::new(
+            self.package,
+            source_parameters,
+            source_result,
+            source_effects,
+        )?;
+        let widen_throws =
+            effects.requires_throwing_abi() && !source_effects.requires_throwing_abi();
+        if !widen_throws
+            && abi == source_abi
+            && future_send_bound(*transfer) == future_send_bound(*source_transfer)
+        {
+            return None;
+        }
+        let ty = abi.rust_type(self.package, parameters, result, *transfer, effects);
+        Some(abi.forwarding_closure(
+            &ty,
+            parameters.len(),
+            &source_abi,
+            widen_throws,
+            effects.requires_throwing_abi(),
+            || rust_element_type(self.package, result.clone()),
+        ))
+    }
+
+    pub(super) fn widen_async_callable_collection(
+        &mut self,
+        node: &SyntaxNode,
+        destination: &ValueType,
+    ) -> Option<String> {
+        let dest_item = match destination {
+            ValueType::List(item)
+            | ValueType::Tuple(item, _)
+            | ValueType::Entry(_, item)
+            | ValueType::Map(_, item)
+            | ValueType::UnorderedMap(_, item) => item.value_type_ref(),
+            _ => return None,
+        };
+        if !matches!(dest_item, ValueType::AsyncFunction(..)) {
+            return None;
+        }
+        let source = self.value_type(node)?;
+        let (source_item, constructor) = match (destination, &source) {
+            (ValueType::List(_), ValueType::List(item)) => (item, "List"),
+            (ValueType::Tuple(..), ValueType::Tuple(item, _)) => (item, "Tuple"),
+            (ValueType::Entry(key, _), ValueType::Entry(source_key, item)) if key == source_key => {
+                (item, "Entry")
+            }
+            (ValueType::Map(key, _), ValueType::Map(source_key, item)) if key == source_key => {
+                (item, "Map")
+            }
+            (ValueType::UnorderedMap(key, _), ValueType::UnorderedMap(source_key, item))
+                if key == source_key =>
+            {
+                (item, "UnorderedMap")
+            }
+            _ => return None,
+        };
+        let adapter = self.async_callable_adapter(dest_item, source_item.value_type_ref())?;
+        let value = self.expression_as(node, source);
+        // A literal is destination-typed when constructed. Only an existing
+        // value with a different element ABI needs to rebuild its carrier.
+        match constructor {
+            "Entry" => Some(format!(
+                "{{ let entry = {value}; let callable = entry.value; terrane_collection_support::Entry::new(entry.key, {adapter}) }}"
+            )),
+            "List" | "Tuple" => Some(format!(
+                "terrane_collection_support::{constructor}::new(({value}).into_vec().into_iter().map(|callable| {adapter}).collect())"
+            )),
+            _ => Some(format!(
+                "terrane_collection_support::{constructor}::new(({value}).into_iter().map(|(key, callable)| terrane_collection_support::Entry::new(key, {adapter})).collect())"
+            )),
+        }
+    }
+
     fn async_callable_arms(
         &self,
         node: &SyntaxNode,

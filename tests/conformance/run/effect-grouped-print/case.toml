@@ -1,0 +1,4 @@
+phase = "run"
+status = "accept"
+suite = "control-flow"
+test = "/effect-grouped-print::test-scenario"

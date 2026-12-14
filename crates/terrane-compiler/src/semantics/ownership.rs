@@ -368,20 +368,13 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
             .get(&(unit.source.id(), position, position + name.len()))
             .copied();
         identity
-            .and_then(|span| {
-                unit.typed_bindings
-                    .iter()
-                    .position(|binding| binding.span == span)
-            })
+            .and_then(|span| unit.binding_index_at(span))
             .or_else(|| {
-                unit.typed_bindings
+                unit.binding_indices_named(name)
                     .iter()
-                    .enumerate()
                     .rev()
-                    .find(|(_, binding)| {
-                        binding.name == name && binding.is_visible_at(unit.source.id(), position)
-                    })
-                    .map(|(index, _)| index)
+                    .copied()
+                    .find(|&i| unit.typed_bindings[i].is_visible_at(unit.source.id(), position))
             })
     }
 
@@ -454,10 +447,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                         .resolve_name_at(unit, node.span.start, capture)
                         .and_then(|symbol| symbol.declaration_span)
                         .and_then(|span| {
-                            let captured_index = unit
-                                .typed_bindings
-                                .iter()
-                                .position(|binding| binding.span == span)?;
+                            let captured_index = unit.binding_index_at(span)?;
                             Some(binding_is_noncopyable(
                                 package,
                                 unit,
@@ -1665,16 +1655,8 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     .get(&(target.span.file, target.span.start, target.span.end))
                     .copied();
                 identity
-                    .and_then(|span| {
-                        unit.typed_bindings
-                            .iter()
-                            .position(|binding| binding.span == span)
-                    })
-                    .or_else(|| {
-                        unit.typed_bindings
-                            .iter()
-                            .position(|binding| binding.span == node.span)
-                    })
+                    .and_then(|span| unit.binding_index_at(span))
+                    .or_else(|| unit.binding_index_at(node.span))
                     .or_else(|| {
                         binding_at(unit, node_text(&unit.source, target), target.span.start)
                     })
@@ -1685,11 +1667,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     .get(&(node.span.file, node.span.start, node.span.end))
                     .copied();
                 let binding = identity
-                    .and_then(|span| {
-                        unit.typed_bindings
-                            .iter()
-                            .position(|binding| binding.span == span)
-                    })
+                    .and_then(|span| unit.binding_index_at(span))
                     .unwrap_or(binding);
                 moved.remove(&binding);
             }
@@ -2156,9 +2134,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                             .get(&(name.span.file, name.span.start, name.span.end))
                             .copied()
                             .unwrap_or(name.span);
-                        unit.typed_bindings
-                            .iter()
-                            .position(|binding| binding.span == span)
+                        unit.binding_index_at(span)
                     })
                 })
                 .collect::<BTreeSet<_>>();
@@ -2720,16 +2696,11 @@ fn binding_at<'a>(unit: &'a SemanticUnit, node: &SyntaxNode) -> Option<&'a Typed
         .get(&(node.span.file, node.span.start, node.span.end))
         .copied();
     identity
-        .and_then(|span| {
-            unit.typed_bindings
-                .iter()
-                .find(|binding| binding.span == span)
-        })
+        .and_then(|span| unit.binding_by_span(span))
         .or_else(|| {
-            unit.typed_bindings.iter().rev().find(|binding| {
-                binding.name == node_text(&unit.source, node)
-                    && binding.is_visible_at(unit.source.id(), node.span.start)
-            })
+            unit.bindings_named(node_text(&unit.source, node))
+                .rev()
+                .find(|binding| binding.is_visible_at(unit.source.id(), node.span.start))
         })
 }
 

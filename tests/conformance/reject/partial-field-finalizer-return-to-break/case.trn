@@ -1,0 +1,18 @@
+namespace partial-field-finalizer-return-to-break
+
+class record
+    value string = 'saved'
+
+function main;
+    owned = instance record;
+    for i = 0; i < 1; i++
+        try
+            return
+        finally
+            try
+                taken = move owned.value
+                print; taken
+            finally
+                print; 'inner cleanup'
+            break
+    print; owned.value

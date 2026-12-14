@@ -6,6 +6,7 @@ use crate::checked_program::stmt::{
     CheckedIterationTarget, CheckedPlace, CheckedRegion, CheckedSelect, CheckedSwitch, CheckedTry,
     StmtKind,
 };
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy)]
 enum CompletionRoute {
@@ -45,6 +46,177 @@ impl CompletionRoute {
     }
 }
 
+pub(super) struct InlineRoutes {
+    initialized: HashSet<crate::Span>,
+    stable_reference_stores: HashSet<crate::Span>,
+}
+
+#[derive(Default)]
+struct InlineStores {
+    initialized: HashSet<crate::Span>,
+    shared_reads: HashSet<crate::Span>,
+    opaque_reads: HashSet<crate::Span>,
+    references: HashMap<crate::Span, Vec<(crate::Span, crate::Span)>>,
+}
+
+impl InlineStores {
+    fn collect(&mut self, emitter: &Emitter<'_>, node: &SyntaxNode, function_body: bool) {
+        fn shared_ref_operand<'a>(
+            emitter: &Emitter<'_>,
+            value: &'a SyntaxNode,
+        ) -> Option<&'a SyntaxNode> {
+            let value = crate::semantics::ungrouped_expression(value);
+            if value.kind != SyntaxKind::UnaryExpression
+                || emitter.unary_operator(value).as_deref() != Some("ref")
+            {
+                return None;
+            }
+            value
+                .children
+                .last()
+                .map(crate::semantics::ungrouped_expression)
+                .filter(|operand| operand.kind == SyntaxKind::Name)
+        }
+        if node.kind == SyntaxKind::UnaryExpression
+            && let Some(operand) = shared_ref_operand(emitter, node)
+        {
+            self.shared_reads.insert(operand.span);
+        }
+        if matches!(
+            node.kind,
+            SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
+        ) {
+            self.opaque_reads.insert(node.span);
+        }
+        if function_body {
+            for statement in &node.children {
+                if matches!(statement.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+                    && let Some(target) = statement.assignment_target()
+                    && emitter.unit.flow_binding_ids.get(&(
+                        statement.span.file,
+                        statement.span.start,
+                        statement.span.end,
+                    )) == Some(&statement.span)
+                    && statement.children.last().is_some_and(|value| {
+                        value.span != target.span && value.kind != SyntaxKind::TypeExpression
+                    })
+                {
+                    self.initialized.insert(statement.span);
+                }
+            }
+        }
+        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+            && let Some(target) = node.assignment_target()
+            && target.kind == SyntaxKind::Name
+            && let Some(value) = node.children.last()
+            && let Some(operand) = shared_ref_operand(emitter, value)
+            && let Some(owner) = emitter.local_binding_identity(operand)
+            && let Some(&binding) =
+                emitter
+                    .unit
+                    .flow_binding_ids
+                    .get(&(node.span.file, node.span.start, node.span.end))
+        {
+            self.references
+                .entry(binding)
+                .or_default()
+                .push((node.span, owner));
+        }
+        for child in &node.children {
+            self.collect(
+                emitter,
+                child,
+                child.kind == SyntaxKind::Block
+                    && matches!(
+                        node.kind,
+                        SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+                    ),
+            );
+        }
+    }
+}
+
+impl InlineRoutes {
+    fn new(emitter: &Emitter<'_>) -> Self {
+        let mut stores = InlineStores::default();
+        stores.collect(emitter, &emitter.unit.tree.root, false);
+        let function_at = |span: crate::Span| {
+            emitter
+                .unit
+                .enclosing_function_spans
+                .get(&span.start)
+                .copied()
+                .flatten()
+        };
+        let mut facts = Self {
+            initialized: stores.initialized,
+            stable_reference_stores: HashSet::new(),
+        };
+        let mut stable_lenders = HashMap::new();
+        let bindings = emitter
+            .unit
+            .typed_bindings
+            .iter()
+            .map(|binding| (binding.span, binding))
+            .collect::<HashMap<_, _>>();
+        for (identity, writes) in stores.references {
+            let Some(binding) = bindings.get(&identity) else {
+                continue;
+            };
+            if !facts.initialized.contains(&identity)
+                || !matches!(emitter.flow_binding_type(binding), ValueType::Reference(_))
+                || emitter.reference_backed(binding)
+                || emitter.is_reference_owner_span(identity)
+            {
+                continue;
+            }
+            let stable = writes
+                .into_iter()
+                .filter_map(|(store, owner)| {
+                    let owner_binding = bindings.get(&owner)?;
+                    if owner.end > store.start
+                        || binding.scope != owner_binding.scope
+                        || function_at(store) != binding.scope
+                    {
+                        return None;
+                    }
+                    (*stable_lenders.entry(owner).or_insert_with(|| {
+                        facts.initialized.contains(&owner)
+                            && matches!(
+                                emitter.flow_binding_type(owner_binding),
+                                ValueType::Scalar(_)
+                            )
+                            && !emitter.reference_backed(owner_binding)
+                            && crate::semantics::binding_reads_confined(
+                                emitter.package,
+                                owner,
+                                |read| {
+                                    stores.shared_reads.contains(&read)
+                                        && function_at(read) == owner_binding.scope
+                                },
+                            )
+                    }))
+                    .then_some(store)
+                })
+                .collect::<HashSet<_>>();
+            // Widening the shared loans from these stores across a completion
+            // join is harmless: every version lends from initialized storage
+            // that is only borrowed immutably and is never moved or written.
+            if stable.contains(&identity)
+                && crate::semantics::binding_uses_confined(
+                    emitter.package,
+                    identity,
+                    |read| !stores.opaque_reads.contains(&read),
+                    |write| stable.contains(&write),
+                )
+            {
+                facts.stable_reference_stores.extend(stable);
+            }
+        }
+        facts
+    }
+}
+
 impl Emitter<'_> {
     fn awaited_statement(&mut self, node: &SyntaxNode, discarded_call: Option<crate::Span>) {
         // A native await discards only its successful output, not the
@@ -64,8 +236,21 @@ impl Emitter<'_> {
             .retain(|binding| !referenced.contains(binding));
     }
 
+    fn inlines_shared_view(&self, node: &SyntaxNode) -> bool {
+        self.shared_async_receiver
+            && self
+                .unit
+                .field_observations
+                .shared_async
+                .stores
+                .contains(&node.span)
+    }
+
     pub(super) fn statement(&mut self, statement: CheckedStmt<'_>) {
         let node = statement.syntax;
+        if self.inlines_shared_view(node) {
+            return;
+        }
         if let StmtKind::LocalFunction(function) = statement.kind {
             if !self.active_local_functions.contains(&node.span) {
                 self.local_function(function);
@@ -366,16 +551,13 @@ impl Emitter<'_> {
     }
 
     fn binding_write_type(&self, binding: &TypedBinding, storage: &TypedBinding) -> ValueType {
-        // The physical lender layout also applies to callable list elements.
         // Keep the declared destination for unrelated kinds of flow refinement.
-        match &binding.value_type {
-            ValueType::AsyncFunction(..) => self.flow_binding_type(storage),
-            ValueType::List(item)
-                if matches!(item.value_type_ref(), ValueType::AsyncFunction(..)) =>
-            {
-                self.flow_binding_type(storage)
-            }
-            value_type => value_type.clone(),
+        if matches!(binding.value_type, ValueType::AsyncFunction(..))
+            || binding.value_type.async_callable_item().is_some()
+        {
+            self.flow_binding_type(storage)
+        } else {
+            binding.value_type.clone()
         }
     }
 
@@ -551,16 +733,36 @@ impl Emitter<'_> {
             ));
             return;
         }
-        if left.kind == SyntaxKind::Name && self.async_mutable_captures.contains(self.text(left)) {
+        if self.is_async_mutable_capture(left) {
             let target = self.local_storage_name(left);
+            if self.reference_backed_name(left).is_some() {
+                self.line(&format!(
+                    "{{ let callable_capture_value = {value}; *{target}.snapshot().lock().expect(\"reference lock poisoned\") = callable_capture_value; }}"
+                ));
+                return;
+            }
             self.line(&format!(
-                "{{ let callable_capture_value = {value}; {target}.replace(callable_capture_value); }}"
+                "{{ let callable_capture_value = {value}; *{target}.lock() = callable_capture_value; }}"
             ));
             return;
         }
         let reference_backed = assigned_binding
             .as_ref()
             .is_some_and(|binding| self.reference_backed(binding));
+        let conditional = assigned_binding
+            .as_ref()
+            .is_some_and(|binding| self.binding_may_be_unassigned(binding));
+        if reference_backed && conditional {
+            // Availability wraps the handle, not the payload. Evaluate the
+            // RHS before inspecting the slot, and keep existing aliases live.
+            let slot = self.local_storage_name(left);
+            self.line(&format!(
+                "{{ let __terrane_next = {value}; if let Some(__terrane_cell) = &{slot} {{ \
+                 *__terrane_cell.lock().expect(\"reference lock poisoned\") = __terrane_next; \
+                 }} else {{ let _ = {slot}.insert(std::sync::Arc::new(TerraneSharedCell::new(__terrane_next))); }} }}"
+            ));
+            return;
+        }
         let previous_assignment_target = self.assignment_target;
         self.assignment_target = true;
         let target = if reference_backed {
@@ -579,10 +781,7 @@ impl Emitter<'_> {
             self.expression(left)
         };
         self.assignment_target = previous_assignment_target;
-        if assigned_binding
-            .as_ref()
-            .is_some_and(|binding| self.binding_may_be_unassigned(binding))
-        {
+        if conditional {
             self.line(&format!("let _ = {target}.insert({value});"));
         } else if assigned_binding.as_ref().is_some_and(|binding| {
             crate::semantics::binding_stores_are_independent(self.package, self.unit, binding)
@@ -593,10 +792,16 @@ impl Emitter<'_> {
         }
         if let Some(binding) = &assigned_binding
             && !reference_backed
-            && !binding_store_value_is_read(self.package, binding.span, node.span)
+            && !self.emitted_store_is_read(binding.span, node.span)
         {
             self.line(&format!("let _ = &{target};"));
         }
+    }
+
+    // A read in the source can belong to only one continuation of a cloned
+    // cleanup. Keep the ordinary dead-store observation on each emitted copy.
+    pub(super) fn emitted_store_is_read(&self, binding: crate::Span, store: crate::Span) -> bool {
+        !self.duplicated_cleanup && binding_store_value_is_read(self.package, binding, store)
     }
 
     fn rust_error_kind(&self, identity: &str, name: &str) -> String {
@@ -1142,6 +1347,9 @@ impl Emitter<'_> {
         }
         let operand = match node.kind {
             SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => return false,
+            // A closure would take the field on entry even if the moving
+            // branch is only reached on the loop's last iteration.
+            SyntaxKind::MemberExpression if self.moves_member(node) => return true,
             // A closure ties a retargeted reference to its previous lifetime
             // and captures a writer alongside the owner's handler reads.
             SyntaxKind::Assignment | SyntaxKind::Argument => {
@@ -1249,6 +1457,12 @@ impl Emitter<'_> {
             .is_some_and(|span| region.start <= span.start && span.end <= region.end)
     }
 
+    fn inline_route_facts(&self) -> &InlineRoutes {
+        self.indexes
+            .inline_routes
+            .get_or_init(|| InlineRoutes::new(self))
+    }
+
     fn preserves_inline_storage(&self, node: &SyntaxNode, region: crate::Span) -> bool {
         let key = (node.span.file, node.span.start, node.span.end);
         if self
@@ -1283,34 +1497,7 @@ impl Emitter<'_> {
                 return false;
             }
             SyntaxKind::Binding | SyntaxKind::Assignment => {
-                if let Some(target) = node.assignment_target() {
-                    if target.kind != SyntaxKind::Name {
-                        return false;
-                    }
-                    let identity = self
-                        .unit
-                        .flow_binding_ids
-                        .get(&key)
-                        .copied()
-                        .unwrap_or(node.span);
-                    let binding = self
-                        .active_function_bindings
-                        .get(&identity)
-                        .copied()
-                        .or_else(|| self.local_typed_binding(target));
-                    let target_key = (target.span.file, target.span.start, target.span.end);
-                    if let Some(binding) = binding
-                        && !self.inline_storage_confined(binding.span, region)
-                        && !(rust_value_is_copy(&self.flow_binding_type(binding))
-                            && (self.binding_may_be_unassigned(binding)
-                                || self.unit.flow_availability.get(&target_key)
-                                    == Some(
-                                        &crate::semantics::FlowAvailability::DefinitelyAssigned,
-                                    )))
-                    {
-                        return false;
-                    }
-                }
+                return self.inline_write_preserves_storage(node, region);
             }
             SyntaxKind::Name => {
                 return !matches!(self.text(node), "this" | "self")
@@ -1319,6 +1506,24 @@ impl Emitter<'_> {
                             && !self.reference_backed(binding)
                             || self.inline_storage_confined(binding.span, region)
                     });
+            }
+            SyntaxKind::MemberExpression => {
+                if let [receiver, member] = node.children.as_slice()
+                    && self.text(member) == "length"
+                    && crate::semantics::ungrouped_expression(receiver).kind == SyntaxKind::Name
+                    && self
+                        .receiver_value_type(receiver)
+                        .as_ref()
+                        .is_some_and(Self::length_yields_int)
+                    && !matches!(
+                        self.value_type(node),
+                        Some(ValueType::Function(..) | ValueType::AsyncFunction(..))
+                    )
+                {
+                    // This builtin only observes a named collection, and its
+                    // owned result cannot carry out a borrow of the receiver.
+                    return true;
+                }
             }
             SyntaxKind::CallExpression => {
                 if let [callee, args] = node.children.as_slice()
@@ -1339,6 +1544,55 @@ impl Emitter<'_> {
                 }
             }
             _ => {}
+        }
+        node.children
+            .iter()
+            .all(|child| self.preserves_inline_storage(child, region))
+    }
+
+    fn inline_write_preserves_storage(&self, node: &SyntaxNode, region: crate::Span) -> bool {
+        let key = (node.span.file, node.span.start, node.span.end);
+        if let Some(target) = node.assignment_target() {
+            if target.kind != SyntaxKind::Name {
+                return false;
+            }
+            let identity = self
+                .unit
+                .flow_binding_ids
+                .get(&key)
+                .copied()
+                .unwrap_or(node.span);
+            let binding = self
+                .active_function_bindings
+                .get(&identity)
+                .copied()
+                .or_else(|| self.local_typed_binding(target));
+            let target_key = (target.span.file, target.span.start, target.span.end);
+            if let Some(binding) = binding
+                && !self.inline_storage_confined(binding.span, region)
+            {
+                let facts = self.inline_route_facts();
+                let initialized =
+                    binding.span.end <= region.start && facts.initialized.contains(&binding.span);
+                if initialized && facts.stable_reference_stores.contains(&node.span) {
+                    return true;
+                }
+                if !(rust_value_is_copy(&self.flow_binding_type(binding))
+                    && (self.binding_may_be_unassigned(binding)
+                        || initialized
+                        || self.unit.flow_availability.get(&target_key)
+                            == Some(&crate::semantics::FlowAvailability::DefinitelyAssigned)))
+                {
+                    return false;
+                }
+                // The write to the initialized slot preserves its Rust
+                // initialization; the operands can still move storage.
+                return node
+                    .children
+                    .iter()
+                    .filter(|child| child.span != target.span)
+                    .all(|child| self.preserves_inline_storage(child, region));
+            }
         }
         node.children
             .iter()
@@ -1427,6 +1681,8 @@ impl Emitter<'_> {
             .get();
         self.catch_label = outer_catch;
         if split_routes {
+            let outer_cleanup = self.duplicated_cleanup;
+            self.duplicated_cleanup |= routes.count_ones() + u32::from(normal) > 1;
             if normal {
                 if let Some(finally) = attempt.finally {
                     self.block(finally);
@@ -1444,6 +1700,7 @@ impl Emitter<'_> {
                     self.line(&format!("{exit};"));
                 }
             }
+            self.duplicated_cleanup = outer_cleanup;
         } else {
             if normal {
                 self.line("TerraneCompletion::Normal");
@@ -1770,22 +2027,16 @@ impl Emitter<'_> {
         } = checked;
         let source_name = self.text(name_node);
         let binding = self
-            .unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == node.span || binding.span == name_node.span);
+            .binding_storage()
+            .binding(node.span)
+            .or_else(|| self.binding_storage().binding(name_node.span));
         let canonical_span = self
             .unit
             .flow_binding_ids
             .get(&(node.span.file, node.span.start, node.span.end))
             .copied();
         let storage_binding = canonical_span
-            .and_then(|span| {
-                self.unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == span)
-            })
+            .and_then(|span| self.binding_storage().binding(span))
             .or(binding);
         let discard = source_name == "_";
         let name = if discard {
@@ -1860,7 +2111,7 @@ impl Emitter<'_> {
             && binding.is_some_and(|binding| {
                 binding_requires_mutable_storage(
                     self.package,
-                    self.unit,
+                    self.binding_storage(),
                     node.span,
                     initializer.is_some(),
                     closure_writes,
@@ -1990,11 +2241,8 @@ impl Emitter<'_> {
         }
         if !discard
             && initializer.is_some()
-            && !binding_store_value_is_read(
-                self.package,
-                binding.map_or(node.span, |binding| binding.span),
-                node.span,
-            )
+            && !self
+                .emitted_store_is_read(binding.map_or(node.span, |binding| binding.span), node.span)
         {
             let borrow = if mutable && !deferred { "&mut " } else { "&" };
             self.line(&format!("let _ = {borrow}{name};"));

@@ -164,11 +164,9 @@ fn contains_loan_in(package: Option<&SemanticPackage>, ty: &ValueType, symbolic:
         }
         ValueType::Optional(inner) => contains(inner),
         ValueType::Union(arms) => arms.iter().any(contains),
-        // Pending tasks may hold execution-only loans even if their result is
-        // owned. Symbolic helper summaries track only the completion's loans.
-        ValueType::Task(result, _) if package.is_some() => {
-            !symbolic || contains(result.value_type_ref())
-        }
+        // A task can carry pending writer effects even with an owned result.
+        // The await boundary selects which of its loans survive completion.
+        ValueType::Task(..) if package.is_some() => true,
         ValueType::List(item)
         | ValueType::Tuple(item, _)
         | ValueType::Set(item)
@@ -537,14 +535,14 @@ impl SourceCollector<'_> {
                 self.collect_reference(value, sources, owners);
             }
             SyntaxKind::UnaryExpression
-                if !symbolic && value.unary_operator_text(unit.source.text()) == Some("await") =>
+                if value.unary_operator_text(unit.source.text()) == Some("await") =>
             {
                 sources.insert(value.span);
             }
             SyntaxKind::UnaryExpression
                 if matches!(
                     unary_operator_text(unit, value).as_deref(),
-                    Some("move" | "shared ref" | "await")
+                    Some("move" | "shared ref")
                 ) =>
             {
                 if let Some(operand) = value.children.last() {
@@ -804,8 +802,20 @@ pub(in crate::semantics) fn validate(
         };
         may_contain_loan(package, ty, false)
     });
-    let aggregate =
-        loan_carrier || pending && package.aggregate_helper_loans().has_async_execution_loans;
+    let aggregate = loan_carrier
+        || pending
+            && (package.aggregate_helper_loans().has_async_execution_loans
+                || unit.typed_bindings.iter().any(|binding| {
+                    let mut callable_borrows_input = false;
+                    super::super::capabilities::walk_value_type(&binding.value_type, &mut |ty| {
+                        if let ValueType::AsyncFunction(parameters, ..) = ty {
+                            callable_borrows_input |= parameters.iter().any(|parameter| {
+                                may_contain_loan(package, parameter.value_type_ref(), false)
+                            });
+                        }
+                    });
+                    callable_borrows_input
+                }));
     // The implicit-argument inventory does not include owners observed
     // through an explicit `ref`. Those loans also need CFG liveness at moves.
     let direct_lenders = (!aggregate).then(|| {

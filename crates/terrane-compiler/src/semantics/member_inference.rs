@@ -307,6 +307,9 @@ fn applied_method_value_type(
     else {
         unreachable!("method values are callable")
     };
+    if let Some(errors) = unit.trait_slot_errors(receiver, method) {
+        effects.escaping.extend(errors.iter().cloned());
+    }
     if let Some(bound) = effects.upper_bound.as_deref_mut()
         && !substitutions.is_empty()
     {

@@ -1,0 +1,5 @@
+phase = "run"
+status = "accept"
+suite = "control-flow"
+test = "/list-callable-invocation-effects::test-scenario"
+stdout = "stdout.txt"

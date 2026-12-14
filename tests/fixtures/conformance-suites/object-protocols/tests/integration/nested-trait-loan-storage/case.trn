@@ -12,6 +12,23 @@ trait writer uses storage
 trait deeper uses writer
 class keeper uses deeper
 
+class initialized-list uses deeper
+    function construct; value ref string, note ref string
+        this.items.append; value
+        print; note
+
+trait optional-storage
+    item ref string|none = none
+    function show-item;
+        if this.item != none
+            print; this.item
+
+trait optional-inner uses optional-storage
+trait optional-outer uses optional-inner
+class initialized-optional uses optional-outer
+    function construct; value ref string
+        this.item = (value)
+
 interface named
     function label string;
 
@@ -39,3 +56,13 @@ function test-scenario;
     print; value.items[0]
     show; (instance trait-shadow;)
     show; (instance class-shadow;)
+    list-owner = 'stored list loan'
+    note = 'constructor observation'
+    initialized = instance initialized-list; note=note, value=list-owner
+    print; move note
+    print; initialized.items[0]
+    print; move list-owner
+    optional-owner = 'stored optional loan'
+    optional = instance initialized-optional; optional-owner
+    optional.show-item;
+    print; move optional-owner

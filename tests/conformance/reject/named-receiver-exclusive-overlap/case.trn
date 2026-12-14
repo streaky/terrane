@@ -1,0 +1,9 @@
+namespace named-receiver-exclusive-overlap
+class sink
+    mutable function update; first int, second mutable ref sink
+        print; first
+class box
+    item sink = instance sink;
+function main;
+    owner = instance box;
+    owner.item.update; second=owner.item, first=1

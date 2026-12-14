@@ -6,7 +6,7 @@ pub(super) fn infer_arithmetic_family_type(
     node: &SyntaxNode,
     bindings: &[TypedBinding],
 ) -> Result<Option<ValueType>, SemanticFailure> {
-    let Some(callee) = node.children.first() else {
+    let Some(callee) = node.children.first().map(ungrouped_expression) else {
         return Ok(None);
     };
     let Some(method) = bound_method(&unit.source, callee) else {

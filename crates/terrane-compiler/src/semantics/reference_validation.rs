@@ -59,12 +59,7 @@ pub(super) fn mutable_reference_creation_is_valid(
         return false;
     }
     let name = node_text(&unit.source, place);
-    unit.typed_bindings
-        .iter()
-        .filter(|binding| {
-            binding.name == name && binding.is_visible_at(place.span.file, place.span.start)
-        })
-        .max_by_key(|binding| binding.visible_from)
+    unit.visible_binding_in(&unit.typed_bindings, name, place.span.start)
         .is_some_and(|binding| {
             !super::bindings::declaration_is_constant_in_unit(unit, binding.span)
                 && !package.reference_owner_uses_shared_storage(unit, binding.span)

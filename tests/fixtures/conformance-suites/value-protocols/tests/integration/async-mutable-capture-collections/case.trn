@@ -1,0 +1,43 @@
+namespace async-mutable-capture-collections
+from /core/collections import list, map, set, tuple
+from /core/errors import index-error
+
+async function ready int; value int
+    return value
+
+async function test-scenario;
+    values = list; 4
+    pair = tuple; 2, 10
+    seen = set; 0
+    totals = map; current=0
+    prefix = 'step'
+    amount = 6
+    captured = mutable async function int;
+        return amount
+    captured-call = mutable async function int;
+        return await (ready; (amount))
+    print; await (captured;), '/', await (captured-call;)
+    read-length = mutable async function int;
+        return (values).length
+    step = mutable async function int; delta int
+        before = values.length
+        values.append; await (ready; before + delta)
+        try
+            values[0] = values.length
+        catch index-error
+            print; 'unexpected index error'
+        pair = tuple; delta, pair.length + values.length
+        seen.add; delta
+        print; (prefix), '/', prefix
+        totals['current'] = seen.length
+        print; before, '/', (values).length, '/', (pair).length, '/', (seen).length, '/', totals.length
+        print; ((pair).get.checked; pair.length - 1) != none, '/', (seen.contains; delta)
+        try
+            print; values[0], '/', values[before], '/', totals['current']
+        catch index-error
+            print; 'unexpected index error'
+        return values.length
+    print; await (read-length;)
+    print; await (step; 5)
+    print; await (step; 9)
+    print; await (read-length;), '/', values.length

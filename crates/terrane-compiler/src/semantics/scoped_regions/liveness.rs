@@ -60,13 +60,17 @@ enum LoanStorage {
     Whole,
     Field(LenderPlace),
     Execution,
+    TaskWrite {
+        target: Rc<LenderPlace>,
+        intermediate: bool,
+    },
 }
 
 #[derive(Default)]
 enum TaskLoans {
     #[default]
     None,
-    Pending(Box<LoanInputs>),
+    Pending(Box<PendingInputs>),
     Await,
 }
 
@@ -81,7 +85,7 @@ impl StoredLoan {
     fn reaches(&self, read: &LenderPlace) -> bool {
         match &self.storage {
             LoanStorage::Field(storage) => storage.overlaps(read),
-            LoanStorage::Whole | LoanStorage::Execution => true,
+            LoanStorage::Whole | LoanStorage::Execution | LoanStorage::TaskWrite { .. } => true,
         }
     }
 }
@@ -92,6 +96,12 @@ type Lenders = BTreeMap<Span, Rc<BTreeSet<StoredLoan>>>;
 struct LoanInputs {
     sources: BTreeSet<Span>,
     origins: BTreeSet<LenderPlace>,
+}
+
+#[derive(Default)]
+struct PendingInputs {
+    execution: LoanInputs,
+    writes: Vec<WriterTransfer>,
 }
 
 #[derive(Default)]
@@ -214,8 +224,29 @@ impl Step {
             }
         }
         if !execution.sources.is_empty() || !execution.origins.is_empty() {
-            self.task = TaskLoans::Pending(Box::new(execution));
+            self.task = TaskLoans::Pending(Box::new(PendingInputs {
+                execution,
+                writes: Vec::new(),
+            }));
         }
+    }
+    fn awaited_writes<'a>(
+        &'a self,
+        state: &'a Lenders,
+    ) -> impl Iterator<Item = (&'a LenderPlace, &'a LenderPlace, bool)> + 'a {
+        matches!(self.task, TaskLoans::Await)
+            .then_some(&self.sources)
+            .into_iter()
+            .flatten()
+            .filter_map(|source| state.get(source))
+            .flat_map(|loans| loans.iter())
+            .filter_map(|loan| match &loan.storage {
+                LoanStorage::TaskWrite {
+                    target,
+                    intermediate,
+                } => Some((target.as_ref(), &loan.lender, *intermediate)),
+                _ => None,
+            })
     }
 
     fn changes_lenders(&self) -> bool {
@@ -224,32 +255,99 @@ impl Step {
             || !self.writer_transfers.is_empty()
     }
 
-    fn transfer(&self, state: &mut Lenders) {
+    fn incoming_lenders(&self, state: &Lenders) -> Option<Rc<BTreeSet<StoredLoan>>> {
         let mut lenders = reaching_lenders(state, &self.sources, &self.value_origins);
         match &self.task {
             TaskLoans::Pending(inputs) => {
-                if let Some(execution) = reaching_lenders(state, &inputs.sources, &inputs.origins) {
+                if let Some(execution) =
+                    reaching_lenders(state, &inputs.execution.sources, &inputs.execution.origins)
+                {
                     let all = lenders.get_or_insert_with(Rc::default);
                     Rc::make_mut(all).extend(execution.iter().map(|loan| StoredLoan {
                         lender: loan.lender.clone(),
                         storage: LoanStorage::Execution,
                     }));
                 }
+                for write in &inputs.writes {
+                    for (inputs, intermediate) in std::iter::once((&write.inputs, false)).chain(
+                        write
+                            .additional_stores
+                            .as_deref()
+                            .map(|inputs| (inputs, true)),
+                    ) {
+                        let Some(stored) =
+                            reaching_lenders(state, &inputs.sources, &inputs.origins)
+                        else {
+                            continue;
+                        };
+                        let all = Rc::make_mut(lenders.get_or_insert_with(Rc::default));
+                        for (target, _, _) in &write.targets {
+                            let target = Rc::new(target.clone());
+                            all.extend(stored.iter().map(|loan| StoredLoan {
+                                lender: loan.lender.clone(),
+                                storage: LoanStorage::TaskWrite {
+                                    target: Rc::clone(&target),
+                                    intermediate,
+                                },
+                            }));
+                        }
+                    }
+                }
             }
             TaskLoans::Await => {
                 if let Some(all) = &mut lenders
-                    && all
-                        .iter()
-                        .any(|loan| matches!(loan.storage, LoanStorage::Execution))
+                    && all.iter().any(|loan| {
+                        matches!(
+                            loan.storage,
+                            LoanStorage::Execution | LoanStorage::TaskWrite { .. }
+                        )
+                    })
                 {
-                    Rc::make_mut(all)
-                        .retain(|loan| !matches!(loan.storage, LoanStorage::Execution));
+                    Rc::make_mut(all).retain(|loan| {
+                        !matches!(
+                            loan.storage,
+                            LoanStorage::Execution | LoanStorage::TaskWrite { .. }
+                        )
+                    });
                     if all.is_empty() {
                         lenders = None;
                     }
                 }
             }
             TaskLoans::None => {}
+        }
+        lenders
+    }
+
+    fn transfer(&self, state: &mut Lenders) {
+        let lenders = self.incoming_lenders(state);
+        // A task captures its writer arguments when constructed, but only
+        // updates their backing storage on the paths where it is awaited.
+        let mut awaiting = BTreeMap::<_, BTreeSet<_>>::new();
+        for (target, lender, intermediate) in self.awaited_writes(state) {
+            if !intermediate {
+                let storage = if target.is_whole() {
+                    LoanStorage::Whole
+                } else {
+                    LoanStorage::Field(target.clone())
+                };
+                awaiting
+                    .entry(target.owner)
+                    .or_default()
+                    .insert(StoredLoan {
+                        lender: lender.clone(),
+                        storage,
+                    });
+            }
+        }
+        for (target, incoming) in awaiting {
+            if let Some(current) = state.get_mut(&target) {
+                if !incoming.is_subset(current) {
+                    Rc::make_mut(current).extend(incoming);
+                }
+            } else {
+                state.insert(target, Rc::new(incoming));
+            }
         }
         let writes: Vec<_> = self
             .writer_transfers
@@ -669,11 +767,20 @@ impl Builder<'_> {
         {
             event.record_call_result(node.span, &call, &collector);
         }
-        // The pending value carries the result's lender edges forward to
-        // await, but constructing the task does not execute its stores.
-        let Some(summary) = call.writes else {
-            return;
-        };
+        for writes in &call.writes {
+            self.call_writer_transfers(node.span, &call, writes, event);
+        }
+    }
+
+    fn call_writer_transfers(
+        &self,
+        span: Span,
+        call: &helper_loans::HelperCall<'_>,
+        writes: &helper_loans::HelperWrites<'_>,
+        event: &mut Step,
+    ) {
+        let summary = writes.summary;
+        let collector = self.source_collector();
         for (&writer, stored) in &summary.writes {
             let writer_input = writer.previous_contents();
             let receiver = writer == HelperLoanWriter::Receiver;
@@ -693,7 +800,7 @@ impl Builder<'_> {
                     .map(|target| (target, false, None))
                     .collect()
             } else {
-                let Some(argument) = call
+                let Some(argument) = writes
                     .arguments
                     .iter()
                     .find(|argument| argument.input == writer_input)
@@ -712,7 +819,7 @@ impl Builder<'_> {
             if transfer.targets.is_empty() {
                 continue;
             }
-            for argument in &call.arguments {
+            for argument in &writes.arguments {
                 if argument.input != writer_input && stored.contains(&argument.input) {
                     collector.collect_argument(
                         argument,
@@ -723,7 +830,7 @@ impl Builder<'_> {
             }
             if let Some(ever_stored) = additional_stores {
                 let mut additional = Box::<LoanInputs>::default();
-                for argument in &call.arguments {
+                for argument in &writes.arguments {
                     let input = argument.input;
                     if input != writer_input
                         && ever_stored.contains(&input)
@@ -738,7 +845,17 @@ impl Builder<'_> {
                 }
                 transfer.additional_stores = Some(additional);
             }
-            event.writer_transfers.push(transfer);
+            if call.is_async {
+                event.definition = Some(span);
+                if matches!(event.task, TaskLoans::None) {
+                    event.task = TaskLoans::Pending(Box::default());
+                }
+                if let TaskLoans::Pending(inputs) = &mut event.task {
+                    inputs.writes.push(transfer);
+                }
+            } else {
+                event.writer_transfers.push(transfer);
+            }
         }
     }
 
@@ -1145,11 +1262,10 @@ impl Builder<'_> {
             self.reads(node, &mut event.reads);
         }
         if self.ordinary
-            && self.symbolic_result.is_none()
             && node.kind == SyntaxKind::UnaryExpression
             && node.unary_operator_text(self.unit.source.text()) == Some("await")
             && let Some(operand) = node.children.last()
-            && self.carries_loan(node)
+            && self.carries_loan(operand)
         {
             // Give the completion its own value. Filtering the task binding
             // itself would also change other reaching paths and aliases.
@@ -1363,11 +1479,11 @@ impl Builder<'_> {
     fn may_throw_here(&self, node: &SyntaxNode) -> bool {
         if !self.ordinary {
             return node.kind == SyntaxKind::CallExpression
-                && node
-                    .children
-                    .first()
-                    .and_then(|callee| function_contract_for_call(self.package, self.unit, callee))
-                    .is_some_and(|contract| contract.throws);
+                && node.children.first().is_some_and(|callee| {
+                    function_contract_for_call(self.package, self.unit, callee).is_some_and(
+                        |contract| contract.throws || self.unit.trait_call_throws(callee, contract),
+                    )
+                });
         }
         match node.kind {
             SyntaxKind::CallExpression => {
@@ -1381,7 +1497,9 @@ impl Builder<'_> {
                     crate::syntax::call_is_unsafe(node),
                 );
                 if let Some(contract) = contract {
-                    if !contract.is_async && contract.throws {
+                    if !contract.is_async
+                        && (contract.throws || self.unit.trait_call_throws(callee, contract))
+                    {
                         return true;
                     }
                 } else if matches!(
@@ -1495,6 +1613,17 @@ fn function_steps(
         .iter()
         .find(|child| child.kind == SyntaxKind::Block)
         .map_or(exits.normal, |body| builder.build(body, exits));
+    #[cfg(test)]
+    super::super::scope_flow::FINALIZER_GRAPH_EDGES.with(|count| {
+        count.set(
+            count.get()
+                + builder
+                    .steps
+                    .iter()
+                    .map(|step| step.next.len())
+                    .sum::<usize>(),
+        );
+    });
     for index in 0..builder.steps.len() {
         for offset in 0..builder.steps[index].next.len() {
             let successor = builder.steps[index].next[offset];
@@ -1618,6 +1747,13 @@ impl Flow {
                     }
                 }
             }
+            for (target, lender, intermediate) in step.awaited_writes(state) {
+                if !intermediate && carriers.contains(&lender.owner) {
+                    affected.insert(lender.owner);
+                    record(lender.owner);
+                    record_dependent(lender.owner, target.owner);
+                }
+            }
         });
         for owner in affected {
             let span = latest[&owner];
@@ -1729,6 +1865,7 @@ impl Flow {
         if !self.steps.iter().any(|step| {
             !step.partial_writes.is_empty()
                 || !step.writer_transfers.is_empty()
+                || matches!(step.task, TaskLoans::Await)
                 || step.definition.is_some_and(|target| !is_in_region(target))
         }) {
             return incoming_storage;
@@ -1808,6 +1945,13 @@ impl Flow {
                         .chain(write.additional_stores.as_deref())
                         .find_map(|inputs| local_lender(&inputs.sources, &inputs.origins))
                 })
+            })
+            .or_else(|| {
+                step.awaited_writes(state)
+                    .find(|(target, lender, _)| {
+                        is_external(target.owner) && !is_external(lender.owner)
+                    })
+                    .map(|(_, lender, _)| lender.owner)
             })
     }
 
@@ -1984,13 +2128,16 @@ impl Flow {
         )
     }
 
-    pub(super) fn summarize_helper(
+    fn helper_inputs(
         package: &SemanticPackage,
-        unit: &SemanticUnit,
         function: &SyntaxNode,
         contract: &FunctionContract,
         summaries: &HelperLoanSummaries,
-    ) -> HelperLoans {
+    ) -> (
+        BTreeMap<Span, HelperLoanWriter>,
+        BTreeMap<Span, HelperLoanInput>,
+        Lenders,
+    ) {
         let mut writers = BTreeMap::new();
         let mut parameters = BTreeMap::new();
         for (index, parameter) in contract.parameters.iter().enumerate() {
@@ -2037,6 +2184,18 @@ impl Flow {
                 ))])),
             );
         }
+        (writers, parameters, initial)
+    }
+
+    pub(super) fn summarize_helper(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+        contract: &FunctionContract,
+        summaries: &HelperLoanSummaries,
+    ) -> HelperLoans {
+        let (writers, parameters, initial) =
+            Self::helper_inputs(package, function, contract, summaries);
         let (steps, entry) = Self::helper_steps(package, unit, function, summaries);
         let mut summary = HelperLoans {
             writes: writers
@@ -2052,6 +2211,12 @@ impl Flow {
                 summary.result.extend(
                     result
                         .iter()
+                        .filter(|loan| {
+                            !matches!(
+                                loan.storage,
+                                LoanStorage::Execution | LoanStorage::TaskWrite { .. }
+                            )
+                        })
                         .filter_map(|loan| parameters.get(&loan.lender.owner))
                         .copied(),
                 );
@@ -2091,7 +2256,29 @@ impl Flow {
                     );
                 }
             }
+            for (target, lender, _) in step.awaited_writes(state) {
+                if let (Some(&writer), Some(&source)) =
+                    (writers.get(&target.owner), parameters.get(&lender.owner))
+                {
+                    summary.stored.entry(writer).or_default().insert(source);
+                }
+            }
         });
+        if contract.owner_identity.is_some()
+            && !contract.is_static
+            && contract.name == "construct"
+            && let Some(stores) = summary.stored.get(&HelperLoanWriter::Receiver)
+        {
+            // Construction returns the newly initialized receiver. Its ABI
+            // ties store inputs to that value's field lifetime, including
+            // intermediate stores that constrained the same Rust storage.
+            summary.result.extend(
+                stores
+                    .iter()
+                    .copied()
+                    .filter(|input| matches!(input, HelperLoanInput::Parameter(_))),
+            );
+        }
         summary
     }
 

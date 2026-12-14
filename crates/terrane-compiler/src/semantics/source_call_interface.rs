@@ -91,6 +91,7 @@ impl SourceCallable {
             is_unsafe: false,
             task_transferability: TaskTransferability::Transferable,
             async_result_lenders: None,
+            async_writer_lenders: Vec::new(),
             is_static: false,
             static_class_result: super::model::StaticClassResult::Declared,
             written_invocation_mode: InvocationMode::Shared,

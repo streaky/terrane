@@ -1,5 +1,5 @@
 namespace collection-lookup-errors
-from /core/collections import list, map, tuple
+from /core/collections import list, map, tuple, set, unordered-set, unordered-map
 from /core/errors import index-error, missing-key, coercion-error
 function numbers list of int; text string
   print; 'list'
@@ -9,6 +9,12 @@ function pair tuple of int; text string
   return tuple; (text.radix; 16), 2
 function position int;
   print; 'position'
+  return 0
+function change-key string; items mutable ref map of string, int
+  items = map; present=9
+  return 'present'
+function swap-key int; key mutable ref string
+  key = 'other'
   return 0
 function test-scenario;
   values = list; 1
@@ -26,6 +32,21 @@ function test-scenario;
   checked-key = values-by-key.get.checked; 'absent'
   present-key = values-by-key.get.checked; 'present'
   print; checked-key == none, present-key != none
+  key = 'present'
+  view = ref key
+  held = list; view
+  keys = set; 'present'
+  unordered = unordered-set; 'present'
+  print; (keys.contains; key), (keys.remove; key), (keys.contains; key)
+  print; (unordered.contains; key), (unordered.remove; key), (unordered.contains; key)
+  print; values-by-key[(change-key; values-by-key)]
+  print; (values-by-key.get; key), (values-by-key.remove; key)
+  hashed unordered-map of string, int = unordered-map
+  hashed.set; 'present', 7
+  print; hashed[key], (hashed.remove; key)
+  print; held[0]
+  groups = map; present=(list; 2), other=(list; 3)
+  print; (groups[key].get; (swap-key; key)), key
   try
     print; ((numbers; 'a').get; (position;))
     print; ((pair; 'b').get; (position;))

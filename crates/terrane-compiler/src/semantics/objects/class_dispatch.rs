@@ -63,10 +63,43 @@ impl ClassDispatch {
             })
             .collect::<BTreeMap<_, _>>();
         let mut children = BTreeMap::<_, BTreeSet<_>>::new();
-        let mixed_factories = package.units.iter().any(|unit| {
-            unit.local_functions()
-                .any(|method| method.static_class_result == StaticClassResult::Mixed)
-        });
+        let mut factory_carriers = BTreeMap::new();
+        if classes.iter().any(|(&identity, &(unit, index))| {
+            package.units[unit].descriptors[index]
+                .base
+                .as_ref()
+                .is_some_and(|base| base.namespace != identity.namespace)
+        }) {
+            for unit in &package.units {
+                let methods = unit
+                    .local_functions()
+                    .filter(|method| method.is_static && method.owner_identity.is_some())
+                    .map(|method| (method.span, method))
+                    .collect::<BTreeMap<_, _>>();
+                if methods.is_empty() {
+                    continue;
+                }
+                let mut pending = vec![&unit.tree.root];
+                while let Some(node) = pending.pop() {
+                    if node.kind == SyntaxKind::FunctionDeclaration {
+                        if let Some(&method) = methods.get(&node.span)
+                            && let Some(body) = node
+                                .children
+                                .iter()
+                                .find(|child| child.kind == SyntaxKind::Block)
+                        {
+                            let carriers =
+                                super::static_factory_carriers(package, unit, method, body);
+                            if !carriers.is_empty() {
+                                factory_carriers.insert(method.span, carriers);
+                            }
+                        }
+                    } else {
+                        pending.extend(&node.children);
+                    }
+                }
+            }
+        }
         for (&child, &(unit, index)) in &classes {
             let class = &package.units[unit].descriptors[index];
             if let Some(base) = &class.base
@@ -78,20 +111,17 @@ impl ClassDispatch {
                     .or_default()
                     .insert((unit, index));
             }
-            // A mixed factory returns the nominal base even when a branch
-            // constructs the effective class. Its inherited body supplies a
-            // real upcast even when no caller writes that conversion.
-            if mixed_factories && class.base.is_some() {
+            if !factory_carriers.is_empty() && class.base.is_some() {
                 for method in super::effective_object_methods(&package.units[unit], class) {
-                    if method.static_class_result == StaticClassResult::Mixed
-                        && let Some(owner) = &method.owner_identity
-                        && owner != child
-                        && classes.contains_key(owner)
-                    {
-                        children
-                            .entry(owner.clone())
-                            .or_default()
-                            .insert((unit, index));
+                    if let Some(carriers) = factory_carriers.get(&method.span) {
+                        for owner in carriers {
+                            if owner != child && classes.contains_key(owner) {
+                                children
+                                    .entry(owner.clone())
+                                    .or_default()
+                                    .insert((unit, index));
+                            }
+                        }
                     }
                 }
             }
@@ -162,12 +192,131 @@ impl SemanticPackage {
     }
 }
 
+/// A composed method body can back unrelated virtual slots. Qualify inherited
+/// trait methods by the receiving class declaration, not by a type application.
+pub(in crate::semantics) type TraitSlot = (Span, Span);
+pub(in crate::semantics) type TraitSlotEffects = BTreeMap<TraitSlot, BTreeSet<String>>;
+
+#[derive(Default)]
+pub(in crate::semantics) struct OverrideEffectEdges {
+    pub(in crate::semantics) declarations: BTreeMap<Span, BTreeSet<TraitSlot>>,
+    pub(in crate::semantics) traits: BTreeMap<TraitSlot, BTreeSet<TraitSlot>>,
+}
+
+impl OverrideEffectEdges {
+    pub(in crate::semantics) fn trait_slots_bottom_up(&self) -> Vec<TraitSlot> {
+        let mut ordered = Vec::with_capacity(self.traits.len());
+        let mut visited = BTreeSet::new();
+        let mut pending = Vec::new();
+        for &slot in self.traits.keys() {
+            if visited.contains(&slot) {
+                continue;
+            }
+            pending.push((slot, false));
+            while let Some((slot, expanded)) = pending.pop() {
+                if expanded {
+                    ordered.push(slot);
+                } else if visited.insert(slot)
+                    && let Some(children) = self.traits.get(&slot)
+                {
+                    pending.push((slot, true));
+                    pending.extend(children.iter().map(|&child| (child, false)));
+                }
+            }
+        }
+        ordered
+    }
+}
+
+impl SemanticUnit {
+    pub(crate) fn has_trait_slot_effects(&self) -> bool {
+        !self.trait_slot_effects.is_empty()
+    }
+
+    pub(crate) fn trait_slot_errors(
+        &self,
+        receiver: &ObjectIdentity,
+        method: &FunctionContract,
+    ) -> Option<&BTreeSet<String>> {
+        if self.trait_slot_effects.is_empty() {
+            return None;
+        }
+        let slot = trait_slot(self, receiver, method)?;
+        self.trait_slot_effects.get(&slot)
+    }
+
+    pub(crate) fn trait_call_throws(&self, callee: &SyntaxNode, method: &FunctionContract) -> bool {
+        if self.trait_slot_effects.is_empty() || method.is_static {
+            return false;
+        }
+        let Some(member) = callee.type_designator_head() else {
+            return false;
+        };
+        member.kind == SyntaxKind::MemberExpression
+            && member.children.first().is_some_and(|receiver| {
+                super::super::namespaces::instance_call_identity(self, receiver)
+                    .is_some_and(|identity| self.trait_slot_errors(&identity, method).is_some())
+            })
+    }
+}
+
+impl SemanticPackage {
+    pub(crate) fn trait_carrier_throws(
+        &self,
+        unit: &SemanticUnit,
+        receiver: &ValueType,
+        method: &FunctionContract,
+    ) -> bool {
+        match receiver {
+            ValueType::Reference(item)
+            | ValueType::MutableReference(item)
+            | ValueType::SharedReference(item) => {
+                self.trait_carrier_throws(unit, item.value_type_ref(), method)
+            }
+            ValueType::Object(identity) => {
+                unit.trait_slot_errors(identity, method).is_some()
+                    && self
+                        .find_nominal_descriptor(identity, |object| {
+                            object.kind == ObjectKind::Class
+                        })
+                        .is_some_and(|class| self.class_has_dispatch_variants(&class.identity))
+            }
+            _ => false,
+        }
+    }
+}
+
+pub(in crate::semantics) fn trait_slot(
+    unit: &SemanticUnit,
+    receiver: &ObjectIdentity,
+    method: &FunctionContract,
+) -> Option<TraitSlot> {
+    if method.is_static {
+        return None;
+    }
+    let class = super::super::member_inference::descriptor_contract(unit, receiver)?;
+    (class.kind == ObjectKind::Class).then_some((class.span, method.span))
+}
+
+fn dispatchable_methods<'a>(
+    unit: &'a SemanticUnit,
+    class: &DescriptorContract,
+) -> BTreeMap<(&'a str, bool), &'a FunctionContract> {
+    super::effective_object_methods(unit, class)
+        .into_iter()
+        .filter(|method| {
+            !method.is_static && !matches!(method.name.as_str(), "construct" | "destruct")
+        })
+        .map(|method| ((method.name.as_str(), method.is_unsafe), method))
+        .collect()
+}
+
 /// The declaration selected in a base-class slot must admit every error
 /// produced by an override. Use nominal edges here: the physical carrier
 /// inventory can still gain cross-namespace upcasts during final validation.
 pub(in crate::semantics) fn override_effect_edges(
     package: &SemanticPackage,
-) -> BTreeSet<(Span, Span)> {
+) -> OverrideEffectEdges {
     let classes = package
         .units
         .iter()
@@ -177,37 +326,73 @@ pub(in crate::semantics) fn override_effect_edges(
                 .filter(|class| {
                     class.kind == ObjectKind::Class && class.span.file == unit.source.id()
                 })
-                .map(move |class| (&class.identity, (unit, class)))
+                .map(move |class| (class.identity.nominal_key(), (unit, class)))
         })
         .collect::<BTreeMap<_, _>>();
-    let mut edges = BTreeSet::new();
+    let mut edges = OverrideEffectEdges::default();
+    let parent =
+        |class: &DescriptorContract| classes.get(&class.base.as_ref()?.nominal_key()).copied();
     for (unit, class) in classes.values().copied() {
-        if class.traits.is_empty() && class.methods.is_empty() {
+        if class.methods.is_empty() && class.traits.is_empty() {
             continue;
         }
-        let Some((base_unit, base)) = class
-            .base
-            .as_ref()
-            .and_then(|base| classes.get(base))
-            .copied()
-        else {
+        let Some((base_unit, base)) = parent(class) else {
             continue;
         };
-        let methods = super::effective_object_methods(unit, class)
-            .into_iter()
-            .filter(|method| {
-                !method.is_static && !matches!(method.name.as_str(), "construct" | "destruct")
-            })
-            .map(|method| ((method.name.as_str(), method.is_unsafe), method.span))
-            .collect::<BTreeMap<_, _>>();
-        for inherited in super::effective_object_methods(base_unit, base)
-            .into_iter()
-            .filter(|method| !method.is_static)
-        {
-            if let Some(&overriding) = methods.get(&(inherited.name.as_str(), inherited.is_unsafe))
-                && inherited.span != overriding
+        let child_methods = dispatchable_methods(unit, class);
+        for (name, inherited) in dispatchable_methods(base_unit, base) {
+            let Some(overriding) = child_methods.get(&name) else {
+                continue;
+            };
+            if inherited.span == overriding.span {
+                continue;
+            }
+            let overriding = (class.span, overriding.span);
+            if inherited
+                .owner_identity
+                .as_ref()
+                .and_then(|owner| {
+                    super::super::member_inference::descriptor_contract(base_unit, owner)
+                })
+                .is_some_and(|owner| owner.kind == ObjectKind::Trait)
             {
-                edges.insert((inherited.span, overriding));
+                edges
+                    .traits
+                    .entry((base.span, inherited.span))
+                    .or_default()
+                    .insert(overriding);
+                // Materialize inherited slots only along paths that actually
+                // have an override, and share each path prefix across siblings.
+                let mut class = base;
+                while let Some((parent_unit, ancestor)) = parent(class) {
+                    if (!class.traits.is_empty() || class.methods.contains(name.0))
+                        && super::super::member_inference::object_method_contract_with_safety(
+                            parent_unit,
+                            &ancestor.identity,
+                            name.0,
+                            false,
+                            name.1,
+                        )
+                        .is_none_or(|method| method.span != inherited.span)
+                    {
+                        break;
+                    }
+                    if !edges
+                        .traits
+                        .entry((ancestor.span, inherited.span))
+                        .or_default()
+                        .insert((class.span, inherited.span))
+                    {
+                        break;
+                    }
+                    class = ancestor;
+                }
+            } else {
+                edges
+                    .declarations
+                    .entry(inherited.span)
+                    .or_default()
+                    .insert(overriding);
             }
         }
     }
