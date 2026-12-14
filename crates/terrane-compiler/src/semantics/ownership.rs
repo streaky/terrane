@@ -5584,6 +5584,9 @@ pub(super) fn namespace_variable_import_failure(
 }
 
 pub(super) fn binding_initializer(node: &SyntaxNode) -> Option<&SyntaxNode> {
+    if node.kind == SyntaxKind::Assignment {
+        return node.children.get(1);
+    }
     let name_index = node
         .children
         .iter()

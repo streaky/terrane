@@ -1192,9 +1192,11 @@ function test; initialize bool
     item = instance second;
     print; item.caption
 ";
-    let failure = analyze(&package(false, &[("main.trn", source)])).unwrap_err();
-    assert_eq!(failure.diagnostics[0].code, "T0002");
-    assert!(failure.diagnostics[0].message.contains("`item` requires"));
+    for source in [source, &source.replace("item =", "((item)) =")] {
+        let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
+        assert_eq!(failure.diagnostics[0].code, "T0002");
+        assert!(failure.diagnostics[0].message.contains("`item` requires"));
+    }
 }
 
 #[test]

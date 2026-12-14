@@ -35,8 +35,9 @@ fn node_with_span(node: &SyntaxNode, span: Span) -> Option<&SyntaxNode> {
 }
 
 fn declaration_node_with_name_span(node: &SyntaxNode, span: Span) -> Option<&SyntaxNode> {
-    if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-        && node.children.iter().any(|child| child.span == span)
+    if node
+        .assignment_target()
+        .is_some_and(|target| target.span == span)
     {
         return Some(node);
     }
@@ -1159,13 +1160,11 @@ fn visible_binding<'a>(
     unit: &'a SemanticUnit,
     name_node: &SyntaxNode,
 ) -> Option<&'a crate::semantics::model::TypedBinding> {
-    let name = node_text(&unit.source, name_node);
-    unit.typed_bindings
-        .iter()
-        .filter(|binding| {
-            binding.name == name && binding.is_visible_at(unit.source.id(), name_node.span.start)
-        })
-        .max_by_key(|binding| binding.visible_from)
+    unit.visible_binding_in(
+        &unit.typed_bindings,
+        node_text(&unit.source, name_node),
+        name_node.span.start,
+    )
 }
 
 fn lender_writes_before<'a>(
@@ -1184,7 +1183,8 @@ fn lender_writes_before<'a>(
         return;
     }
     if node.kind == SyntaxKind::Assignment
-        && let [target, value] = node.children.as_slice()
+        && let Some(target) = node.assignment_target()
+        && let Some(value) = node.children.get(1)
         && target.kind == SyntaxKind::Name
         && visible_binding(unit, target).is_some_and(|actual| actual.span == binding)
     {
@@ -1623,7 +1623,8 @@ fn validate_invocation_scoped_node(
     }
 
     if node.kind == SyntaxKind::Assignment
-        && let [target, value] = node.children.as_slice()
+        && let Some(target) = node.assignment_target()
+        && let Some(value) = node.children.get(1)
         && target.kind == SyntaxKind::Name
         && let Some(binding) = visible_binding(unit, target)
         && let Some(declaration) = declaration_node_with_name_span(&unit.tree.root, binding.span)
@@ -1667,25 +1668,11 @@ fn validate_invocation_scoped_node(
             .flatten();
         // An implicit assignment introduces its binding only after the
         // initializer. Prefer that declaration before resolving a reassignment.
-        let destination = unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == node.span)
-            .or_else(|| {
-                node.children
-                    .first()
-                    .filter(|target| target.kind == SyntaxKind::Name)
-                    .and_then(|target| {
-                        let name = node_text(&unit.source, target);
-                        unit.typed_bindings
-                            .iter()
-                            .filter(|binding| {
-                                binding.name == name
-                                    && binding.is_visible_at(unit.source.id(), target.span.start)
-                            })
-                            .max_by_key(|binding| binding.visible_from)
-                    })
-            });
+        let destination = unit.binding_by_span(node.span).or_else(|| {
+            node.assignment_target()
+                .filter(|target| target.kind == SyntaxKind::Name)
+                .and_then(|target| visible_binding(unit, target))
+        });
         let destination_region = destination
             .and_then(|binding| binding.scope)
             .map(|span| (span.file, span.start, span.end));

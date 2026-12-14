@@ -1280,6 +1280,14 @@ pub(super) fn validate_resolved_assignment(
     }) else {
         return Ok(());
     };
+    let name = node_text(&unit.source, name_node);
+    let destination = unit.bindings_named(name).rev().find(|binding| {
+        if node.kind == SyntaxKind::Binding {
+            binding.span == node.span
+        } else {
+            binding.is_visible_at(unit.source.id(), node.span.start)
+        }
+    });
     let mut actual = if let Some(actual) = resolved_call_type(package, unit, initializer, contracts)
     {
         actual
@@ -1298,7 +1306,14 @@ pub(super) fn validate_resolved_assignment(
         infer_collection_call_type(unit, initializer, &unit.typed_bindings)?
     {
         actual
-    } else if initializer.kind != SyntaxKind::CallExpression {
+    } else if initializer.kind != SyntaxKind::CallExpression
+        || (node.kind == SyntaxKind::Assignment
+            && destination
+                .is_some_and(|binding| matches!(binding.value_type, ValueType::Object(_))))
+    {
+        // Constructors and member calls can replace an inferred object without
+        // a named call contract. Check the settled type here: during binding
+        // collection, scoped native producers still have provisional facades.
         let Some(actual) = infer_value_type(unit, initializer, &unit.typed_bindings)? else {
             return Ok(());
         };
@@ -1306,34 +1321,20 @@ pub(super) fn validate_resolved_assignment(
     } else {
         return Ok(());
     };
-    let name = node_text(&unit.source, name_node);
-    let Some(expected) = unit
-        .typed_bindings
-        .iter()
-        .rev()
-        .find(|binding| {
-            binding.name == name
-                && if node.kind == SyntaxKind::Binding {
-                    binding.span == node.span
-                } else {
-                    binding.is_visible_at(unit.source.id(), node.span.start)
-                }
-        })
-        .map(|binding| {
-            if binding.destination_arms.len() <= 1 {
-                binding.value_type.clone()
-            } else {
-                ValueType::Union(
-                    binding
-                        .destination_arms
-                        .iter()
-                        .copied()
-                        .map(ValueType::Scalar)
-                        .collect(),
-                )
-            }
-        })
-    else {
+    let Some(expected) = destination.map(|binding| {
+        if binding.destination_arms.len() <= 1 {
+            binding.value_type.clone()
+        } else {
+            ValueType::Union(
+                binding
+                    .destination_arms
+                    .iter()
+                    .copied()
+                    .map(ValueType::Scalar)
+                    .collect(),
+            )
+        }
+    }) else {
         return Ok(());
     };
     let expected = match expected {

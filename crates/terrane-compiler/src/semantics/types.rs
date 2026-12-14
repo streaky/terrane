@@ -241,15 +241,6 @@ pub(super) fn analyze_binding_node(
                     initializer,
                     "T0002",
                 )?;
-            } else if matches!(previous.value_type, ValueType::Object(_)) {
-                validate_value_destination(
-                    unit,
-                    &name,
-                    &previous.value_type,
-                    &actual,
-                    initializer,
-                    "T0002",
-                )?;
             }
         } else if matches!(actual, ValueType::Union(_)) {
             validate_value_destination(
