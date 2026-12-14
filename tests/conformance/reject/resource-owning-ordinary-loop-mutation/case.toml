@@ -1,0 +1,4 @@
+phase = "check"
+status = "reject"
+code = "T0059"
+contains = "while its shared reference iterator is live"

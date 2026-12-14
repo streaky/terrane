@@ -215,16 +215,11 @@ impl<'facts> Emitter<'facts> {
         if node.kind == SyntaxKind::CallExpression
             && let Some(callee) = node.children.first()
         {
-            let projected = self
-                .unit
-                .checked_native_call_at(node.span)
-                .map(|checked| checked.operation.as_ref())
-                .or_else(|| {
-                    self.projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
-                });
-            if projected.is_some_and(|function| {
-                function.native_execution()
-                    == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
+            if self.unit.checked_native_call_at(node.span).is_some_and(|call| {
+                call.projected().is_none_or(|function| {
+                    function.native_execution()
+                        == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
+                })
             }) && !self.interface_call_dispatch(callee)
             {
                 return true;
@@ -654,7 +649,7 @@ impl<'facts> Emitter<'facts> {
             CheckedExpr::StaticMember(node) => self.static_member(node),
             CheckedExpr::ConstructionDesignator(node) => Self::escaped_construction(node),
             CheckedExpr::Index(node) => self.index(node),
-            CheckedExpr::Call(call) => self.lower_bridge_call(call, false),
+            CheckedExpr::Call(call) => self.call_with_order(call, false),
             CheckedExpr::TypeSpelling(spelling) => spelling.to_owned(),
         }
     }
@@ -964,13 +959,10 @@ impl<'facts> Emitter<'facts> {
                 }) => !crate::rust_ir::rust_type_constructors_match(expected, &actual),
                 None if self.unit.invocation_scoped_result_at(node.span).is_some() => {
                     producer.kind == SyntaxKind::CallExpression
-                        && producer.children.first().is_some_and(|callee| {
-                            self.projected_function_for_call(
-                                callee,
-                                crate::syntax::call_is_unsafe(producer),
-                            )
+                        && self
+                            .unit
+                            .checked_projected_call_at(producer.span)
                             .is_some_and(|function| function.destination_result.is_some())
-                        })
                 }
                 _ => false,
             }
@@ -981,9 +973,7 @@ impl<'facts> Emitter<'facts> {
                     expected.replace(lifetime, "'_")
                 });
             let expected = if producer.kind == SyntaxKind::CallExpression
-                && let Some(callee) = producer.children.first()
-                && let Some(function) = self
-                    .projected_function_for_call(callee, crate::syntax::call_is_unsafe(producer))
+                && let Some(function) = self.unit.checked_projected_call_at(producer.span)
             {
                 let replacements = function
                     .generic_parameters

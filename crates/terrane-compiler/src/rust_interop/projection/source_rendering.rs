@@ -628,15 +628,14 @@ pub(super) fn projected_namespaces<'a>(
     Ok((units, demands))
 }
 
-pub(crate) fn projected_member_is_demanded(
+/// Look up the owner once, not once for every method in a Rust impl.
+pub(crate) fn projected_member_filter<'a>(
     namespace: &str,
     owner: &str,
-    member: &str,
-    demanded: &ProjectedMemberDemands,
-) -> bool {
-    demanded
-        .get(&(namespace.to_owned(), owner.to_owned()))
-        .is_some_and(|members| members.contains(member))
+    demanded: &'a ProjectedMemberDemands,
+) -> impl Fn(&str) -> bool + Copy + 'a {
+    let members = demanded.get(&(namespace.to_owned(), owner.to_owned()));
+    move |name| members.is_some_and(|names| names.contains(name))
 }
 
 pub(super) fn source_member_demands(
@@ -839,14 +838,13 @@ pub(super) fn collect_source_foreign<'a>(
                     }
                     foreign.collect_error(constructor, projected_error);
                 }
-                for method in methods.iter().chain(static_methods).filter(|method| {
-                    projected_member_is_demanded(
-                        &item.namespace,
-                        &item.name,
-                        &method.name,
-                        demanded_members,
-                    )
-                }) {
+                let include =
+                    projected_member_filter(&item.namespace, &item.name, demanded_members);
+                for method in methods
+                    .iter()
+                    .chain(static_methods)
+                    .filter(|method| include(&method.name))
+                {
                     foreign.collect_callable(method, projected_error);
                 }
             }
@@ -862,14 +860,13 @@ pub(super) fn collect_source_foreign<'a>(
                 for constant in constants {
                     collect_foreign_type(&constant.ty, &mut foreign.names);
                 }
-                for method in methods.iter().chain(static_methods).filter(|method| {
-                    projected_member_is_demanded(
-                        &item.namespace,
-                        &item.name,
-                        &method.name,
-                        demanded_members,
-                    )
-                }) {
+                let include =
+                    projected_member_filter(&item.namespace, &item.name, demanded_members);
+                for method in methods
+                    .iter()
+                    .chain(static_methods)
+                    .filter(|method| include(&method.name))
+                {
                     foreign.collect_callable(method, projected_error);
                 }
             }
@@ -948,14 +945,12 @@ pub(super) fn collect_source_foreign<'a>(
             for constant in constants {
                 collect_foreign_type(&constant.ty, &mut foreign.names);
             }
-            for method in methods.iter().chain(static_methods).filter(|method| {
-                projected_member_is_demanded(
-                    &item.namespace,
-                    &item.name,
-                    &method.name,
-                    demanded_members,
-                )
-            }) {
+            let include = projected_member_filter(&item.namespace, &item.name, demanded_members);
+            for method in methods
+                .iter()
+                .chain(static_methods)
+                .filter(|method| include(&method.name))
+            {
                 foreign.collect_callable(method, projected_error);
             }
         }
@@ -1361,14 +1356,11 @@ pub(super) fn render_foreign_declaration(
                 for constant in constants {
                     render_projected_constant(output, constant, aliases);
                 }
-                for method in methods.iter().filter(|method| {
-                    projected_member_is_demanded(namespace, name, &method.name, demanded_members)
-                }) {
+                let include = projected_member_filter(namespace, name, demanded_members);
+                for method in methods.iter().filter(|method| include(&method.name)) {
                     render_function(output, method, false, 4, aliases, None, types.error(method));
                 }
-                for method in static_methods.iter().filter(|method| {
-                    projected_member_is_demanded(namespace, name, &method.name, demanded_members)
-                }) {
+                for method in static_methods.iter().filter(|method| include(&method.name)) {
                     render_function(
                         output,
                         method,
@@ -1469,15 +1461,12 @@ fn render_omitted_admitted_members(
         } => methods.iter().chain(static_methods),
         _ => return,
     };
+    let include = projected_member_filter(&item.namespace, &item.name, demanded_members);
     let omitted = functions
         .filter(|function| {
-            crate::rust_interop::projection::conversions::from_destination(function).is_none()
-                && !projected_member_is_demanded(
-                    &item.namespace,
-                    &item.name,
-                    &function.name,
-                    demanded_members,
-                )
+            !include(&function.name)
+                && crate::rust_interop::projection::conversions::from_destination(function)
+                    .is_none()
         })
         .collect::<Vec<_>>();
     if omitted.is_empty() {

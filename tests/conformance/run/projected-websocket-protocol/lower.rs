@@ -53,8 +53,7 @@ async fn socket_session(mut socket: WebSocket) {
                                 terrane_websocket_peer_witness::Message::Close { .. } =>
                                 "Close".to_owned() }) })) { Ok(result) => result ?,
                                 Err(payload) => return Err(crate
-                                ::__terrane_dependency_panic(payload,
-                                "terrane-websocket-peer-witness",
+                                ::__terrane_dependency_panic(payload, "dependency",
                                 "terrane_websocket_peer_witness::Message::variant-name")) };
                                 Ok:: < _, crate ::TerraneForeignError > (value) } } (),
                                 1 /* terrane-site: src/main.trn:11:23-11:44 */

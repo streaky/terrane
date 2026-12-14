@@ -831,16 +831,15 @@ fn checked_call_cannot_rediscover_a_binding() {
 
 #[test]
 fn checked_call_uses_the_published_conversion() {
-    use crate::rust_interop::projection::ProjectedType;
-
     let (package, mut projection) = checked_call_fixture();
     let owner = &mut projection.dependencies[0].items[0];
     let ProjectedKind::ForeignType { methods, .. } = &mut owner.kind else {
         unreachable!()
     };
-    // Remove the native operand spelling from the legacy record without
-    // changing the caller-visible adaptive integer declaration.
-    methods[0].parameters[0].ty = ProjectedType::Int;
+    // Replay the publication without any discovery record for the method.
+    methods.clear();
+    projection.checked_calls =
+        serde_json::from_slice(&serde_json::to_vec(&projection.checked_calls).unwrap()).unwrap();
     let semantic = analyze_with_projection(&package, projection).unwrap();
     let caller = semantic
         .units
@@ -850,13 +849,14 @@ fn checked_call_uses_the_published_conversion() {
     let checked = caller.checked_native_calls.get().unwrap();
     let ((_, start, end), plan) = checked.iter().next().unwrap();
     assert_eq!(&caller.source.text()[*start..*end], "value.reserve; amount");
+    let CheckedNativeCall::Scalar { binding, operands } = plan else {
+        panic!("expected a checked scalar method");
+    };
+    assert_eq!(&**operands, &[(0, ScalarType::Int)]);
+    use terrane_interface_ir::native::{ArgumentConversion, NativeScalar};
     assert_eq!(
-        plan.scalar_contract.as_ref().unwrap().parameters[0].value_type,
-        Some(ValueType::Scalar(ScalarType::Int))
-    );
-    assert_eq!(
-        plan.operation.parameters[0].ty,
-        ProjectedType::RustInt("usize".to_owned())
+        binding.arguments(),
+        &[ArgumentConversion::CheckedInteger(NativeScalar::Usize)]
     );
 }
 
@@ -895,10 +895,16 @@ fn indexed_native_members_choose_the_exact_closed_owner() {
         "the unqualified owner is ambiguous"
     );
     for (owner, integer) in [("one::Counter<A>", "u16"), ("one::Counter<B>", "usize")] {
-        let bound = bind(Some(owner)).unwrap().unwrap();
+        use crate::rust_interop::projection::checked_calls::BoundNativeCall;
+        use terrane_interface_ir::native::{ArgumentConversion, NativeScalar};
+        let BoundNativeCall::Scalar(binding) = bind(Some(owner)).unwrap().unwrap() else {
+            panic!("expected a checked scalar method");
+        };
         assert_eq!(
-            bound.operation.parameters[0].ty,
-            ProjectedType::RustInt(integer.to_owned())
+            binding.arguments(),
+            &[ArgumentConversion::CheckedInteger(
+                NativeScalar::from_rust_name(integer).unwrap()
+            )]
         );
     }
 
@@ -1023,7 +1029,7 @@ fn string_borrow_stays_in_native_plan() {
         .bind_native_function("/deps/one", "read_text")
         .unwrap()
         .unwrap();
-    assert!(binding.operation.parameters[0].borrowed_str);
+    assert!(binding.projected().unwrap().parameters[0].borrowed_str);
 
     let stale = serde_json::json!({"ref": named_string});
     for also_change_public_signature in [false, true] {

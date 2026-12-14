@@ -1,5 +1,11 @@
 0
 drop-second
+select-first
+indexed-first
+ordinary-first
+ordinary-third
+temporary-first
+drop-first
 see-first
 see-third
 see-first
@@ -9,6 +15,7 @@ drop-first
 drop-third
 list-size-0
 drop-b
+mapped-replacement
 see-replacement
 true
 key-a

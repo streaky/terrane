@@ -40,6 +40,7 @@ pub(super) fn compiler_fingerprint(
         contract.exact_invocation_mode,
         contract.is_async,
         contract.is_static,
+        contract.static_class_result,
         contract.is_unsafe,
         contract.projected_provided,
         contract.throws,

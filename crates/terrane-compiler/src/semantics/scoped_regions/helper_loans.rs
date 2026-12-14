@@ -117,6 +117,37 @@ impl SemanticPackage {
         self.aggregate_helper_loans().bodies.get(&function)
     }
 
+    /// An implicit item loan ends at the call. A value result is fine, but
+    /// neither a returned view nor a store through another argument is a read.
+    pub(in crate::semantics) fn observes_reference_argument(
+        &self,
+        unit: &SemanticUnit,
+        callee: &SyntaxNode,
+        contract: &FunctionContract,
+        index: usize,
+    ) -> bool {
+        if contract.is_async
+            || has_result_loans(self, contract)
+            || contract
+                .return_type
+                .as_ref()
+                .is_some_and(|ty| super::field_has_native_loan(self, ty))
+        {
+            return false;
+        }
+        let receiver = call_base_designator(callee)
+            .filter(|head| head.kind == SyntaxKind::MemberExpression && !contract.is_static)
+            .and_then(|head| head.children.first());
+        direct_summary(unit, self.aggregate_helper_loans(), contract, receiver).is_none_or(
+            |summary| {
+                !summary
+                    .stored
+                    .values()
+                    .any(|inputs| inputs.contains(&HelperLoanInput::Parameter(index)))
+            },
+        )
+    }
+
     pub(crate) fn aggregate_dispatch_loan_summary(
         &self,
         receiver: &ObjectIdentity,

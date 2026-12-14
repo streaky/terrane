@@ -1,6 +1,8 @@
 use super::bindings::projected_function_binding_for_call;
 use super::prelude::*;
-use crate::rust_interop::projection::ProjectedFunction;
+use crate::rust_interop::projection::{
+    ProjectedFunction, ProjectedParameter, checked_calls::BoundNativeCall,
+};
 
 struct CallChecks<'a> {
     contracts: &'a BTreeMap<(u32, usize, usize), &'a FunctionContract>,
@@ -323,10 +325,11 @@ fn validate_loop_calls<'a>(
                     collection.span,
                 )
             })?;
-        let item_type =
-            iterable_item_type(unit, collection_type).map_err(|(code, message, span)| {
+        let item_type = iterable_item_type(package, unit, collection_type).map_err(
+            |(code, message, span)| {
                 failure(&unit.source, code, message, span.unwrap_or(collection.span))
-            })?;
+            },
+        )?;
         let mut loop_bindings = scoped_bindings.to_vec();
         loop_bindings.extend(iteration_target_bindings(
             unit,
@@ -390,7 +393,11 @@ fn validate_node_call_contracts<'a>(
                 node.span,
             ));
         }
-        super::macros::macro_binding(package, unit, item, node.span)?;
+        let binding = super::macros::macro_binding(package, unit, item, node.span)?;
+        checks.checked.insert(
+            (node.span.file, node.span.start, node.span.end),
+            CheckedNativeCall::Macro(binding.path().into()),
+        );
         return Ok(CallTraversal::Macro);
     }
     if node.kind == SyntaxKind::UnaryExpression
@@ -459,27 +466,24 @@ fn validate_node_call_contracts<'a>(
                     )
                 },
             )?;
-        if let (Some(contract), Some(binding), [_, arguments]) =
+        if let (Some(contract), Some(BoundNativeCall::Scalar(binding)), [_, arguments]) =
             (selected, selected_native, node.children.as_slice())
-            && binding.operation.uses_checked_handoff()
         {
-            // Declaration ingestion used the independently published scalar
-            // signature; the resolved binding supplies only its native ABI.
+            let mut operands = Vec::with_capacity(arguments.children.len());
             validate_call_arguments(
                 package,
                 unit,
                 arguments,
                 contract,
                 scoped_bindings,
-                Some(&binding.operation.parameters),
+                CallAbi::Scalar(&mut operands),
                 None,
             )?;
             checks.checked.insert(
                 (node.span.file, node.span.start, node.span.end),
-                CheckedNativeCall {
-                    operation: binding.operation.clone(),
-                    target_path: binding.target_path.cloned(),
-                    scalar_contract: Some(contract.clone()),
+                CheckedNativeCall::Scalar {
+                    binding: binding.clone(),
+                    operands: operands.into_boxed_slice(),
                 },
             );
             return Ok(CallTraversal::Ordinary);
@@ -489,7 +493,7 @@ fn validate_node_call_contracts<'a>(
             unit,
             node,
             scoped_bindings,
-            selected_native.map(|binding| binding.operation.as_ref()),
+            selected_native.and_then(BoundNativeCall::projected),
         )?;
         let opposite =
             function_contract_for_call_with_safety(package, unit, callee, !requested_unsafe);
@@ -801,51 +805,55 @@ fn validate_node_call_contracts<'a>(
             ));
         }
         if let Some(contract) = base_contract {
-            let specialized = unit
-                .projected_call_specializations
-                .get(&(node.span.file, node.span.start, node.span.end))
-                .map(|specialization| {
-                    let mut selected = contract.clone();
-                    for (parameter, value_type) in selected
-                        .parameters
-                        .iter_mut()
-                        .zip(&specialization.value_parameters)
-                    {
-                        if let Some(value_type) = value_type {
-                            parameter.value_type = Some(value_type.clone());
-                        }
+            let specialization = unit.projected_call_specializations.get(&(
+                node.span.file,
+                node.span.start,
+                node.span.end,
+            ));
+            let specialized = specialization.map(|specialization| {
+                let mut selected = contract.clone();
+                for (parameter, value_type) in selected
+                    .parameters
+                    .iter_mut()
+                    .zip(&specialization.value_parameters)
+                {
+                    if let Some(value_type) = value_type {
+                        parameter.value_type = Some(value_type.clone());
                     }
-                    selected
-                });
-            let native_parameters = selected_native.map(|binding| {
-                unit.projected_call_specializations
-                    .get(&(node.span.file, node.span.start, node.span.end))
-                    .map_or(binding.operation.parameters.as_slice(), |specialization| {
-                        specialization.projected_parameters.as_slice()
-                    })
+                }
+                selected
             });
+            let contract = specialized.as_ref().unwrap_or(contract);
+            let abi = selected_native.and_then(BoundNativeCall::projected).map_or(
+                CallAbi::Source,
+                |operation| {
+                    CallAbi::Projected(
+                        specialization.map_or(operation.parameters.as_slice(), |s| {
+                            s.projected_parameters.as_slice()
+                        }),
+                    )
+                },
+            );
             validate_call_arguments(
                 package,
                 unit,
                 arguments,
-                specialized.as_ref().unwrap_or(contract),
+                contract,
                 scoped_bindings,
-                native_parameters,
-                receiver_call_borrow(
-                    package,
-                    unit,
-                    callee,
-                    specialized.as_ref().unwrap_or(contract),
-                ),
+                abi,
+                receiver_call_borrow(package, unit, callee, contract),
             )?;
         }
-        if let Some(binding) = selected_native {
+        if let Some(BoundNativeCall::Projected {
+            operation,
+            target_path,
+        }) = selected_native
+        {
             checks.checked.insert(
                 (node.span.file, node.span.start, node.span.end),
-                CheckedNativeCall {
-                    operation: binding.operation.clone(),
-                    target_path: binding.target_path.cloned(),
-                    scalar_contract: None,
+                CheckedNativeCall::Projected {
+                    operation: operation.clone(),
+                    target_path: target_path.clone(),
                 },
             );
         }
@@ -2225,17 +2233,23 @@ fn argument_conversion_failure(
     failure
 }
 
+enum CallAbi<'a> {
+    Source,
+    Projected(&'a [ProjectedParameter]),
+    Scalar(&'a mut Vec<(usize, ScalarType)>),
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "argument binding, generic constraints and borrow aliases share one ordered validation pass"
 )]
-pub(super) fn validate_call_arguments(
+fn validate_call_arguments(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     arguments: &SyntaxNode,
     contract: &FunctionContract,
     bindings: &[TypedBinding],
-    native_parameters: Option<&[crate::rust_interop::projection::ProjectedParameter]>,
+    mut abi: CallAbi<'_>,
     receiver: Option<(Span, Vec<ReferenceProjection>, bool, Span)>,
 ) -> Result<(), SemanticFailure> {
     let mut borrows = Vec::new();
@@ -2287,6 +2301,18 @@ pub(super) fn validate_call_arguments(
             ));
         }
         if let Some(expected) = parameter.element_value_type() {
+            let is_native = !matches!(abi, CallAbi::Source);
+            let native_parameter = match &mut abi {
+                CallAbi::Source => None,
+                CallAbi::Projected(parameters) => parameters.get(parameter_index),
+                CallAbi::Scalar(operands) => {
+                    let ValueType::Scalar(ty) = &expected else {
+                        unreachable!("checked primitive declaration")
+                    };
+                    operands.push((parameter_index, *ty));
+                    None
+                }
+            };
             reject_shared_weak_observer_argument(
                 package,
                 unit,
@@ -2294,7 +2320,7 @@ pub(super) fn validate_call_arguments(
                 &expected,
                 bindings,
                 &parameter.name,
-                native_parameters.is_some(),
+                is_native,
             )?;
             if contextual_collection_constructor_matches(unit, value, &expected, bindings) {
                 validate_collection_constructor_value(
@@ -2316,7 +2342,7 @@ pub(super) fn validate_call_arguments(
                     value,
                     &parameter.name,
                     (&expected, &actual),
-                    native_parameters.and_then(|parameters| parameters.get(parameter_index)),
+                    native_parameter,
                     &mut generic_bindings,
                 )
                 .map_err(|failure| {

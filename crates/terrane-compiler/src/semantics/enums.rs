@@ -627,13 +627,14 @@ pub(super) fn resolve_enums(package: &SemanticPackage) -> Vec<ResolvedEnum> {
 }
 
 pub(super) struct MatchContext<'a> {
+    pub(super) package: &'a SemanticPackage,
     enums: &'a [ResolvedEnum],
     names: BTreeMap<usize, String>,
 }
 
 impl<'a> MatchContext<'a> {
     pub(super) fn new(
-        package: &SemanticPackage,
+        package: &'a SemanticPackage,
         unit: &SemanticUnit,
         enums: &'a [ResolvedEnum],
     ) -> Self {
@@ -647,7 +648,11 @@ impl<'a> MatchContext<'a> {
                 resolve_enum_name(package, unit, name).map(|identity| (name.span.start, identity))
             })
             .collect();
-        Self { enums, names }
+        Self {
+            package,
+            enums,
+            names,
+        }
     }
 
     pub(super) fn bindings(

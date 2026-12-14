@@ -419,7 +419,7 @@ fn factories(package: &SemanticPackage) -> impl Iterator<Item = Factory<'_>> {
                 .bind_native_function(&item.namespace, &item.name)
                 .ok()
                 .flatten()?;
-            let operation = binding.operation.as_ref();
+            let operation = binding.projected()?;
             let factory = operation.conditional_factory.as_deref()?;
             Some((operation, factory))
         })

@@ -294,9 +294,7 @@ impl Emitter<'_> {
                 node.span.start,
                 node.span.end,
             ))
-            && let Some(callee) = node.children.first()
-            && let Some(function) =
-                self.projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
+            && let Some(function) = self.unit.checked_projected_call_at(node.span)
         {
             declarations.extend(
                 function

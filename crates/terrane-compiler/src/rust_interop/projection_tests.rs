@@ -1059,7 +1059,7 @@ fn standard_aggregates_project_recursively() {
 
 #[test]
 fn method_lookup_keeps_colliding_namespaces() {
-    let projection: Projection = serde_json::from_value(json!({
+    let mut projection: Projection = serde_json::from_value(json!({
         "cache_identity": "test",
         "native_build_identity": "witness-build",
         "containment": "Unavailable",
@@ -1103,18 +1103,18 @@ fn method_lookup_keeps_colliding_namespaces() {
     }))
     .unwrap();
 
-    assert_eq!(
-        projection
-            .method("/deps/witness/async", "Response", "touch", false)
-            .and_then(|method| method.receiver),
-        Some(Receiver::Borrow)
-    );
-    assert_eq!(
-        projection
-            .method("/deps/witness/blocking", "Response", "touch", false)
-            .and_then(|method| method.receiver),
-        Some(Receiver::MutableBorrow)
-    );
+    projection.checked_calls = Handoff::produce(&projection);
+    projection.dependencies.clear();
+    for (namespace, receiver) in [
+        ("/deps/witness/async", Receiver::Borrow),
+        ("/deps/witness/blocking", Receiver::MutableBorrow),
+    ] {
+        let binding = projection
+            .bind_native_method(namespace, "Response", None, "touch", false, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(binding.projected().unwrap().receiver, Some(receiver));
+    }
 }
 
 #[test]

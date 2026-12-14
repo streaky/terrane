@@ -533,15 +533,7 @@ pub fn use_handler(
     let handler = {
         let callback = handler;
         move |callback_argument_0: i64| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(
-                    terrane_int_support::Int::from(i128::from(callback_argument_0)),
-                );
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback(terrane_int_support::Int::from(i128::from(callback_argument_0)))
         }
     };
     match std::panic::catch_unwind(

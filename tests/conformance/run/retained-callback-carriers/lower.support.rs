@@ -970,16 +970,21 @@ impl Sink {
 }
 impl terrane_retained_callback_api::Sink for Sink {
     fn accept(&self, event: &terrane_retained_callback_api::Event) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Sink>::accept(&*self, event);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Sink>::accept(&*self, event);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub use terrane_retained_callback_api::Event;
@@ -1070,13 +1075,7 @@ pub fn invoke_borrowed_once(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     match std::panic::catch_unwind(
@@ -1104,13 +1103,7 @@ pub fn invoke_mut(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: &mut terrane_retained_callback_api::MutableEvent| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     match std::panic::catch_unwind(
@@ -1136,15 +1129,7 @@ pub fn invoke_number(
 ) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
     let callback = std::boxed::Box::new({
         let callback = callback;
-        move |callback_argument_0: &mut i64| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
-        }
+        move |callback_argument_0: &mut i64| { callback.call((callback_argument_0,)) }
     });
     match std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| terrane_retained_callback_api::invoke_number(
@@ -1170,13 +1155,7 @@ pub fn invoke_object_alias(
     let callback = std::sync::Arc::new({
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(callback_argument_0);
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback(callback_argument_0)
         }
     });
     match std::panic::catch_unwind(
@@ -1204,13 +1183,7 @@ pub fn invoke_once(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     let event = event;
@@ -1239,13 +1212,7 @@ pub fn invoke_send_mut(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: &mut terrane_retained_callback_api::MutableEvent| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     match std::panic::catch_unwind(
@@ -1273,13 +1240,7 @@ pub fn invoke_shared(
     let callback = std::sync::Arc::new({
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(callback_argument_0);
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback(callback_argument_0)
         }
     });
     match std::panic::catch_unwind(
@@ -1332,13 +1293,7 @@ pub fn invoke_text(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: &str| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((&callback_argument_0.to_owned(),));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((&callback_argument_0.to_owned(),))
         }
     });
     match std::panic::catch_unwind(

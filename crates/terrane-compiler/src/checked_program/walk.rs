@@ -8,7 +8,7 @@ use crate::{
         ObjectIdentity, SemanticPackage, SemanticUnit, StringFamily, Symbol, ValueType,
         descriptor_binding_is_materialized, string_call_selection,
     },
-    syntax::{SyntaxKind, SyntaxNode, call_is_unsafe, try_needs_cancellation_aware_finally},
+    syntax::{SyntaxKind, SyntaxNode, try_needs_cancellation_aware_finally},
 };
 
 #[derive(Clone, Copy, Default)]
@@ -525,14 +525,6 @@ pub(crate) struct CheckedCallSite<'a>(&'a SyntaxNode);
 impl<'a> CheckedCallSite<'a> {
     pub(crate) fn span(&self) -> Span {
         self.0.span
-    }
-
-    pub(crate) fn is_unsafe(&self) -> bool {
-        call_is_unsafe(self.0)
-    }
-
-    pub(crate) fn callee(&self) -> Option<&'a SyntaxNode> {
-        self.0.children.first()
     }
 
     /// Keep argument slots aligned with projected parameters, including non-name operands.

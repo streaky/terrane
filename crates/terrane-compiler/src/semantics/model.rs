@@ -420,9 +420,14 @@ pub(crate) fn value_type_contains_nonclone_foreign(
 }
 
 pub(super) fn iterable_item_type(
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     value_type: ValueType,
 ) -> Result<ValueType, (&'static str, &'static str, Option<Span>)> {
+    if super::collections::implicitly_borrows_iteration(package, &value_type) {
+        return iterable_item_type_in_mode(unit, value_type, true)
+            .map(|item| ValueType::Reference(ElementType::new(item)));
+    }
     iterable_item_type_in_mode(unit, value_type, false)
 }
 
@@ -1689,12 +1694,22 @@ pub struct DescriptorContract {
     pub associated_types: Vec<AssociatedTypeContract>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum StaticClassResult {
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub(crate) enum StaticClassResult {
     #[default]
     Declared,
     Effective,
     Mixed,
+}
+
+impl StaticClassResult {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "Serde passes a field reference to skip_serializing_if"
+    )]
+    fn is_declared(&self) -> bool {
+        *self == Self::Declared
+    }
 }
 
 #[expect(
@@ -1728,8 +1743,8 @@ pub struct FunctionContract {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) async_writer_lenders: Vec<(usize, usize)>,
     pub is_static: bool,
-    #[serde(skip)]
-    pub(super) static_class_result: StaticClassResult,
+    #[serde(default, skip_serializing_if = "StaticClassResult::is_declared")]
+    pub(crate) static_class_result: StaticClassResult,
     pub written_invocation_mode: InvocationMode,
     pub exact_invocation_mode: InvocationMode,
     pub(crate) execution_requirements: crate::execution::ExecutionRequirements,
@@ -2100,11 +2115,36 @@ impl DeclarationInterface {
 type CallableApplications = BTreeMap<(u32, usize, usize), BTreeMap<(u32, usize, usize), ValueType>>;
 
 #[derive(Clone, Debug)]
-pub(crate) struct CheckedNativeCall {
-    pub(crate) operation: std::sync::Arc<crate::rust_interop::projection::ProjectedFunction>,
-    pub(crate) target_path: Option<std::sync::Arc<str>>,
-    /// Scalar crossings use the independently typed interface contract directly.
-    pub(crate) scalar_contract: Option<FunctionContract>,
+pub(crate) enum CheckedNativeCall {
+    /// Primitive operands in evaluation order, with their destination slots.
+    /// The binding needs neither a projected function nor a cloned contract.
+    Scalar {
+        binding: std::sync::Arc<terrane_interface_ir::native::NativeBinding>,
+        operands: Box<[(usize, ScalarType)]>,
+    },
+    /// The verified expansion path. Macro arguments remain unevaluated tokens.
+    Macro(Box<str>),
+    Projected {
+        operation: std::sync::Arc<crate::rust_interop::projection::ProjectedFunction>,
+        target_path: std::sync::Arc<str>,
+    },
+}
+
+impl CheckedNativeCall {
+    pub(crate) fn projected(&self) -> Option<&crate::rust_interop::projection::ProjectedFunction> {
+        match self {
+            Self::Scalar { .. } | Self::Macro(_) => None,
+            Self::Projected { operation, .. } => Some(operation),
+        }
+    }
+
+    pub(crate) fn target_path(&self) -> Option<&str> {
+        match self {
+            Self::Scalar { .. } => None,
+            Self::Macro(path) => Some(path),
+            Self::Projected { target_path, .. } => Some(target_path),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2139,6 +2179,8 @@ pub struct SemanticUnit {
     pub(crate) async_callable_joined_reads: BTreeMap<Span, BTreeSet<usize>>,
     /// Owned values whose completion closures must transfer the payload without moving its storage.
     pub(crate) completion_capture_slots: BTreeSet<Span>,
+    /// Synchronous try regions whose ownership transfers must stay in lexical scope.
+    pub(crate) inline_completion_regions: BTreeSet<Span>,
     /// Owner bindings used by declaration-directed implicit source-reference arguments.
     pub reference_owner_spans: BTreeSet<(usize, usize)>,
     pub reference_provenance: BTreeMap<(usize, usize), ReferenceProvenance>,
@@ -2195,6 +2237,13 @@ impl SemanticUnit {
         self.checked_native_calls
             .get()?
             .get(&(span.file, span.start, span.end))
+    }
+
+    pub(crate) fn checked_projected_call_at(
+        &self,
+        span: Span,
+    ) -> Option<&crate::rust_interop::projection::ProjectedFunction> {
+        self.checked_native_call_at(span)?.projected()
     }
 
     pub(crate) fn checked_native_await_at(&self, span: Span) -> Option<&CheckedNativeAwait> {

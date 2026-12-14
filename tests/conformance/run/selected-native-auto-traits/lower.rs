@@ -20,11 +20,7 @@ impl WorkerImpl {
 }
 impl witness::Worker for WorkerImpl {
     fn work(&self) -> bool {
-        let __terrane_boundary: Result<bool, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <WorkerImpl>::work(&*self);
-            Ok(__terrane_value)
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+        <WorkerImpl>::work(&*self)
     }
 }
 fn main() {

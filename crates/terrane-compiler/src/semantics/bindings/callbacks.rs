@@ -468,15 +468,23 @@ fn projected_chain_role(
         return None;
     };
     let callee = callee.type_designator_head()?;
-    let function =
-        projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))?;
+    // A primitive method has no projected result to inspect, but can still
+    // terminate a receiver loan. Only a successfully bound call may do so.
+    let function = projected_function_binding_for_call(
+        package,
+        unit,
+        callee,
+        crate::syntax::call_is_unsafe(node),
+    )
+    .ok()??
+    .projected();
     if let Some(receiver) = callee.children.first()
         && callee.kind == SyntaxKind::MemberExpression
-        && guard_lends_native_result(unit, receiver, function)
+        && function.is_some_and(|f| guard_lends_native_result(unit, receiver, f))
     {
         return Some(crate::rust_interop::projection::ChainRole::Root);
     }
-    function.chain_role.or_else(|| {
+    function.and_then(|f| f.chain_role).or_else(|| {
         let receiver = callee.children.first()?;
         if matches!(
             projected_receiver_chain_role(package, unit, receiver),
@@ -487,8 +495,8 @@ fn projected_chain_role(
         ) {
             return Some(
                 if matches!(
-                    function.result,
-                    crate::rust_interop::projection::ProjectedType::InvocationScoped { .. }
+                    function.map(|f| &f.result),
+                    Some(crate::rust_interop::projection::ProjectedType::InvocationScoped { .. })
                 ) {
                     crate::rust_interop::projection::ChainRole::Continue
                 } else {
@@ -616,7 +624,7 @@ fn collect_chain_receivers(
     }
 }
 
-pub(crate) fn projected_macro_for_call<'a>(
+pub(in crate::semantics) fn projected_macro_for_call<'a>(
     package: &'a SemanticPackage,
     unit: &SemanticUnit,
     callee: &SyntaxNode,
@@ -640,16 +648,15 @@ pub(crate) fn projected_macro_for_call<'a>(
         })
 }
 
-pub(in crate::semantics) fn projected_function_for_call<'a>(
+pub(crate) fn projected_function_for_call<'a>(
     package: &'a SemanticPackage,
     unit: &SemanticUnit,
     callee: &SyntaxNode,
     is_unsafe: bool,
 ) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
-    projected_function_binding_for_call(package, unit, callee, is_unsafe)
-        .ok()
-        .flatten()
-        .map(|binding| binding.operation.as_ref())
+    crate::rust_interop::projection::bound_operation(projected_function_binding_for_call(
+        package, unit, callee, is_unsafe,
+    ))
 }
 
 pub(in crate::semantics) fn projected_function_binding_for_call<'a>(
@@ -711,13 +718,13 @@ pub(in crate::semantics) fn projected_function_binding_for_call<'a>(
             } => Some(identity),
             ValueType::Reference(inner)
             | ValueType::MutableReference(inner)
-            | ValueType::SharedReference(inner) => {
-                if let ValueType::Object(identity) = inner.value_type() {
-                    Some(identity)
-                } else {
-                    None
-                }
-            }
+            | ValueType::SharedReference(inner) => match inner.value_type() {
+                ValueType::Object(identity)
+                | ValueType::InvocationScopedNative {
+                    family: identity, ..
+                } => Some(identity),
+                _ => None,
+            },
             _ => None,
         }
     };
@@ -1807,18 +1814,20 @@ fn guarded_chain_has_exit(
         | SyntaxKind::TypeExpression
         | SyntaxKind::AppliedType => (true, false),
         SyntaxKind::CallExpression => {
-            let Some(method) = child.type_designator_head().and_then(|head| {
-                projected_function_for_call(
+            let Some(binding) = child.type_designator_head().and_then(|head| {
+                projected_function_binding_for_call(
                     package,
                     unit,
                     head,
                     crate::syntax::call_is_unsafe(node),
                 )
+                .ok()
+                .flatten()
             }) else {
                 return (false, false);
             };
-            if method.is_async
-                || method.into_future
+            let method = binding.projected();
+            if method.is_some_and(|m| m.is_async || m.into_future)
                 || node
                     .children
                     .get(1)
@@ -1826,11 +1835,10 @@ fn guarded_chain_has_exit(
             {
                 return (false, false);
             }
-            let continues = matches!(method.result, ProjectedType::InvocationScoped { .. })
-                || matches!(
-                    method.chain_role,
-                    Some(ChainRole::Root | ChainRole::Continue)
-                );
+            let continues = method.is_some_and(|m| {
+                matches!(m.result, ProjectedType::InvocationScoped { .. })
+                    || matches!(m.chain_role, Some(ChainRole::Root | ChainRole::Continue))
+            });
             (continues, !continues)
         }
         _ => (false, false),
@@ -1931,7 +1939,7 @@ fn validate_scoped_member_decline(
             && let Some(reason) =
                 projection.declined_method_reason(&family.namespace, &family.name, name)
             && projection
-                .method(&family.namespace, &family.name, name, false)
+                .native_method_slot(&family.namespace, &family.name, None, name, false, false)
                 .is_none()
         {
             return Err(failure(

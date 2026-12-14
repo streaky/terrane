@@ -1,9 +1,8 @@
 use crate::{
     ScalarType, TypeCategory,
     checked_program::CheckedFunction,
-    rust_interop::projection::ProjectedFunction,
     semantics::{
-        self, ArithmeticFamily, ContextualConstant, FunctionContract, ProjectedCallSpecialization,
+        self, ArithmeticFamily, CheckedNativeCall, ContextualConstant, ProjectedCallSpecialization,
         SemanticPackage, SemanticUnit, ValueType, contextual_constant,
         pipelines::{PipelinePlan, pipeline_plan},
     },
@@ -212,27 +211,13 @@ pub(crate) struct CheckedCall<'a, 'facts> {
     pub(crate) source_callee: &'a SyntaxNode,
     pub(crate) arguments: &'a SyntaxNode,
     pub(crate) is_unsafe: bool,
-    pub(crate) native: Option<NativeCallSelection<'facts>>,
+    pub(crate) native: Option<&'facts CheckedNativeCall>,
     pub(crate) specialization: Option<&'facts ProjectedCallSpecialization>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct NativeCallSelection<'a> {
-    pub(crate) operation: &'a ProjectedFunction,
-    pub(crate) checked_contract: Option<&'a FunctionContract>,
-    pub(crate) target: Option<&'a str>,
 }
 
 impl<'a, 'facts> CheckedCall<'a, 'facts> {
     pub(crate) fn new(node: &'a SyntaxNode, unit: &'facts SemanticUnit) -> Self {
         let (source_callee, arguments) = pair(node);
-        let native = unit
-            .checked_native_call_at(node.span)
-            .map(|checked| NativeCallSelection {
-                operation: checked.operation.as_ref(),
-                checked_contract: checked.scalar_contract.as_ref(),
-                target: checked.target_path.as_deref(),
-            });
         let span = node.span;
         Self {
             node,
@@ -240,7 +225,7 @@ impl<'a, 'facts> CheckedCall<'a, 'facts> {
             arguments,
             is_unsafe: crate::syntax::call_is_unsafe(node)
                 || crate::syntax::call_is_unsafe(source_callee),
-            native,
+            native: unit.checked_native_call_at(span),
             specialization: unit
                 .projected_call_specializations
                 .get(&(span.file, span.start, span.end)),
@@ -251,11 +236,11 @@ impl<'a, 'facts> CheckedCall<'a, 'facts> {
     /// projected call consumes the application through its native ABI instead.
     pub(crate) fn target(
         self,
-        projected: bool,
         unit: &'a SemanticUnit,
         package: &'a SemanticPackage,
     ) -> CheckedCallTarget<'a> {
         use SyntaxKind as K;
+        let projected = self.native.is_some();
         let mut application = self.source_callee;
         while matches!(application.kind, K::GroupExpression | K::TypeExpression)
             && let Some(inner) = application.children.first()

@@ -557,8 +557,8 @@ pub trait ChildProtocol: Send + Sync {
     fn clone_box(&self) -> Box<dyn ChildProtocol>;
     fn separate_box(&self) -> Box<dyn ChildProtocol>;
     fn base(&self) -> terrane_int_support::Int;
-    fn middle(&self) -> terrane_int_support::Int;
     fn child(&self) -> terrane_int_support::Int;
+    fn middle(&self) -> terrane_int_support::Int;
 }
 impl Clone for Box<dyn ChildProtocol> {
     fn clone(&self) -> Self {
@@ -575,49 +575,59 @@ impl Child {
     pub fn base(&self) -> terrane_int_support::Int {
         self.0.base()
     }
-    pub fn middle(&self) -> terrane_int_support::Int {
-        self.0.middle()
-    }
     pub fn child(&self) -> terrane_int_support::Int {
         self.0.child()
+    }
+    pub fn middle(&self) -> terrane_int_support::Int {
+        self.0.middle()
     }
 }
 impl terrane_supertrait_witness::Middle for Child {
     fn middle(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Child>::middle(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Child>::middle(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 impl terrane_supertrait_witness::Base for Child {}
 impl terrane_supertrait_witness::Child for Child {
     fn child(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Child>::child(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Child>::child(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub trait DiamondProtocol: Send + Sync {
     fn clone_box(&self) -> Box<dyn DiamondProtocol>;
     fn separate_box(&self) -> Box<dyn DiamondProtocol>;
     fn base(&self) -> terrane_int_support::Int;
+    fn diamond(&self) -> terrane_int_support::Int;
     fn left(&self) -> terrane_int_support::Int;
     fn right(&self) -> terrane_int_support::Int;
-    fn diamond(&self) -> terrane_int_support::Int;
 }
 impl Clone for Box<dyn DiamondProtocol> {
     fn clone(&self) -> Self {
@@ -634,57 +644,72 @@ impl Diamond {
     pub fn base(&self) -> terrane_int_support::Int {
         self.0.base()
     }
+    pub fn diamond(&self) -> terrane_int_support::Int {
+        self.0.diamond()
+    }
     pub fn left(&self) -> terrane_int_support::Int {
         self.0.left()
     }
     pub fn right(&self) -> terrane_int_support::Int {
         self.0.right()
     }
-    pub fn diamond(&self) -> terrane_int_support::Int {
-        self.0.diamond()
-    }
 }
 impl terrane_supertrait_witness::Left for Diamond {
     fn left(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Diamond>::left(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Diamond>::left(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 impl terrane_supertrait_witness::Base for Diamond {}
 impl terrane_supertrait_witness::Right for Diamond {
     fn right(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Diamond>::right(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Diamond>::right(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 impl terrane_supertrait_witness::Diamond for Diamond {
     fn diamond(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Diamond>::diamond(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Diamond>::diamond(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub trait LeftProtocol: Send + Sync {
@@ -715,16 +740,21 @@ impl Left {
 impl terrane_supertrait_witness::Base for Left {}
 impl terrane_supertrait_witness::Left for Left {
     fn left(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Left>::left(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Left>::left(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub trait MiddleProtocol: Send + Sync {
@@ -755,16 +785,21 @@ impl Middle {
 impl terrane_supertrait_witness::Base for Middle {}
 impl terrane_supertrait_witness::Middle for Middle {
     fn middle(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Middle>::middle(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Middle>::middle(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub trait RightProtocol: Send + Sync {
@@ -795,16 +830,21 @@ impl Right {
 impl terrane_supertrait_witness::Base for Right {}
 impl terrane_supertrait_witness::Right for Right {
     fn right(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Right>::right(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Right>::right(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub fn erased_child_total<

@@ -1,7 +1,8 @@
-//! Source diagnostics for native values moved into lowering-owned try closures.
+//! Distinguish actual moved-value errors from generated try capture restrictions.
 use super::super::capabilities::rust_value_is_copy;
 use super::super::prelude::*;
-use super::liveness::Flow;
+use super::liveness::{CompletionReads, Flow};
+use std::cell::OnceCell;
 
 fn named_value(mut node: &SyntaxNode) -> &SyntaxNode {
     while node.kind == SyntaxKind::GroupExpression && node.children.len() == 1 {
@@ -30,38 +31,28 @@ fn transfers_ownership(package: &SemanticPackage, unit: &SemanticUnit, ty: &Valu
         || application_is_resource_owning(package, ty)
 }
 
-fn validate_moved_value(
+fn captured_transfer(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     statement: &SyntaxNode,
     value: &SyntaxNode,
-    flow: &Flow,
     explicit: bool,
-) -> Result<(), SemanticFailure> {
+) -> Option<(Span, Span)> {
     let value = named_value(value);
-    if let Some(ty) = unit.inferred_value_type(value)
+    let ty = unit.inferred_value_type(value)?;
+    let binding = super::binding_identity_at(unit, value)?;
+    (binding.start < statement.span.start
         && !rust_value_is_copy(&ty)
         && !package.native_value_is_copyable(&ty)
         && !matches!(
-            &ty,
+            ty,
             ValueType::Reference(_)
                 | ValueType::MutableReference(_)
                 | ValueType::SharedReference(_)
         )
         && (explicit || transfers_ownership(package, unit, &ty))
-        && let Some(binding) = super::binding_identity_at(unit, value)
-        && binding.start < statement.span.start
-        && rebinds(unit, statement, binding)
-        && flow.completion_reads_without_rewrite(statement, value.span, binding)
-    {
-        return Err(failure(
-            &unit.source,
-            "T0058",
-            "a try closure cannot restore an outer non-Copy value after consuming it; acquire and consume the value inside the try or move consumption outside the try",
-            value.span,
-        ));
-    }
-    Ok(())
+        && rebinds(unit, statement, binding))
+    .then_some((value.span, binding))
 }
 
 fn visit_consumption(
@@ -144,49 +135,115 @@ fn contains_try(node: &SyntaxNode) -> bool {
         })
 }
 
-fn validate_in_function(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-    flow: &Flow,
-) -> Result<(), SemanticFailure> {
-    if matches!(
-        node.kind,
-        SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
-    ) {
-        return validate(package, unit, node);
-    }
-    if node.kind == SyntaxKind::TryStatement {
-        visit_consumption(package, unit, node, &mut |value, explicit| {
-            validate_moved_value(package, unit, node, value, flow, explicit)
-        })?;
-    }
-    for child in &node.children {
-        validate_in_function(package, unit, child, flow)?;
-    }
-    Ok(())
+struct CaptureValidation<'a> {
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    function: &'a SyntaxNode,
+    captures: Flow,
+    execution: OnceCell<CompletionReads>,
 }
 
-pub(super) fn validate(
+impl CaptureValidation<'_> {
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        regions: &mut BTreeSet<Span>,
+    ) -> Result<(), SemanticFailure> {
+        let Self { package, unit, .. } = *self;
+        if matches!(
+            node.kind,
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+        ) {
+            return collect_inline_regions(package, unit, node, regions);
+        }
+        if node.kind == SyntaxKind::TryStatement {
+            let asynchronous = OnceCell::new();
+            visit_consumption(package, unit, node, &mut |value, explicit| {
+                let Some((value, binding)) =
+                    captured_transfer(package, unit, node, value, explicit)
+                else {
+                    return Ok(());
+                };
+                if !self
+                    .captures
+                    .completion_reads_without_rewrite(node, value, binding)
+                {
+                    return Ok(());
+                }
+                if !*asynchronous
+                    .get_or_init(|| crate::syntax::contains_await(node, unit.source.text()))
+                {
+                    match self
+                        .execution
+                        .get_or_init(|| CompletionReads::new(package, unit, self.function))
+                        .reads_after_transfer(value, binding)
+                    {
+                        Some(false) => {
+                            regions.insert(node.span);
+                            return Ok(());
+                        }
+                        Some(true) => {
+                            return Err(failure(
+                                &unit.source,
+                                "T0058",
+                                "a completion path reads a moved value before it is rebound",
+                                value,
+                            ));
+                        }
+                        None => {}
+                    }
+                }
+                Err(failure(
+                    &unit.source,
+                    "T0058",
+                    "a try closure cannot restore an outer non-Copy value after consuming it; acquire and consume the value inside the try or move consumption outside the try",
+                    value,
+                ))
+            })?;
+        }
+        for child in &node.children {
+            self.visit(child, regions)?;
+        }
+        Ok(())
+    }
+}
+
+fn collect_inline_regions(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
+    regions: &mut BTreeSet<Span>,
 ) -> Result<(), SemanticFailure> {
     if matches!(
         node.kind,
         SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
     ) && contains_try(node)
     {
-        let flow = Flow::new(package, unit, node);
+        let validation = CaptureValidation {
+            package,
+            unit,
+            function: node,
+            captures: Flow::new(package, unit, node),
+            execution: OnceCell::new(),
+        };
         for child in &node.children {
-            validate_in_function(package, unit, child, &flow)?;
+            validation.visit(child, regions)?;
         }
         return Ok(());
     }
     for child in &node.children {
-        validate(package, unit, child)?;
+        collect_inline_regions(package, unit, child, regions)?;
     }
     Ok(())
+}
+
+pub(super) fn inline_completion_regions(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+) -> Result<BTreeSet<Span>, SemanticFailure> {
+    let mut regions = BTreeSet::new();
+    collect_inline_regions(package, unit, &unit.tree.root, &mut regions)?;
+    Ok(regions)
 }
 
 fn collect(

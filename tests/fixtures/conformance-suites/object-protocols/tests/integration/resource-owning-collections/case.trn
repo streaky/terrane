@@ -21,6 +21,9 @@ function seed list of marker;
 function inspect; item ref marker
   print; 'see-', item.name
 
+function name-of string; item ref marker
+  return item.name
+
 function release; item marker
   inspect; item
 
@@ -41,6 +44,10 @@ function remove-unordered-map; values mutable ref unordered-map of string, marke
   removed = values.remove; 'key'
   inspect; removed
 
+function select-first int;
+  print; 'select-first'
+  return 0
+
 function test-scenario;
   owner = instance bucket;
   print; owner.items.length
@@ -48,6 +55,12 @@ function test-scenario;
   next = instance marker; 'second'
   items.append; next
   items[1] = instance marker; 'third'
+  first-name = items[(select-first;)].name
+  print; 'indexed-', first-name
+  for item in items
+    print; 'ordinary-', item.name
+  for item in (seed;)
+    print; 'temporary-', (name-of; item = item)
   for item in ref items
     inspect; item
   inspect; items[0]
@@ -62,6 +75,7 @@ function test-scenario;
   ordered map of string, marker = map; a=(instance marker; 'a')
   ordered.set; 'b', (instance marker; 'b')
   ordered['b'] = instance marker; 'replacement'
+  print; 'mapped-', ordered['b'].name
   inspect; ordered['b']
   absent = ordered.remove.checked; 'absent'
   print; absent == none

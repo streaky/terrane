@@ -518,7 +518,7 @@ mod __terrane_trace {
         "/app::destruct",
         "/app::main",
     ];
-    pub static SITES: [Site; 48] = [
+    pub static SITES: [Site; 52] = [
         /* terrane-site-row: site 0: /app::stay-pending (src/main.trn:20:24-20:44) */
         { Site { function: 0, file: 0, line: 20, column: 24, end_line: 20, end_column: 44 } },
         /* terrane-site-row: site 1: /app::run-retained (src/main.trn:25:22-25:51) */
@@ -547,74 +547,82 @@ mod __terrane_trace {
         { Site { function: 6, file: 0, line: 100, column: 17, end_line: 100, end_column: 43 } },
         /* terrane-site-row: site 13: /app::main (src/main.trn:106:13-106:38) */
         { Site { function: 7, file: 0, line: 106, column: 13, end_line: 106, end_column: 38 } },
-        /* terrane-site-row: site 14: /app::main (src/main.trn:107:13-107:39) */
-        { Site { function: 7, file: 0, line: 107, column: 13, end_line: 107, end_column: 39 } },
-        /* terrane-site-row: site 15: /app::main (src/main.trn:108:13-108:45) */
-        { Site { function: 7, file: 0, line: 108, column: 13, end_line: 108, end_column: 45 } },
-        /* terrane-site-row: site 16: /app::main (src/main.trn:109:28-109:67) */
-        { Site { function: 7, file: 0, line: 109, column: 28, end_line: 109, end_column: 67 } },
-        /* terrane-site-row: site 17: /app::main (src/main.trn:114:28-114:68) */
-        { Site { function: 7, file: 0, line: 114, column: 28, end_line: 114, end_column: 68 } },
-        /* terrane-site-row: site 18: /app::main (src/main.trn:116:25-116:35) */
-        { Site { function: 7, file: 0, line: 116, column: 25, end_line: 116, end_column: 35 } },
-        /* terrane-site-row: site 19: /app::main (src/main.trn:117:38-117:39) */
-        { Site { function: 7, file: 0, line: 117, column: 38, end_line: 117, end_column: 39 } },
-        /* terrane-site-row: site 20: /app::main (src/main.trn:117:41-117:48) */
-        { Site { function: 7, file: 0, line: 117, column: 41, end_line: 117, end_column: 48 } },
-        /* terrane-site-row: site 21: /app::main (src/main.trn:117:13-117:48) */
-        { Site { function: 7, file: 0, line: 117, column: 13, end_line: 117, end_column: 48 } },
-        /* terrane-site-row: site 22: /app::main (src/main.trn:119:13-119:49) */
-        { Site { function: 7, file: 0, line: 119, column: 13, end_line: 119, end_column: 49 } },
-        /* terrane-site-row: site 23: /app::main (src/main.trn:122:25-122:63) */
-        { Site { function: 7, file: 0, line: 122, column: 25, end_line: 122, end_column: 63 } },
-        /* terrane-site-row: site 24: /app::main (src/main.trn:125:49-125:77) */
-        { Site { function: 7, file: 0, line: 125, column: 49, end_line: 125, end_column: 77 } },
-        /* terrane-site-row: site 25: /app::main (src/main.trn:127:13-127:47) */
-        { Site { function: 7, file: 0, line: 127, column: 13, end_line: 127, end_column: 47 } },
-        /* terrane-site-row: site 26: /app::main (src/main.trn:128:13-128:49) */
-        { Site { function: 7, file: 0, line: 128, column: 13, end_line: 128, end_column: 49 } },
-        /* terrane-site-row: site 27: /app::main (src/main.trn:133:13-133:42) */
-        { Site { function: 7, file: 0, line: 133, column: 13, end_line: 133, end_column: 42 } },
-        /* terrane-site-row: site 28: /app::main (src/main.trn:135:13-135:48) */
-        { Site { function: 7, file: 0, line: 135, column: 13, end_line: 135, end_column: 48 } },
-        /* terrane-site-row: site 29: /app::main (src/main.trn:137:36-137:37) */
-        { Site { function: 7, file: 0, line: 137, column: 36, end_line: 137, end_column: 37 } },
-        /* terrane-site-row: site 30: /app::main (src/main.trn:137:13-137:37) */
-        { Site { function: 7, file: 0, line: 137, column: 13, end_line: 137, end_column: 37 } },
-        /* terrane-site-row: site 31: /app::main (src/main.trn:139:41-139:42) */
-        { Site { function: 7, file: 0, line: 139, column: 41, end_line: 139, end_column: 42 } },
-        /* terrane-site-row: site 32: /app::main (src/main.trn:139:13-139:42) */
-        { Site { function: 7, file: 0, line: 139, column: 13, end_line: 139, end_column: 42 } },
-        /* terrane-site-row: site 33: /app::main (src/main.trn:140:24-140:50) */
-        { Site { function: 7, file: 0, line: 140, column: 24, end_line: 140, end_column: 50 } },
-        /* terrane-site-row: site 34: /app::main (src/main.trn:141:13-141:39) */
-        { Site { function: 7, file: 0, line: 141, column: 13, end_line: 141, end_column: 39 } },
-        /* terrane-site-row: site 35: /app::main (src/main.trn:141:43-141:68) */
-        { Site { function: 7, file: 0, line: 141, column: 43, end_line: 141, end_column: 68 } },
-        /* terrane-site-row: site 36: /app::main (src/main.trn:143:19-143:57) */
-        { Site { function: 7, file: 0, line: 143, column: 19, end_line: 143, end_column: 57 } },
-        /* terrane-site-row: site 37: /app::main (src/main.trn:144:13-144:35) */
-        { Site { function: 7, file: 0, line: 144, column: 13, end_line: 144, end_column: 35 } },
-        /* terrane-site-row: site 38: /app::main (src/main.trn:144:39-144:59) */
-        { Site { function: 7, file: 0, line: 144, column: 39, end_line: 144, end_column: 59 } },
-        /* terrane-site-row: site 39: /app::main (src/main.trn:146:20-146:57) */
-        { Site { function: 7, file: 0, line: 146, column: 20, end_line: 146, end_column: 57 } },
-        /* terrane-site-row: site 40: /app::main (src/main.trn:147:13-147:35) */
-        { Site { function: 7, file: 0, line: 147, column: 13, end_line: 147, end_column: 35 } },
-        /* terrane-site-row: site 41: /app::main (src/main.trn:147:39-147:60) */
-        { Site { function: 7, file: 0, line: 147, column: 39, end_line: 147, end_column: 60 } },
-        /* terrane-site-row: site 42: /app::main (src/main.trn:148:19-148:79) */
-        { Site { function: 7, file: 0, line: 148, column: 19, end_line: 148, end_column: 79 } },
-        /* terrane-site-row: site 43: /app::main (src/main.trn:149:13-149:34) */
-        { Site { function: 7, file: 0, line: 149, column: 13, end_line: 149, end_column: 34 } },
-        /* terrane-site-row: site 44: /app::main (src/main.trn:149:38-149:58) */
-        { Site { function: 7, file: 0, line: 149, column: 38, end_line: 149, end_column: 58 } },
-        /* terrane-site-row: site 45: /app::main (src/main.trn:150:13-150:55) */
-        { Site { function: 7, file: 0, line: 150, column: 13, end_line: 150, end_column: 55 } },
-        /* terrane-site-row: site 46: /app::main (src/main.trn:151:40-151:71) */
-        { Site { function: 7, file: 0, line: 151, column: 40, end_line: 151, end_column: 71 } },
-        /* terrane-site-row: site 47: /app::main (src/main.trn:151:19-151:72) */
-        { Site { function: 7, file: 0, line: 151, column: 19, end_line: 151, end_column: 72 } },
+        /* terrane-site-row: site 14: /app::main (src/main.trn:108:17-108:59) */
+        { Site { function: 7, file: 0, line: 108, column: 17, end_line: 108, end_column: 59 } },
+        /* terrane-site-row: site 15: /app::main (src/main.trn:112:13-112:39) */
+        { Site { function: 7, file: 0, line: 112, column: 13, end_line: 112, end_column: 39 } },
+        /* terrane-site-row: site 16: /app::main (src/main.trn:113:13-113:45) */
+        { Site { function: 7, file: 0, line: 113, column: 13, end_line: 113, end_column: 45 } },
+        /* terrane-site-row: site 17: /app::main (src/main.trn:114:28-114:67) */
+        { Site { function: 7, file: 0, line: 114, column: 28, end_line: 114, end_column: 67 } },
+        /* terrane-site-row: site 18: /app::main (src/main.trn:119:28-119:68) */
+        { Site { function: 7, file: 0, line: 119, column: 28, end_line: 119, end_column: 68 } },
+        /* terrane-site-row: site 19: /app::main (src/main.trn:121:25-121:35) */
+        { Site { function: 7, file: 0, line: 121, column: 25, end_line: 121, end_column: 35 } },
+        /* terrane-site-row: site 20: /app::main (src/main.trn:122:38-122:39) */
+        { Site { function: 7, file: 0, line: 122, column: 38, end_line: 122, end_column: 39 } },
+        /* terrane-site-row: site 21: /app::main (src/main.trn:122:13-122:48) */
+        { Site { function: 7, file: 0, line: 122, column: 13, end_line: 122, end_column: 48 } },
+        /* terrane-site-row: site 22: /app::main (src/main.trn:124:13-124:49) */
+        { Site { function: 7, file: 0, line: 124, column: 13, end_line: 124, end_column: 49 } },
+        /* terrane-site-row: site 23: /app::main (src/main.trn:127:25-127:63) */
+        { Site { function: 7, file: 0, line: 127, column: 25, end_line: 127, end_column: 63 } },
+        /* terrane-site-row: site 24: /app::main (src/main.trn:130:49-130:77) */
+        { Site { function: 7, file: 0, line: 130, column: 49, end_line: 130, end_column: 77 } },
+        /* terrane-site-row: site 25: /app::main (src/main.trn:132:13-132:47) */
+        { Site { function: 7, file: 0, line: 132, column: 13, end_line: 132, end_column: 47 } },
+        /* terrane-site-row: site 26: /app::main (src/main.trn:133:13-133:49) */
+        { Site { function: 7, file: 0, line: 133, column: 13, end_line: 133, end_column: 49 } },
+        /* terrane-site-row: site 27: /app::main (src/main.trn:138:13-138:42) */
+        { Site { function: 7, file: 0, line: 138, column: 13, end_line: 138, end_column: 42 } },
+        /* terrane-site-row: site 28: /app::main (src/main.trn:140:13-140:48) */
+        { Site { function: 7, file: 0, line: 140, column: 13, end_line: 140, end_column: 48 } },
+        /* terrane-site-row: site 29: /app::main (src/main.trn:142:36-142:37) */
+        { Site { function: 7, file: 0, line: 142, column: 36, end_line: 142, end_column: 37 } },
+        /* terrane-site-row: site 30: /app::main (src/main.trn:142:13-142:37) */
+        { Site { function: 7, file: 0, line: 142, column: 13, end_line: 142, end_column: 37 } },
+        /* terrane-site-row: site 31: /app::main (src/main.trn:144:45-144:64) */
+        { Site { function: 7, file: 0, line: 144, column: 45, end_line: 144, end_column: 64 } },
+        /* terrane-site-row: site 32: /app::main (src/main.trn:144:13-144:64) */
+        { Site { function: 7, file: 0, line: 144, column: 13, end_line: 144, end_column: 64 } },
+        /* terrane-site-row: site 33: /app::main (src/main.trn:146:49-146:50) */
+        { Site { function: 7, file: 0, line: 146, column: 49, end_line: 146, end_column: 50 } },
+        /* terrane-site-row: site 34: /app::main (src/main.trn:146:17-146:50) */
+        { Site { function: 7, file: 0, line: 146, column: 17, end_line: 146, end_column: 50 } },
+        /* terrane-site-row: site 35: /app::main (src/main.trn:152:41-152:42) */
+        { Site { function: 7, file: 0, line: 152, column: 41, end_line: 152, end_column: 42 } },
+        /* terrane-site-row: site 36: /app::main (src/main.trn:152:13-152:42) */
+        { Site { function: 7, file: 0, line: 152, column: 13, end_line: 152, end_column: 42 } },
+        /* terrane-site-row: site 37: /app::main (src/main.trn:153:24-153:50) */
+        { Site { function: 7, file: 0, line: 153, column: 24, end_line: 153, end_column: 50 } },
+        /* terrane-site-row: site 38: /app::main (src/main.trn:154:13-154:39) */
+        { Site { function: 7, file: 0, line: 154, column: 13, end_line: 154, end_column: 39 } },
+        /* terrane-site-row: site 39: /app::main (src/main.trn:154:43-154:68) */
+        { Site { function: 7, file: 0, line: 154, column: 43, end_line: 154, end_column: 68 } },
+        /* terrane-site-row: site 40: /app::main (src/main.trn:156:19-156:57) */
+        { Site { function: 7, file: 0, line: 156, column: 19, end_line: 156, end_column: 57 } },
+        /* terrane-site-row: site 41: /app::main (src/main.trn:157:13-157:35) */
+        { Site { function: 7, file: 0, line: 157, column: 13, end_line: 157, end_column: 35 } },
+        /* terrane-site-row: site 42: /app::main (src/main.trn:157:39-157:59) */
+        { Site { function: 7, file: 0, line: 157, column: 39, end_line: 157, end_column: 59 } },
+        /* terrane-site-row: site 43: /app::main (src/main.trn:159:20-159:57) */
+        { Site { function: 7, file: 0, line: 159, column: 20, end_line: 159, end_column: 57 } },
+        /* terrane-site-row: site 44: /app::main (src/main.trn:160:13-160:35) */
+        { Site { function: 7, file: 0, line: 160, column: 13, end_line: 160, end_column: 35 } },
+        /* terrane-site-row: site 45: /app::main (src/main.trn:160:39-160:60) */
+        { Site { function: 7, file: 0, line: 160, column: 39, end_line: 160, end_column: 60 } },
+        /* terrane-site-row: site 46: /app::main (src/main.trn:161:19-161:79) */
+        { Site { function: 7, file: 0, line: 161, column: 19, end_line: 161, end_column: 79 } },
+        /* terrane-site-row: site 47: /app::main (src/main.trn:162:13-162:34) */
+        { Site { function: 7, file: 0, line: 162, column: 13, end_line: 162, end_column: 34 } },
+        /* terrane-site-row: site 48: /app::main (src/main.trn:162:38-162:58) */
+        { Site { function: 7, file: 0, line: 162, column: 38, end_line: 162, end_column: 58 } },
+        /* terrane-site-row: site 49: /app::main (src/main.trn:163:13-163:55) */
+        { Site { function: 7, file: 0, line: 163, column: 13, end_line: 163, end_column: 55 } },
+        /* terrane-site-row: site 50: /app::main (src/main.trn:164:40-164:71) */
+        { Site { function: 7, file: 0, line: 164, column: 40, end_line: 164, end_column: 71 } },
+        /* terrane-site-row: site 51: /app::main (src/main.trn:164:19-164:72) */
+        { Site { function: 7, file: 0, line: 164, column: 19, end_line: 164, end_column: 72 } },
     ];
     #[cold]
     #[inline(never)]
@@ -833,7 +841,7 @@ trait TerraneTaskCleanup: Send + Sync {
 }
 struct TerraneFinalizerState {
     depth: std::sync::atomic::AtomicUsize,
-    wakers: std::sync::Mutex<Vec<std::task::Waker>>,
+    changed: tokio::sync::Notify,
     task_groups: parking_lot::Mutex<Vec<std::sync::Weak<dyn TerraneTaskCleanup>>>,
     pending_groups: parking_lot::Mutex<Vec<std::sync::Arc<dyn TerraneTaskCleanup>>>,
 }
@@ -841,7 +849,7 @@ impl TerraneFinalizerState {
     fn new() -> Self {
         Self {
             depth: std::sync::atomic::AtomicUsize::new(0),
-            wakers: std::sync::Mutex::new(Vec::new()),
+            changed: tokio::sync::Notify::new(),
             task_groups: parking_lot::Mutex::new(Vec::new()),
             pending_groups: parking_lot::Mutex::new(Vec::new()),
         }
@@ -903,35 +911,20 @@ impl TerraneFinalizerState {
     fn unregister(&self, depth: usize) {
         let current = self.depth.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         debug_assert_eq!(current, depth, "finally regions must leave innermost first");
-        let wakers = std::mem::take(
-            &mut *self.wakers.lock().expect("finalizer waker lock poisoned"),
-        );
-        for waker in wakers {
-            waker.wake();
-        }
+        self.changed.notify_waiters();
     }
     #[allow(
         dead_code,
         reason = "projected cleanup tracking is shared by packages without projected entries"
     )]
     async fn reaches(&self, depth: usize) {
-        std::future::poll_fn(|context| {
-                if self.depth.load(std::sync::atomic::Ordering::Acquire) == depth {
-                    return std::task::Poll::Ready(());
-                }
-                let mut wakers = self
-                    .wakers
-                    .lock()
-                    .expect("finalizer waker lock poisoned");
-                if self.depth.load(std::sync::atomic::Ordering::Acquire) == depth {
-                    return std::task::Poll::Ready(());
-                }
-                if !wakers.iter().any(|waker| waker.will_wake(context.waker())) {
-                    wakers.push(context.waker().clone());
-                }
-                std::task::Poll::Pending
-            })
-            .await;
+        loop {
+            let changed = self.changed.notified();
+            if self.depth() == depth {
+                return;
+            }
+            changed.await;
+        }
     }
     fn depth(&self) -> usize {
         self.depth.load(std::sync::atomic::Ordering::Acquire)
@@ -1843,46 +1836,56 @@ impl Adjustable {
 }
 impl terrane_callback_witness::Adjustable for Adjustable {
     fn adjust(&mut self, delta: i64) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Adjustable>::adjust(
+        {
+            let callback_value = <Adjustable>::adjust(
                 &mut *self,
                 terrane_int_support::Int::from(i128::from(delta)),
             );
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn current(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Adjustable>::current(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Adjustable>::current(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub trait AsyncEntryProtocol: Send + Sync {
     fn __terrane_callback_snapshot(&self) -> Box<dyn AsyncEntryProtocol>;
-    fn shared(
-        &self,
-    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + Send + '_>>;
-    fn mutable(
-        &mut self,
-    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + Send + '_>>;
     fn consuming(
         self: Box<Self>,
     ) -> std::pin::Pin<
         Box<dyn Future<Output = terrane_int_support::Int> + Send + 'static>,
     >;
+    fn mutable(
+        &mut self,
+    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + Send + '_>>;
+    fn shared(
+        &self,
+    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + Send + '_>>;
 }
 pub struct AsyncEntry(Box<dyn AsyncEntryProtocol>);
 impl AsyncEntry {
@@ -1891,39 +1894,43 @@ impl AsyncEntry {
     }
 }
 impl AsyncEntry {
-    pub async fn shared(&self) -> terrane_int_support::Int {
-        self.0.shared().await
+    pub async fn consuming(self) -> terrane_int_support::Int {
+        self.0.consuming().await
     }
     pub async fn mutable(&mut self) -> terrane_int_support::Int {
         self.0.mutable().await
     }
-    pub async fn consuming(self) -> terrane_int_support::Int {
-        self.0.consuming().await
+    pub async fn shared(&self) -> terrane_int_support::Int {
+        self.0.shared().await
     }
 }
 impl terrane_callback_witness::AsyncEntry for AsyncEntry {
     async fn shared(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = async {
-            let __terrane_value = {
+        {
+            let callback_value = {
                 let __terrane_receiver = self.__terrane_callback_snapshot();
                 __terrane_projected_async_entry(async move {
                         <AsyncEntry>::shared(&__terrane_receiver).await
                     })
                     .await
             };
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
         }
-            .await;
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
     }
     async fn mutable(&mut self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = async {
-            let __terrane_value = {
+        {
+            let callback_value = {
                 let mut __terrane_receiver = self.__terrane_callback_snapshot();
                 let (__terrane_output, __terrane_receiver) = __terrane_projected_async_entry(async move {
                         let __terrane_output = <AsyncEntry>::mutable(
@@ -1936,31 +1943,39 @@ impl terrane_callback_witness::AsyncEntry for AsyncEntry {
                 *self = __terrane_receiver;
                 __terrane_output
             };
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
         }
-            .await;
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
     }
     async fn consuming(self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = async {
-            let __terrane_value = __terrane_projected_async_entry(async move {
+        {
+            let callback_value = __terrane_projected_async_entry(async move {
                     <AsyncEntry>::consuming(self).await
                 })
                 .await;
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
         }
-            .await;
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
     }
 }
 pub trait DropAwareProtocol {
@@ -1989,11 +2004,7 @@ impl DropAware {
 }
 impl terrane_callback_witness::DropAware for DropAware {
     fn label(&self) -> String {
-        let __terrane_boundary: Result<String, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <DropAware>::label(&*self);
-            Ok(__terrane_value)
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+        <DropAware>::label(&*self)
     }
 }
 pub trait LocalAdjustableProtocol {
@@ -2026,31 +2037,41 @@ impl LocalAdjustable {
 }
 impl terrane_callback_witness::LocalAdjustable for LocalAdjustable {
     fn adjust(&mut self, delta: i64) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <LocalAdjustable>::adjust(
+        {
+            let callback_value = <LocalAdjustable>::adjust(
                 &mut *self,
                 terrane_int_support::Int::from(i128::from(delta)),
             );
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn current(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <LocalAdjustable>::current(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <LocalAdjustable>::current(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub use terrane_callback_witness::AdjustableOwner;
@@ -2090,17 +2111,7 @@ pub async fn apply_async(
         move |callback_argument_0: std::string::String| {
             let callback = callback.clone();
             let callback_future = callback(callback_argument_0);
-            Box::pin(async move {
-                match async {
-                    let callback_value = callback_future.await;
-                    Ok::<_, crate::TerraneForeignError>(callback_value)
-                }
-                    .await
-                {
-                    Ok(value) => value,
-                    Err(error) => std::panic::panic_any(error.0),
-                }
-            })
+            Box::pin(async move { callback_future.await })
         }
     };
     match crate::__terrane_dependency_await_unwind(
@@ -2142,9 +2153,9 @@ pub async fn apply_async_concurrently(
                 terrane_int_support::Int::from(i128::from(callback_argument_0)),
             );
             Box::pin(async move {
-                match async {
+                {
                     let callback_value = callback_future.await;
-                    Ok::<
+                    (|| Ok::<
                         _,
                         crate::TerraneForeignError,
                     >(
@@ -2152,12 +2163,10 @@ pub async fn apply_async_concurrently(
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    )
-                }
-                    .await
-                {
-                    Ok(value) => value,
-                    Err(error) => std::panic::panic_any(error.0),
+                    ))()
+                        .unwrap_or_else(|error| std::panic::resume_unwind(
+                            std::boxed::Box::new(error.render()),
+                        ))
                 }
             })
         }
@@ -2193,20 +2202,23 @@ pub fn apply_mutable(
     let callback = {
         let callback = callback;
         move |callback_argument_0: i64| {
-            match || -> Result<_, crate::TerraneForeignError> {
+            {
                 let callback_value = callback
                     .call((
                         terrane_int_support::Int::from(i128::from(callback_argument_0)),
                     ));
-                Ok(
+                (|| Ok::<
+                    _,
+                    crate::TerraneForeignError,
+                >(
                     terrane_int_support::coerce::<i64>(&callback_value)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                )
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
+                ))()
+                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                        std::boxed::Box::new(error.render()),
+                    ))
             }
         }
     };
@@ -2236,13 +2248,7 @@ pub fn apply_once(
     let callback = {
         let callback = callback;
         move |callback_argument_0: std::string::String| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     };
     match std::panic::catch_unwind(
@@ -2276,19 +2282,22 @@ pub fn apply_shared(
     let callback = {
         let callback = callback;
         move |callback_argument_0: i64| {
-            match || -> Result<_, crate::TerraneForeignError> {
+            {
                 let callback_value = callback(
                     terrane_int_support::Int::from(i128::from(callback_argument_0)),
                 );
-                Ok(
+                (|| Ok::<
+                    _,
+                    crate::TerraneForeignError,
+                >(
                     terrane_int_support::coerce::<i64>(&callback_value)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                )
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
+                ))()
+                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                        std::boxed::Box::new(error.render()),
+                    ))
             }
         }
     };
@@ -2362,9 +2371,9 @@ pub async fn invoke_retained(
                 terrane_int_support::Int::from(i128::from(callback_argument_0)),
             );
             Box::pin(async move {
-                match async {
+                {
                     let callback_value = callback_future.await;
-                    Ok::<
+                    (|| Ok::<
                         _,
                         crate::TerraneForeignError,
                     >(
@@ -2372,12 +2381,10 @@ pub async fn invoke_retained(
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    )
-                }
-                    .await
-                {
-                    Ok(value) => value,
-                    Err(error) => std::panic::panic_any(error.0),
+                    ))()
+                        .unwrap_or_else(|error| std::panic::resume_unwind(
+                            std::boxed::Box::new(error.render()),
+                        ))
                 }
             })
         }
@@ -2510,13 +2517,7 @@ pub fn dispatch(
     let callback = {
         let callback = callback;
         move |callback_argument_0: std::string::String, callback_argument_1: bool| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(callback_argument_0, callback_argument_1);
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback(callback_argument_0, callback_argument_1)
         }
     };
     match std::panic::catch_unwind(
@@ -2543,10 +2544,10 @@ pub fn dispatch(
 pub trait RenderableProtocol: Send {
     fn clone_box(&self) -> Box<dyn RenderableProtocol>;
     fn separate_box(&self) -> Box<dyn RenderableProtocol>;
-    fn render(&self, label_: String) -> String;
-    fn decorated(&self, label_: String) -> String;
     fn borrowed(&self, label_: &str) -> String;
+    fn decorated(&self, label_: String) -> String;
     fn parsed(&self, text: String) -> Result<terrane_int_support::Int, TerraneError>;
+    fn render(&self, label_: String) -> String;
 }
 impl Clone for Box<dyn RenderableProtocol> {
     fn clone(&self) -> Self {
@@ -2560,14 +2561,11 @@ impl Clone for Renderable {
     }
 }
 impl Renderable {
-    pub fn render(&self, label_: String) -> String {
-        self.0.render(label_)
+    pub fn borrowed(&self, label_: &str) -> String {
+        self.0.borrowed(label_)
     }
     pub fn decorated(&self, label_: String) -> String {
         self.0.decorated(label_)
-    }
-    pub fn borrowed(&self, label_: &str) -> String {
-        self.0.borrowed(label_)
     }
     pub fn parsed(
         &self,
@@ -2575,13 +2573,12 @@ impl Renderable {
     ) -> Result<terrane_int_support::Int, TerraneError> {
         self.0.parsed(text)
     }
+    pub fn render(&self, label_: String) -> String {
+        self.0.render(label_)
+    }
 }
 impl terrane_render_witness::Renderable for Renderable {
     fn render(&self, label_: String) -> String {
-        let __terrane_boundary: Result<String, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Renderable>::render(&*self, label_);
-            Ok(__terrane_value)
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+        <Renderable>::render(&*self, label_)
     }
 }

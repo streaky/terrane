@@ -897,9 +897,6 @@ pub(super) fn projected_callback_output_expression(
     package: &SemanticPackage,
 ) -> String {
     match ty {
-        crate::rust_interop::projection::ProjectedType::Int => format!(
-            "terrane_int_support::coerce::<i64>(&{value}).map_err(|error| crate::TerraneForeignError(crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE)))?"
-        ),
         crate::rust_interop::projection::ProjectedType::InvocationScoped { .. } => {
             format!("{value}.into()")
         }
@@ -1021,6 +1018,47 @@ fn projected_owned_callback_input(
     bridge
 }
 
+/// A Rust callback without an error return must leave through the native
+/// panic boundary. Transport the failure to that boundary without firing the
+/// process panic hook for a handled conversion error.
+pub(super) fn native_callback_result(boundary: &str, package: &SemanticPackage) -> String {
+    let failure = if package.profile.panic == crate::PanicProfile::Abort {
+        "panic!(\"{}\", error.render())"
+    } else {
+        "std::panic::resume_unwind(std::boxed::Box::new(error.render()))"
+    };
+    format!("{boundary}.unwrap_or_else(|error| {failure})")
+}
+
+/// Only a throwing source or a fallible result conversion needs the
+/// callback's error boundary. Widening a native input cannot fail.
+pub(super) fn projected_callback_body(
+    call: &str,
+    result: &crate::rust_interop::projection::ProjectedType,
+    package: &SemanticPackage,
+    throws: bool,
+) -> String {
+    let throwing_call;
+    let call = if throws {
+        throwing_call = native_callback_result(
+            &format!("{call}.map_err(crate::TerraneForeignError)"),
+            package,
+        );
+        &throwing_call
+    } else {
+        call
+    };
+    if result.has_identity_representation() {
+        return projected_callback_output_expression(call, result, package);
+    }
+    // Invoke once, outside the conversion closure. This also keeps awaits
+    // and mutable receiver effects in the original invocation.
+    let converted = projected_callback_output_expression("callback_value", result, package);
+    let boundary = format!("(|| Ok::<_, crate::TerraneForeignError>({converted}))()");
+    let converted = native_callback_result(&boundary, package);
+    format!("{{ let callback_value = {call}; {converted} }}")
+}
+
 fn projected_callback_argument(
     name: &str,
     callback: &crate::rust_interop::projection::ProjectedType,
@@ -1081,37 +1119,22 @@ fn projected_callback_argument(
         })
         .collect::<Vec<_>>();
     let direct_arguments = call_arguments.join(", ");
-    let tuple_arguments = match call_arguments.as_slice() {
-        [] => "()".to_owned(),
-        [argument] => format!("({argument},)"),
-        _ => format!("({direct_arguments})"),
-    };
-    let converted_result = projected_callback_output_expression("callback_value", result, package);
     let invoke = if invocation_mode == InvocationMode::Shared {
         format!("(callback)({direct_arguments})")
     } else {
-        format!("callback.call({tuple_arguments})")
+        let comma = if call_arguments.len() == 1 { "," } else { "" };
+        format!("callback.call(({direct_arguments}{comma}))")
     };
-    let body = if !is_async
-        && matches!(
-            result,
-            crate::rust_interop::projection::ProjectedType::InvocationScoped { .. }
-        ) {
-        format!("let callback_value = {invoke}; callback_value.into()")
-    } else {
-        let fallible_body = if is_async {
-            format!(
-                "async {{ let callback_value = callback_future.await; Ok::<_, crate::TerraneForeignError>({converted_result}) }}.await"
-            )
+    let body = projected_callback_body(
+        if is_async {
+            "callback_future.await"
         } else {
-            format!(
-                "(|| -> Result<_, crate::TerraneForeignError> {{ let callback_value = {invoke}; Ok({converted_result}) }})()"
-            )
-        };
-        format!(
-            "match {fallible_body} {{ Ok(value) => value, Err(error) => std::panic::panic_any(error.0) }}"
-        )
-    };
+            &invoke
+        },
+        result,
+        package,
+        false,
+    );
     // Argument lowering supplies an owned callback snapshot. Move it into the
     // adapter; only repeated async invocations need another handle below.
     let capture = name;
@@ -1441,9 +1464,6 @@ pub(super) fn emit_dependency_unit(
                 ) else {
                     continue;
                 };
-                if binding.operation.enum_operation.is_some() {
-                    continue;
-                }
                 (item, binding, Some(type_name))
             } else {
                 let Some(item) = package.projection.item(&unit.namespace, &contract.name) else {
@@ -1457,7 +1477,10 @@ pub(super) fn emit_dependency_unit(
                 };
                 (item, binding, None)
             };
-        let projected = binding.operation.as_ref();
+        let projected = binding.projected().expect("static or free binding");
+        if static_owner.is_some() && projected.enum_operation.is_some() {
+            continue;
+        }
         let execution = projected.native_execution();
         let failure = projected.native_failure();
         if projected
@@ -1860,8 +1883,11 @@ pub(super) fn emit_dependency_unit(
         for conversion in argument_conversions {
             writeln!(output, "{conversion}").expect("writing to a string cannot fail");
         }
-        let value_path =
-            rust_value_path(binding.target_path.expect("verified static or free target"));
+        let value_path = rust_value_path(
+            binding
+                .target_path()
+                .expect("verified static or free target"),
+        );
         let call = if unit_variant {
             value_path
         } else {

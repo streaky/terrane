@@ -24,6 +24,13 @@ function read-holder; item ref holder
     print; (same_string; item.text, item.text)
     print; (same_bytes; item.data, item.data)
 
+function with-name list of string; names list of string, name string
+    names.append; name
+    return names
+
+function add-name; names mutable ref list of string, name string
+    names.append; name
+
 async function main;
     text = 'ordinary storage'
     data = b'ABC'
@@ -48,6 +55,11 @@ async function main;
     print; (same_sequence; values, values-copy)
     print; values[0]
     print; values-copy[0]
+    names = list; 'Alice', 'Bob'
+    updated = with-name; names, 'Charlie'
+    print; names.length, ' ', updated[2]
+    add-name; names, 'Dora'
+    print; names[2], ' ', updated[2]
     print; (same_generic; text, text)
     native = Record::new;
     print; (same_text; native.text, native.text)

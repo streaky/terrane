@@ -229,15 +229,7 @@ fn main() {
                             headers
                                 .get_mut(String::from("x-test"))
                                 .map({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = change(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { change(borrowed_argument_0) }
                                 }),
                         )
                     }),
@@ -276,15 +268,7 @@ fn main() {
                             (&headers)
                                 .get(String::from("x-test"))
                                 .map({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { read(borrowed_argument_0) }
                                 }),
                         )
                     }),
@@ -323,15 +307,7 @@ fn main() {
                             headers
                                 .get_mut(String::from("x-test"))
                                 .and_then({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = clear(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { clear(borrowed_argument_0) }
                                 }),
                         )
                     }),
@@ -370,15 +346,7 @@ fn main() {
                             (&headers)
                                 .get(String::from("x-test"))
                                 .map({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { read(borrowed_argument_0) }
                                 }),
                         )
                     }),

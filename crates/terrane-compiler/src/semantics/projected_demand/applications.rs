@@ -446,11 +446,15 @@ impl SourceResults<'_> {
                     node_text(&unit.source, member),
                     node.span,
                 ) else {
-                    let function = self.projection.method(
-                        &owner.0,
-                        &owner.1,
-                        node_text(&unit.source, member),
-                        base.kind == SyntaxKind::StaticMemberExpression,
+                    let function = crate::rust_interop::projection::bound_operation(
+                        self.projection.bind_native_method(
+                            &owner.0,
+                            &owner.1,
+                            None,
+                            node_text(&unit.source, member),
+                            base.kind == SyntaxKind::StaticMemberExpression,
+                            false,
+                        ),
                     )?;
                     let crate::rust_interop::projection::ProjectedType::Foreign { name, .. } =
                         &function.result

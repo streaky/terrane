@@ -1508,10 +1508,10 @@ impl Builder<'_> {
                 ) {
                     return true;
                 }
-                self.unit.checked_native_call_at(node.span).is_some_and(|call| {
-                    call.operation.native_execution()
+                self.unit.checked_projected_call_at(node.span).is_some_and(|operation| {
+                    operation.native_execution()
                         == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
-                        && call.operation.error.is_some()
+                        && operation.error.is_some()
                 })
             }
             SyntaxKind::UnaryExpression
@@ -1651,6 +1651,75 @@ fn record_symbolic_writes(
                 );
             }
         }
+    }
+}
+
+/// Reachable use points in the ordinary (no capture fork) graph.
+pub(super) struct CompletionReads {
+    steps: Vec<Step>,
+    uses: Vec<(Span, usize)>,
+}
+
+impl CompletionReads {
+    pub(super) fn new(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        function: &SyntaxNode,
+    ) -> Self {
+        let (steps, entry) = Flow::steps_with_mode(
+            package,
+            unit,
+            function,
+            Some(package.aggregate_helper_loans()),
+        );
+        let mut uses = Vec::new();
+        let mut pending = vec![entry];
+        let mut visited = vec![false; steps.len()];
+        while let Some(index) = pending.pop() {
+            if std::mem::replace(&mut visited[index], true) {
+                continue;
+            }
+            let step = &steps[index];
+            if let Some(span) = step.span
+                && !step.reads.is_empty()
+            {
+                uses.push((span, index));
+            }
+            pending.extend(step.next.iter().copied());
+        }
+        uses.sort_unstable_by_key(|&(span, _)| span);
+        Self { steps, uses }
+    }
+
+    /// Follow each completion route from the actual transfer. A successful
+    /// definition kills the old value; an operand or conversion failure has
+    /// its own edge before that definition and still needs checking.
+    pub(super) fn reads_after_transfer(&self, value: Span, binding: Span) -> Option<bool> {
+        let first = self.uses.partition_point(|&(span, _)| span < value);
+        let mut starts = self.uses[first..]
+            .iter()
+            .take_while(|&&(span, _)| span == value)
+            .map(|&(_, index)| index)
+            .filter(|&index| self.steps[index].reads.contains(&binding));
+        let first = starts.next()?;
+        let mut pending = Vec::new();
+        for index in std::iter::once(first).chain(starts) {
+            pending.extend(self.steps[index].next.iter().copied());
+        }
+        let mut visited = vec![false; self.steps.len()];
+        while let Some(index) = pending.pop() {
+            if std::mem::replace(&mut visited[index], true) {
+                continue;
+            }
+            let step = &self.steps[index];
+            if step.live_reads().any(|place| place.owner == binding) {
+                return Some(true);
+            }
+            if step.definition != Some(binding) {
+                pending.extend(step.next.iter().copied());
+            }
+        }
+        Some(false)
     }
 }
 

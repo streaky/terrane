@@ -1673,6 +1673,9 @@ impl Emitter<'_> {
         let required_field_copy = required_field_type.as_ref().is_some_and(rust_value_is_copy);
         let explicit_field_move = required_field && self.moves_member(node);
         let wrapped_field = self.wrapped_object_field(receiver, self.text(member));
+        let indexed_resource = !self.assignment_target
+            && crate::semantics::resource_indexed_place(self.package, self.unit, receiver)
+            && self.object_field(receiver, self.text(member));
         if (matches!(
             self.value_type(receiver),
             Some(
@@ -1682,16 +1685,27 @@ impl Emitter<'_> {
             )
         ) || self.reference_backed_name(receiver).is_some()
             || self.shared_async_receiver && self.text(receiver) == "this"
-            || self.static_storage_name(receiver).is_some())
+            || self.static_storage_name(receiver).is_some()
+            || indexed_resource)
             && matches!(receiver_type, Some(ValueType::Object(_)))
         {
+            let conversion = self
+                .native_field_type(node)
+                .filter(|field| !field.has_identity_representation());
+            let indexed_field_type = (indexed_resource && conversion.is_none())
+                .then(|| self.value_type(node))
+                .flatten();
             let owned_snapshot = if !self.assignment_target && !explicit_field_move {
-                owned_snapshot.or(required_field_type.as_ref())
+                owned_snapshot
+                    .or(required_field_type.as_ref())
+                    .or(indexed_field_type.as_ref())
             } else {
                 owned_snapshot
             };
             let (guard_setup, guard) = if explicit_field_move {
                 self.receiver_place_parts(receiver, true, GuardScope::Expression)
+            } else if indexed_resource {
+                self.borrowed_receiver_parts(receiver)
             } else {
                 (String::new(), self.receiver_guard_expression(receiver))
             };
@@ -1717,17 +1731,12 @@ impl Emitter<'_> {
                 }
             } else if wrapped_field {
                 format!("({guard}).terrane_field_{field}(){copy_suffix}")
-            } else if self
-                .native_field_type(node)
-                .is_some_and(|ty| !ty.has_identity_representation())
-            {
+            } else if conversion.is_some() {
                 format!("({guard}).{field}")
             } else {
                 format!("({guard}).{field}{copy_suffix}")
             };
-            let access = if let Some(projected) = self.native_field_type(node)
-                && !projected.has_identity_representation()
-            {
+            let access = if let Some(projected) = conversion {
                 self.native_field_result(node, &access, &projected)
             } else {
                 access
@@ -1751,7 +1760,11 @@ impl Emitter<'_> {
             } else {
                 access
             };
-            let access = self.wrap_receiver_guard(receiver, access);
+            let access = if indexed_resource {
+                access
+            } else {
+                self.wrap_receiver_guard(receiver, access)
+            };
             if self.assignment_target {
                 return access;
             }
@@ -2043,6 +2056,11 @@ impl Emitter<'_> {
                 matches!(name, "descriptor" | "message" | "cause" | "render")
             }
             Some(ValueType::Object(identity)) => {
+                if crate::semantics::resource_indexed_place(self.package, self.unit, receiver)
+                    && self.object_field(receiver, name)
+                {
+                    return true;
+                }
                 self.value_type(node) == Some(ValueType::Scalar(ScalarType::Int))
                     && !source_field_is_required(self.package, &identity, name)
                     && (self.shared_async_receiver && self.text(receiver) == "this"

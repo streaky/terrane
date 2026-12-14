@@ -977,17 +977,7 @@ pub async fn exercise(
         move |callback_argument_0: terrane_websocket_peer_witness::WebSocket| {
             let callback = callback.clone();
             let callback_future = callback(callback_argument_0);
-            Box::pin(async move {
-                match async {
-                    let callback_value = callback_future.await;
-                    Ok::<_, crate::TerraneForeignError>(callback_value)
-                }
-                    .await
-                {
-                    Ok(value) => value,
-                    Err(error) => std::panic::panic_any(error.0),
-                }
-            })
+            Box::pin(async move { callback_future.await })
         }
     };
     match crate::__terrane_dependency_await_unwind(

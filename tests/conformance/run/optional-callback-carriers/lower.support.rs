@@ -607,13 +607,7 @@ pub fn invoke_optional_alias(
                 std::sync::Arc::new({
                     let callback = value;
                     move |callback_argument_0: &optional_callback_api::Event| {
-                        match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback(callback_argument_0);
-                            Ok(callback_value)
-                        }() {
-                            Ok(value) => value,
-                            Err(error) => std::panic::panic_any(error.0),
-                        }
+                        callback(callback_argument_0)
                     }
                 }),
             )
@@ -654,13 +648,7 @@ pub fn invoke_optional_box(
                 std::boxed::Box::new({
                     let callback = value;
                     move |callback_argument_0: &mut optional_callback_api::MutableEvent| {
-                        match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback.call((callback_argument_0,));
-                            Ok(callback_value)
-                        }() {
-                            Ok(value) => value,
-                            Err(error) => std::panic::panic_any(error.0),
-                        }
+                        callback.call((callback_argument_0,))
                     }
                 }),
             )
@@ -703,13 +691,7 @@ pub fn invoke_optional_direct(
                 std::sync::Arc::new({
                     let callback = value;
                     move |callback_argument_0: &optional_callback_api::Event| {
-                        match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback(callback_argument_0);
-                            Ok(callback_value)
-                        }() {
-                            Ok(value) => value,
-                            Err(error) => std::panic::panic_any(error.0),
-                        }
+                        callback(callback_argument_0)
                     }
                 }),
             )

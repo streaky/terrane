@@ -253,16 +253,12 @@ fn lower_with_tests(
     for unit in &package.units {
         let emitter = Emitter::new(&registry, package, unit, false);
         for call in walk::calls(unit) {
-            let Some(callee) = call.callee() else {
-                continue;
-            };
             let parameters = unit
                 .projected_call_specializations
                 .get(&(call.span().file, call.span().start, call.span().end))
                 .map(|specialization| specialization.projected_parameters.as_slice())
                 .or_else(|| {
-                    emitter
-                        .projected_function_for_call(callee, call.is_unsafe())
+                    unit.checked_projected_call_at(call.span())
                         .map(|function| function.parameters.as_slice())
                 });
             let Some(parameters) = parameters else {

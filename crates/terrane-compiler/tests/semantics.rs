@@ -1797,6 +1797,35 @@ fn limits_collection_iteration_to_single_target_strings() {
 }
 
 #[test]
+fn resource_iteration_rejects_returned_and_stored_item_loans() {
+    for use_site in [
+        "view = borrow; output",
+        "keep; value = output, destination = saved",
+    ] {
+        let source = format!(
+            "namespace app
+from /core/collections import list
+from /core/streams import byte-writer, stdout
+function borrow ref byte-writer; value ref byte-writer
+    return value
+function keep; destination mutable ref list of ref byte-writer, value ref byte-writer
+    destination.append; value
+function main;
+    outputs list of byte-writer = list; (stdout;)
+    saved list of ref byte-writer = list
+    for output in outputs
+        {use_site}
+"
+        );
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        assert_eq!(
+            failure.diagnostics[0].code, "T0135",
+            "{use_site}: {failure:?}"
+        );
+    }
+}
+
+#[test]
 fn records_left_to_right_calls_and_short_circuit_boundaries() {
     let analyzed = analyze(&package(
         true,

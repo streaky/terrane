@@ -579,6 +579,30 @@ impl syn::fold::Fold for CanonicalizeExpressions {
             syn::Expr::Paren(parenthesized) if parenthesized.attrs.is_empty() => {
                 *parenthesized.expr
             }
+            // A labeled break followed by a block or loop also parses like
+            // an unlabeled break whose value has a label. Keep it unambiguous
+            // after stripping redundant parentheses from the children.
+            syn::Expr::Break(mut exit)
+                if exit.label.is_some()
+                    && matches!(
+                        exit.expr.as_deref(),
+                        Some(
+                            syn::Expr::Block(_)
+                                | syn::Expr::Loop(_)
+                                | syn::Expr::While(_)
+                                | syn::Expr::ForLoop(_)
+                        )
+                    ) =>
+            {
+                exit.expr = exit.expr.map(|expr| {
+                    Box::new(syn::Expr::Paren(syn::ExprParen {
+                        attrs: Vec::new(),
+                        paren_token: syn::token::Paren::default(),
+                        expr,
+                    }))
+                });
+                syn::Expr::Break(exit)
+            }
             expression => expression,
         }
     }

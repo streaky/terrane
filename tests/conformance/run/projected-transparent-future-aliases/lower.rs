@@ -24,7 +24,7 @@ fn main() {
             ::__terrane_dependency_panic(payload, "terrane-transparent-future-witness",
             "terrane_transparent_future_witness::Pending::read")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) }
-            } (), 1 /* terrane-site: src/main.trn:7:13-7:45 */) })
+            } (), 2 /* terrane-site: src/main.trn:7:13-7:45 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_value_1 =
@@ -37,7 +37,7 @@ fn main() {
             ::__terrane_dependency_panic(payload, "terrane-transparent-future-witness",
             "terrane_transparent_future_witness::Pending::read")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) }
-            } (), 2 /* terrane-site: src/main.trn:8:13-8:44 */) })
+            } (), 4 /* terrane-site: src/main.trn:8:13-8:44 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_value_2 =
@@ -50,7 +50,7 @@ fn main() {
             ::__terrane_dependency_panic(payload, "terrane-transparent-future-witness",
             "terrane_transparent_future_witness::Pending::read")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) }
-            } (), 3 /* terrane-site: src/main.trn:9:13-9:45 */) })
+            } (), 6 /* terrane-site: src/main.trn:9:13-9:45 */) })
         );
         completed = __terrane_raised(
             terrane_int_support::coerce::<
@@ -81,15 +81,15 @@ fn main() {
                             async move {
                                 __terrane_raised_err(
                                     __terrane_future.await,
-                                    4 /* terrane-site: src/main.trn:10:29-10:53 */,
+                                    7 /* terrane-site: src/main.trn:10:29-10:53 */,
                                 )
                             }
                         })
                         .await,
-                    4 /* terrane-site: src/main.trn:10:29-10:53 */,
+                    7 /* terrane-site: src/main.trn:10:29-10:53 */,
                 ),
             ),
-            5 /* terrane-site: src/main.trn:10:23-10:53 */,
+            8 /* terrane-site: src/main.trn:10:23-10:53 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&completed));
     });

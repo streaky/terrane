@@ -135,12 +135,8 @@ fn render_native_record(
     )
 }
 
-pub(super) fn macro_invocation(
-    binding: terrane_interface_ir::BoundMacro<'_>,
-    values: &[String],
-    result: &ProjectedType,
-) -> String {
-    let invocation = binding.invoke(values);
+pub(super) fn macro_invocation(path: &str, values: &[String], result: &ProjectedType) -> String {
+    let invocation = terrane_ir_interop::public_bindings::ExpressionMacro.invoke(path, values);
     if matches!(result, ProjectedType::Generic(_)) {
         invocation.to_string()
     } else {

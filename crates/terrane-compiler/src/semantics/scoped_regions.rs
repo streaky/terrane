@@ -151,7 +151,10 @@ pub(super) fn record_native_lender_owners(package: &mut SemanticPackage) {
     }
 }
 
-pub(super) fn validate_scoped_regions(package: &SemanticPackage) -> Result<(), SemanticFailure> {
+pub(super) fn validate_scoped_regions(
+    package: &mut SemanticPackage,
+) -> Result<(), SemanticFailure> {
+    let mut inline_regions = Vec::with_capacity(package.units.len());
     for unit in &package.units {
         for object in unit
             .descriptors
@@ -170,8 +173,11 @@ pub(super) fn validate_scoped_regions(package: &SemanticPackage) -> Result<(), S
             }
         }
         validate_node(package, unit, &unit.tree.root)?;
-        try_captures::validate(package, unit, &unit.tree.root)?;
+        inline_regions.push(try_captures::inline_completion_regions(package, unit)?);
         native_loans::validate_function_native_lenders(package, unit)?;
+    }
+    for (unit, regions) in package.units.iter_mut().zip(inline_regions) {
+        unit.inline_completion_regions = regions;
     }
     Ok(())
 }

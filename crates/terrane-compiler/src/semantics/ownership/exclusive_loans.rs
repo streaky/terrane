@@ -4,6 +4,8 @@ use super::{
     argument_for_parameter, function_contract_for_call, node_text, typed_member_call,
 };
 
+use super::implicit_transfers::ImplicitTransfers;
+
 pub(super) fn owner_place_path(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -138,6 +140,7 @@ pub(super) struct OwnerAccessWindow<'a> {
     pub(super) observer: Span,
     pub(super) provenances: &'a BTreeMap<(usize, usize), ReferenceProvenance>,
     pub(super) writes_only: bool,
+    pub(super) transfers: Option<&'a ImplicitTransfers<'a>>,
     pub(super) start: usize,
     pub(super) end: usize,
 }
@@ -166,16 +169,22 @@ pub(super) fn first_owner_access_between(
             && owner_place_path(package, unit, expression, window.owner, window.provenances)
                 .is_some_and(|path| owner_paths_overlap(window.borrowed_path, &path))
     };
+    if let Some(conflict) = window.transfer_conflict(unit, node, overlaps_owner) {
+        return Some(conflict);
+    }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
     {
         if let Some((receiver, ty, member)) = typed_member_call(unit, callee) {
             if through_reference(receiver) {
                 end = end.max(node.span.end);
-            } else if super::super::diagnostics::member_invocation_mode_at(
-                package, unit, receiver, &ty, &member,
-            ) == InvocationMode::Mutable
-                && overlaps_owner(receiver)
+            } else if {
+                let mode = super::super::diagnostics::member_invocation_mode_at(
+                    package, unit, receiver, &ty, &member,
+                );
+                mode == InvocationMode::Mutable
+                    || window.transfers.is_some() && mode == InvocationMode::Consuming
+            } && overlaps_owner(receiver)
             {
                 return Some(receiver.span);
             }
@@ -224,31 +233,67 @@ pub(super) fn first_owner_access_between(
         return (!window.writes_only && owner_paths_overlap(window.borrowed_path, &path))
             .then_some(node.span);
     }
-    let children = match node.kind {
-        SyntaxKind::ForStatement
-            if node.children.first().is_some_and(|target| {
-                target.span.file == window.observer.file
-                    && target.span.start <= window.observer.start
-                    && window.observer.end <= target.span.end
-            }) =>
+    let nested = OwnerAccessWindow { end, ..window };
+    nested
+        .children(node)
+        .iter()
+        .find_map(|child| first_owner_access_between(package, unit, child, nested))
+}
+
+impl OwnerAccessWindow<'_> {
+    fn transfer_conflict(
+        self,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+        overlaps_owner: impl Fn(&SyntaxNode) -> bool,
+    ) -> Option<Span> {
+        let mut conflict = None;
+        self.transfers?.at_node(node, &mut |site, owner| {
+            if owner == self.owner {
+                conflict = Some(site);
+            }
+        });
+        if conflict.is_none()
+            && node.kind == SyntaxKind::UnaryExpression
+            && matches!(
+                super::unary_operator_text(unit, node).as_deref(),
+                Some("move" | "mutable ref")
+            )
+            && let Some(operand) = node
+                .children
+                .last()
+                .filter(|operand| overlaps_owner(operand))
         {
-            // The collection expression acquires the iterator loan; it is not
-            // an independent owner access after the element binding exists.
-            &node.children[2..]
+            return Some(operand.span);
         }
-        SyntaxKind::Block => {
-            let children = &node.children;
-            let start = children.partition_point(|child| child.span.end <= window.start);
-            let stop = children[start..].partition_point(|child| child.span.start < end) + start;
-            &children[start..stop]
+        conflict
+    }
+
+    fn children(self, node: &SyntaxNode) -> &[SyntaxNode] {
+        match node.kind {
+            SyntaxKind::ForStatement
+                if node.children.first().is_some_and(|target| {
+                    target.span.file == self.observer.file
+                        && target.span.start <= self.observer.start
+                        && self.observer.end <= target.span.end
+                }) =>
+            {
+                // The collection expression acquires the iterator loan; it is not
+                // an independent owner access after the element binding exists.
+                &node.children[2..]
+            }
+            SyntaxKind::Block => {
+                let children = &node.children;
+                let start = children.partition_point(|child| child.span.end <= self.start);
+                let stop =
+                    children[start..].partition_point(|child| child.span.start < self.end) + start;
+                &children[start..stop]
+            }
+            SyntaxKind::Argument => &node.children[node.children.len().saturating_sub(1)..],
+            SyntaxKind::MemberExpression => &node.children[..node.children.len().min(1)],
+            _ => &node.children,
         }
-        SyntaxKind::Argument => &node.children[node.children.len().saturating_sub(1)..],
-        SyntaxKind::MemberExpression => &node.children[..node.children.len().min(1)],
-        _ => &node.children,
-    };
-    children.iter().find_map(|child| {
-        first_owner_access_between(package, unit, child, OwnerAccessWindow { end, ..window })
-    })
+    }
 }
 
 pub(super) fn iteration_loan_end(node: &SyntaxNode, observer: Span) -> Option<usize> {
@@ -301,50 +346,80 @@ pub(super) fn has_exclusive_lineage(
     }
 }
 
-pub(super) fn validate_shared_iteration_access(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
+pub(super) fn validate_shared_iteration_access<'a>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
     node: &SyntaxNode,
+    transfers: &std::cell::OnceCell<ImplicitTransfers<'a>>,
 ) -> Result<(), super::SemanticFailure> {
     if node.kind == SyntaxKind::ForStatement
-        && let [_, collection, body] = node.children.as_slice()
-        && collection.kind == SyntaxKind::UnaryExpression
-        && super::unary_operator_text(unit, collection).as_deref() == Some("ref")
-        && let Some(provenance) = super::expression_provenance(
-            package,
-            unit,
-            collection,
-            &unit.reference_provenance,
-            &unit.reference_return_lenders,
-        )
-        && let Some(conflict) = first_owner_access_between(
-            package,
-            unit,
-            body,
-            OwnerAccessWindow {
-                owner: provenance.owner,
-                borrowed_path: &provenance.path,
-                // The iterator, not its element's last use, keeps this loan
-                // live throughout the body, including nested iterations.
-                // No binding descends from this expression: writes through
-                // aliases must conflict just like writes to the owner.
-                observer: collection.span,
-                provenances: &unit.reference_provenance,
-                writes_only: true,
-                start: body.span.start,
-                end: body.span.end,
-            },
-        )
+        && let [target, collection, body] = node.children.as_slice()
+        && target.kind == SyntaxKind::ForTarget
     {
-        return Err(super::failure(
-            &unit.source,
-            "T0059",
-            "cannot mutate a collection while its shared reference iterator is live",
-            conflict,
-        ));
+        let implicit = super::infer_value_type(unit, collection, &unit.typed_bindings)?
+            .is_some_and(|ty| {
+                super::super::collections::implicitly_borrows_iteration(package, &ty)
+            });
+        let provenance = if implicit {
+            if super::observation_needs_guard(package, unit, collection) {
+                return Err(super::failure(
+                    &unit.source,
+                    "T0135",
+                    "resource iteration cannot keep a shared storage guard across the loop body",
+                    collection.span,
+                ));
+            }
+            target.children.first().and_then(|name| {
+                let mut origin = unit
+                    .reference_provenance
+                    .get(&(name.span.start, name.span.end))?
+                    .clone();
+                // The binding observes one item; the iterator loans its source.
+                let _ = origin.path.pop();
+                Some(origin)
+            })
+        } else if collection.kind == SyntaxKind::UnaryExpression
+            && super::unary_operator_text(unit, collection).as_deref() == Some("ref")
+        {
+            super::expression_provenance(
+                package,
+                unit,
+                collection,
+                &unit.reference_provenance,
+                &unit.reference_return_lenders,
+            )
+        } else {
+            None
+        };
+        if let Some(provenance) = provenance
+            && let Some(conflict) = first_owner_access_between(
+                package,
+                unit,
+                body,
+                OwnerAccessWindow {
+                    owner: provenance.owner,
+                    borrowed_path: &provenance.path,
+                    // The iterator, not its item's last use, keeps the loan live.
+                    observer: collection.span,
+                    provenances: &unit.reference_provenance,
+                    writes_only: true,
+                    transfers: implicit
+                        .then(|| transfers.get_or_init(|| ImplicitTransfers::new(package, unit))),
+                    start: body.span.start,
+                    end: body.span.end,
+                },
+            )
+        {
+            return Err(super::failure(
+                &unit.source,
+                "T0059",
+                "cannot invalidate a collection while its shared reference iterator is live",
+                conflict,
+            ));
+        }
     }
     for child in &node.children {
-        validate_shared_iteration_access(package, unit, child)?;
+        validate_shared_iteration_access(package, unit, child, transfers)?;
     }
     Ok(())
 }

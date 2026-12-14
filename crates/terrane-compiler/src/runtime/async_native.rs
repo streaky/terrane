@@ -55,7 +55,7 @@ trait TerraneTaskCleanup: Send + Sync {
 
 struct TerraneFinalizerState {
     depth: std::sync::atomic::AtomicUsize,
-    wakers: std::sync::Mutex<Vec<std::task::Waker>>,
+    changed: tokio::sync::Notify,
     task_groups: parking_lot::Mutex<Vec<std::sync::Weak<dyn TerraneTaskCleanup>>>,
     pending_groups: parking_lot::Mutex<Vec<std::sync::Arc<dyn TerraneTaskCleanup>>>,
 }
@@ -64,7 +64,7 @@ impl TerraneFinalizerState {
     fn new() -> Self {
         Self {
             depth: std::sync::atomic::AtomicUsize::new(0),
-            wakers: std::sync::Mutex::new(Vec::new()),
+            changed: tokio::sync::Notify::new(),
             task_groups: parking_lot::Mutex::new(Vec::new()),
             pending_groups: parking_lot::Mutex::new(Vec::new()),
         }
@@ -128,11 +128,7 @@ impl TerraneFinalizerState {
     fn unregister(&self, depth: usize) {
         let current = self.depth.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         debug_assert_eq!(current, depth, "finally regions must leave innermost first");
-        let wakers =
-            std::mem::take(&mut *self.wakers.lock().expect("finalizer waker lock poisoned"));
-        for waker in wakers {
-            waker.wake();
-        }
+        self.changed.notify_waiters();
     }
 
     #[allow(
@@ -140,20 +136,15 @@ impl TerraneFinalizerState {
         reason = "projected cleanup tracking is shared by packages without projected entries"
     )]
     async fn reaches(&self, depth: usize) {
-        std::future::poll_fn(|context| {
-            if self.depth.load(std::sync::atomic::Ordering::Acquire) == depth {
-                return std::task::Poll::Ready(());
+        loop {
+            // Subscribe before checking: an exit between the load and first
+            // poll must wake this waiter too. Depth, not a wakeup, proves exit.
+            let changed = self.changed.notified();
+            if self.depth() == depth {
+                return;
             }
-            let mut wakers = self.wakers.lock().expect("finalizer waker lock poisoned");
-            if self.depth.load(std::sync::atomic::Ordering::Acquire) == depth {
-                return std::task::Poll::Ready(());
-            }
-            if !wakers.iter().any(|waker| waker.will_wake(context.waker())) {
-                wakers.push(context.waker().clone());
-            }
-            std::task::Poll::Pending
-        })
-        .await;
+            changed.await;
+        }
     }
     fn depth(&self) -> usize {
         self.depth.load(std::sync::atomic::Ordering::Acquire)

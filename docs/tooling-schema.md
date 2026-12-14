@@ -226,6 +226,12 @@ interface or implementing methods for an interface method. A query from a concre
 follows its resolved method's owning interface contract, so its result contains every method
 implementing that contract, including the resolved concrete method.
 
+### `signature-help`
+
+Pass `snapshot_id`, `uri`, and a UTF-8 byte `offset` as for `locate`. The result is `null` if no unambiguous signature is available. Otherwise `label` is the displayed Terrane signature, `parameters` is the ordered array of parameter labels, and `active_parameter` is a zero-based index or `null` when the argument cannot be assigned to a slot. `documentation`, when present, includes the native origin and applicable requirements.
+
+`checked` distinguishes a selected semantic contract from advisory help recovered from source or a published dependency declaration. Recovery does not authorize a call. Ambiguous imports do not select the first matching line. Incomplete edits can reuse a previously resolved projection only while its dependency inputs still match; a cold syntax failure need not have native information. The language server uses this same query for signature help.
+
 ### `find`
 
 ```json

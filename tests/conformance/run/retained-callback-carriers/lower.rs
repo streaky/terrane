@@ -47,16 +47,21 @@ impl From<OffsetSink> for Sink {
 }
 impl terrane_retained_callback_api::Sink for OffsetSink {
     fn accept(&self, event: &terrane_retained_callback_api::Event) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <OffsetSink>::accept(&*self, event);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <OffsetSink>::accept(&*self, event);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 fn named_event(incoming: &Event) {
@@ -146,15 +151,7 @@ fn add_tracked(
                                             let callback = __terrane_conversion_input_0;
                                             move |
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
-                                            {
-                                                match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(callback_argument_0);
-                                                    Ok(callback_value)
-                                                }() {
-                                                    Ok(value) => value,
-                                                    Err(error) => std::panic::panic_any(error.0),
-                                                }
-                                            }
+                                            { callback(callback_argument_0) }
                                         }),
                                     ),
                             )
@@ -196,15 +193,7 @@ fn forget_token(listeners: &Registry) {
                                             let callback = __terrane_conversion_input_0;
                                             move |
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
-                                            {
-                                                match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(callback_argument_0);
-                                                    Ok(callback_value)
-                                                }() {
-                                                    Ok(value) => value,
-                                                    Err(error) => std::panic::panic_any(error.0),
-                                                }
-                                            }
+                                            { callback(callback_argument_0) }
                                         }),
                                     );
                             })
@@ -325,15 +314,7 @@ fn main() {
                                             let callback = __terrane_conversion_input_0;
                                             move |
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
-                                            {
-                                                match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(callback_argument_0);
-                                                    Ok(callback_value)
-                                                }() {
-                                                    Ok(value) => value,
-                                                    Err(error) => std::panic::panic_any(error.0),
-                                                }
-                                            }
+                                            { callback(callback_argument_0) }
                                         }),
                                     ),
                             )
@@ -386,15 +367,7 @@ fn main() {
                                             let callback = __terrane_conversion_input_0;
                                             move |
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
-                                            {
-                                                match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(callback_argument_0);
-                                                    Ok(callback_value)
-                                                }() {
-                                                    Ok(value) => value,
-                                                    Err(error) => std::panic::panic_any(error.0),
-                                                }
-                                            }
+                                            { callback(callback_argument_0) }
                                         }),
                                     ),
                             )
@@ -756,15 +729,7 @@ fn main() {
                                             let callback = __terrane_conversion_input_0;
                                             move |
                                                 callback_argument_0: &terrane_retained_callback_api::Event|
-                                            {
-                                                match || -> Result<_, crate::TerraneForeignError> {
-                                                    let callback_value = callback(callback_argument_0);
-                                                    Ok(callback_value)
-                                                }() {
-                                                    Ok(value) => value,
-                                                    Err(error) => std::panic::panic_any(error.0),
-                                                }
-                                            }
+                                            { callback(callback_argument_0) }
                                         }),
                                     ),
                             )

@@ -6279,6 +6279,77 @@ fn merge_projected_callback_value_shape(
     }
 }
 
+/// The default projected signature widens native integers to `int`. At a
+/// specialized callback input, keep the physical width when the source already
+/// declares that precise integer. References and result types have separate
+/// authority and conversion rules.
+fn select_exact_callback_integer_inputs(
+    projected: &mut crate::rust_interop::projection::ProjectedType,
+    actual: &ValueType,
+) {
+    use crate::rust_interop::projection::ProjectedType;
+    let ProjectedType::Callback {
+        parameters,
+        parameter_rust_types,
+        parameter_borrows,
+        admitted_shapes,
+        ..
+    } = projected
+    else {
+        return;
+    };
+    let (ValueType::Function(actual, ..) | ValueType::AsyncFunction(actual, ..)) = actual else {
+        return;
+    };
+    if !admitted_shapes.is_empty() {
+        return;
+    }
+    for (((parameter, native), borrowed), source) in parameters
+        .iter_mut()
+        .zip(parameter_rust_types)
+        .zip(parameter_borrows)
+        .zip(actual)
+    {
+        let ValueType::Scalar(scalar) = source.value_type_ref() else {
+            continue;
+        };
+        if !*borrowed
+            && matches!(parameter, ProjectedType::Int | ProjectedType::RustInt(_))
+            && scalar.rust_type() == Some(native.trim())
+        {
+            *parameter = ProjectedType::FixedInt(native.trim().to_owned());
+        }
+    }
+}
+
+fn select_exact_callback_source_inputs(
+    source: &mut ValueType,
+    projected: &crate::rust_interop::projection::ProjectedType,
+    actual: &ValueType,
+) {
+    use crate::rust_interop::projection::ProjectedType;
+    let ProjectedType::Callback { parameters, .. } = projected else {
+        return;
+    };
+    let (ValueType::Function(source, ..) | ValueType::AsyncFunction(source, ..)) = source else {
+        return;
+    };
+    let (ValueType::Function(actual, ..) | ValueType::AsyncFunction(actual, ..)) = actual else {
+        return;
+    };
+    for ((source, projected), actual) in source.iter_mut().zip(parameters).zip(actual) {
+        if let (
+            ValueType::Scalar(ScalarType::Int),
+            ProjectedType::FixedInt(native),
+            ValueType::Scalar(actual),
+        ) = (source.value_type_ref(), projected, actual.value_type_ref())
+            && actual.rust_type() == Some(native.as_str())
+        {
+            *source.value_type_mut() = ValueType::Scalar(*actual);
+        }
+    }
+}
+
 fn validate_projected_callback_source_shape(
     package: &SemanticPackage,
     projected: &crate::rust_interop::projection::ProjectedType,
@@ -7576,7 +7647,7 @@ fn specialize_projected_destination(
             callee,
             crate::syntax::call_is_unsafe(node),
         )
-        && let function = binding.operation.as_ref()
+        && let Some(function) = binding.projected()
         && (function.conditional_factory.is_some()
             || function.scoped_await.is_some()
             || function
@@ -7763,7 +7834,7 @@ fn specialize_projected_destination(
         for (parameter_index, (parameter, projected_parameter)) in contract
             .parameters
             .iter()
-            .zip(&function.parameters)
+            .zip(&mut function.parameters)
             .enumerate()
         {
             let argument = arguments
@@ -7845,6 +7916,7 @@ fn specialize_projected_destination(
                 &projected_parameter.ty,
                 crate::rust_interop::projection::ProjectedType::Callback { .. }
             ) {
+                select_exact_callback_integer_inputs(&mut projected_parameter.ty, &actual);
                 validate_projected_callback_source_shape(package, &projected_parameter.ty, &actual)
                     .map_err(|reason| failure(&unit.source, "T0129", reason, value.span))?;
             }
@@ -8423,6 +8495,11 @@ fn specialize_projected_destination(
                                 &projected_parameters[index].ty,
                                 &actual,
                             );
+                            select_exact_callback_source_inputs(
+                                &mut selected,
+                                &projected_parameters[index].ty,
+                                &actual,
+                            );
                         }
                         selected
                     })
@@ -8430,7 +8507,7 @@ fn specialize_projected_destination(
             .collect();
         if function.conditional_factory.is_some() {
             let native_path = binding
-                .target_path
+                .target_path()
                 .expect("checked native factory has a Rust call target");
             let projected_result = specialize(&function.result);
             let question = native_factories::construction_question(

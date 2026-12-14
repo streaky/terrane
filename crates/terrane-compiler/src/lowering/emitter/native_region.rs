@@ -6,40 +6,33 @@ use crate::{
     Span,
     rust_interop::projection::{ChainRole, ProjectedEnumOperation, ProjectedFunction, Receiver},
     semantics::{ValueType, ungrouped_expression},
-    syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
+    syntax::{SyntaxKind, SyntaxNode},
 };
 
-pub(super) struct NativeRegion<'a> {
-    producers: Vec<Producer<'a>>,
+pub(super) struct NativeRegion {
+    producers: Vec<Producer>,
     prelude: String,
     stage_views: bool,
 }
 
-pub(super) struct Producer<'a> {
-    pub(super) operation: &'a ProjectedFunction,
+pub(super) struct Producer {
     site: Span,
     mutable: bool,
     pub(super) staged: Option<String>,
 }
 
-impl<'a> NativeRegion<'a> {
-    pub(super) fn producer(&self, site: Span) -> Option<&Producer<'a>> {
+impl NativeRegion {
+    pub(super) fn producer(&self, site: Span) -> Option<&Producer> {
         self.producers.iter().find(|producer| producer.site == site)
     }
 }
 
-impl<'a> Emitter<'a> {
+impl Emitter<'_> {
     pub(super) fn plan_native_region(
         &self,
         head: &SyntaxNode,
-        mut operation: &'a ProjectedFunction,
-    ) -> Option<NativeRegion<'a>> {
-        let mut receiver = head.type_designator_head()?;
-        if receiver.kind != SyntaxKind::MemberExpression
-            || ungrouped_expression(receiver.children.first()?).kind != SyntaxKind::CallExpression
-        {
-            return None;
-        }
+        operation: &ProjectedFunction,
+    ) -> Option<NativeRegion> {
         if operation.is_async
             || operation.into_future
             || matches!(
@@ -51,6 +44,21 @@ impl<'a> Emitter<'a> {
         }
         let optional_sum_lookup = operation.native_path.as_deref()
             == Some("terrane_collection_support::get_cloned_borrowed_slice");
+        self.receiver_region(head, operation.receiver, optional_sum_lookup)
+    }
+
+    pub(super) fn receiver_region(
+        &self,
+        head: &SyntaxNode,
+        mut mode: Option<Receiver>,
+        optional_sum_lookup: bool,
+    ) -> Option<NativeRegion> {
+        let mut receiver = head.type_designator_head()?;
+        if receiver.kind != SyntaxKind::MemberExpression
+            || ungrouped_expression(receiver.children.first()?).kind != SyntaxKind::CallExpression
+        {
+            return None;
+        }
         let mut producers = Vec::new();
         let mut has_local_loan = false;
         while receiver.kind == SyntaxKind::MemberExpression {
@@ -59,14 +67,7 @@ impl<'a> Emitter<'a> {
                 break;
             }
             let receiver_head = lender.children.first()?;
-            let Some(producer) = self
-                .unit
-                .checked_native_call_at(lender.span)
-                .map(|checked| checked.operation.as_ref())
-                .or_else(|| {
-                    self.projected_function_for_call(receiver_head, call_is_unsafe(lender))
-                })
-            else {
+            let Some(producer) = self.unit.checked_projected_call_at(lender.span) else {
                 break;
             };
             let chain_producer = matches!(
@@ -83,13 +84,12 @@ impl<'a> Emitter<'a> {
                     && producer.native_path.as_deref()
                         != Some("terrane_collection_support::get_cloned_borrowed_slice"));
             let scoped_receiver = self.value_type(lender);
-            let lends_scoped_receiver = matches!(
-                operation.receiver,
-                Some(Receiver::Borrow | Receiver::MutableBorrow)
-            ) && matches!(
-                scoped_receiver,
-                Some(ValueType::InvocationScopedNative { .. })
-            );
+            let lends_scoped_receiver =
+                matches!(mode, Some(Receiver::Borrow | Receiver::MutableBorrow))
+                    && matches!(
+                        scoped_receiver,
+                        Some(ValueType::InvocationScopedNative { .. })
+                    );
             if !chain_producer && !lends_scoped_receiver {
                 break;
             }
@@ -102,14 +102,12 @@ impl<'a> Emitter<'a> {
             );
             if selected_sum_producer {
                 producers.push(Producer {
-                    operation: producer,
                     site: lender.span,
-                    mutable: !optional_sum_lookup
-                        && operation.receiver == Some(Receiver::MutableBorrow),
+                    mutable: !optional_sum_lookup && mode == Some(Receiver::MutableBorrow),
                     staged: None,
                 });
             }
-            operation = producer;
+            mode = producer.receiver;
             receiver = receiver_head.type_designator_head()?;
         }
         // A local loan chained through another producer can need a lexical lender

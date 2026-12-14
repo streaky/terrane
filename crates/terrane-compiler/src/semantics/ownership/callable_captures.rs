@@ -172,6 +172,7 @@ pub(super) fn validate(
                     observer: node.span,
                     provenances: &unit.reference_provenance,
                     writes_only,
+                    transfers: None,
                     start: node.span.end,
                     end,
                 },

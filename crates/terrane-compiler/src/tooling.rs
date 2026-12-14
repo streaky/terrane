@@ -18,10 +18,12 @@ mod call_arguments;
 mod consumer_preparation;
 mod diagnostic_origins;
 mod import_rename;
+mod projected_interfaces;
 mod rename;
 
 pub use crate::rust_interop::projection::NativeInterfaceInventory;
 pub use call_arguments::{CallArgumentContext, ParameterInlayHint};
+pub use projected_interfaces::ProjectedSymbol;
 pub const SCHEMA_VERSION: &str = "1.0";
 const DEFAULT_MAX_SNAPSHOTS: usize = 32;
 const DEFAULT_MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -230,6 +232,10 @@ pub struct CallableSignature {
     pub label: String,
     pub parameters: Vec<String>,
     pub active_parameter: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documentation: Option<String>,
+    #[serde(default)]
+    pub checked: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
@@ -351,6 +357,11 @@ pub enum Request {
         uri: String,
         offset: usize,
     },
+    SignatureHelp {
+        snapshot_id: String,
+        uri: String,
+        offset: usize,
+    },
     Definition {
         snapshot_id: String,
         uri: String,
@@ -452,6 +463,20 @@ struct ParsedDocument {
     diagnostics: Vec<Diagnostic>,
 }
 
+impl ParsedDocument {
+    fn is_documentation(&self, offset: usize) -> bool {
+        let tokens = &self.tree.lexed.tokens;
+        let i = tokens.partition_point(|token| token.span.end <= offset);
+        tokens.get(i).is_some_and(|token| {
+            token.span.start <= offset
+                && matches!(
+                    token.kind,
+                    TokenKind::Documentation | TokenKind::DocumentationRecovery
+                )
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 struct GeneratedSnapshot {
     build_id: String,
@@ -466,6 +491,8 @@ struct Snapshot {
     semantic: Option<crate::SemanticPackage>,
     // Available even when checking the caller fails after projection succeeded.
     projection: Option<std::sync::Arc<crate::rust_interop::projection::Projection>>,
+    projection_inputs: Option<String>,
+    source_inputs: Option<String>,
     semantic_invalid: bool,
     analysis_blocker: Option<DiagnosticProjection>,
     generated: Option<GeneratedSnapshot>,
@@ -606,6 +633,12 @@ impl ToolingEngine {
                 offset,
             } => serde_json::to_value(self.locate(&snapshot_id, &uri, offset)?)
                 .map_err(serialization_error),
+            Request::SignatureHelp {
+                snapshot_id,
+                uri,
+                offset,
+            } => serde_json::to_value(self.signature_help(&snapshot_id, &uri, offset)?)
+                .map_err(serialization_error),
             Request::Definition {
                 snapshot_id,
                 uri,
@@ -666,16 +699,19 @@ impl ToolingEngine {
                 serde_json::to_value(self.format(&snapshot_id, &uri)?).map_err(serialization_error)
             }
             Request::Cancel { request_id } => {
-                let inserted = self.canceled.insert(request_id.clone());
-                if inserted {
-                    self.canceled_order.push_back(request_id);
-                    if self.canceled_order.len() > 1_024
-                        && let Some(expired) = self.canceled_order.pop_front()
-                    {
-                        self.canceled.remove(&expired);
-                    }
-                }
+                self.cancel(request_id);
                 Ok(serde_json::json!({ "canceled": true }))
+            }
+        }
+    }
+
+    fn cancel(&mut self, request_id: String) {
+        if self.canceled.insert(request_id.clone()) {
+            self.canceled_order.push_back(request_id);
+            if self.canceled_order.len() > 1_024
+                && let Some(expired) = self.canceled_order.pop_front()
+            {
+                self.canceled.remove(&expired);
             }
         }
     }
@@ -840,36 +876,81 @@ impl ToolingEngine {
             .values()
             .map(|document| document.source.text().len())
             .sum();
+        let recovering = syntax_invalid || preparation_failed;
+        let native = analyze_authored && !package.rust_dependencies.is_empty();
+        let mut projection_inputs = None;
+        let mut source_inputs = None;
         if manifest.is_some() {
             snapshot_id = consumer_preparation::snapshot_identity(&snapshot_id, &documents)?;
-            if let Some(snapshot) = self.snapshots.get(&snapshot_id) {
+            if native
+                && self.snapshots.values().any(|previous| {
+                    previous.projection.is_some()
+                        && previous.projection_inputs.is_some()
+                        && (previous.source_inputs.as_ref() == Some(&snapshot_id)
+                            || (recovering && previous.package.root == package.root))
+                })
+            {
+                projection_inputs = projected_interfaces::current_inputs(&package);
+            }
+            if native {
+                source_inputs = Some(snapshot_id.clone());
+            }
+            let retained_id = match &projection_inputs {
+                Some(inputs) => Some(hash_json(&(&snapshot_id, inputs))?),
+                None if !native => Some(snapshot_id.clone()),
+                None => None,
+            };
+            if let Some(snapshot) = retained_id.as_ref().and_then(|id| self.snapshots.get(id)) {
                 return Ok(snapshot.metadata.clone());
             }
         }
         let mut projection = None;
-        let (semantic, semantic_invalid) =
-            if analyze_authored && !syntax_invalid && !preparation_failed {
-                match crate::semantics::analyze_retaining_projection(
-                    &package,
-                    None,
-                    Some(&mut projection),
-                ) {
-                    Ok(semantic) => (Some(semantic), false),
-                    Err(failure) => {
-                        analysis_blocker = consumer_preparation::record_failure(
-                            &mut documents,
-                            &package,
-                            crate::CompilationFailure::new(failure.source, failure.diagnostics),
-                        );
-                        (None, true)
-                    }
-                }
-            } else {
-                (
-                    None,
-                    analyze_authored && (syntax_invalid || preparation_failed),
-                )
+        let mut observed_inputs = None;
+        let (semantic, semantic_invalid) = if analyze_authored && !recovering {
+            let mut observe = |local: &str| {
+                observed_inputs = projected_interfaces::projection_inputs(&package, local);
             };
+            match crate::semantics::analyze_retaining_projection(
+                &package,
+                native.then_some(&mut observe as &mut dyn FnMut(&str)),
+                Some(&mut projection),
+            ) {
+                Ok(semantic) => (Some(semantic), false),
+                Err(failure) => {
+                    analysis_blocker = consumer_preparation::record_failure(
+                        &mut documents,
+                        &package,
+                        crate::CompilationFailure::new(failure.source, failure.diagnostics),
+                    );
+                    (None, true)
+                }
+            }
+        } else {
+            (None, analyze_authored && recovering)
+        };
+        if native {
+            if recovering {
+                // Broken sources must not start dependency resolution or publish build artifacts.
+                projection = projection_inputs.as_ref().and_then(|inputs| {
+                    self.snapshot_order.iter().rev().find_map(|id| {
+                        let previous = self.snapshots.get(id)?;
+                        (previous.projection_inputs.as_ref() == Some(inputs))
+                            .then(|| previous.projection.clone())
+                            .flatten()
+                    })
+                });
+            } else {
+                projection_inputs = observed_inputs;
+            }
+            snapshot_id = if let Some(inputs) = &projection_inputs {
+                hash_json(&(&snapshot_id, inputs))?
+            } else {
+                hash_json(&(&snapshot_id, &analysis_blocker))?
+            };
+            if let Some(snapshot) = self.snapshots.get(&snapshot_id) {
+                return Ok(snapshot.metadata.clone());
+            }
+        }
         let generated = if options.generated {
             semantic.as_ref().and_then(|semantic| {
                 crate::compiler::compile_analyzed_package(
@@ -920,7 +1001,7 @@ impl ToolingEngine {
                 },
                 |generated| Availability::Known(generated.build_id.clone()),
             ),
-            dependency_projection: semantic.as_ref().map_or_else(
+            dependency_projection: projection.as_ref().map_or_else(
                 || {
                     if semantic_invalid {
                         Availability::Invalid
@@ -928,12 +1009,11 @@ impl ToolingEngine {
                         Availability::NotYetAnalyzed
                     }
                 },
-                |semantic| {
+                |projection| {
                     Availability::Known(DependencyProjectionIdentity {
-                        cache_identity: semantic.projection.cache_identity.clone(),
-                        content_hash: semantic.projection.content_hash.clone(),
-                        dependencies: semantic
-                            .projection
+                        cache_identity: projection.cache_identity.clone(),
+                        content_hash: projection.content_hash.clone(),
+                        dependencies: projection
                             .dependencies
                             .iter()
                             .map(|dependency| {
@@ -957,6 +1037,8 @@ impl ToolingEngine {
                 package: authored_package,
                 semantic,
                 projection,
+                projection_inputs,
+                source_inputs,
                 semantic_invalid,
                 analysis_blocker,
                 generated,
@@ -1129,15 +1211,10 @@ impl ToolingEngine {
         uri: &str,
         offset: usize,
     ) -> Result<bool, ProtocolError> {
-        let tokens = &self.snapshot(snapshot_id)?.document(uri)?.tree.lexed.tokens;
-        let i = tokens.partition_point(|token| token.span.end <= offset);
-        Ok(tokens.get(i).is_some_and(|token| {
-            token.span.start <= offset
-                && matches!(
-                    token.kind,
-                    TokenKind::Documentation | TokenKind::DocumentationRecovery
-                )
-        }))
+        Ok(self
+            .snapshot(snapshot_id)?
+            .document(uri)?
+            .is_documentation(offset))
     }
 
     /// # Errors
@@ -1172,7 +1249,7 @@ impl ToolingEngine {
         Ok(Some(object))
     }
 
-    /// Resolves a call signature using the same closed contract as semantic checking.
+    /// Returns the checked signature or the best unambiguous declaration in a partial source.
     ///
     /// # Errors
     ///
@@ -1185,49 +1262,11 @@ impl ToolingEngine {
     ) -> Result<Option<CallableSignature>, ProtocolError> {
         let snapshot = self.snapshot(snapshot_id)?;
         let document = snapshot.document(uri)?;
-        let Some(context) = self.call_argument_context(snapshot_id, uri, offset)? else {
+        projected_interfaces::validate_position(document, offset)?;
+        if document.is_documentation(offset) {
             return Ok(None);
-        };
-        let Some(contract) =
-            ToolingEngine::selected_contract_for_context(snapshot, document, &context)
-        else {
-            return Ok(call_arguments::source_signature(document, &context));
-        };
-        let parameters = contract
-            .parameters
-            .iter()
-            .map(|parameter| {
-                let value_type = parameter
-                    .value_type
-                    .as_ref()
-                    .map_or_else(|| "unresolved".to_owned(), ToString::to_string);
-                format!(
-                    "{}{}: {value_type}{}",
-                    parameter.name,
-                    if parameter.optional { "?" } else { "" },
-                    if parameter.variadic { "..." } else { "" }
-                )
-            })
-            .collect::<Vec<_>>();
-        let result = contract
-            .return_type
-            .as_ref()
-            .map_or_else(|| "none".to_owned(), ToString::to_string);
-        let active_parameter = (!parameters.is_empty()).then(|| {
-            call_arguments::parameter_index(&contract, &context).min(parameters.len() - 1)
-        });
-        Ok(Some(CallableSignature {
-            label: format!(
-                "{}({}) -> {result}",
-                contract.owner.as_ref().map_or_else(
-                    || contract.name.clone(),
-                    |owner| format!("{owner}::{}", contract.name)
-                ),
-                parameters.join(", ")
-            ),
-            parameters,
-            active_parameter,
-        }))
+        }
+        Ok(call_arguments::signature_help(snapshot, document, offset))
     }
 
     /// # Errors
@@ -3672,6 +3711,9 @@ fn request_context(request: &Request) -> (Option<String>, Option<String>) {
         | Request::Locate {
             snapshot_id, uri, ..
         }
+        | Request::SignatureHelp {
+            snapshot_id, uri, ..
+        }
         | Request::Definition {
             snapshot_id, uri, ..
         }
@@ -5474,6 +5516,60 @@ mod tests {
             first_projection.cache_identity,
             source_projection.cache_identity
         );
+
+        let broken = "namespace app\nfrom /deps/reqwest/blocking import\n    get as fetch\nfunction main;\n    response = fetch; mistyped = unresolved,";
+        let broken_snapshot = open_dependency(&mut engine, &manifest_text, broken);
+        let query = |engine: &mut ToolingEngine, snapshot_id: &str, source: &str| {
+            let response = engine.handle(RequestEnvelope {
+                schema_version: SCHEMA_VERSION.to_owned(),
+                request_id: "native-signature".to_owned(),
+                request: Request::SignatureHelp {
+                    snapshot_id: snapshot_id.to_owned(),
+                    uri: source_uri.clone(),
+                    offset: source.find("unresolved").unwrap() + 1,
+                },
+            });
+            assert!(response.error.is_none(), "{response:?}");
+            response.result.unwrap()
+        };
+        let signature = query(&mut engine, &broken_snapshot.snapshot_id, broken);
+        assert_eq!(signature["checked"], false, "{signature}");
+        assert!(
+            signature["label"].as_str().unwrap().starts_with("fetch("),
+            "{signature}"
+        );
+        assert!(signature["active_parameter"].is_null(), "{signature}");
+        assert!(
+            signature["documentation"]
+                .as_str()
+                .unwrap()
+                .contains("blocking::get"),
+            "{signature}"
+        );
+
+        let ambiguous = broken.replace(
+            "    get as fetch",
+            "    get as fetch\nfrom /deps/http import StatusCode as fetch",
+        );
+        for source in [
+            ambiguous.clone(),
+            ambiguous.replace(
+                "function main;",
+                "function fetch; value int\n    print; value\nfunction main;",
+            ),
+            broken
+                .replace("get as fetch", "not_published as fetch")
+                .replace(
+                    "function main;",
+                    "function fetch; value int\n    print; value\nfunction main;",
+                ),
+        ] {
+            let snapshot = open_dependency(&mut engine, &manifest_text, &source);
+            assert!(
+                query(&mut engine, &snapshot.snapshot_id, &source).is_null(),
+                "{source}"
+            );
+        }
 
         let changed_manifest = manifest_text.replace(
             "default-features = false",

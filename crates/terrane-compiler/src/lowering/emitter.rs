@@ -259,7 +259,7 @@ pub(super) struct Emitter<'a> {
     bounded_integer_ranges: Vec<BoundedIntegerRange>,
     list_append_borrows: Vec<ListAppendBorrow>,
     borrowed_receiver_overrides: Vec<(crate::Span, String)>,
-    native_regions: Vec<native_region::NativeRegion<'a>>,
+    native_regions: Vec<native_region::NativeRegion>,
     borrowed_native_leaf_exit: Option<crate::Span>,
     read_place_counter: usize,
     direct_await_operand: Option<crate::Span>,

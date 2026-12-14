@@ -23,12 +23,11 @@ pub(super) use async_tasks::{
     synchronize_execution_requirements, validate_suspension_ownership, validate_task_consumption,
     validate_task_transferability, value_type_is_owned_static, value_type_satisfies_auto_trait,
 };
-pub(crate) use callbacks::{callback_contract, projected_macro_for_call};
+pub(crate) use callbacks::{callback_contract, projected_function_for_call};
 pub(in crate::semantics) use callbacks::{
     guard_lends_native_result, projected_argument_for_parameter,
-    projected_function_binding_for_call, projected_function_for_call,
-    projected_receiver_chain_role, validate_native_expression_lender,
-    validate_projected_callback_arguments,
+    projected_function_binding_for_call, projected_macro_for_call, projected_receiver_chain_role,
+    validate_native_expression_lender, validate_projected_callback_arguments,
 };
 
 pub(super) fn validate_constant_reassignment(

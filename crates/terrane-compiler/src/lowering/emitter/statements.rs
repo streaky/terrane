@@ -1416,16 +1416,18 @@ impl Emitter<'_> {
             | SyntaxKind::AnonymousFunction
             | SyntaxKind::WhileStatement
             | SyntaxKind::ForStatement => false,
-            SyntaxKind::TryStatement => {
-                !self.contains_await(node)
-                    && ((self.try_completion && self.completion_label.is_some())
-                        || self.try_needs_inline_borrows(node))
-            }
+            SyntaxKind::TryStatement => !self.contains_await(node) && self.needs_inline_try(node),
             _ => node
                 .children
                 .iter()
                 .any(|child| self.loop_needs_completion_label(child)),
         }
+    }
+
+    fn needs_inline_try(&self, node: &SyntaxNode) -> bool {
+        (self.try_completion && self.completion_label.is_some())
+            || self.unit.inline_completion_regions.contains(&node.span)
+            || self.try_needs_inline_borrows(node)
     }
 
     // A local whose whole storage lifetime is inside the protected region
@@ -1783,10 +1785,7 @@ impl Emitter<'_> {
             || "()".to_owned(),
             |value_type| rust_value_type(self.package, value_type),
         );
-        if !asynchronous
-            && ((self.try_completion && self.completion_label.is_some())
-                || self.try_needs_inline_borrows(node))
-        {
+        if !asynchronous && self.needs_inline_try(node) {
             let referenced = self.fresh_lists_referenced_by(node);
             self.invalidate_fresh_lists(&referenced);
             self.inline_try(attempt, index, &result);
@@ -2778,7 +2777,14 @@ impl Emitter<'_> {
         self.end_list_append_region(prior_borrow_count);
     }
 
-    fn native_sequence_iterator(&self, collection: &SyntaxNode) -> bool {
+    fn native_sequence_iterator(&self, collection: &SyntaxNode, borrowed_iteration: bool) -> bool {
+        if borrowed_iteration {
+            return matches!(
+                self.native_field_type(crate::semantics::ungrouped_expression(collection)),
+                Some(crate::rust_interop::projection::ProjectedType::Sequence { item, .. })
+                    if item.has_identity_representation()
+            );
+        }
         self.unary_operator(collection).as_deref() == Some("ref")
             && collection.children.last().is_some_and(|operand| {
                 let [holder, member] = operand.children.as_slice() else { return false };
@@ -2803,12 +2809,14 @@ impl Emitter<'_> {
     ) {
         let collection_type = self.value_type(collection);
         let text_iteration = self.text_iteration_source(collection, node);
-        let scoped_iteration = text_iteration.is_some();
+        let borrowed_iteration = self.implicitly_borrows_iteration(collection_type.as_ref());
+        let scoped_iteration = text_iteration.is_some() || borrowed_iteration;
         if scoped_iteration {
             self.line("{");
             self.indent += 1;
         }
-        let native_iterator = text_iteration.is_some() || self.native_sequence_iterator(collection);
+        let native_iterator = text_iteration.is_some()
+            || self.native_sequence_iterator(collection, borrowed_iteration);
         let append_bindings = self.inactive_list_append_bindings(collection, block.syntax());
         let loop_index = self.loop_counter;
         self.loop_counter += 1;
@@ -2818,6 +2826,7 @@ impl Emitter<'_> {
             collection_type.as_ref(),
             text_iteration,
             loop_index,
+            borrowed_iteration,
         );
         let iterator = format!("__terrane_iterator_{loop_index}");
         let constructor = self.for_iterator_constructor(
@@ -2826,6 +2835,7 @@ impl Emitter<'_> {
             collection_type,
             native_iterator,
             text_unit,
+            borrowed_iteration,
         );
         self.line(&format!("let mut {iterator} = {constructor};"));
         let prior_borrow_count = self.begin_list_append_region(append_bindings, None);

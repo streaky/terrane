@@ -4,7 +4,10 @@ use crate::{
     ScalarType,
     checked_program::{CheckedFunction, walk::find_node_by_span},
     lowering::{
-        dependencies::{projected_callback_input_expression, projected_callback_output_expression},
+        dependencies::{
+            native_callback_result, projected_callback_input_expression,
+            projected_callback_output_expression,
+        },
         emitter::Emitter,
         helpers::{
             OBJECT_FIELD_LOAN_LIFETIME, effective_object_methods, find_node, function_name,
@@ -1937,10 +1940,11 @@ impl<'a> Emitter<'a> {
                                 .expect("validated default binding")
                                 .expect("projected default method");
                             let (owner_rust_path, native_name) = binding
-                                .target_path
+                                .target_path()
                                 .and_then(|path| path.rsplit_once("::"))
                                 .expect("qualified default method target");
-                            let mut projected_method = binding.operation.as_ref().clone();
+                            let mut projected_method =
+                                binding.projected().expect("default method").clone();
                             if let (Some(application), Some(projected_item)) = (
                                 interface_identity.application.as_deref(),
                                 self.package
@@ -2030,36 +2034,44 @@ impl<'a> Emitter<'a> {
                             } else {
                                 call
                             };
-                            let converted = projected_callback_input_expression(
-                                "__terrane_default",
-                                &projected_method.result,
-                                &projected_method.result.rust_type(),
-                            );
-                            let result_type = method.return_type.clone().map_or_else(
-                                || "()".to_owned(),
-                                |value_type| rust_value_type(self.package, value_type),
-                            );
-                            let boundary = if method.is_async {
-                                format!(
-                                    "(async move {{ let __terrane_default = {call}; Ok::<{result_type}, crate::TerraneForeignError>({converted}) }}).await"
-                                )
+                            let direct = !method.throws
+                                && projected_method.error.is_none()
+                                && projected_method.result.has_identity_representation()
+                                && projected_method
+                                    .parameters
+                                    .iter()
+                                    .all(|p| p.ty.has_identity_representation());
+                            if direct {
+                                self.output.push_str(&call);
                             } else {
-                                format!(
-                                    "(|| -> Result<{result_type}, crate::TerraneForeignError> {{ let __terrane_default = {call}; Ok({converted}) }})()"
-                                )
-                            };
-                            if method.throws {
-                                write!(
+                                let converted = projected_callback_input_expression(
+                                    "__terrane_default",
+                                    &projected_method.result,
+                                    &projected_method.result.rust_type(),
+                                );
+                                let result_type = method.return_type.clone().map_or_else(
+                                    || "()".to_owned(),
+                                    |value_type| rust_value_type(self.package, value_type),
+                                );
+                                let boundary = if method.is_async {
+                                    format!(
+                                        "(async move {{ let __terrane_default = {call}; Ok::<{result_type}, crate::TerraneForeignError>({converted}) }}).await"
+                                    )
+                                } else {
+                                    format!(
+                                        "(|| -> Result<{result_type}, crate::TerraneForeignError> {{ let __terrane_default = {call}; Ok({converted}) }})()"
+                                    )
+                                };
+                                if method.throws {
+                                    write!(
                                     self.output,
                                     "{boundary}.map_err(|error| error.raised(crate::TERRANE_NO_SITE))"
                                 )
                                 .expect("writing to a string cannot fail");
-                            } else {
-                                write!(
-                                    self.output,
-                                    "{boundary}.unwrap_or_else(|error| panic!(\"{{}}\", error.render()))"
-                                )
-                                .expect("writing to a string cannot fail");
+                                } else {
+                                    self.output
+                                        .push_str(&native_callback_result(&boundary, self.package));
+                                }
                             }
                         }
                         if method.is_async {

@@ -1,7 +1,116 @@
 use super::super::prelude::*;
-use crate::rust_interop::projection::{ProjectedFunction, ProjectedKind};
+use crate::rust_interop::projection::{ProjectedFunction, ProjectedKind, ProjectedType};
+
+fn callback_storage_matches(
+    package: &SemanticPackage,
+    source: &ValueType,
+    native: &ProjectedType,
+) -> bool {
+    let Ok(source) = crate::semantics::destination_projected_type(package, source) else {
+        return false;
+    };
+    if !source.has_identity_representation() || !native.has_identity_representation() {
+        return false;
+    }
+    let source = source.rust_type();
+    let native = native.rust_type();
+    package.projection.canonical_native_type(&source)
+        == package.projection.canonical_native_type(&native)
+}
 
 impl Emitter<'_> {
+    /// A named function needs no erased callable storage. Pass it directly
+    /// when the ABIs match, otherwise adapt the checked edges around the item.
+    pub(super) fn named_native_callback(
+        &self,
+        mut value: &SyntaxNode,
+        native: &ProjectedType,
+    ) -> Option<String> {
+        let ProjectedType::Callback {
+            carrier: None,
+            native_bound: None,
+            native_method: None,
+            native_result: None,
+            invocation_mode: InvocationMode::Shared,
+            is_async: false,
+            parameters,
+            parameter_rust_types,
+            parameter_borrows,
+            result,
+            ..
+        } = native
+        else {
+            return None;
+        };
+        while value.kind == SyntaxKind::GroupExpression {
+            value = value.children.first()?;
+        }
+        if value.kind != SyntaxKind::Name {
+            return None;
+        }
+        let contract = self.contract_for_call(value, false)?;
+        let defining_unit = self
+            .package
+            .units
+            .iter()
+            .find(|unit| unit.source.id() == contract.span.file)?;
+        if defining_unit.namespace.starts_with("/deps/")
+            || contract.owner.is_some()
+            || contract.is_anonymous
+            || !contract.captures.is_empty()
+            || !contract.generic_parameters.is_empty()
+            || contract.is_unsafe
+            || contract.is_async
+            || contract.throws
+            || contract.written_invocation_mode != InvocationMode::Shared
+            || matches!(
+                result.as_ref(),
+                ProjectedType::InvocationScoped { .. } | ProjectedType::Reference { .. }
+            )
+            || contract.parameters.len() != parameters.len()
+        {
+            return None;
+        }
+        let mut direct = callback_storage_matches(
+            self.package,
+            contract
+                .return_type
+                .as_ref()
+                .unwrap_or(&ValueType::Scalar(ScalarType::None)),
+            result,
+        );
+        for (index, (source, native)) in contract.parameters.iter().zip(parameters).enumerate() {
+            if source.variadic || self.borrows_text_parameter(contract, index) {
+                return None;
+            }
+            let source = source.value_type.as_ref()?;
+            let rust_type = parameter_rust_types.get(index)?;
+            if *parameter_borrows.get(index)? {
+                let Ok(syn::Type::Reference(reference)) = syn::parse_str(rust_type) else {
+                    return None;
+                };
+                let source = match source {
+                    ValueType::Reference(item) if reference.mutability.is_none() => item,
+                    ValueType::MutableReference(item) if reference.mutability.is_some() => item,
+                    _ => return None,
+                };
+                direct = direct
+                    && native.has_identity_callback_borrow(&reference)
+                    && callback_storage_matches(self.package, source.value_type_ref(), native);
+            } else {
+                direct = direct
+                    && !rust_type.trim_start().starts_with('&')
+                    && callback_storage_matches(self.package, source, native);
+            }
+        }
+        let item = function_name(self.package, contract);
+        Some(if direct {
+            item
+        } else {
+            projected_argument_expression(&item, native, self.package)
+        })
+    }
+
     /// Direct calls and callable values must instantiate the same native shim.
     /// The owner need not be the result (or even occur in its type).
     pub(super) fn projected_static_target(
@@ -63,7 +172,10 @@ impl Emitter<'_> {
         throwing: bool,
         asynchronous: bool,
     ) -> Option<String> {
-        let projected = self.projected_function_for_call(node, false)?;
+        // A function value has no invocation site. Resolve its declaration
+        // through the same semantic query used to check a direct call.
+        let projected =
+            crate::semantics::projected_function_for_call(self.package, self.unit, node, false)?;
         if node.kind != SyntaxKind::StaticMemberExpression
             && !projected.parameters.iter().any(|parameter| {
                 parameter.preserves_borrowed_storage()

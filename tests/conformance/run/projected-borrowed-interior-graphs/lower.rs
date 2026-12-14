@@ -186,17 +186,20 @@ fn mapped_entry(
                                 .get::<witness::Entry>()
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
+                                        {
                                             let callback_value = entry_value(borrowed_argument_0);
-                                            Ok(
+                                            (|| Ok::<
+                                                _,
+                                                crate::TerraneForeignError,
+                                            >(
                                                 terrane_int_support::coerce::<i64>(&callback_value)
                                                     .map_err(|error| crate::TerraneForeignError(
                                                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                                     ))?,
-                                            )
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
+                                            ))()
+                                                .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                    std::boxed::Box::new(error.render()),
+                                                ))
                                         }
                                     }
                                 }),
@@ -444,13 +447,7 @@ fn default_http_peer(
                                 .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = http_peer_ip(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        http_peer_ip(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -611,17 +608,20 @@ fn main() {
                                 .get::<witness::Entry>()
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
+                                        {
                                             let callback_value = entry_value(borrowed_argument_0);
-                                            Ok(
+                                            (|| Ok::<
+                                                _,
+                                                crate::TerraneForeignError,
+                                            >(
                                                 terrane_int_support::coerce::<i64>(&callback_value)
                                                     .map_err(|error| crate::TerraneForeignError(
                                                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                                     ))?,
-                                            )
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
+                                            ))()
+                                                .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                    std::boxed::Box::new(error.render()),
+                                                ))
                                         }
                                     }
                                 }),
@@ -682,17 +682,20 @@ fn main() {
                                 .get::<witness::Entry>()
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
+                                        {
                                             let callback_value = entry_value(borrowed_argument_0);
-                                            Ok(
+                                            (|| Ok::<
+                                                _,
+                                                crate::TerraneForeignError,
+                                            >(
                                                 terrane_int_support::coerce::<i64>(&callback_value)
                                                     .map_err(|error| crate::TerraneForeignError(
                                                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                                     ))?,
-                                            )
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
+                                            ))()
+                                                .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                    std::boxed::Box::new(error.render()),
+                                                ))
                                         }
                                     }
                                 }),
@@ -729,92 +732,40 @@ fn main() {
         24 /* terrane-site: src/main.trn:85:12-85:22 */,
     );
     {
-        let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
-        let __terrane_checked_native_input_0 = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(
-                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
-                        .map_err(|error| crate::TerraneForeignError(
-                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                        ))?,
-                )
-            }(),
+        let __terrane_arg_0 = __terrane_raised(
+            terrane_int_support::coerce::<i64>(&terrane_int_support::Int::from(7_i128)),
             25 /* terrane-site: src/main.trn:86:35-86:36 */,
         );
         __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = host
-                                    .base_mut()
-                                    .draw_circle(__terrane_checked_native_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "terrane-borrowed-interior-witness",
-                                    "witness::Canvas::draw_circle",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
+            std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| {
+                        host.base_mut().draw_circle(__terrane_arg_0)
+                    }),
+                )
+                .map_err(|payload| crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-borrowed-interior-witness",
+                    "witness::Canvas::draw_circle",
+                )),
             26 /* terrane-site: src/main.trn:86:5-86:36 */,
         )
     };
     {
-        let __terrane_conversion_input_0 = terrane_int_support::Int::from(11_i128);
-        let __terrane_checked_native_input_0 = __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(
-                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
-                        .map_err(|error| crate::TerraneForeignError(
-                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                        ))?,
-                )
-            }(),
+        let __terrane_arg_0 = __terrane_raised(
+            terrane_int_support::coerce::<i64>(&terrane_int_support::Int::from(11_i128)),
             27 /* terrane-site: src/main.trn:87:35-87:37 */,
         );
         __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = host
-                                    .base_mut()
-                                    .draw_circle(__terrane_checked_native_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "terrane-borrowed-interior-witness",
-                                    "witness::Canvas::draw_circle",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
+            std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| {
+                        host.base_mut().draw_circle(__terrane_arg_0)
+                    }),
+                )
+                .map_err(|payload| crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-borrowed-interior-witness",
+                    "witness::Canvas::draw_circle",
+                )),
             28 /* terrane-site: src/main.trn:87:5-87:37 */,
         )
     };
@@ -831,26 +782,17 @@ fn main() {
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             {
-                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
-                    9223372036854775808_i128,
-                );
-                let __terrane_checked_native_input_0 = __terrane_raised_completion!(
-                    | | -> Result < _, crate ::TerraneForeignError > {
-                    Ok(terrane_int_support::coerce:: < i64 >
-                    (&__terrane_conversion_input_0).map_err(| error | crate
-                    ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } (), 30 /* terrane-site: src/main.trn:90:39-90:58 */
+                let __terrane_arg_0 = __terrane_raised_completion!(
+                    terrane_int_support::coerce:: < i64 >
+                    (&terrane_int_support::Int::from(9223372036854775808_i128)),
+                    30 /* terrane-site: src/main.trn:90:39-90:58 */
                 );
                 __terrane_raised_completion!(
-                    | | -> Result < _, crate ::TerraneForeignError > { { let _ = match
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result <
-                    _, crate ::TerraneForeignError > { Ok({ let _ = host.base_mut()
-                    .draw_circle(__terrane_checked_native_input_0); }) })) { Ok(result)
-                    => result ?, Err(payload) => return Err(crate
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | host
+                    .base_mut().draw_circle(__terrane_arg_0,))).map_err(| payload | crate
                     ::__terrane_dependency_panic(payload,
-                    "terrane-borrowed-interior-witness", "witness::Canvas::draw_circle"))
-                    }; Ok:: < _, crate ::TerraneForeignError > (()) } } (),
-                    31 /* terrane-site: src/main.trn:90:9-90:58 */
+                    "terrane-borrowed-interior-witness",
+                    "witness::Canvas::draw_circle")), 31 /* terrane-site: src/main.trn:90:9-90:58 */
                 )
             };
             TerraneCompletion::Normal
@@ -887,26 +829,16 @@ fn main() {
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
             {
-                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
-                    5_i128,
-                );
-                let __terrane_checked_native_input_0 = __terrane_raised_completion!(
-                    | | -> Result < _, crate ::TerraneForeignError > {
-                    Ok(terrane_int_support::coerce:: < i64 >
-                    (&__terrane_conversion_input_0).map_err(| error | crate
-                    ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } (), 32 /* terrane-site: src/main.trn:94:39-94:40 */
+                let __terrane_arg_0 = __terrane_raised_completion!(
+                    terrane_int_support::coerce:: < i64 >
+                    (&terrane_int_support::Int::from(5_i128)), 32 /* terrane-site: src/main.trn:94:39-94:40 */
                 );
                 __terrane_raised_completion!(
-                    | | -> Result < _, crate ::TerraneForeignError > { { let _ = match
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result <
-                    _, crate ::TerraneForeignError > { Ok({ let _ = host.base_mut()
-                    .draw_circle(__terrane_checked_native_input_0); }) })) { Ok(result)
-                    => result ?, Err(payload) => return Err(crate
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | host
+                    .base_mut().draw_circle(__terrane_arg_0,))).map_err(| payload | crate
                     ::__terrane_dependency_panic(payload,
-                    "terrane-borrowed-interior-witness", "witness::Canvas::draw_circle"))
-                    }; Ok:: < _, crate ::TerraneForeignError > (()) } } (),
-                    33 /* terrane-site: src/main.trn:94:9-94:40 */
+                    "terrane-borrowed-interior-witness",
+                    "witness::Canvas::draw_circle")), 33 /* terrane-site: src/main.trn:94:9-94:40 */
                 )
             };
             TerraneCompletion::Normal
@@ -1000,13 +932,7 @@ fn main() {
                                 .get_mut(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = mark_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        mark_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1087,13 +1013,7 @@ fn main() {
                                 .get(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        read_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1134,13 +1054,7 @@ fn main() {
                                 .get_mut(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = mark_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        mark_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1181,13 +1095,7 @@ fn main() {
                                 .get_mut(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = clear_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        clear_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1267,13 +1175,7 @@ fn main() {
                                 .map({
                                     let borrowed_callback = &anonymous_update;
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = borrowed_callback(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        borrowed_callback(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1314,13 +1216,7 @@ fn main() {
                                 .get(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        read_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1386,13 +1282,7 @@ fn main() {
                                 .get_mut(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = clear_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        clear_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1433,13 +1323,7 @@ fn main() {
                                 .get(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        read_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1504,13 +1388,7 @@ fn main() {
                                 .map({
                                     let borrowed_callback = &anonymous_read;
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = borrowed_callback(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        borrowed_callback(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1552,13 +1430,7 @@ fn main() {
                                 .map({
                                     let borrowed_callback = &anonymous_read;
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = borrowed_callback(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        borrowed_callback(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1654,12 +1526,12 @@ fn main() {
                                 .get_mut(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
+                                        {
                                             let callback_value = mark_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
+                                            (|| Ok::<_, crate::TerraneForeignError>(callback_value))()
+                                                .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                    std::boxed::Box::new(error.render()),
+                                                ))
                                         }
                                     }
                                 });
@@ -1695,15 +1567,7 @@ fn main() {
                                 .get_mut(String::from("forwarded"))
                                 .and_then({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = clear_sensitive_optional(
-                                                borrowed_argument_0,
-                                            );
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        clear_sensitive_optional(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -1739,13 +1603,7 @@ fn main() {
                                 .get(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read_sensitive(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        read_sensitive(borrowed_argument_0)
                                     }
                                 }),
                         )

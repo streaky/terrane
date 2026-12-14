@@ -8,13 +8,13 @@ use crate::{
     },
     semantics::ProjectedCallSpecialization,
 };
-use terrane_interface_ir::{BoundMacro, native::operations::NativeFailure};
+use terrane_interface_ir::native::operations::NativeFailure;
 
 #[derive(Clone, Copy)]
 pub(super) enum MacroCompletion<'a> {
     Inline,
     ForeignResult {
-        binding: BoundMacro<'a>,
+        binding: &'a str,
         propagate_operands: bool,
     },
 }
@@ -62,7 +62,6 @@ impl Emitter<'_> {
         site: &InvocationSite<'_>,
         completion: &Completion<'_>,
         setup: CallSetup,
-        name: String,
         values: &[String],
         call: String,
     ) -> String {
@@ -150,29 +149,10 @@ impl Emitter<'_> {
                 ))
             })
             .unwrap_or(call);
-        let chain_role = foreign_method
-            .and_then(|method| method.chain_role)
-            .or_else(|| {
-                if callee.kind != SyntaxKind::Name {
-                    return None;
-                }
-                self.package
-                    .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                    .and_then(|symbol| {
-                        self.package
-                            .projection
-                            .item(&symbol.namespace, &symbol.name)
-                    })
-                    .and_then(|item| match &item.kind {
-                        crate::rust_interop::projection::ProjectedKind::Function(function) => {
-                            function.chain_role
-                        }
-                        _ => None,
-                    })
-            });
+        let chain_role = projected_function.and_then(|method| method.chain_role);
         if let Some(method) = producer {
             let call = if method.error.is_some() {
-                self.wrap_foreign_method(node, callee, method, specialization, name, call)
+                self.wrap_foreign_method(node, callee, method, specialization, binding_target, call)
             } else {
                 call
             };
@@ -200,22 +180,11 @@ impl Emitter<'_> {
             || macro_binding.is_some()
             || (direct_projected_call && native_macro.is_none())
             || foreign_method.is_some()
-            || (callee.kind == SyntaxKind::Name
-                && self
-                    .package
-                    .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                    .and_then(|symbol| symbol.identity.rsplit_once("::"))
-                    .and_then(|(namespace, name)| self.package.projection.item(namespace, name))
-                    .is_some_and(|item| {
-                        matches!(
-                            &item.kind,
-                            crate::rust_interop::projection::ProjectedKind::Function(_)
-                        )
-                    }));
+            || (callee.kind == SyntaxKind::Name && projected_function.is_some());
         let call = if let Some((binding, propagate_operands)) = macro_binding {
             self.wrap_native_macro(binding, &call, propagate_operands)
         } else if let Some(method) = foreign_method {
-            self.wrap_foreign_method(node, callee, method, specialization, name, call)
+            self.wrap_foreign_method(node, callee, method, specialization, binding_target, call)
         } else {
             call
         };
@@ -307,12 +276,7 @@ impl Emitter<'_> {
         }
     }
 
-    fn wrap_native_macro(
-        &self,
-        binding: BoundMacro<'_>,
-        call: &str,
-        propagate_operands: bool,
-    ) -> String {
+    fn wrap_native_macro(&self, path: &str, call: &str, propagate_operands: bool) -> String {
         // Operand conversions use `?` inside this Result, but the macro still
         // controls if and how often each operand is evaluated.
         let (error, panic_conversion) = if propagate_operands {
@@ -324,7 +288,6 @@ impl Emitter<'_> {
         if self.package.profile.panic == crate::package::PanicProfile::Abort {
             return format!("(|| -> Result<_, {error}> {{ Ok({call}) }})()");
         }
-        let path = binding.path();
         let (crate_name, member) = crate::rust_ir::rust_callable_origin(path)
             .expect("bound expression macro has a dependency-qualified Rust path");
         let dependency = self
@@ -430,81 +393,30 @@ impl Emitter<'_> {
         callee: &SyntaxNode,
         method: &ProjectedFunction,
         specialization: Option<&ProjectedCallSpecialization>,
-        name: String,
+        binding_target: Option<&str>,
         call: String,
     ) -> String {
         let callable_head = callee.type_designator_head().unwrap_or(callee);
-        let verified_path = self
-            .unit
-            .checked_native_call_at(node.span)
-            .and_then(|checked| checked.target_path.as_deref());
-        let (dependency, member) = if callable_head.kind == SyntaxKind::Name {
-            let member = verified_path.or(method.native_path.as_deref()).map_or_else(
-                || {
-                    method
-                        .native_owner
-                        .as_deref()
-                        .map_or_else(|| name, |owner| format!("{owner}::{}", method.name))
-                },
-                str::to_owned,
-            );
-            let (crate_name, member) = crate::rust_ir::rust_callable_origin(&member)
-                .unwrap_or_else(|| ("dependency".to_owned(), member));
-            let dependency = self
-                .package
-                .resolve_name_at(
+        let target = binding_target.expect("foreign invocation has a verified native target");
+        let (origin, member) = crate::rust_ir::rust_callable_origin(target)
+            .unwrap_or_else(|| ("dependency".to_owned(), target.to_owned()));
+        let dependency = (callable_head.kind == SyntaxKind::Name)
+            .then(|| {
+                self.package.resolve_name_at(
                     self.unit,
                     callable_head.span.start,
                     self.text(callable_head),
                 )
-                .and_then(|symbol| {
-                    self.package
-                        .projection
-                        .dependency_for_namespace(&symbol.namespace)
-                        .map(|dependency| dependency.package.as_str())
-                })
-                .or_else(|| self.package.projection.package_for_rust_crate(&crate_name))
-                .map_or(crate_name, str::to_owned);
-            (dependency, member)
-        } else {
-            let native_path = verified_path.or(method.native_path.as_deref()).map_or_else(
-                || {
-                    let owner = method
-                        .native_owner
-                        .clone()
-                        .or_else(|| {
-                            self.projected_receiver_identity(&callable_head.children[0])
-                                .and_then(|identity| {
-                                    self.package
-                                        .projection
-                                        .foreign_rust_path(&identity.namespace, &identity.name)
-                                        .map(str::to_owned)
-                                })
-                        })
-                        .unwrap_or_else(|| "dependency::ForeignType".to_owned());
-                    format!("{owner}::{}", method.name)
-                },
-                str::to_owned,
-            );
-            let (crate_name, member) = crate::rust_ir::rust_callable_origin(&native_path)
-                .unwrap_or_else(|| {
-                    (
-                        native_path
-                            .split("::")
-                            .next()
-                            .unwrap_or("dependency")
-                            .trim()
-                            .to_owned(),
-                        native_path,
-                    )
-                });
-            let dependency = self
-                .package
-                .projection
-                .package_for_rust_crate(&crate_name)
-                .map_or(crate_name, str::to_owned);
-            (dependency, member)
-        };
+            })
+            .flatten()
+            .and_then(|symbol| {
+                self.package
+                    .projection
+                    .dependency_for_namespace(&symbol.namespace)
+            })
+            .map(|dependency| dependency.package.as_str())
+            .or_else(|| self.package.projection.package_for_rust_crate(&origin))
+            .unwrap_or(&origin);
         let call = if method.is_unsafe {
             format!("unsafe {{ {call} }}")
         } else {
@@ -568,7 +480,7 @@ impl Emitter<'_> {
             failure,
             &invocation,
             (!discarded_unit).then_some(converted.as_str()),
-            &dependency,
+            dependency,
             &member,
             method.scoped_await.is_some(),
         );

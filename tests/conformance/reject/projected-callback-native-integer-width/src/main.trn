@@ -1,0 +1,19 @@
+namespace app
+
+from /deps/witness import MutableState, mutable_state_label, run_application
+
+function boot MutableState;
+    return MutableState::new; 'ui'
+
+function update; state mutable ref MutableState, message int32
+    if message == 1
+        state.mark;
+
+function view host-invocation-scoped-native; state ref MutableState
+    return mutable_state_label; state
+
+function title string; state ref MutableState
+    return 'ui'
+
+function main;
+    print; (run_application; boot, update, view, title)

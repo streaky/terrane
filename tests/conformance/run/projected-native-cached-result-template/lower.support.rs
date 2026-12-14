@@ -699,17 +699,20 @@ pub fn make_lane<S>(
     let handler = {
         let callback = handler;
         move || {
-            match || -> Result<_, crate::TerraneForeignError> {
+            {
                 let callback_value = callback.call(());
-                Ok(
+                (|| Ok::<
+                    _,
+                    crate::TerraneForeignError,
+                >(
                     terrane_int_support::coerce::<i64>(&callback_value)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                )
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
+                ))()
+                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                        std::boxed::Box::new(error.render()),
+                    ))
             }
         }
     };

@@ -1322,21 +1322,78 @@ pub(super) fn infer_iterator_call_type(
     })
 }
 
+/// Copyable lists retain value iteration (including its mutation-isolating snapshot).
+pub(crate) fn implicitly_borrows_iteration(package: &SemanticPackage, ty: &ValueType) -> bool {
+    matches!(ty, ValueType::List(_)) && collection_uses_unique_storage(package, ty)
+}
+
+/// An indexed resource is a place, never an owned intermediate. Follow only
+/// projection edges: calls and selectors establish their own value boundaries.
+pub(crate) fn resource_indexed_place(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    mut place: &SyntaxNode,
+) -> bool {
+    loop {
+        place = ungrouped_expression(place);
+        match place.kind {
+            SyntaxKind::MemberExpression | SyntaxKind::IndexExpression => {
+                let Some(receiver) = place.children.first() else {
+                    return false;
+                };
+                if place.kind == SyntaxKind::IndexExpression
+                    && infer_receiver_value_type(unit, receiver, &unit.typed_bindings).is_ok_and(
+                        |ty| ty.is_some_and(|ty| collection_uses_unique_storage(package, &ty)),
+                    )
+                {
+                    return true;
+                }
+                place = receiver;
+            }
+            _ => return false,
+        }
+    }
+}
+
+pub(crate) fn simple_read(operand: &SyntaxNode) -> bool {
+    matches!(
+        operand.kind,
+        SyntaxKind::Name
+            | SyntaxKind::Literal
+            | SyntaxKind::GroupExpression
+            | SyntaxKind::MemberExpression
+            | SyntaxKind::IndexExpression
+    ) && operand.children.iter().all(simple_read)
+}
+
+fn contains_guarded_read(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> bool {
+    super::ownership::observation_needs_guard(package, unit, node)
+        || node
+            .children
+            .iter()
+            .any(|child| contains_guarded_read(package, unit, child))
+}
+
+#[derive(Default)]
+struct CollectionReads {
+    borrowed_places: BTreeSet<Span>,
+    observed_places: BTreeSet<Span>,
+    observed_items: BTreeSet<Span>,
+    implicit_targets: BTreeMap<Span, Span>,
+    explicit_item_borrows: BTreeSet<Span>,
+}
+
 pub(super) fn validate_copy_requirements(
     package: &SemanticPackage,
     unit: &SemanticUnit,
 ) -> Result<(), SemanticFailure> {
-    let mut borrowed_indices = BTreeSet::new();
-    collect_borrowed_indices(package, unit, &unit.tree.root, &mut borrowed_indices);
-    validate_copy_node(
-        package,
-        unit,
-        &unit.tree.root,
-        false,
-        false,
-        &borrowed_indices,
-        false,
-    )
+    let mut reads = CollectionReads::default();
+    collect_collection_reads(package, unit, &unit.tree.root, &mut reads)?;
+    validate_copy_node(package, unit, &unit.tree.root, false, false, &reads, false)
 }
 
 fn validate_item(
@@ -1364,17 +1421,55 @@ fn validate_item(
     Ok(())
 }
 
-fn collect_borrowed_indices(
+fn collect_collection_reads(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    indices: &mut BTreeSet<Span>,
-) {
+    reads: &mut CollectionReads,
+) -> Result<(), SemanticFailure> {
+    if node.kind == SyntaxKind::ForStatement
+        && let [target, collection, body] = node.children.as_slice()
+        && infer_value_type(unit, collection, &unit.typed_bindings)?
+            .is_some_and(|ty| implicitly_borrows_iteration(package, &ty))
+    {
+        reads
+            .borrowed_places
+            .insert(ungrouped_expression(collection).span);
+        for name in &target.children {
+            reads.implicit_targets.insert(name.span, body.span);
+        }
+    }
+    if node.kind == SyntaxKind::UnaryExpression && !reads.implicit_targets.is_empty() {
+        collect_explicit_item_borrow(unit, node, reads);
+    }
+    if node.kind == SyntaxKind::MemberExpression
+        && let [receiver, member] = node.children.as_slice()
+        && let receiver = ungrouped_expression(receiver)
+        && (matches!(
+            receiver.kind,
+            SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+        ) || receiver.kind == SyntaxKind::Name
+            && implicit_item_body(unit, receiver, reads).is_some())
+        && let Some(ValueType::Object(identity)) =
+            infer_receiver_value_type(unit, receiver, &unit.typed_bindings)?
+        && object_field_type(unit, &identity, node_text(&unit.source, member), false).is_some()
+    {
+        if receiver.kind == SyntaxKind::Name {
+            reads.observed_items.insert(receiver.span);
+        } else {
+            reads.observed_places.insert(receiver.span);
+        }
+    }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
         && arguments.children.iter().any(|argument| {
             argument.children.last().is_some_and(|value| {
-                ungrouped_expression(value).kind == SyntaxKind::IndexExpression
+                let value = ungrouped_expression(value);
+                matches!(
+                    value.kind,
+                    SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+                ) || value.kind == SyntaxKind::Name
+                    && implicit_item_body(unit, value, reads).is_some()
             })
         })
         && let Some(contract) = super::namespaces::function_contract_for_call(package, unit, callee)
@@ -1386,7 +1481,7 @@ fn collect_borrowed_indices(
                 .children
                 .first()
                 .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1);
-            let Ok((_, parameter)) = super::calls::resolve_call_parameter(
+            let Ok((index, parameter)) = super::calls::resolve_call_parameter(
                 unit,
                 argument,
                 name,
@@ -1401,15 +1496,55 @@ fn collect_borrowed_indices(
                 Some(ValueType::Reference(_) | ValueType::MutableReference(_))
             ) {
                 let value = argument.children.last().map(ungrouped_expression);
-                if let Some(value) = value.filter(|value| value.kind == SyntaxKind::IndexExpression)
+                if let Some(value) = value.filter(|value| {
+                    matches!(
+                        value.kind,
+                        SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+                    )
+                }) {
+                    reads.borrowed_places.insert(value.span);
+                }
+                if matches!(parameter.value_type, Some(ValueType::Reference(_)))
+                    && let Some(value) = value.filter(|value| {
+                        value.kind == SyntaxKind::Name
+                            && implicit_item_body(unit, value, reads).is_some()
+                    })
+                    && package.observes_reference_argument(unit, callee, contract, index)
                 {
-                    indices.insert(value.span);
+                    reads.observed_items.insert(value.span);
                 }
             }
         }
     }
     for child in &node.children {
-        collect_borrowed_indices(package, unit, child, indices);
+        collect_collection_reads(package, unit, child, reads)?;
+    }
+    Ok(())
+}
+
+fn collect_explicit_item_borrow(
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    reads: &mut CollectionReads,
+) {
+    if !matches!(
+        unary_operator_text(unit, node).as_deref(),
+        Some("ref" | "mutable ref" | "shared ref")
+    ) {
+        return;
+    }
+    let Some(mut place) = node.children.last().map(ungrouped_expression) else {
+        return;
+    };
+    while matches!(
+        place.kind,
+        SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
+    ) && let Some(receiver) = place.children.first()
+    {
+        place = ungrouped_expression(receiver);
+    }
+    if place.kind == SyntaxKind::Name && implicit_item_body(unit, place, reads).is_some() {
+        reads.explicit_item_borrows.insert(place.span);
     }
 }
 
@@ -1445,11 +1580,14 @@ fn validate_resource_iteration(
                 collection.span,
             ));
         }
-        if !borrowed {
+        let operand = ungrouped_expression(collection);
+        let explicit_move = operand.kind == SyntaxKind::UnaryExpression
+            && unary_operator_text(unit, operand).as_deref() == Some("move");
+        if !borrowed && (!implicitly_borrows_iteration(package, &ty) || explicit_move) {
             return Err(failure(
                 &unit.source,
                 "T0135",
-                "resource collections cannot be iterated by value; use `for` over `ref collection`",
+                "resource collections cannot be iterated by value; use borrowed indexing or iterate over `keys` for a resource map",
                 collection.span,
             ));
         }
@@ -1507,32 +1645,87 @@ fn validate_collection_copy_call(
     Ok(())
 }
 
+fn validate_index_read(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    borrowed: bool,
+    field_observation: bool,
+) -> Result<(), SemanticFailure> {
+    let [receiver, selector] = node.children.as_slice() else {
+        return Ok(());
+    };
+    if borrowed && !field_observation {
+        return Ok(());
+    }
+    let Some(ty) = infer_receiver_value_type(unit, receiver, &unit.typed_bindings)? else {
+        return Ok(());
+    };
+    let unique = collection_uses_unique_storage(package, &ty);
+    if borrowed {
+        if unique
+            && super::ownership::observation_needs_guard(package, unit, receiver)
+            && (!simple_read(selector) || contains_guarded_read(package, unit, selector))
+        {
+            return Err(failure(
+                &unit.source,
+                "T0135",
+                "cannot snapshot a resource collection before an effectful guarded index; evaluate the index first",
+                selector.span,
+            ));
+        }
+        return Ok(());
+    }
+    let foreign_nonclone = matches!(&ty, ValueType::List(item)
+        if value_type_contains_nonclone_foreign(unit, item.value_type_ref()));
+    if foreign_nonclone || unique {
+        return Err(failure(
+            &unit.source,
+            "T0135",
+            if foreign_nonclone {
+                "persistent list indexing cannot copy an item containing a non-Clone projected foreign value (`collections/consume-non-clone-foreign-items`)"
+            } else {
+                "resource collection indexing cannot produce an owned value; use a field observation or borrow the item"
+            },
+            node.span,
+        ));
+    }
+    Ok(())
+}
+
 fn validate_copy_node(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     inside_ref: bool,
     write_place: bool,
-    borrowed_indices: &BTreeSet<Span>,
+    reads: &CollectionReads,
     statement_position: bool,
 ) -> Result<(), SemanticFailure> {
-    let borrow_place = inside_ref || borrowed_indices.contains(&node.span);
-    if node.kind == SyntaxKind::IndexExpression
-        && !borrow_place
-        && !write_place
-        && let Some(receiver) = node.children.first()
-        && let Some(ty) = infer_receiver_value_type(unit, receiver, &unit.typed_bindings)?
-        && collection_uses_unique_storage(package, &ty)
-    {
-        return Err(failure(
-            &unit.source,
-            "T0135",
-            "resource collection indexing cannot produce an owned value; member access through a resource collection index requires explicit `ref collection[index]`",
-            node.span,
-        ));
+    if node.kind == SyntaxKind::ForTarget {
+        return Ok(());
+    }
+    let field_observation = reads.observed_places.contains(&node.span);
+    let borrow_place =
+        inside_ref || field_observation || reads.borrowed_places.contains(&node.span);
+    if node.kind == SyntaxKind::Name && !reads.implicit_targets.is_empty() {
+        validate_implicit_item_read(unit, node, reads, write_place)?;
+    }
+    if node.kind == SyntaxKind::IndexExpression && !write_place {
+        validate_index_read(
+            package,
+            unit,
+            node,
+            borrow_place,
+            field_observation && !inside_ref,
+        )?;
+    }
+    if node.kind == SyntaxKind::MemberExpression && !borrow_place && !write_place {
+        validate_resource_field_snapshot(package, unit, node, reads)?;
     }
     if node.kind == SyntaxKind::ForStatement
-        && let Some(collection) = node.children.get(1)
+        && let [target, collection, _] = node.children.as_slice()
+        && target.kind == SyntaxKind::ForTarget
     {
         validate_resource_iteration(package, unit, collection)?;
     }
@@ -1588,10 +1781,89 @@ fn validate_copy_node(
             child,
             ref_operand || borrow_place && receiver_place,
             assignment_target,
-            borrowed_indices,
+            reads,
             node.kind == SyntaxKind::Block
                 || statement_position && node.kind == SyntaxKind::GroupExpression,
         )?;
+    }
+    Ok(())
+}
+
+fn validate_resource_field_snapshot(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    member: &SyntaxNode,
+    reads: &CollectionReads,
+) -> Result<(), SemanticFailure> {
+    let mut root = member;
+    while matches!(
+        root.kind,
+        SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+    ) && let Some(receiver) = root.children.first()
+    {
+        root = ungrouped_expression(receiver);
+    }
+    if (implicit_item_body(unit, root, reads).is_some()
+        || resource_indexed_place(package, unit, member))
+        && let Some(ty) = infer_value_type(unit, member, &unit.typed_bindings)?
+        && (!super::objects::value_type_is_cloneable(package, unit, &ty)
+            || super::objects::application_is_resource_owning(package, &ty))
+    {
+        return Err(failure(
+            &unit.source,
+            "T0135",
+            "resource field observation cannot produce an owned non-copyable value; borrow the field instead",
+            member.span,
+        ));
+    }
+    Ok(())
+}
+
+fn implicit_item_body(
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    reads: &CollectionReads,
+) -> Option<Span> {
+    let key = span_key(node.span);
+    // Sibling loops can reuse a storage slot without sharing a lender. A
+    // reaching store supersedes the slot identity, even for an explicit loop.
+    if let Some(origins) = unit.flow_read_bindings.get(&key) {
+        return origins
+            .iter()
+            .find_map(|origin| reads.implicit_targets.get(origin).copied());
+    }
+    unit.flow_binding_ids
+        .get(&key)
+        .and_then(|id| reads.implicit_targets.get(id))
+        .copied()
+}
+
+fn validate_implicit_item_read(
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    reads: &CollectionReads,
+    write_place: bool,
+) -> Result<(), SemanticFailure> {
+    let Some(body) = implicit_item_body(unit, node, reads) else {
+        return Ok(());
+    };
+    // The implicit loan is observational. In particular, a name used as a
+    // value must not silently become a stored reference to an iteration item.
+    if write_place
+        || node.span.start < body.start
+        || node.span.end > body.end
+        || !reads.observed_items.contains(&node.span)
+        || unit
+            .functions_containing(node.span)
+            .any(|function| function.span.start >= body.start)
+        || reads.explicit_item_borrows.contains(&node.span)
+    {
+        return Err(failure(
+            &unit.source,
+            "T0135",
+            "ordinary resource iteration only observes the item; this use requires an owned value or an explicit reference (`collections/consume-non-clone-foreign-items`)",
+            node.span,
+        ));
     }
     Ok(())
 }

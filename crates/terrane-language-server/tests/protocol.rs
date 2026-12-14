@@ -986,30 +986,27 @@ fn projected_completion_preserves_native_contracts_after_check_failure() {
             "fixture-registry/terrane-chain-witness-0.1.0",
             ".bind; 42",
             ".bind; unfinished",
-            &[(
+            (
                 "memory_database",
-                "async Terrane task; runtime context unknown; wake support required; transfer unknown",
-            )],
+                &["async Terrane task", "wake support required"][..],
+            ),
         ),
         (
             "run/native-query-with-arguments",
             "fixture-registry/native-query-witness-0.1.0",
             ".persistent; false",
             ".persistent; unfinished",
-            &[(
-                "query_with",
-                "chain-only; must terminate within one expression",
-            )],
+            ("query_with", &["chain-only", "within one expression"][..]),
         ),
         (
             "run/projected-unsafe-rust-contracts",
             "fixture-registry/terrane-unsafe-contract-witness-0.1.0",
             "unchecked_add; 20, 22",
             "unchecked_add; 20, unfinished",
-            &[(
+            (
                 "unchecked_add",
-                "unsafe contract; explicit acknowledgement required",
-            )],
+                &["unsafe contract", "explicit acknowledgement"][..],
+            ),
         ),
     ];
     let mut child = Command::new(env!("CARGO_BIN_EXE_terrane-language-server"))
@@ -1050,6 +1047,7 @@ fn projected_completion_preserves_native_contracts_after_check_failure() {
         );
         fixtures.push(fixture);
     }
+    assert_factory_completion_is_conditional(&mut stdin, &mut stdout);
     send(
         &mut stdin,
         &json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
@@ -1063,13 +1061,85 @@ fn projected_completion_preserves_native_contracts_after_check_failure() {
     assert!(child.wait().unwrap().success());
 }
 
+fn assert_factory_completion_is_conditional(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+) {
+    let fixture = stage_native_fixture(
+        "reject/projected-conditional-native-factory-await",
+        &[
+            "src/main.trn",
+            "terrane-dependencies.lock",
+            "fixture-registry/terrane-conditional-factory-witness-0.1.0/Cargo.toml",
+            "fixture-registry/terrane-conditional-factory-witness-0.1.0/src/lib.rs",
+        ],
+    );
+    let source = fixture.0.join("src/main.trn");
+    let uri = format!("file://{}", source.display());
+    let rejected = std::fs::read_to_string(source).unwrap();
+    let (construction, completion) = rejected.split_once("    value uint32 =").unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","method":"textDocument/didOpen",
+            "params":{"textDocument":{"uri":uri,"languageId":"terrane","version":1,"text":construction}}
+        }),
+    );
+    let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
+    assert_eq!(
+        diagnostics["params"]["diagnostics"],
+        json!([]),
+        "{diagnostics}"
+    );
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","method":"textDocument/didChange",
+            "params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":rejected}]}
+        }),
+    );
+    let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
+    let await_line = construction.lines().count();
+    assert!(
+        diagnostics["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| {
+                item["code"] == "T0119" && item["range"]["start"]["line"] == await_line
+            }),
+        "{diagnostics}: {completion}"
+    );
+    let (line, call) = construction
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("ticket = prepare;"))
+        .unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":29,"method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":call.find("move maker").unwrap()+1}}
+        }),
+    );
+    let signature = receive_response(stdout, 29);
+    assert_eq!(signature["result"]["activeParameter"], 1, "{signature}");
+    let documentation = signature["result"]["signatures"][0]["documentation"]
+        .as_str()
+        .unwrap();
+    assert!(
+        documentation.contains("construction") && documentation.contains("awaiting"),
+        "{signature}"
+    );
+}
+
 fn assert_projected_completion_checks(
     stdin: &mut ChildStdin,
     stdout: &mut BufReader<ChildStdout>,
     fixture: &NativeFixture,
     valid: &str,
     invalid: &str,
-    expected: &[(&str, &str)],
+    expected: (&str, &[&str]),
 ) {
     let source = fixture.0.join("src/main.trn");
     let uri = format!("file://{}", source.display());
@@ -1088,13 +1158,12 @@ fn assert_projected_completion_checks(
         json!([]),
         "{diagnostics}"
     );
-    assert_projected_completion_contracts(stdin, stdout, &uri, &text, expected);
-
+    let text = text.replace(valid, invalid);
     send(
         stdin,
         &json!({
             "jsonrpc":"2.0","method":"textDocument/didChange",
-            "params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text.replace(valid, invalid)}]}
+            "params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text}]}
         }),
     );
     let diagnostics = receive_notification(stdout, "textDocument/publishDiagnostics");
@@ -1112,7 +1181,7 @@ fn assert_projected_completion_contracts(
     stdout: &mut BufReader<ChildStdout>,
     uri: &str,
     text: &str,
-    expected: &[(&str, &str)],
+    expected: (&str, &[&str]),
 ) {
     let (line, import) = text
         .lines()
@@ -1130,18 +1199,21 @@ fn assert_projected_completion_contracts(
     let items = completion["result"]
         .as_array()
         .unwrap_or_else(|| panic!("{completion}"));
-    for &(name, detail) in expected {
-        assert!(
-            items.iter().any(|item| {
-                item["label"] == name
-                    && item["kind"] == 3
-                    && item["detail"]
-                        .as_str()
-                        .is_some_and(|value| value.contains(detail))
-            }),
-            "missing completion contract for {name}: {completion}"
-        );
-    }
+    let (name, requirements) = expected;
+    let origin = format!("::{name}");
+    assert!(
+        items.iter().any(|item| {
+            item["label"] == name
+                && item["kind"] == 3
+                && item["detail"].as_str().is_some_and(|detail| {
+                    detail.contains(&origin)
+                        && requirements
+                            .iter()
+                            .all(|requirement| detail.contains(*requirement))
+                })
+        }),
+        "missing completion contract for {name}: {completion}"
+    );
 }
 
 #[expect(
@@ -1307,6 +1379,40 @@ fn projected_constructor_selection_serves_semantic_hover() {
     assert!(child.wait().unwrap().success());
 }
 
+fn assert_projected_receiver_completion(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    uri: &str,
+    text: &str,
+) {
+    let (line, call) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("text.into_payload"))
+        .unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":30,"method":"textDocument/completion",
+            "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":call.find("into_payload").unwrap()+1}}
+        }),
+    );
+    let completion = receive_response(stdout, 30);
+    assert!(
+        completion["result"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                item["label"] == "into_payload"
+                    && item["detail"].as_str().is_some_and(|detail| {
+                        detail.contains("witness::Envelope")
+                            && detail.contains("::into_payload")
+                            && detail.contains("consumes")
+                    })
+            })
+        }),
+        "{completion}"
+    );
+}
+
 fn assert_incomplete_native_interface(
     stdin: &mut ChildStdin,
     stdout: &mut BufReader<ChildStdout>,
@@ -1323,7 +1429,14 @@ fn assert_incomplete_native_interface(
         .replace(
             "instance Address; port = 8080",
             "instance Address; port = unfinished",
+        )
+        .replace(
+            "text = instance Packet;",
+            "text Packet of string = instance Packet;",
         );
+    // Keep this edit syntactically incomplete as well as semantically invalid.
+    // Recovery must use the retained interface, not a successful checker run.
+    let text = format!("{text}    pending = instance Pair; address,");
     send(
         stdin,
         &json!({
@@ -1337,7 +1450,8 @@ fn assert_incomplete_native_interface(
         json!([]),
         "{diagnostics}"
     );
-    assert_implicit_record_signature(stdin, stdout, uri, &text, "port int");
+    assert_implicit_record_signature(stdin, stdout, uri, &text, "port: int");
+    assert_projected_receiver_completion(stdin, stdout, uri, &text);
     let (line, call) = text
         .lines()
         .enumerate()
@@ -1354,7 +1468,7 @@ fn assert_incomplete_native_interface(
     assert_eq!(signature["result"]["activeParameter"], 0, "{signature}");
     assert_eq!(
         signature["result"]["signatures"][0]["parameters"],
-        json!([{"label":"payload inferred"}]),
+        json!([{"label":"payload: inferred"}]),
         "{signature}"
     );
     send(
@@ -1371,6 +1485,27 @@ fn assert_incomplete_native_interface(
             .is_some_and(|text| text.contains("witness::Envelope")),
         "{hover}"
     );
+
+    let (named_line, named) = text
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("instance Pair; second ="))
+        .unwrap();
+    let (last_line, last) = text.lines().enumerate().last().unwrap();
+    for (id, line, character) in [
+        (28, last_line, last.len()),
+        (31, named_line, named.find("second =").unwrap() + 1),
+    ] {
+        send(
+            stdin,
+            &json!({
+                "jsonrpc":"2.0","id":id,"method":"textDocument/signatureHelp",
+                "params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}
+            }),
+        );
+        let signature = receive_response(stdout, id);
+        assert_eq!(signature["result"]["activeParameter"], 1, "{signature}");
+    }
 }
 
 fn assert_implicit_record_signature(

@@ -93,19 +93,15 @@ impl Emitter<'_> {
                 function.native_execution() == NativeExecution::Immediate
                     && function.chain_role.is_none()
             })
-            && ((guarded_method_receiver.is_none()
-                && callee.kind == SyntaxKind::MemberExpression
-                && projected_function.is_some_and(ProjectedFunction::uses_checked_handoff))
-                || arguments.children.iter().any(|argument| {
-                    self.contains_await(argument) || self.expression_throws_synchronously(argument)
-                })
-                || (callee.kind == SyntaxKind::MemberExpression
-                    && callee.children.first().is_some_and(|receiver| {
-                        // Keep temporary-owner borrow graphs in one expression.
-                        !expression_scoped_receiver
-                            && (self.contains_await(receiver)
-                                || self.expression_throws_synchronously(receiver))
-                    })));
+            && (arguments.children.iter().any(|argument| {
+                self.contains_await(argument) || self.expression_throws_synchronously(argument)
+            }) || (callee.kind == SyntaxKind::MemberExpression
+                && callee.children.first().is_some_and(|receiver| {
+                    // Keep temporary-owner borrow graphs in one expression.
+                    !expression_scoped_receiver
+                        && (self.contains_await(receiver)
+                            || self.expression_throws_synchronously(receiver))
+                })));
         let mut native_input_setup = String::new();
         let mut native_receiver_setup = String::new();
         let mut owns_async_receiver = false;
@@ -548,9 +544,8 @@ impl Emitter<'_> {
             } else {
                 receiver
             };
-            let method_name = if (specialization
+            let method_name = if specialization
                 .is_some_and(|specialization| specialization.direct_projected_call)
-                || projected_function.is_some_and(ProjectedFunction::uses_checked_handoff))
                 && let Some(projected) = projected_function
             {
                 rust_name(&projected.name)

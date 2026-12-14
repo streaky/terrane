@@ -4,7 +4,9 @@ use terrane_ir_interop::public_bindings::ExpressionMacro;
 use super::InvocationSite;
 use crate::{
     lowering::{
-        emitter::native_arguments::{NativeArgumentContext, NativeArgumentLifetime},
+        emitter::native_arguments::{
+            NativeArgumentContext, NativeArgumentLifetime, NativeArgumentMode,
+        },
         prelude::*,
     },
     rust_interop::projection::{
@@ -45,15 +47,10 @@ impl Emitter<'_> {
             node = &node.children[0];
         }
         if node.kind == SyntaxKind::CallExpression
-            && let [callee, arguments] = node.children.as_slice()
-            && let Some(item) =
-                crate::semantics::projected_macro_for_call(self.package, self.unit, callee)
+            && let [_, arguments] = node.children.as_slice()
+            && let Some(crate::semantics::CheckedNativeCall::Macro(path)) =
+                self.unit.checked_native_call_at(node.span)
         {
-            let binding = self
-                .package
-                .projection
-                .bind_macro(item)
-                .expect("nested macro binding checked before lowering");
             let parameters = &nested.expect("checked nested macro inputs")
                 [&(node.span.file, node.span.start, node.span.end)];
             let values = arguments
@@ -68,7 +65,7 @@ impl Emitter<'_> {
                     )
                 })
                 .collect::<Vec<_>>();
-            return binding.invoke(&values).to_string();
+            return ExpressionMacro.invoke(path, &values).to_string();
         }
         if matches!(&parameter.ty, ProjectedType::Generic(name) if name == "__MacroTokens") {
             return self.expression(node);
@@ -129,8 +126,6 @@ impl Emitter<'_> {
             projected_interface_dispatch,
         } = *abi;
         let projected_chain_role = projected_function.and_then(|f| f.chain_role);
-        let checked_native =
-            projected_function.is_some_and(ProjectedFunction::uses_checked_handoff);
         let direct_native_arguments = !projected_interface_dispatch
             && (specialization.is_some_and(|specialization| specialization.direct_projected_call)
                 || projected_chain_role.is_some()
@@ -264,7 +259,7 @@ impl Emitter<'_> {
             // Assign slots only after evaluating each supplied value, including
             // its destination conversion. Plain positional calls already have
             // this order; a permutation or an omitted earlier default does not.
-            let reorder = !checked_native && !is_macro && arguments.children.iter().enumerate().any(|(position, argument)| {
+            let reorder = !is_macro && arguments.children.iter().enumerate().any(|(position, argument)| {
                 matches!(argument.children.as_slice(), [name, .., _]
                     if name.kind == SyntaxKind::Name
                         && contract.parameters.get(position).is_none_or(|parameter| parameter.name != self.text(name)))
@@ -377,24 +372,8 @@ impl Emitter<'_> {
                     &mut shared_argument_setup,
                     &mut shared_argument_index,
                 );
-                if checked_native {
-                    // Preserve lexical argument order (including named slots).
-                    // Complete all checks before the native receiver is borrowed.
-                    let projected = projected_parameter.expect("checked native operand slot");
-                    let name = format!("__terrane_checked_native_input_{index}");
-                    let expression = if projected.ty.has_identity_representation() {
-                        lowered.expression
-                    } else {
-                        let source = format!("__terrane_conversion_input_{index}");
-                        let converted =
-                            projected_argument_expression(&source, &projected.ty, self.package);
-                        native_conversion_inputs.push((source, lowered.expression));
-                        self.fallible(format!(
-                            "(|| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }})()"
-                        ), value)
-                    };
-                    native_conversion_inputs.push((name.clone(), expression));
-                    ordered[index] = Some(name);
+                if matches!(lowered.mode, NativeArgumentMode::NativeCallback) {
+                    ordered[index] = Some(lowered.expression);
                     continue;
                 }
                 let borrowed_expression = lowered.mode.borrows_input();
@@ -407,11 +386,9 @@ impl Emitter<'_> {
                     input = grouped;
                 }
                 let unclosed_native_graph = input.kind == SyntaxKind::CallExpression
-                    && input.children.first().is_some_and(|callee| {
-                        self.projected_function_for_call(
-                            callee,
-                            crate::syntax::call_is_unsafe(input),
-                        )
+                    && self
+                        .unit
+                        .checked_projected_call_at(input.span)
                         .is_some_and(|function| {
                             matches!(
                                 function.chain_role,
@@ -420,8 +397,7 @@ impl Emitter<'_> {
                                         | crate::rust_interop::projection::ChainRole::Continue
                                 )
                             )
-                        })
-                    });
+                        });
                 let stage_native_input = !borrowed_expression
                     && !snapshot_expression
                     && !has_invocation_callback
@@ -655,10 +631,9 @@ impl Emitter<'_> {
                 ));
             }
             self.append_defaults(contract, &mut ordered);
-            if !checked_native
-                && (guarded_method_receiver.is_some()
-                    || shared_async_method
-                    || staged_source_receiver && contract.is_async)
+            if guarded_method_receiver.is_some()
+                || shared_async_method
+                || staged_source_receiver && contract.is_async
             {
                 for expression in ordered.iter_mut().flatten() {
                     let name = format!("__terrane_shared_argument_{shared_argument_index}");

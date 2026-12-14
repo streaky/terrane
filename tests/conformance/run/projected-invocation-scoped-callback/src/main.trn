@@ -136,6 +136,10 @@ function update; state mutable ref MutableState, message int
     if message == 1
         state.mark;
 
+function update-exact; state mutable ref MutableState, message int64
+    if message == 1
+        state.mark;
+
 function application-view host-invocation-scoped-native; state ref MutableState
     return mutable_state_label; state
 
@@ -178,3 +182,4 @@ function main;
     application = instance DemoApplication;
     print; (launch; application, borrowed-title)
     print; (run_application; boot, update, application-view, application-title)
+    print; (run_application; boot, update-exact, application-view, application-title)

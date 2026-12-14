@@ -28,6 +28,7 @@ pub(super) enum NativeArgumentLifetime {
 #[derive(Clone, Copy)]
 pub(super) enum NativeArgumentMode {
     SourceValue,
+    NativeCallback,
     NativeValue,
     ForwardReference,
     Borrow { mutable: bool },
@@ -76,13 +77,18 @@ impl Emitter<'_> {
                         signature,
                         context.substitutions,
                     )
-                    .or_else(|| self.borrowed_native_callback_adapter(context.operand, signature)),
+                    .or_else(|| self.named_native_callback(context.operand, signature))
+                    .map(|expression| (expression, NativeArgumentMode::NativeCallback))
+                    .or_else(|| {
+                        self.borrowed_native_callback_adapter(context.operand, signature)
+                            .map(|expression| (expression, NativeArgumentMode::SourceValue))
+                    }),
                 _ => None,
             });
-        if let Some(expression) = callback {
+        if let Some((expression, mode)) = callback {
             return NativeArgumentResult {
                 expression,
-                mode: NativeArgumentMode::SourceValue,
+                mode,
                 has_invocation_callback: true,
             };
         }
@@ -123,6 +129,9 @@ impl Emitter<'_> {
                 )
             }
             NativeArgumentMode::NativeValue => self.owned_native_argument(context.operand),
+            NativeArgumentMode::NativeCallback => {
+                unreachable!("native callbacks are prepared before source operand lowering")
+            }
             NativeArgumentMode::ForwardReference => self.expression(context.operand),
             NativeArgumentMode::SourceValue => match context.semantic_type {
                 Some(ValueType::MutableReference(_))
@@ -280,15 +289,8 @@ impl Emitter<'_> {
         let declarations = declarations.join(", ");
         let arguments = arguments.join(", ");
         let call = format!("{function}({arguments})");
-        let call = if throws {
-            format!("{call}.map_err(crate::TerraneForeignError)?")
-        } else {
-            call
-        };
-        let result = projected_callback_output_expression("callback_value", result, self.package);
-        Some(format!(
-            "{{ {setup} move |{declarations}| {{ match (|| -> Result<_, crate::TerraneForeignError> {{ let callback_value = {call}; Ok({result}) }})() {{ Ok(value) => value, Err(error) => std::panic::panic_any(error.0) }} }} }}"
-        ))
+        let body = projected_callback_body(&call, result, self.package, throws);
+        Some(format!("{{ {setup} move |{declarations}| {{ {body} }} }}"))
     }
 
     fn invocation_scoped_callback_adapter(

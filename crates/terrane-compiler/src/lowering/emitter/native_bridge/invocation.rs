@@ -1,12 +1,13 @@
 //! Shared invocation pipeline after builtin/intrinsic dispatch. Source calls take the
 //! same ordering path, without a projected ABI or a native completion boundary.
 use super::{
-    InvocationSite, NativeBridgeCall,
+    InvocationSite,
     construct::{StructConstruction, macro_invocation},
     inputs::{OperandAbi, PreparedInputs},
     result::{CallSetup, Completion, MacroCompletion},
     target::{CallableField, InvocationTarget, TargetContext},
 };
+use crate::checked_program::expr::CheckedCall;
 use crate::lowering::prelude::*;
 use crate::rust_interop::projection::native_nominals::RecordStorage;
 
@@ -18,7 +19,7 @@ impl Emitter<'_> {
     pub(in crate::lowering::emitter) fn emit_invocation(
         &mut self,
         site: &InvocationSite<'_>,
-        bridge: &NativeBridgeCall<'_>,
+        checked: CheckedCall<'_, '_>,
         argument_values: Vec<&SyntaxNode>,
         argument_first: bool,
     ) -> String {
@@ -28,21 +29,18 @@ impl Emitter<'_> {
             source_callee,
             ..
         } = *site;
-        let is_unsafe = bridge.is_unsafe;
-        let native_macro =
-            crate::semantics::projected_macro_for_call(self.package, self.unit, callee).map(
-                |item| {
-                    self.package
-                        .projection
-                        .bind_macro(item)
-                        .expect("macro binding checked before lowering")
-                },
-            );
-        let native_macro_path = native_macro.map(terrane_interface_ir::BoundMacro::path);
-        let macro_completion = native_macro.map(|binding| {
+        let is_unsafe = checked.is_unsafe;
+        let specialization = checked.specialization;
+        let operation = checked.native.and_then(|native| native.projected());
+        let target_path = checked.native.and_then(|native| native.target_path());
+        let native_macro_path = match checked.native {
+            Some(crate::semantics::CheckedNativeCall::Macro(path)) => Some(path.as_ref()),
+            _ => None,
+        };
+        let macro_completion = native_macro_path.map(|binding| {
             // A jointly proven graph needs no conversion Result in an abort build.
             if self.package.profile.panic == crate::package::PanicProfile::Abort
-                && (bridge.selection.is_some_and(|s| {
+                && (specialization.is_some_and(|s| {
                     matches!(
                         s.value_type,
                         ValueType::InvocationScopedNative { concrete: true, .. }
@@ -57,8 +55,7 @@ impl Emitter<'_> {
                 }
             }
         });
-        let specialization = bridge.selection;
-        let projected_operation = bridge.instantiated_operation(self, source_callee);
+        let projected_operation = checked.instantiated_operation(self, source_callee);
         let projected_function = projected_operation.as_deref();
         let mut projected_parameters = projected_function.map(|function| {
             std::borrow::Cow::Borrowed(
@@ -80,8 +77,7 @@ impl Emitter<'_> {
         } else {
             None
         };
-        let checked_native = bridge.checked_contract.is_some();
-        let legacy_contract = if native_macro_path.is_some() || checked_native {
+        let selected_contract = if native_macro_path.is_some() {
             None
         } else {
             crate::semantics::selected_callable_contract(self.package, self.unit, node, is_unsafe)
@@ -105,7 +101,7 @@ impl Emitter<'_> {
             contract.throws = contract.throws || self.trait_dispatch_throws(callee, &contract);
             contract
         });
-        let contract = bridge.checked_contract.or(legacy_contract.as_ref());
+        let contract = selected_contract.as_ref();
         let native_struct = (callee.kind == SyntaxKind::ConstructionExpression)
             .then(|| {
                 let designator = callee.children.first()?;
@@ -189,7 +185,7 @@ impl Emitter<'_> {
             },
             argument_values,
             argument_first,
-            native_macro.is_some(),
+            native_macro_path.is_some(),
             region_producer,
         );
         self.try_completion = caller_try_completion;
@@ -219,9 +215,9 @@ impl Emitter<'_> {
                     contract,
                     native_macro_path,
                     callable_field,
-                    operation: bridge.operation,
+                    operation,
                     projected_function,
-                    target_path: bridge.target_path,
+                    target_path,
                     specialization,
                     shared_async_receiver: shared_async_receiver.is_some(),
                     guarded_method_receiver: guarded_method_receiver.as_ref(),
@@ -238,18 +234,9 @@ impl Emitter<'_> {
         if let Some(receiver) = native_member_receiver {
             values.insert(0, receiver);
         }
-        let mut ordered_native_inputs = String::new();
         for (name, expression) in native_conversion_inputs {
-            let setup = if checked_native {
-                &mut ordered_native_inputs
-            } else {
-                &mut native_input_setup
-            };
-            writeln!(setup, "let {name} = {expression};").expect("writing cannot fail");
-        }
-        if checked_native {
-            ordered_native_inputs.push_str(&native_input_setup);
-            native_input_setup = ordered_native_inputs;
+            writeln!(native_input_setup, "let {name} = {expression};")
+                .expect("writing cannot fail");
         }
         if projected_function.is_some_and(|function| function.scoped_await.is_some())
             && self.package.profile.panic != crate::package::PanicProfile::Abort
@@ -315,7 +302,7 @@ impl Emitter<'_> {
                 _ => format!("({})", values.join(", ")),
             };
             format!("{name}.call({arguments})")
-        } else if let Some(binding) = native_macro {
+        } else if let Some(binding) = native_macro_path {
             macro_invocation(
                 binding,
                 &values,
@@ -338,7 +325,7 @@ impl Emitter<'_> {
             &Completion {
                 contract,
                 projected_function,
-                binding_target: bridge.target_path,
+                binding_target: target_path,
                 specialization,
                 native_struct_view,
                 native_macro: macro_completion,
@@ -355,7 +342,6 @@ impl Emitter<'_> {
                 receiver: native_receiver_setup,
                 inputs: native_input_setup,
             },
-            name,
             &values,
             call,
         )

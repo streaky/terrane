@@ -509,18 +509,24 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 6] = [
+    pub static SITES: [Site; 9] = [
         /* terrane-site-row: site 0: /app::main (src/main.trn:6:13-6:23) */
         { Site { function: 0, file: 0, line: 6, column: 13, end_line: 6, end_column: 23 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:7:13-7:45) */
+        /* terrane-site-row: site 1: /app::main (src/main.trn:7:14-7:38) */
+        { Site { function: 0, file: 0, line: 7, column: 14, end_line: 7, end_column: 38 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:7:13-7:45) */
         { Site { function: 0, file: 0, line: 7, column: 13, end_line: 7, end_column: 45 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:8:13-8:44) */
+        /* terrane-site-row: site 3: /app::main (src/main.trn:8:14-8:37) */
+        { Site { function: 0, file: 0, line: 8, column: 14, end_line: 8, end_column: 37 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:8:13-8:44) */
         { Site { function: 0, file: 0, line: 8, column: 13, end_line: 8, end_column: 44 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:9:13-9:45) */
+        /* terrane-site-row: site 5: /app::main (src/main.trn:9:14-9:38) */
+        { Site { function: 0, file: 0, line: 9, column: 14, end_line: 9, end_column: 38 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:9:13-9:45) */
         { Site { function: 0, file: 0, line: 9, column: 13, end_line: 9, end_column: 45 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:10:29-10:53) */
+        /* terrane-site-row: site 7: /app::main (src/main.trn:10:29-10:53) */
         { Site { function: 0, file: 0, line: 10, column: 29, end_line: 10, end_column: 53 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:10:23-10:53) */
+        /* terrane-site-row: site 8: /app::main (src/main.trn:10:23-10:53) */
         { Site { function: 0, file: 0, line: 10, column: 23, end_line: 10, end_column: 53 } },
     ];
     #[cold]

@@ -509,21 +509,37 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 7] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:11:25-11:42) */
-        { Site { function: 0, file: 0, line: 11, column: 25, end_line: 11, end_column: 42 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:11:24-11:47) */
-        { Site { function: 0, file: 0, line: 11, column: 24, end_line: 11, end_column: 47 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:11:9-11:47) */
-        { Site { function: 0, file: 0, line: 11, column: 9, end_line: 11, end_column: 47 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:14:41-14:58) */
-        { Site { function: 0, file: 0, line: 14, column: 41, end_line: 14, end_column: 58 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:15:21-15:38) */
-        { Site { function: 0, file: 0, line: 15, column: 21, end_line: 15, end_column: 38 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:15:5-15:39) */
-        { Site { function: 0, file: 0, line: 15, column: 5, end_line: 15, end_column: 39 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:16:39-16:56) */
-        { Site { function: 0, file: 0, line: 16, column: 39, end_line: 16, end_column: 56 } },
+    pub static SITES: [Site; 15] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:15:25-15:42) */
+        { Site { function: 0, file: 0, line: 15, column: 25, end_line: 15, end_column: 42 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:15:24-15:47) */
+        { Site { function: 0, file: 0, line: 15, column: 24, end_line: 15, end_column: 47 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:15:9-15:47) */
+        { Site { function: 0, file: 0, line: 15, column: 9, end_line: 15, end_column: 47 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:18:41-18:58) */
+        { Site { function: 0, file: 0, line: 18, column: 41, end_line: 18, end_column: 58 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:19:21-19:38) */
+        { Site { function: 0, file: 0, line: 19, column: 21, end_line: 19, end_column: 38 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:19:5-19:39) */
+        { Site { function: 0, file: 0, line: 19, column: 5, end_line: 19, end_column: 39 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:20:39-20:56) */
+        { Site { function: 0, file: 0, line: 20, column: 39, end_line: 20, end_column: 56 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:22:29-22:41) */
+        { Site { function: 0, file: 0, line: 22, column: 29, end_line: 22, end_column: 41 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:22:50-22:61) */
+        { Site { function: 0, file: 0, line: 22, column: 50, end_line: 22, end_column: 61 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:22:9-22:77) */
+        { Site { function: 0, file: 0, line: 22, column: 9, end_line: 22, end_column: 77 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:24:51-24:68) */
+        { Site { function: 0, file: 0, line: 24, column: 51, end_line: 24, end_column: 68 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:25:25-25:36) */
+        { Site { function: 0, file: 0, line: 25, column: 25, end_line: 25, end_column: 36 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:25:45-25:56) */
+        { Site { function: 0, file: 0, line: 25, column: 45, end_line: 25, end_column: 56 } },
+        /* terrane-site-row: site 13: /app::main (src/main.trn:25:5-25:72) */
+        { Site { function: 0, file: 0, line: 25, column: 5, end_line: 25, end_column: 72 } },
+        /* terrane-site-row: site 14: /app::main (src/main.trn:26:35-26:52) */
+        { Site { function: 0, file: 0, line: 26, column: 35, end_line: 26, end_column: 52 } },
     ];
     #[cold]
     #[inline(never)]

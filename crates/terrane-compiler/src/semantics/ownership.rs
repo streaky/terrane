@@ -224,32 +224,6 @@ fn validate_field_snapshot(
             value.span,
         ));
     }
-    // Follow the receiver place, not an owned snapshot of each intermediate
-    // field. An indexed non-Clone owner still cannot be materialized merely
-    // because the final selected field is Copy.
-    let mut path = value;
-    while path.kind == SyntaxKind::MemberExpression {
-        let Some(receiver) = path.children.first().map(ungrouped_expression) else {
-            break;
-        };
-        if receiver.kind == SyntaxKind::IndexExpression
-            && let Some(ValueType::Object(identity)) =
-                infer_value_type(unit, receiver, &unit.typed_bindings)?
-            && package
-                .projection
-                .item(&identity.namespace, &identity.name)
-                .is_none()
-            && !value_type_is_cloneable(package, unit, &ValueType::Object(identity))
-        {
-            return Err(failure(
-                &unit.source,
-                "T0135",
-                "indexed source objects cannot snapshot a non-Clone field; borrow the field or use a supported mutable receiver",
-                receiver.span,
-            ));
-        }
-        path = receiver;
-    }
     Ok(())
 }
 
@@ -588,9 +562,22 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         if node.kind == SyntaxKind::UnaryExpression
             && unary_operator_text(unit, node).as_deref() == Some("move")
             && let Some(value) = node.children.last().map(ungrouped_expression)
-            && value.kind == SyntaxKind::IndexExpression
+            && matches!(
+                value.kind,
+                SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+            )
         {
-            validate_field_snapshot(package, unit, value)?;
+            if super::collections::resource_indexed_place(package, unit, value) {
+                return Err(failure(
+                    &unit.source,
+                    "T0135",
+                    "cannot move out of an indexed resource; remove the item to take ownership",
+                    value.span,
+                ));
+            }
+            if value.kind == SyntaxKind::IndexExpression {
+                validate_field_snapshot(package, unit, value)?;
+            }
         }
         if node.kind == SyntaxKind::BinaryExpression
             && let [left, right] = node.children.as_slice()
@@ -621,6 +608,8 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         }
         if node.kind == SyntaxKind::ForStatement
             && let Some(collection) = node.children.get(1)
+            && !infer_value_type(unit, collection, &unit.typed_bindings)?
+                .is_some_and(|ty| super::collections::implicitly_borrows_iteration(package, &ty))
         {
             validate_field_snapshot(package, unit, collection)?;
         }
@@ -804,15 +793,16 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     };
                     root = ungrouped_expression(parent);
                 }
-                if matches!(
+                if (matches!(
                     infer_value_type(unit, root, &unit.typed_bindings)?,
                     Some(
                         ValueType::Reference(_)
                             | ValueType::MutableReference(_)
                             | ValueType::SharedReference(_),
                     )
-                ) && let Some(receiver_type) =
-                    infer_value_type(unit, receiver, &unit.typed_bindings)?
+                ) || super::collections::resource_indexed_place(package, unit, root))
+                    && let Some(receiver_type) =
+                        infer_value_type(unit, receiver, &unit.typed_bindings)?
                     && super::diagnostics::member_invocation_mode_at(
                         package,
                         unit,
@@ -2083,16 +2073,19 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 .children
                 .iter()
                 .find(|child| child.kind == SyntaxKind::Block);
-            let collection = (node.kind == SyntaxKind::ForStatement)
-                .then(|| {
-                    node.children
-                        .iter()
-                        .rev()
-                        .find(|child| child.kind != SyntaxKind::Block)
-                })
+            let collection = match node.children.as_slice() {
+                [target, collection, _] if target.kind == SyntaxKind::ForTarget => Some(collection),
+                _ => None,
+            };
+            let collection_type = collection
+                .map(|value| infer_value_type(unit, value, &unit.typed_bindings))
+                .transpose()?
                 .flatten();
-            if let Some(collection) = collection {
-                let cloneable = match infer_value_type(unit, collection, &unit.typed_bindings)? {
+            let implicit_borrow = collection_type
+                .as_ref()
+                .is_some_and(|ty| super::collections::implicitly_borrows_iteration(package, ty));
+            if let Some(collection) = collection.filter(|_| !implicit_borrow) {
+                let cloneable = match collection_type {
                     Some(
                         ValueType::List(item)
                         | ValueType::Set(item)
@@ -2151,7 +2144,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     )?;
                 }
             }
-            if let Some(collection) = collection
+            if let Some(collection) = collection.filter(|_| !implicit_borrow)
                 && collection.kind == SyntaxKind::Name
                 && let Some(binding) = binding_at(
                     unit,
@@ -3202,6 +3195,59 @@ fn borrow_origin(
     }
 }
 
+pub(super) fn observation_needs_guard(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+) -> bool {
+    let mut root = ungrouped_expression(value);
+    while matches!(
+        root.kind,
+        SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
+    ) && let Some(receiver) = root.children.first()
+    {
+        root = ungrouped_expression(receiver);
+    }
+    if root.kind == SyntaxKind::StaticMemberExpression {
+        return true;
+    }
+    if root.kind == SyntaxKind::Name {
+        let name = node_text(&unit.source, root);
+        if unit.functions_containing(root.span).any(|function| {
+            function.is_anonymous
+                && function.is_async
+                && function.written_invocation_mode == InvocationMode::Mutable
+                && function.captures.iter().any(|capture| capture == name)
+        }) {
+            return true;
+        }
+        if name == "this"
+            && unit
+                .functions_containing(root.span)
+                .filter(|function| function.owner.is_some())
+                .min_by_key(|function| function.span.end - function.span.start)
+                .is_some_and(|function| {
+                    function.is_async
+                        && !function.is_static
+                        && function.written_invocation_mode != InvocationMode::Consuming
+                })
+        {
+            return true;
+        }
+    }
+    matches!(
+        infer_value_type(unit, value, &unit.typed_bindings),
+        Ok(Some(ValueType::SharedReference(_)))
+    ) || borrow_origin(
+        package,
+        unit,
+        value,
+        &unit.reference_provenance,
+        &unit.reference_return_lenders,
+    )
+    .is_some_and(|origin| package.reference_owner_uses_shared_storage(unit, origin.owner))
+}
+
 pub(super) fn validate_implicit_reference_argument(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -3827,27 +3873,38 @@ fn record_reference_provenance(
     validate_borrowed_callable_storage(package, unit, node)?;
     validate_reference_return(package, unit, node, proven, return_lenders, versions)?;
     if node.kind == SyntaxKind::ForStatement
-        && let [target, collection, _block] = node.children.as_slice()
-        && collection.kind == SyntaxKind::UnaryExpression
-        && matches!(
-            unary_operator_text(unit, collection).as_deref(),
-            Some("ref" | "mutable ref")
-        )
-        && let Some(mut provenance) =
-            expression_provenance(package, unit, collection, proven, return_lenders)
+        && let [target, collection, _] = node.children.as_slice()
+        && target.kind == SyntaxKind::ForTarget
     {
-        provenance.path.push(ReferenceProjection::Element);
-        for binding in unit.typed_bindings.iter().filter(|binding| {
-            binding.span.start >= target.span.start
-                && binding.span.end <= target.span.end
-                && matches!(
-                    binding.value_type,
-                    ValueType::Reference(_)
-                        | ValueType::MutableReference(_)
-                        | ValueType::SharedReference(_)
-                )
-        }) {
-            proven.insert((binding.span.start, binding.span.end), provenance.clone());
+        let implicit = infer_value_type(unit, collection, &unit.typed_bindings)?
+            .is_some_and(|ty| super::collections::implicitly_borrows_iteration(package, &ty));
+        let provenance = if implicit {
+            borrow_origin(package, unit, collection, proven, return_lenders).map(
+                |mut provenance| {
+                    provenance.authority = ReferenceAuthority::ReadOnly;
+                    provenance
+                },
+            )
+        } else if collection.kind == SyntaxKind::UnaryExpression
+            && matches!(
+                unary_operator_text(unit, collection).as_deref(),
+                Some("ref" | "mutable ref")
+            )
+        {
+            expression_provenance(package, unit, collection, proven, return_lenders)
+        } else {
+            None
+        };
+        if let Some(mut provenance) = provenance {
+            provenance.path.push(ReferenceProjection::Element);
+            for name in &target.children {
+                if unit
+                    .binding_by_span(name.span)
+                    .is_some_and(|binding| matches!(binding.value_type, ValueType::Reference(_)))
+                {
+                    proven.insert((name.span.start, name.span.end), provenance.clone());
+                }
+            }
         }
     }
     for child in &node.children {
@@ -4949,7 +5006,12 @@ pub(super) fn validate_referenced_replacements(
     for unit in &package.units {
         let lifetime_ends = std::cell::OnceCell::new();
         callable_captures::validate(package, unit, &unit.tree.root, &return_lenders)?;
-        exclusive_loans::validate_shared_iteration_access(package, unit, &unit.tree.root)?;
+        exclusive_loans::validate_shared_iteration_access(
+            package,
+            unit,
+            &unit.tree.root,
+            &std::cell::OnceCell::new(),
+        )?;
         let reference_uses = ReferenceUses::new(package, unit);
         let exclusive_observers = exclusive_observers_by_owner(unit);
         for (&observer_key, provenance) in &unit.reference_provenance {
@@ -4996,6 +5058,7 @@ pub(super) fn validate_referenced_replacements(
                         observer: observer.span,
                         provenances: &unit.reference_provenance,
                         writes_only: provenance.authority == ReferenceAuthority::ReadOnly,
+                        transfers: None,
                         start: observer.span.end,
                         end: loan_end,
                     },

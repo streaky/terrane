@@ -986,7 +986,7 @@ pub(crate) fn method_contract_with_safety<'a>(
             || (object_identity.native_projection.is_some()
                 && package
                     .projection
-                    .method_for_native(
+                    .native_method_slot(
                         &object_identity.namespace,
                         &object_identity.name,
                         object_identity.native_projection.as_deref(),

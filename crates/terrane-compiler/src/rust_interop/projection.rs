@@ -173,7 +173,7 @@ use rustdoc_support::{
 use source_rendering::collect_source_foreign;
 pub(crate) use source_rendering::{
     BindingNominals, ProjectedNamespace, binding_namespace, binding_nominal_namespace,
-    projected_member_is_demanded,
+    projected_member_filter,
 };
 use source_rendering::{
     append_required_nominal_units, collect_foreign_function, foreign_aliases,
@@ -193,7 +193,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "415";
+const PROJECTION_SCHEMA: &str = "417";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -2177,14 +2177,15 @@ impl Projection {
             .iter()
             .flat_map(|dependency| &dependency.items)
         {
-            let (methods, fields) = match &item.kind {
-                ProjectedKind::ForeignType {
-                    methods, fields, ..
-                } => (methods, fields.as_slice()),
-                ProjectedKind::Enum { methods, .. } => (methods, &[][..]),
+            let fields = match &item.kind {
+                ProjectedKind::ForeignType { fields, .. } => fields.as_slice(),
+                ProjectedKind::Enum { .. } => &[],
                 _ => continue,
             };
-            if methods.is_empty() && fields.is_empty() {
+            let Some(slots) = self.checked_calls.nominal_slots(item) else {
+                continue;
+            };
+            if slots.members.is_empty() && fields.is_empty() {
                 continue;
             }
             let names = members
@@ -2192,7 +2193,13 @@ impl Projection {
                 .or_default()
                 .entry(item.name.clone())
                 .or_default();
-            names.extend(methods.iter().map(|method| method.name.clone()));
+            names.extend(
+                slots
+                    .members
+                    .iter()
+                    .filter(|(_, slots)| slots.iter().any(|slot| !slot.is_static))
+                    .map(|(name, _)| name.clone()),
+            );
             names.extend(fields.iter().map(|field| field.name.clone()));
         }
         members
@@ -2640,128 +2647,6 @@ impl Projection {
                 )
             })
             .map(|item| item.rust_path.as_str())
-    }
-
-    #[must_use]
-    pub fn method(
-        &self,
-        namespace: &str,
-        type_name: &str,
-        method_name: &str,
-        is_static: bool,
-    ) -> Option<&ProjectedFunction> {
-        self.method_for_native(namespace, type_name, None, method_name, is_static, false)
-    }
-
-    pub(crate) fn method_for_native(
-        &self,
-        namespace: &str,
-        type_name: &str,
-        native_projection: Option<&str>,
-        method_name: &str,
-        is_static: bool,
-        is_unsafe: bool,
-    ) -> Option<&ProjectedFunction> {
-        self.native_method_slot(
-            namespace,
-            type_name,
-            native_projection,
-            method_name,
-            is_static,
-            is_unsafe,
-        )
-        .map(|(function, _)| function)
-    }
-
-    // Select the caller-visible declaration slot, not its executable ABI.
-    // Protocol slots also identify whether Rust supplies the default body.
-    fn native_method_slot(
-        &self,
-        namespace: &str,
-        type_name: &str,
-        native_projection: Option<&str>,
-        method_name: &str,
-        is_static: bool,
-        is_unsafe: bool,
-    ) -> Option<(&ProjectedFunction, Option<bool>)> {
-        let rust_path =
-            native_projection.or_else(|| self.foreign_rust_path(namespace, type_name))?;
-        let base_rust_path = rust_path
-            .split_once('<')
-            .map_or(rust_path, |(base, _)| base);
-        self.dependencies
-            .iter()
-            .flat_map(|dependency| &dependency.items)
-            .find(|item| {
-                item.namespace == namespace
-                    && item.name == type_name
-                    && (item
-                        .rust_path
-                        .split_once('<')
-                        .map_or(item.rust_path.as_str(), |(base, _)| base)
-                        == base_rust_path
-                        || Self::unqualified_rust_type(&item.rust_path)
-                            == Self::unqualified_rust_type(rust_path)
-                        || projected_owner_path_matches(
-                            &self.canonical_native_type(&item.rust_path),
-                            &self.canonical_native_type(base_rust_path),
-                        )
-                        || self.native_alias_constructor_matches(&item.rust_path, rust_path))
-            })
-            .and_then(|item| match &item.kind {
-                ProjectedKind::ForeignType {
-                    methods,
-                    static_methods,
-                    ..
-                }
-                | ProjectedKind::Enum {
-                    methods,
-                    static_methods,
-                    ..
-                } => {
-                    let candidates = if is_static { static_methods } else { methods };
-                    candidates
-                        .iter()
-                        .find(|method| {
-                            method.name == method_name
-                                && method.is_unsafe == is_unsafe
-                                && native_projection.is_none_or(|owner| {
-                                    method.native_owner.as_deref().is_none_or(|native| {
-                                        let native =
-                                            native.split_once('<').map_or(native, |(base, _)| base);
-                                        let owner =
-                                            owner.split_once('<').map_or(owner, |(base, _)| base);
-                                        Self::unqualified_rust_type(native)
-                                        == Self::unqualified_rust_type(owner)
-                                        || crate::rust_ir::rust_type_constructors_match(
-                                            &self.canonical_native_type(native),
-                                            &self.canonical_native_type(owner),
-                                        )
-                                        || self.native_alias_constructor_matches(native, owner)
-                                        // A fixed native path can target a different
-                                        // constructor after proven receiver forwarding.
-                                        // Same-constructor specializations still need
-                                        // the owner match above.
-                                        || (method.native_path.is_some()
-                                            && !crate::rust_ir::rust_type_constructors_match(
-                                                &self.canonical_native_type(native),
-                                                &self.canonical_native_type(&item.rust_path),
-                                            ))
-                                    })
-                                })
-                        })
-                        .map(|method| (method, None))
-                }
-                ProjectedKind::Interface(interface) if !is_static => interface
-                    .methods
-                    .iter()
-                    .find(|method| {
-                        method.function.name == method_name
-                            && method.function.is_unsafe == is_unsafe
-                    })
-                    .map(|method| (&method.function, Some(method.provided))),
-                _ => None,
-            })
     }
 
     pub(crate) fn constant_for_native(

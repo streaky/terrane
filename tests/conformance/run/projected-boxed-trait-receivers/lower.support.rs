@@ -525,41 +525,51 @@ mod __terrane_trace {
 // Source: <terrane>/projected/deps/witness.trn
 // Namespace: deps/witness
 pub trait BoxedCounterProtocol: Send {
-    fn read(self: Box<Self>) -> terrane_int_support::Int;
     fn increment(self: Box<Self>) -> terrane_int_support::Int;
+    fn read(self: Box<Self>) -> terrane_int_support::Int;
 }
 pub struct BoxedCounter(Box<dyn BoxedCounterProtocol>);
 impl BoxedCounter {
-    pub fn read(self) -> terrane_int_support::Int {
-        self.0.read()
-    }
     pub fn increment(self) -> terrane_int_support::Int {
         self.0.increment()
+    }
+    pub fn read(self) -> terrane_int_support::Int {
+        self.0.read()
     }
 }
 impl witness::BoxedCounter for BoxedCounter {
     fn read(self: Box<Self>) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <BoxedCounter>::read(*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <BoxedCounter>::read(*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn increment(self: Box<Self>) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <BoxedCounter>::increment(*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <BoxedCounter>::increment(*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
