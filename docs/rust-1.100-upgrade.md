@@ -1,12 +1,14 @@
 # Rust 1.100 upgrade and migration notes
 
-Terrane now selects **Rust 1.100.0**. These notes record the implementation, compatibility decisions and verification. The [1.99 notes](rust-1.99-upgrade.md) remain the historical record of that earlier cutover.
+Terrane selects **Rust 1.100.1** for the compiler and generated Rust. This [patch release](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/) fixes a regression in 1.100.0 that caused Rust to reject some valid `Iterator` implementations. The Rustdoc producer and decoder are unchanged.
+
+The measurements and verification below record the original 1.100.0 migration. The [1.99 notes](rust-1.99-upgrade.md) cover the earlier cutover.
 
 ## Selected toolchains and decoders
 
 | Consumer | Selection | Contract |
 | --- | --- | --- |
-| Workspace and generated Rust | Rust 1.100.0; edition 2024 | Workspace minimum, compiler selection, generated support manifests and generated toolchain files agree. |
+| Workspace and generated Rust | Rust 1.100.1; edition 2024 | Workspace minimum, compiler selection, generated support manifests and generated toolchain files agree. |
 | Projection and native surveys | nightly-2026-10-02 | Accepts the minimum and exercised new stable library surface; participates in projection, native-proof and core-cache identities. |
 | Strict Rustdoc decoder | rustdoc-types 0.61.0; JSON format 61 | Exact format validation remains mandatory. No schema-decoder migration was necessary. |
 | Auxiliary complete-surface renderer | public-api 0.52.2, internally rustdoc-types 0.59.0 | Remains a separate lenient diagnostic renderer, not admission or lossless Rust syntax evidence. |
