@@ -1,0 +1,42 @@
+namespace dispatch-slot-throwable-bound
+from /core/errors import coercion-error, throwable
+
+class issue implements throwable
+    message string = 'issue'
+    function render string;
+        return this.message
+
+interface bounded-parser of (E implements throwable)
+    function parse-value int throws E; source string
+
+interface inherited-parser implements bounded-parser of issue
+
+interface unbounded-parser of (E)
+    function parse-value int throws E; source string
+
+interface generic-parser of (T implements throwable) implements unbounded-parser of T
+
+class parser implements inherited-parser, generic-parser of issue
+    function parse-value int; _source string
+        throw issue
+
+function test-scenario;
+    direct bounded-parser of issue = instance parser;
+    try
+        print; (direct.parse-value; 'x')
+    catch coercion-error
+        print; 'caught wrong error'
+    catch issue
+        print; 'direct caught issue'
+
+    inherited inherited-parser = instance parser;
+    try
+        print; (inherited.parse-value; 'x')
+    catch issue
+        print; 'inherited caught issue'
+
+    generic generic-parser of issue = instance parser;
+    try
+        print; (generic.parse-value; 'x')
+    catch issue
+        print; 'generic caught issue'

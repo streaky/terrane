@@ -1,0 +1,5 @@
+phase = "run"
+status = "accept"
+suite = "object-protocols"
+test = "/dispatch-slot-throwable-bound::test-scenario"
+stdout = "stdout.txt"

@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0012"
+contains = "implemented interface `parser` has unsatisfied generic bounds"
+line = "6"

@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0027"
+contains = "`throws` upper bound must be a throwable object type"
+line = "3"

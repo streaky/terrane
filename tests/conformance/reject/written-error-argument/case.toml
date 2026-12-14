@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0012"
+contains = "written type arguments do not satisfy the bounds of `parser`"
+line = "6"

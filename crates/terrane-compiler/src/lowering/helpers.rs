@@ -999,12 +999,18 @@ pub(super) fn rust_generic_parameter_declarations(
         .iter()
         .map(|parameter| {
             let name = rust_type_parameter_name(&parameter.name);
-            parameter.bound.as_ref().map_or(name.clone(), |bound| {
+            // The core throwable contract is checked in Terrane; throws uses
+            // the error envelope, not a Rust protocol bound on the payload type.
+            if let Some(bound) = &parameter.bound
+                && !(bound.namespace == "/core/errors" && bound.name == "throwable")
+            {
                 format!(
                     "{name}: {}Protocol",
                     rust_object_type_name(package, &bound.base())
                 )
-            })
+            } else {
+                name
+            }
         })
         .collect()
 }

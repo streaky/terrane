@@ -1,5 +1,112 @@
 use super::prelude::*;
 
+/// `throws E` constrains E even without an explicit `implements throwable`.
+/// Propagate that requirement back through forwarding declarations before
+/// validating applications. Parameter spans identify the same binder in aliases.
+pub(super) fn infer_error_bounds(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
+    let mut effects = package
+        .units
+        .iter()
+        .filter(|unit| !unit.namespace.starts_with("/deps/"))
+        .flat_map(|unit| {
+            unit.local_functions().filter_map(move |function| {
+                let ValueType::TypeParameter(name) = function.thrown_types.first()? else {
+                    return None;
+                };
+                Some((unit, function, name))
+            })
+        })
+        .peekable();
+    if effects.peek().is_none() {
+        return Ok(());
+    }
+
+    let declarations = package.units.iter().flat_map(|unit| {
+        unit.descriptors.iter().filter(move |object| {
+            object.span.file == unit.source.id() && !object.generic_parameters.is_empty()
+        })
+    });
+    let parameters = declarations
+        .clone()
+        .map(|object| (object.identity.nominal_key(), &object.generic_parameters))
+        .collect::<BTreeMap<_, _>>();
+    let throwable = ObjectIdentity::new("/core/errors", "throwable");
+    let mut pending = Vec::new();
+    for (unit, function, name) in effects {
+        let parameter = function
+            .generic_parameters
+            .iter()
+            .find(|p| p.name == *name)
+            .or_else(|| {
+                let owner = function.owner_identity.as_ref()?;
+                parameters
+                    .get(&owner.nominal_key())?
+                    .iter()
+                    .find(|p| p.name == *name)
+            })
+            .or_else(|| unit.type_parameter_at(function.span.start, name));
+        let Some(parameter) = parameter else {
+            return Err(failure(
+                &unit.source,
+                "T0027",
+                format!("unresolved error parameter `{name}`"),
+                function.span,
+            ));
+        };
+        if let Some(bound) = &parameter.bound
+            && !super::types::object_types_compatible(&unit.descriptors, &throwable, bound)
+        {
+            return Err(failure(
+                &unit.source,
+                "T0027",
+                format!("`throws {name}` requires a throwable type parameter"),
+                parameter.span,
+            ));
+        }
+        pending.push(parameter.span);
+    }
+    let mut forwarded = BTreeMap::<Span, Vec<Span>>::new();
+    for object in declarations {
+        for relation in object.interfaces.iter().chain(&object.base) {
+            let Some(target) = parameters.get(&relation.nominal_key()) else {
+                continue;
+            };
+            for (slot, argument) in target.iter().zip(&relation.type_arguments) {
+                if let ValueType::TypeParameter(name) = argument
+                    && let Some(parameter) =
+                        object.generic_parameters.iter().find(|p| p.name == *name)
+                {
+                    forwarded.entry(slot.span).or_default().push(parameter.span);
+                }
+            }
+        }
+    }
+    let mut required = BTreeSet::new();
+    while let Some(span) = pending.pop() {
+        if required.insert(span)
+            && let Some(dependents) = forwarded.remove(&span)
+        {
+            pending.extend(dependents);
+        }
+    }
+    for unit in &mut package.units {
+        let functions = unit
+            .functions
+            .iter_mut()
+            .flat_map(|f| &mut f.generic_parameters);
+        let objects = unit
+            .descriptors
+            .iter_mut()
+            .flat_map(|d| &mut d.generic_parameters);
+        for parameter in functions.chain(objects) {
+            if parameter.bound.is_none() && required.contains(&parameter.span) {
+                parameter.bound = Some(throwable.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn enclosing_parameters(
     unit: &SemanticUnit,
     node: &SyntaxNode,
@@ -648,10 +755,15 @@ pub(crate) fn generic_bounds_satisfied(
         let ValueType::Object(actual) = actual else {
             return false;
         };
+        // Built-in and projected errors can be known without a local descriptor.
+        if bound.nominal_key() == ("/core/errors", "throwable", false) {
+            return unit.projected_error_objects.contains(&actual.base())
+                || super::types::object_types_compatible(&unit.descriptors, bound, actual);
+        }
         if !unit
             .descriptors
             .iter()
-            .any(|descriptor| descriptor.identity.base() == actual.base())
+            .any(|d| d.identity.nominal_key() == actual.nominal_key())
         {
             return false;
         }

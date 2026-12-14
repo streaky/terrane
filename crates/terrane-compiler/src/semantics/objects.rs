@@ -421,26 +421,16 @@ fn validate_implemented_interfaces(package: &SemanticPackage) -> Result<(), Sema
         .iter()
         .flat_map(|unit| &unit.descriptors)
         .filter(|descriptor| descriptor.kind == ObjectKind::Interface)
-        .map(|descriptor| {
-            let identity = &descriptor.identity;
-            (
-                (
-                    identity.namespace.as_str(),
-                    identity.name.as_str(),
-                    identity.is_unsafe,
-                ),
-                descriptor,
-            )
-        })
+        .map(|descriptor| (descriptor.identity.nominal_key(), descriptor))
         .collect::<BTreeMap<_, _>>();
     for unit in &package.units {
-        for implementor in &unit.descriptors {
+        for implementor in unit
+            .descriptors
+            .iter()
+            .filter(|d| d.span.file == unit.source.id())
+        {
             for relation in &implementor.interfaces {
-                let Some(interface) = interfaces.get(&(
-                    relation.namespace.as_str(),
-                    relation.name.as_str(),
-                    relation.is_unsafe,
-                )) else {
+                let Some(interface) = interfaces.get(&relation.nominal_key()) else {
                     continue;
                 };
                 let argument_count =
@@ -3988,7 +3978,6 @@ pub(super) fn prepare_type_declarations(
         package.units[index].descriptors = descriptors;
     }
     validate_inheritance_cycles(package)?;
-    validate_implemented_interfaces(package)?;
     super::source_associated::close_class_interfaces(package)?;
     prepare_source_enums(package)?;
     populate_object_aliases(package);
@@ -4033,6 +4022,8 @@ pub(super) fn prepare_type_declarations(
         package.units[index].descriptor_aliases = alias_history;
         package.units[index].functions = functions;
     }
+    super::generics::infer_error_bounds(package)?;
+    validate_implemented_interfaces(package)?;
     materialize_imported_ancestor_contracts(package);
     validate_effective_field_method_collisions(package)?;
     for unit in &mut package.units {

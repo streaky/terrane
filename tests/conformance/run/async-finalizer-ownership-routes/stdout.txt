@@ -1,0 +1,84 @@
+mode 0
+prev
+pause
+body 0
+taken 0
+fin next 0
+pause
+body 1
+taken 1
+fin next 1
+normal 1
+pause
+body 2
+taken 2
+fin next 2
+normal 2
+end next
+99
+mode 1
+prev
+pause
+body 0
+taken 0
+fin next 0
+pause
+body 1
+taken 1
+fin next 1
+end next
+99
+mode 2
+prev
+pause
+body 0
+taken 0
+fin next 0
+pause
+body 1
+outer
+taken 1
+fin next 1
+20
+mode 3
+prev
+pause
+body 0
+taken 0
+fin next 0
+pause
+body 1
+taken 1
+fin next 1
+caught 3
+mode 4
+prev
+pause
+body 0
+taken 0
+fin next 0
+pause
+body 1
+taken 1
+fin next 1
+44
+mode 5
+prev
+pause
+body 0
+taken 0
+fin next 0
+pause
+body 1
+taken 1
+fin next 1
+end next
+99
+pause
+pause
+parameter
+66
+pause
+pause
+retained parameter
+0

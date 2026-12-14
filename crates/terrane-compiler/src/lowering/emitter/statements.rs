@@ -2107,19 +2107,22 @@ impl Emitter<'_> {
             "analyzed initialized value binding must have a selected initializer"
         );
         let closure_writes = self.local_binding_closure_writes();
-        let mutable = !reference_backed
-            && binding.is_some_and(|binding| {
-                binding_requires_mutable_storage(
-                    self.package,
-                    self.binding_storage(),
-                    node.span,
-                    initializer.is_some(),
-                    closure_writes,
-                ) && !matches!(
-                    binding.value_type,
-                    ValueType::Reference(_) | ValueType::SharedReference(_)
-                )
-            });
+        let completion_slot = storage_binding
+            .is_some_and(|binding| self.unit.completion_capture_slots.contains(&binding.span));
+        let mutable = completion_slot
+            || !reference_backed
+                && binding.is_some_and(|binding| {
+                    binding_requires_mutable_storage(
+                        self.package,
+                        self.binding_storage(),
+                        node.span,
+                        initializer.is_some(),
+                        closure_writes,
+                    ) && !matches!(
+                        binding.value_type,
+                        ValueType::Reference(_) | ValueType::SharedReference(_)
+                    )
+                });
         let deferred = storage_binding
             .is_some_and(|binding| self.active_function_bindings.contains_key(&binding.span));
         let mut release_previous = None;

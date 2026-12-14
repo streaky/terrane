@@ -1,0 +1,12 @@
+namespace interface-error-argument
+
+interface parser of (E)
+    function parse-value int throws E; text string
+
+class nonthrowing implements parser of int
+    function parse-value int; text string
+        return text.length
+
+function main;
+    reader parser of int = instance nonthrowing;
+    print; (reader.parse-value; 'abc')

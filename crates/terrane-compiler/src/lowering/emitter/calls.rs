@@ -699,41 +699,45 @@ impl Emitter<'_> {
                     node,
                 );
             }
-            let receiver = if method.family == MemberFamily::Parse {
-                self.expression_as(
-                    receiver_node,
-                    self.receiver_value_type(receiver_node)
-                        .expect("validated scalar parser input"),
-                )
-            } else {
-                self.expression(receiver_node)
-            };
-            let argument = arguments
+            let operand = arguments.children[0]
                 .children
-                .first()
-                .and_then(|argument| argument.children.last())
-                .map_or_default(|value| self.expression(value));
-            let callback_throws = method.family == MemberFamily::Parse
-                && arguments
-                    .children
-                    .first()
-                    .and_then(|argument| argument.children.last())
-                    .and_then(|callback| self.contract_for_call(callback, false))
-                    .is_some_and(|contract| contract.throws);
-            let call = match method.family {
-                MemberFamily::Parse => format!("{argument}({receiver})"),
-                MemberFamily::Radix
-                    if self.value_type(receiver_node)
-                        == Some(ValueType::Scalar(ScalarType::String)) =>
-                {
-                    format!("terrane_int_support::parse_radix(&({receiver}), &({argument}))")
-                }
-                MemberFamily::Radix => {
-                    format!("terrane_int_support::format_radix(&({receiver}), &({argument}))")
-                }
-                MemberFamily::Coerce | MemberFamily::Arithmetic(_) => unreachable!(),
-            };
-            return if method.family == MemberFamily::Parse && !callback_throws {
+                .last()
+                .expect("validated parse or radix argument");
+            let receiver_type = self
+                .receiver_value_type(receiver_node)
+                .expect("validated scalar receiver");
+            if method.family == MemberFamily::Radix {
+                let helper = if receiver_type == ValueType::Scalar(ScalarType::String) {
+                    "parse_radix"
+                } else {
+                    "format_radix"
+                };
+                // Both operations observe the pointee. End a competing guard
+                // before evaluating the base, but lend stable storage directly.
+                let (setup, receiver) = if self.read_index_needs_snapshot(receiver_node, operand) {
+                    (
+                        String::new(),
+                        format!("&({})", self.read_snapshot(receiver_node)),
+                    )
+                } else {
+                    self.operand_reference_parts(receiver_node, false)
+                };
+                let radix = self.expression(operand);
+                let call = format!("terrane_int_support::{helper}({receiver}, &({radix}))");
+                let call = self.fallible(call, node);
+                return if setup.is_empty() {
+                    call
+                } else {
+                    format!("{{ {setup}{call} }}")
+                };
+            }
+            let receiver = self.expression_as(receiver_node, receiver_type);
+            let argument = self.expression(operand);
+            let callback_throws = self
+                .contract_for_call(operand, false)
+                .is_some_and(|contract| contract.throws);
+            let call = format!("{argument}({receiver})");
+            return if !callback_throws {
                 if method.child == "checked" {
                     format!("Some({call})")
                 } else {
@@ -741,10 +745,8 @@ impl Emitter<'_> {
                 }
             } else if method.child == "checked" {
                 format!("({call}).ok()")
-            } else if callback_throws {
-                self.traced_at(&call, &self.error_site(node))
             } else {
-                self.fallible(call, node)
+                self.traced_at(&call, &self.error_site(node))
             };
         }
         if callee.kind == SyntaxKind::MemberExpression

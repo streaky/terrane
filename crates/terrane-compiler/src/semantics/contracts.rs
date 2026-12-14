@@ -666,7 +666,16 @@ pub(super) fn analyze_function_contract(
                 .iter()
                 .find(|part| part.kind == SyntaxKind::TypeExpression)
         {
-            thrown_types.push(declared_value_type(unit, type_node, aliases)?);
+            let bound = declared_value_type(unit, type_node, aliases)?;
+            if !matches!(bound, ValueType::Object(_) | ValueType::TypeParameter(_)) {
+                return Err(failure(
+                    &unit.source,
+                    "T0027",
+                    "`throws` upper bound must be a throwable object type",
+                    type_node.span,
+                ));
+            }
+            thrown_types.push(bound);
         }
     }
     let declared_async = node.children.iter().any(|child| {

@@ -1,0 +1,4 @@
+namespace declared-throws-nonthrowable
+
+function length int throws int; text string
+    return text.length
