@@ -76,7 +76,7 @@ pub const ICU4X_VERSION: &str = "2.4.0";
 const UNICODE_DATA_VERSION_COMPONENTS: (u64, u64, u64) = (18, 0, 0);
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const BUILD_TOOLCHAIN: &str = "1.100.0";
+pub const BUILD_TOOLCHAIN: &str = "1.100.1";
 
 #[must_use]
 pub fn platform_support_manifest(uses_process_signals: bool) -> String {
