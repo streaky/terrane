@@ -1,0 +1,5 @@
+package = "example/metrics"
+artifact = "library"
+
+[namespaces]
+"example/metrics" = "src"

@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0027"
+contains = "`integer-conversion-overflow` may escape `show-sample` but does not satisfy its `throws coercion-error` contract"
+line = "6"

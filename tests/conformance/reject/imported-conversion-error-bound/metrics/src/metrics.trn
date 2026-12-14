@@ -1,0 +1,5 @@
+namespace example/metrics
+
+public function sample-value float64; count int64
+    value float64 = count
+    return value

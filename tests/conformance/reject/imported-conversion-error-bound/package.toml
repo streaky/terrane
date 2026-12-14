@@ -1,0 +1,7 @@
+package = "imported-conversion-error-bound"
+
+[namespaces]
+app = "src"
+
+[terrane-dependencies.example.metrics]
+path = "metrics"

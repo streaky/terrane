@@ -1,0 +1,11 @@
+namespace app
+
+from /core/errors import coercion-error
+from /example/metrics import sample-value
+
+private function show-sample throws coercion-error; count int64
+    value = sample-value; count
+    print; value
+
+function main;
+    show-sample; 42
