@@ -4106,3 +4106,9 @@ id,target,kind,name,active
 4105,conformance cases [terrane_compiler],nested,reject/written-error-argument,1
 4106,conformance cases [terrane_compiler],nested,run/async-finalizer-ownership-routes,1
 4107,conformance cases [terrane_compiler],nested,run/dispatch-slot-throwable-bound,1
+4108,conformance cases [terrane_compiler],nested,reject/async-method-local-class-override,1
+4109,conformance cases [terrane_compiler],nested,reject/async-method-local-interface,1
+4110,conformance cases [terrane_compiler],nested,reject/async-method-local-override,1
+4111,conformance cases [terrane_compiler],nested,reject/async-method-local-static,1
+4112,conformance cases [terrane_compiler],nested,run/direct-async-method-loans,1
+4113,conformance cases [terrane_compiler],nested,run/trait-user-slot-futures,1
