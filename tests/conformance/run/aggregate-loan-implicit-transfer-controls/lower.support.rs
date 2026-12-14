@@ -464,12 +464,18 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 2] = ["/app::disjoint", "/app::main"];
-    pub static SITES: [Site; 3] = [
-        /* terrane-site-row: site 0: /app::disjoint (case.trn:21:12-21:29) */
+    pub static SITES: [Site; 6] = [
+        /* terrane-site-row: site 0: /app::disjoint (case.trn:21:27-21:28) */
+        { Site { function: 0, file: 0, line: 21, column: 27, end_line: 21, end_column: 28 } },
+        /* terrane-site-row: site 1: /app::disjoint (case.trn:21:12-21:29) */
         { Site { function: 0, file: 0, line: 21, column: 12, end_line: 21, end_column: 29 } },
-        /* terrane-site-row: site 1: /app::disjoint (case.trn:21:12-21:32) */
+        /* terrane-site-row: site 2: /app::disjoint (case.trn:21:30-21:31) */
+        { Site { function: 0, file: 0, line: 21, column: 30, end_line: 21, end_column: 31 } },
+        /* terrane-site-row: site 3: /app::disjoint (case.trn:21:12-21:32) */
         { Site { function: 0, file: 0, line: 21, column: 12, end_line: 21, end_column: 32 } },
-        /* terrane-site-row: site 2: /app::main (case.trn:33:12-33:23) */
+        /* terrane-site-row: site 4: /app::main (case.trn:33:21-33:22) */
+        { Site { function: 1, file: 0, line: 33, column: 21, end_line: 33, end_column: 22 } },
+        /* terrane-site-row: site 5: /app::main (case.trn:33:12-33:23) */
         { Site { function: 1, file: 0, line: 33, column: 12, end_line: 33, end_column: 23 } },
     ];
     #[cold]
@@ -504,6 +510,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

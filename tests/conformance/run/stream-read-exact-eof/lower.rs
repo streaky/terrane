@@ -6,7 +6,10 @@ fn main() {
     let input: ByteReader;
     let result: ReadResult;
     input = stdin();
-    result = input.read_exact(terrane_int_support::Int::from(5_i128));
+    result = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(5_i128);
+        input.read_exact(__terrane_shared_argument_0)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_argument_0 =
         terrane_string_support::Encoding::Utf8;

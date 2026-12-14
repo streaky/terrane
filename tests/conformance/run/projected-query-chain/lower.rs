@@ -861,8 +861,8 @@ async fn stored_chains() -> Result<(), TerraneError> {
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised_err(terrane_collection_support::byte_at(&body,
             __terrane_raised_err(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            32 /* terrane-site: src/main.trn:34:12-34:19 */) ?),
-            32 /* terrane-site: src/main.trn:34:12-34:19 */) ?)
+            32 /* terrane-site: src/main.trn:34:17-34:18 */) ?),
+            33 /* terrane-site: src/main.trn:34:12-34:19 */) ?)
         );
     }
     __terrane_traced_err(
@@ -896,12 +896,12 @@ async fn stored_chains() -> Result<(), TerraneError> {
                 async move {
                     __terrane_raised_err(
                         __terrane_future.await,
-                        33 /* terrane-site: src/main.trn:35:9-35:26 */,
+                        34 /* terrane-site: src/main.trn:35:9-35:26 */,
                     )
                 }
             })
             .await,
-        33 /* terrane-site: src/main.trn:35:9-35:26 */,
+        34 /* terrane-site: src/main.trn:35:9-35:26 */,
     )?;
     Ok(())
 }
@@ -921,7 +921,7 @@ fn main() {
         let second_body: Vec<u8>;
         options = __terrane_raised(
             terrane_static_trn_436f6e6e656374696f6e4f7074696f6e73_new(),
-            34 /* terrane-site: src/main.trn:38:13-38:36 */,
+            35 /* terrane-site: src/main.trn:38:13-38:36 */,
         );
         connection = __terrane_traced(
             __terrane_await({
@@ -956,16 +956,16 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            35 /* terrane-site: src/main.trn:39:22-39:38 */,
+                            36 /* terrane-site: src/main.trn:39:22-39:38 */,
                         )
                     }
                 })
                 .await,
-            35 /* terrane-site: src/main.trn:39:22-39:38 */,
+            36 /* terrane-site: src/main.trn:39:22-39:38 */,
         );
         insert_op = __terrane_raised(
             insert_sql(),
-            36 /* terrane-site: src/main.trn:40:15-40:26 */,
+            37 /* terrane-site: src/main.trn:40:15-40:26 */,
         );
         first_op = String::from("select");
         second_op = String::from("select-second");
@@ -998,7 +998,7 @@ fn main() {
                                             Ok::<_, crate::TerraneForeignError>(value)
                                         }
                                     }(),
-                                    37 /* terrane-site: src/main.trn:44:40-44:56 */,
+                                    38 /* terrane-site: src/main.trn:44:40-44:56 */,
                                 );
                                 let __terrane_conversion_input_0 = Vec::<
                                     u8,
@@ -1030,7 +1030,7 @@ fn main() {
                                             Ok::<_, crate::TerraneForeignError>(value)
                                         }
                                     }(),
-                                    38 /* terrane-site: src/main.trn:44:39-44:72 */,
+                                    39 /* terrane-site: src/main.trn:44:39-44:72 */,
                                 )
                             };
                             let __terrane_conversion_input_0 = false;
@@ -1062,7 +1062,7 @@ fn main() {
                                         Ok::<_, crate::TerraneForeignError>(value)
                                     }
                                 }(),
-                                39 /* terrane-site: src/main.trn:44:38-44:91 */,
+                                40 /* terrane-site: src/main.trn:44:38-44:91 */,
                             )
                         }
                             .execute(&mut connection);
@@ -1095,12 +1095,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            40 /* terrane-site: src/main.trn:44:37-44:112 */,
+                            41 /* terrane-site: src/main.trn:44:37-44:112 */,
                         )
                     }
                 })
                 .await,
-            40 /* terrane-site: src/main.trn:44:37-44:112 */,
+            41 /* terrane-site: src/main.trn:44:37-44:112 */,
         );
         println!(
             "{}{}{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
@@ -1111,7 +1111,7 @@ fn main() {
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::StoreResult::rows_affected")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 41 /* terrane-site: src/main.trn:45:11-45:39 */)),
+            } } (), 42 /* terrane-site: src/main.trn:45:11-45:39 */)),
             String::from(" "), terrane_scalar_support::scalar_text(&__terrane_raised(| |
             -> Result < _, crate ::TerraneForeignError > { { let value = match
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
@@ -1119,7 +1119,7 @@ fn main() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::StoreResult::persistent")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 42 /* terrane-site: src/main.trn:45:48-45:73 */))
+            ::TerraneForeignError > (value) } } (), 43 /* terrane-site: src/main.trn:45:48-45:73 */))
         );
         __terrane_traced(
             __terrane_await({
@@ -1148,7 +1148,7 @@ fn main() {
                                         Ok::<_, crate::TerraneForeignError>(value)
                                     }
                                 }(),
-                                43 /* terrane-site: src/main.trn:46:11-46:27 */,
+                                44 /* terrane-site: src/main.trn:46:11-46:27 */,
                             );
                             let __terrane_conversion_input_0 = Vec::<
                                 u8,
@@ -1180,7 +1180,7 @@ fn main() {
                                         Ok::<_, crate::TerraneForeignError>(value)
                                     }
                                 }(),
-                                44 /* terrane-site: src/main.trn:46:10-46:44 */,
+                                45 /* terrane-site: src/main.trn:46:10-46:44 */,
                             )
                         }
                             .execute(&mut connection);
@@ -1213,12 +1213,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            45 /* terrane-site: src/main.trn:46:9-46:65 */,
+                            46 /* terrane-site: src/main.trn:46:9-46:65 */,
                         )
                     }
                 })
                 .await,
-            45 /* terrane-site: src/main.trn:46:9-46:65 */,
+            46 /* terrane-site: src/main.trn:46:9-46:65 */,
         );
         rows = __terrane_traced(
             __terrane_await({
@@ -1246,7 +1246,7 @@ fn main() {
                                         Ok::<_, crate::TerraneForeignError>(value)
                                     }
                                 }(),
-                                46 /* terrane-site: src/main.trn:47:29-47:44 */,
+                                47 /* terrane-site: src/main.trn:47:29-47:44 */,
                             )
                             .fetch_all(&mut connection);
                         Box::pin(async move {
@@ -1280,12 +1280,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            47 /* terrane-site: src/main.trn:47:28-47:67 */,
+                            48 /* terrane-site: src/main.trn:47:28-47:67 */,
                         )
                     }
                 })
                 .await,
-            47 /* terrane-site: src/main.trn:47:28-47:67 */,
+            48 /* terrane-site: src/main.trn:47:28-47:67 */,
         );
         println!(
             "{}",
@@ -1318,7 +1318,7 @@ fn main() {
                                         Ok::<_, crate::TerraneForeignError>(value)
                                     }
                                 }(),
-                                48 /* terrane-site: src/main.trn:49:20-49:35 */,
+                                49 /* terrane-site: src/main.trn:49:20-49:35 */,
                             )
                             .fetch_one(&mut connection);
                         Box::pin(async move {
@@ -1350,12 +1350,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            49 /* terrane-site: src/main.trn:49:19-49:58 */,
+                            50 /* terrane-site: src/main.trn:49:19-49:58 */,
                         )
                     }
                 })
                 .await,
-            49 /* terrane-site: src/main.trn:49:19-49:58 */,
+            50 /* terrane-site: src/main.trn:49:19-49:58 */,
         );
         body = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -1397,13 +1397,13 @@ fn main() {
                     }
                 }
             }(),
-            50 /* terrane-site: src/main.trn:50:16-50:41 */,
+            51 /* terrane-site: src/main.trn:50:16-50:41 */,
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(terrane_collection_support::byte_at(&body,
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            51 /* terrane-site: src/main.trn:51:10-51:17 */)), 51 /* terrane-site: src/main.trn:51:10-51:17 */))
+            52 /* terrane-site: src/main.trn:51:15-51:16 */)), 53 /* terrane-site: src/main.trn:51:10-51:17 */))
         );
         second_row = __terrane_traced(
             __terrane_await({
@@ -1431,7 +1431,7 @@ fn main() {
                                         Ok::<_, crate::TerraneForeignError>(value)
                                     }
                                 }(),
-                                52 /* terrane-site: src/main.trn:52:27-52:43 */,
+                                54 /* terrane-site: src/main.trn:52:27-52:43 */,
                             )
                             .fetch_one(&mut connection);
                         Box::pin(async move {
@@ -1463,12 +1463,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            53 /* terrane-site: src/main.trn:52:26-52:66 */,
+                            55 /* terrane-site: src/main.trn:52:26-52:66 */,
                         )
                     }
                 })
                 .await,
-            53 /* terrane-site: src/main.trn:52:26-52:66 */,
+            55 /* terrane-site: src/main.trn:52:26-52:66 */,
         );
         second_body = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -1510,13 +1510,13 @@ fn main() {
                     }
                 }
             }(),
-            54 /* terrane-site: src/main.trn:53:23-53:49 */,
+            56 /* terrane-site: src/main.trn:53:23-53:49 */,
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(terrane_collection_support::byte_at(&second_body,
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            55 /* terrane-site: src/main.trn:54:10-54:24 */)), 55 /* terrane-site: src/main.trn:54:10-54:24 */))
+            57 /* terrane-site: src/main.trn:54:22-54:23 */)), 58 /* terrane-site: src/main.trn:54:10-54:24 */))
         );
         let __terrane_completion_0: TerraneCompletion<()> = async {
             let __terrane_try_0: TerraneCompletion<()> = async {
@@ -1530,7 +1530,7 @@ fn main() {
                     result ?, Err(payload) => return Err(crate
                     ::__terrane_dependency_panic(payload, "terrane-query-witness",
                     "terrane_query_witness::query")) }; Ok:: < _, crate
-                    ::TerraneForeignError > (value) } } (), 56 /* terrane-site: src/main.trn:56:12-56:29 */) .execute(&mut connection);
+                    ::TerraneForeignError > (value) } } (), 59 /* terrane-site: src/main.trn:56:12-56:29 */) .execute(&mut connection);
                     Box::pin(async move { match crate
                     ::__terrane_dependency_await_unwind(__terrane_call). await .map_err(|
                     payload | crate ::__terrane_dependency_panic(payload,
@@ -1539,8 +1539,8 @@ fn main() {
                     ::TerraneForeignError(crate ::TerraneError::custom_raised(crate
                     ::DescriptorId(2), error.to_string(), crate ::TERRANE_NO_SITE))) } })
                     }; async move { __terrane_raised_err(__terrane_future. await,
-                    57 /* terrane-site: src/main.trn:56:11-56:50 */) } }). await,
-                    57 /* terrane-site: src/main.trn:56:11-56:50 */
+                    60 /* terrane-site: src/main.trn:56:11-56:50 */) } }). await,
+                    60 /* terrane-site: src/main.trn:56:11-56:50 */
                 );
                 TerraneCompletion::Normal
             }
@@ -1610,16 +1610,16 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            58 /* terrane-site: src/main.trn:59:9-59:26 */,
+                            61 /* terrane-site: src/main.trn:59:9-59:26 */,
                         )
                     }
                 })
                 .await,
-            58 /* terrane-site: src/main.trn:59:9-59:26 */,
+            61 /* terrane-site: src/main.trn:59:9-59:26 */,
         );
         __terrane_traced(
             __terrane_await(stored_chains()).await,
-            59 /* terrane-site: src/main.trn:60:9-60:23 */,
+            62 /* terrane-site: src/main.trn:60:9-60:23 */,
         );
         println!("{}", String::from("complete"));
     });

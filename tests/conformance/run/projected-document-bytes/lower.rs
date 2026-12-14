@@ -53,10 +53,10 @@ fn main() {
         String::from(" "),
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_collection_support::byte_at(&data,
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: src/main.trn:9:28-9:35 */)), 2 /* terrane-site: src/main.trn:9:28-9:35 */)), String::from(" "),
+        2 /* terrane-site: src/main.trn:9:33-9:34 */)), 3 /* terrane-site: src/main.trn:9:28-9:35 */)), String::from(" "),
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_collection_support::byte_at(&data,
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        3 /* terrane-site: src/main.trn:9:42-9:49 */)), 3 /* terrane-site: src/main.trn:9:42-9:49 */))
+        4 /* terrane-site: src/main.trn:9:47-9:48 */)), 5 /* terrane-site: src/main.trn:9:42-9:49 */))
     );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
@@ -65,7 +65,7 @@ fn main() {
                     let __terrane_conversion_input_0 = String::from("");
                     __terrane_raised_completion!(
                         terrane_static_trn_446f63756d656e74_from_text(__terrane_conversion_input_0),
-                        4 /* terrane-site: src/main.trn:11:15-11:38 */
+                        6 /* terrane-site: src/main.trn:11:15-11:38 */
                     )
                 });
             let _ = &invalid;

@@ -523,6 +523,9 @@ impl<T> TerraneSharedCell<T> {
             value: std::sync::Mutex::new(value),
         }
     }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///
     /// # Panics
@@ -1726,8 +1729,8 @@ impl TextWriter {
         );
     }
     pub fn line(&self, text: String) -> WriteResult {
-        return self
-            .write_all({
+        return {
+            let __terrane_shared_argument_0 = {
                 let mut __terrane_text = String::with_capacity(1);
                 terrane_scalar_support::ScalarDisplay::write_scalar(
                     &text,
@@ -1735,7 +1738,9 @@ impl TextWriter {
                 );
                 __terrane_text.push_str("\n");
                 __terrane_text
-            });
+            };
+            self.write_all(__terrane_shared_argument_0)
+        };
     }
     pub fn flush(&self) -> StreamOperationResult {
         let raw: TerranePlatformUnitResult;

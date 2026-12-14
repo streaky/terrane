@@ -467,10 +467,14 @@ mod __terrane_trace {
         "/completion-finally-conditional-post-read::eat",
         "/completion-finally-conditional-post-read::main",
     ];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /completion-finally-conditional-post-read::eat (case.trn:5:12-5:16) */
+    pub static SITES: [Site; 4] = [
+        /* terrane-site-row: site 0: /completion-finally-conditional-post-read::eat (case.trn:5:14-5:15) */
+        { Site { function: 0, file: 0, line: 5, column: 14, end_line: 5, end_column: 15 } },
+        /* terrane-site-row: site 1: /completion-finally-conditional-post-read::eat (case.trn:5:12-5:16) */
         { Site { function: 0, file: 0, line: 5, column: 12, end_line: 5, end_column: 16 } },
-        /* terrane-site-row: site 1: /completion-finally-conditional-post-read::main (case.trn:15:16-15:20) */
+        /* terrane-site-row: site 2: /completion-finally-conditional-post-read::main (case.trn:15:18-15:19) */
+        { Site { function: 1, file: 0, line: 15, column: 18, end_line: 15, end_column: 19 } },
+        /* terrane-site-row: site 3: /completion-finally-conditional-post-read::main (case.trn:15:16-15:20) */
         { Site { function: 1, file: 0, line: 15, column: 16, end_line: 15, end_column: 20 } },
     ];
     #[cold]

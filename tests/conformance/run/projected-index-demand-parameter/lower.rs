@@ -9,18 +9,18 @@ fn read(values: terrane_collection_support::List<Token>) -> Result<u64, TerraneE
                 u64,
             >(
                 &{
-                    let __terrane_native_input_0 = __terrane_raised_err(
-                        values
-                            .get_or_error(
-                                __terrane_raised_err(
-                                    terrane_collection_support::index_from_int(
-                                        &terrane_int_support::Int::from(0_i128),
-                                    ),
-                                    0 /* terrane-site: src/main.trn:5:12-5:21 */,
-                                )?,
+                    let __terrane_native_input_0 = {
+                        let __terrane_index = __terrane_raised_err(
+                            terrane_collection_support::index_from_int(
+                                &terrane_int_support::Int::from(0_i128),
                             ),
-                        0 /* terrane-site: src/main.trn:5:12-5:21 */,
-                    )?;
+                            0 /* terrane-site: src/main.trn:5:19-5:20 */,
+                        )?;
+                        __terrane_raised_err(
+                            values.get_or_error(__terrane_index),
+                            1 /* terrane-site: src/main.trn:5:12-5:21 */,
+                        )?
+                    };
                     __terrane_raised_err(
                         || -> Result<_, crate::TerraneForeignError> {
                             {
@@ -47,11 +47,11 @@ fn read(values: terrane_collection_support::List<Token>) -> Result<u64, TerraneE
                                 >(terrane_int_support::Int::from_u128(value as u128))
                             }
                         }(),
-                        1 /* terrane-site: src/main.trn:5:12-5:28 */,
+                        2 /* terrane-site: src/main.trn:5:12-5:28 */,
                     )?
                 },
             ),
-            1 /* terrane-site: src/main.trn:5:12-5:28 */,
+            2 /* terrane-site: src/main.trn:5:12-5:28 */,
         )?,
     );
 }
@@ -61,11 +61,11 @@ fn main() {
         Token,
     >::new(
         vec![
-            __terrane_raised(terrane_static_trn_546f6b656e_new(), 2 /* terrane-site: src/main.trn:7:35-7:46 */)
+            __terrane_raised(terrane_static_trn_546f6b656e_new(), 3 /* terrane-site: src/main.trn:7:35-7:46 */)
         ],
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_traced(read(values),
-        3 /* terrane-site: src/main.trn:8:13-8:25 */))
+        4 /* terrane-site: src/main.trn:8:13-8:25 */))
     );
 }

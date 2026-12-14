@@ -464,14 +464,22 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 2] = ["/app::trial", "/app::direct-store"];
-    pub static SITES: [Site; 4] = [
-        /* terrane-site-row: site 0: /app::trial (case.trn:35:12-35:25) */
+    pub static SITES: [Site; 8] = [
+        /* terrane-site-row: site 0: /app::trial (case.trn:35:23-35:24) */
+        { Site { function: 0, file: 0, line: 35, column: 23, end_line: 35, end_column: 24 } },
+        /* terrane-site-row: site 1: /app::trial (case.trn:35:12-35:25) */
         { Site { function: 0, file: 0, line: 35, column: 12, end_line: 35, end_column: 25 } },
-        /* terrane-site-row: site 1: /app::trial (case.trn:35:12-35:28) */
+        /* terrane-site-row: site 2: /app::trial (case.trn:35:26-35:27) */
+        { Site { function: 0, file: 0, line: 35, column: 26, end_line: 35, end_column: 27 } },
+        /* terrane-site-row: site 3: /app::trial (case.trn:35:12-35:28) */
         { Site { function: 0, file: 0, line: 35, column: 12, end_line: 35, end_column: 28 } },
-        /* terrane-site-row: site 2: /app::direct-store (case.trn:58:12-58:25) */
+        /* terrane-site-row: site 4: /app::direct-store (case.trn:58:23-58:24) */
+        { Site { function: 1, file: 0, line: 58, column: 23, end_line: 58, end_column: 24 } },
+        /* terrane-site-row: site 5: /app::direct-store (case.trn:58:12-58:25) */
         { Site { function: 1, file: 0, line: 58, column: 12, end_line: 58, end_column: 25 } },
-        /* terrane-site-row: site 3: /app::direct-store (case.trn:58:12-58:28) */
+        /* terrane-site-row: site 6: /app::direct-store (case.trn:58:26-58:27) */
+        { Site { function: 1, file: 0, line: 58, column: 26, end_line: 58, end_column: 27 } },
+        /* terrane-site-row: site 7: /app::direct-store (case.trn:58:12-58:28) */
         { Site { function: 1, file: 0, line: 58, column: 12, end_line: 58, end_column: 28 } },
     ];
     #[cold]
@@ -506,6 +514,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

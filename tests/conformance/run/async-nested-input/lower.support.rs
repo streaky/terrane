@@ -469,22 +469,32 @@ mod __terrane_trace {
         "/app::through-capture",
         "/app::through-transferable",
     ];
-    pub static SITES: [Site; 8] = [
+    pub static SITES: [Site; 13] = [
         /* terrane-site-row: site 0: /app::inspect (case.trn:9:12-9:19) */
         { Site { function: 0, file: 0, line: 9, column: 12, end_line: 9, end_column: 19 } },
-        /* terrane-site-row: site 1: /app::inspect (case.trn:9:12-9:22) */
+        /* terrane-site-row: site 1: /app::inspect (case.trn:9:20-9:21) */
+        { Site { function: 0, file: 0, line: 9, column: 20, end_line: 9, end_column: 21 } },
+        /* terrane-site-row: site 2: /app::inspect (case.trn:9:12-9:22) */
         { Site { function: 0, file: 0, line: 9, column: 12, end_line: 9, end_column: 22 } },
-        /* terrane-site-row: site 2: /app::inspect (case.trn:16:16-16:23) */
+        /* terrane-site-row: site 3: /app::inspect (case.trn:16:16-16:23) */
         { Site { function: 0, file: 0, line: 16, column: 16, end_line: 16, end_column: 23 } },
-        /* terrane-site-row: site 3: /app::inspect (case.trn:16:16-16:26) */
+        /* terrane-site-row: site 4: /app::inspect (case.trn:16:24-16:25) */
+        { Site { function: 0, file: 0, line: 16, column: 24, end_line: 16, end_column: 25 } },
+        /* terrane-site-row: site 5: /app::inspect (case.trn:16:16-16:26) */
         { Site { function: 0, file: 0, line: 16, column: 16, end_line: 16, end_column: 26 } },
-        /* terrane-site-row: site 4: /app::through-closure (case.trn:32:16-32:23) */
+        /* terrane-site-row: site 6: /app::through-closure (case.trn:32:16-32:23) */
         { Site { function: 1, file: 0, line: 32, column: 16, end_line: 32, end_column: 23 } },
-        /* terrane-site-row: site 5: /app::through-closure (case.trn:32:16-32:26) */
+        /* terrane-site-row: site 7: /app::through-closure (case.trn:32:24-32:25) */
+        { Site { function: 1, file: 0, line: 32, column: 24, end_line: 32, end_column: 25 } },
+        /* terrane-site-row: site 8: /app::through-closure (case.trn:32:16-32:26) */
         { Site { function: 1, file: 0, line: 32, column: 16, end_line: 32, end_column: 26 } },
-        /* terrane-site-row: site 6: /app::through-capture (case.trn:76:16-76:25) */
+        /* terrane-site-row: site 9: /app::through-capture (case.trn:76:23-76:24) */
+        { Site { function: 2, file: 0, line: 76, column: 23, end_line: 76, end_column: 24 } },
+        /* terrane-site-row: site 10: /app::through-capture (case.trn:76:16-76:25) */
         { Site { function: 2, file: 0, line: 76, column: 16, end_line: 76, end_column: 25 } },
-        /* terrane-site-row: site 7: /app::through-transferable (case.trn:87:13-87:24) */
+        /* terrane-site-row: site 11: /app::through-transferable (case.trn:87:22-87:23) */
+        { Site { function: 3, file: 0, line: 87, column: 22, end_line: 87, end_column: 23 } },
+        /* terrane-site-row: site 12: /app::through-transferable (case.trn:87:13-87:24) */
         { Site { function: 3, file: 0, line: 87, column: 13, end_line: 87, end_column: 24 } },
     ];
     #[cold]
@@ -519,6 +529,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

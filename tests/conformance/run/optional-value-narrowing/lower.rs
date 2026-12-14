@@ -286,18 +286,20 @@ fn mutate_counter(value: Option<Counter>) {
             .expect("reference lock poisoned") { Some(value) => value, _ =>
             unreachable!("flow-proven storage refinement") } .terrane_field_total()
             .clone(); __terrane_result }; __terrane_snapshot }), String::from("/"),
-            terrane_scalar_support::scalar_text(&{ let __terrane_owner_8 = &value;
-            __terrane_raised(match &* __terrane_owner_8.lock()
-            .expect("reference lock poisoned") { Some(value) => value, _ =>
-            unreachable!("flow-proven storage refinement") } .terrane_field_items()
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            1 /* terrane-site: case.trn:25:34-25:48 */)), 1 /* terrane-site: case.trn:25:34-25:48 */) }), String::from("/"),
-            terrane_scalar_support::scalar_text(&{ let __terrane_owner_9 = &value;
-            __terrane_raised(match &* __terrane_owner_9.lock()
-            .expect("reference lock poisoned") { Some(value) => value, _ =>
-            unreachable!("flow-proven storage refinement") } .terrane_field_items()
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            2 /* terrane-site: case.trn:25:55-25:69 */)), 2 /* terrane-site: case.trn:25:55-25:69 */) })
+            terrane_scalar_support::scalar_text(&{ let __terrane_owner_8 = &value; { let
+            __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            1 /* terrane-site: case.trn:25:46-25:47 */); __terrane_raised(match &*
+            __terrane_owner_8.lock().expect("reference lock poisoned") { Some(value) =>
+            value, _ => unreachable!("flow-proven storage refinement") }
+            .terrane_field_items().get_or_error(__terrane_index), 2 /* terrane-site: case.trn:25:34-25:48 */) } }), String::from("/"),
+            terrane_scalar_support::scalar_text(&{ let __terrane_owner_9 = &value; { let
+            __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+            3 /* terrane-site: case.trn:25:67-25:68 */); __terrane_raised(match &*
+            __terrane_owner_9.lock().expect("reference lock poisoned") { Some(value) =>
+            value, _ => unreachable!("flow-proven storage refinement") }
+            .terrane_field_items().get_or_error(__terrane_index), 4 /* terrane-site: case.trn:25:55-25:69 */) } })
         );
         println!(
             "{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_10 =

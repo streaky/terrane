@@ -31,7 +31,10 @@ fn trial(flag: bool) {
         println!("{}", terrane_scalar_support::scalar_text(&moved));
     } else {
         loan = &source;
-        owned.remember(loan);
+        {
+            let __terrane_shared_argument_0 = loan;
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

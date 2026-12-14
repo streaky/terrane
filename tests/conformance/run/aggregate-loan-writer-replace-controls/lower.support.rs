@@ -464,8 +464,10 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::replace-local"];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /app::replace-local (case.trn:30:12-30:20) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /app::replace-local (case.trn:30:18-30:19) */
+        { Site { function: 0, file: 0, line: 30, column: 18, end_line: 30, end_column: 19 } },
+        /* terrane-site-row: site 1: /app::replace-local (case.trn:30:12-30:20) */
         { Site { function: 0, file: 0, line: 30, column: 12, end_line: 30, end_column: 20 } },
     ];
     #[cold]

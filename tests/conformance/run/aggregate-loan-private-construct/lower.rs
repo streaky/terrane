@@ -54,7 +54,10 @@ fn trial(flag: bool) {
             ),
         );
         handle = bag.clone();
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
         owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     }
     println!(

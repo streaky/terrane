@@ -108,7 +108,8 @@ fn main() {
     println!("{}", terrane_scalar_support::scalar_text(&read(&item)));
     method_value = terrane_int_support::Int::from(23_i128);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&item.read_integer(&method_value))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        &method_value; item.read_integer(__terrane_shared_argument_0) })
     );
     observer = &item;
     println!("{}", terrane_scalar_support::scalar_text(&forward(observer)));

@@ -485,32 +485,52 @@ mod __terrane_trace {
         "/completion-capture-boundaries::restored_static",
         "/completion-capture-boundaries::main",
     ];
-    pub static SITES: [Site; 13] = [
-        /* terrane-site-row: site 0: /completion-capture-boundaries::restored (case.trn:18:12-18:20) */
+    pub static SITES: [Site; 23] = [
+        /* terrane-site-row: site 0: /completion-capture-boundaries::restored (case.trn:18:18-18:19) */
+        { Site { function: 0, file: 0, line: 18, column: 18, end_line: 18, end_column: 19 } },
+        /* terrane-site-row: site 1: /completion-capture-boundaries::restored (case.trn:18:12-18:20) */
         { Site { function: 0, file: 0, line: 18, column: 12, end_line: 18, end_column: 20 } },
-        /* terrane-site-row: site 1: /completion-capture-boundaries::restored_and_read (case.trn:25:16-25:24) */
+        /* terrane-site-row: site 2: /completion-capture-boundaries::restored_and_read (case.trn:25:22-25:23) */
+        { Site { function: 1, file: 0, line: 25, column: 22, end_line: 25, end_column: 23 } },
+        /* terrane-site-row: site 3: /completion-capture-boundaries::restored_and_read (case.trn:25:16-25:24) */
         { Site { function: 1, file: 0, line: 25, column: 16, end_line: 25, end_column: 24 } },
-        /* terrane-site-row: site 2: /completion-capture-boundaries::restored_and_read (case.trn:26:12-26:20) */
+        /* terrane-site-row: site 4: /completion-capture-boundaries::restored_and_read (case.trn:26:18-26:19) */
+        { Site { function: 1, file: 0, line: 26, column: 18, end_line: 26, end_column: 19 } },
+        /* terrane-site-row: site 5: /completion-capture-boundaries::restored_and_read (case.trn:26:12-26:20) */
         { Site { function: 1, file: 0, line: 26, column: 12, end_line: 26, end_column: 20 } },
-        /* terrane-site-row: site 3: /completion-capture-boundaries::fail (case.trn:29:5-29:24) */
+        /* terrane-site-row: site 6: /completion-capture-boundaries::fail (case.trn:29:5-29:24) */
         { Site { function: 2, file: 0, line: 29, column: 5, end_line: 29, end_column: 24 } },
-        /* terrane-site-row: site 4: /completion-capture-boundaries::nested_restored (case.trn:35:21-35:26) */
+        /* terrane-site-row: site 7: /completion-capture-boundaries::nested_restored (case.trn:35:21-35:26) */
         { Site { function: 3, file: 0, line: 35, column: 21, end_line: 35, end_column: 26 } },
-        /* terrane-site-row: site 5: /completion-capture-boundaries::nested_restored (case.trn:39:16-39:24) */
+        /* terrane-site-row: site 8: /completion-capture-boundaries::nested_restored (case.trn:39:22-39:23) */
+        { Site { function: 3, file: 0, line: 39, column: 22, end_line: 39, end_column: 23 } },
+        /* terrane-site-row: site 9: /completion-capture-boundaries::nested_restored (case.trn:39:16-39:24) */
         { Site { function: 3, file: 0, line: 39, column: 16, end_line: 39, end_column: 24 } },
-        /* terrane-site-row: site 6: /completion-capture-boundaries::nested_restored (case.trn:40:12-40:20) */
+        /* terrane-site-row: site 10: /completion-capture-boundaries::nested_restored (case.trn:40:18-40:19) */
+        { Site { function: 3, file: 0, line: 40, column: 18, end_line: 40, end_column: 19 } },
+        /* terrane-site-row: site 11: /completion-capture-boundaries::nested_restored (case.trn:40:12-40:20) */
         { Site { function: 3, file: 0, line: 40, column: 12, end_line: 40, end_column: 20 } },
-        /* terrane-site-row: site 7: /completion-capture-boundaries::restored (case.trn:48:16-48:24) */
+        /* terrane-site-row: site 12: /completion-capture-boundaries::restored (case.trn:48:22-48:23) */
+        { Site { function: 0, file: 0, line: 48, column: 22, end_line: 48, end_column: 23 } },
+        /* terrane-site-row: site 13: /completion-capture-boundaries::restored (case.trn:48:16-48:24) */
         { Site { function: 0, file: 0, line: 48, column: 16, end_line: 48, end_column: 24 } },
-        /* terrane-site-row: site 8: /completion-capture-boundaries::restored_static (case.trn:55:16-55:24) */
+        /* terrane-site-row: site 14: /completion-capture-boundaries::restored_static (case.trn:55:22-55:23) */
+        { Site { function: 4, file: 0, line: 55, column: 22, end_line: 55, end_column: 23 } },
+        /* terrane-site-row: site 15: /completion-capture-boundaries::restored_static (case.trn:55:16-55:24) */
         { Site { function: 4, file: 0, line: 55, column: 16, end_line: 55, end_column: 24 } },
-        /* terrane-site-row: site 9: /completion-capture-boundaries::main (case.trn:69:16-69:24) */
+        /* terrane-site-row: site 16: /completion-capture-boundaries::main (case.trn:69:22-69:23) */
+        { Site { function: 5, file: 0, line: 69, column: 22, end_line: 69, end_column: 23 } },
+        /* terrane-site-row: site 17: /completion-capture-boundaries::main (case.trn:69:16-69:24) */
         { Site { function: 5, file: 0, line: 69, column: 16, end_line: 69, end_column: 24 } },
-        /* terrane-site-row: site 10: /completion-capture-boundaries::main (case.trn:83:13-83:32) */
+        /* terrane-site-row: site 18: /completion-capture-boundaries::main (case.trn:83:13-83:32) */
         { Site { function: 5, file: 0, line: 83, column: 13, end_line: 83, end_column: 32 } },
-        /* terrane-site-row: site 11: /completion-capture-boundaries::main (case.trn:87:16-87:24) */
+        /* terrane-site-row: site 19: /completion-capture-boundaries::main (case.trn:87:22-87:23) */
+        { Site { function: 5, file: 0, line: 87, column: 22, end_line: 87, end_column: 23 } },
+        /* terrane-site-row: site 20: /completion-capture-boundaries::main (case.trn:87:16-87:24) */
         { Site { function: 5, file: 0, line: 87, column: 16, end_line: 87, end_column: 24 } },
-        /* terrane-site-row: site 12: /completion-capture-boundaries::main (case.trn:88:12-88:20) */
+        /* terrane-site-row: site 21: /completion-capture-boundaries::main (case.trn:88:18-88:19) */
+        { Site { function: 5, file: 0, line: 88, column: 18, end_line: 88, end_column: 19 } },
+        /* terrane-site-row: site 22: /completion-capture-boundaries::main (case.trn:88:12-88:20) */
         { Site { function: 5, file: 0, line: 88, column: 12, end_line: 88, end_column: 20 } },
     ];
     #[cold]

@@ -93,11 +93,15 @@ fn inspect(
         ],
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&(__terrane_raised(numbers
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:22:12-22:22 */)), 0 /* terrane-site: case.trn:22:12-22:22 */) + __terrane_raised(numbers
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        1 /* terrane-site: case.trn:22:25-22:35 */)), 1 /* terrane-site: case.trn:22:25-22:35 */)))
+        "{}", terrane_scalar_support::scalar_text(&({ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:22:20-22:21 */); __terrane_raised(numbers
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:22:12-22:22 */) }
+        + { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+        2 /* terrane-site: case.trn:22:33-22:34 */); __terrane_raised(numbers
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:22:25-22:35 */)
+        }))
     );
     {
         let __terrane_owner_2 = held.clone();

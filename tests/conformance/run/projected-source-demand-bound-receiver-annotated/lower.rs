@@ -54,7 +54,7 @@ impl From<Producer> for Maker {
 }
 fn inspect<TerraneType4D: MakerProtocol>(maker: &TerraneType4D) {
     let value: Holder;
-    value = maker.make();
+    value = (*maker).make();
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match

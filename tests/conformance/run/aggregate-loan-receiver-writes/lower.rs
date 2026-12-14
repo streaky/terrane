@@ -30,7 +30,10 @@ impl<TerraneType54> Holder<TerraneType54> {
         ignored: &String,
     ) {
         let _ = &ignored;
-        self.remember(value.clone());
+        {
+            let __terrane_shared_argument_0 = value.clone();
+            self.remember(__terrane_shared_argument_0)
+        };
     }
 }
 fn store<TerraneType54>(
@@ -38,7 +41,11 @@ fn store<TerraneType54>(
     value: std::sync::Arc<TerraneSharedCell<TerraneType54>>,
     ignored: &String,
 ) {
-    target.forward(value.clone(), ignored);
+    {
+        let __terrane_shared_argument_0 = value.clone();
+        let __terrane_shared_argument_1 = ignored;
+        (*target).forward(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
 }
 fn main() {
     let source: String;
@@ -74,7 +81,10 @@ fn main() {
     );
     handle = bag.clone();
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
-    owned.remember(handle.clone());
+    {
+        let __terrane_shared_argument_0 = handle.clone();
+        owned.remember(__terrane_shared_argument_0)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
         .items.length()))

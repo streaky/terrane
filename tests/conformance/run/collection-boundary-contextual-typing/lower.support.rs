@@ -471,32 +471,40 @@ mod __terrane_trace {
         "/collection-boundary-contextual-typing::take-map-list",
         "/collection-boundary-contextual-typing::main",
     ];
-    pub static SITES: [Site; 13] = [
-        /* terrane-site-row: site 0: /collection-boundary-contextual-typing::take (case.trn:4:10-4:19) */
+    pub static SITES: [Site; 17] = [
+        /* terrane-site-row: site 0: /collection-boundary-contextual-typing::take (case.trn:4:17-4:18) */
+        { Site { function: 0, file: 0, line: 4, column: 17, end_line: 4, end_column: 18 } },
+        /* terrane-site-row: site 1: /collection-boundary-contextual-typing::take (case.trn:4:10-4:19) */
         { Site { function: 0, file: 0, line: 4, column: 10, end_line: 4, end_column: 19 } },
-        /* terrane-site-row: site 1: /collection-boundary-contextual-typing::take-entry-map (case.trn:8:10-8:21) */
+        /* terrane-site-row: site 2: /collection-boundary-contextual-typing::take-entry-map (case.trn:8:10-8:21) */
         { Site { function: 1, file: 0, line: 8, column: 10, end_line: 8, end_column: 21 } },
-        /* terrane-site-row: site 2: /collection-boundary-contextual-typing::take-entry-map (case.trn:8:27-8:38) */
+        /* terrane-site-row: site 3: /collection-boundary-contextual-typing::take-entry-map (case.trn:8:27-8:38) */
         { Site { function: 1, file: 0, line: 8, column: 27, end_line: 8, end_column: 38 } },
-        /* terrane-site-row: site 3: /collection-boundary-contextual-typing::take-nested-map (case.trn:12:10-12:21) */
+        /* terrane-site-row: site 4: /collection-boundary-contextual-typing::take-nested-map (case.trn:12:10-12:21) */
         { Site { function: 2, file: 0, line: 12, column: 10, end_line: 12, end_column: 21 } },
-        /* terrane-site-row: site 4: /collection-boundary-contextual-typing::take-nested-map (case.trn:12:10-12:26) */
+        /* terrane-site-row: site 5: /collection-boundary-contextual-typing::take-nested-map (case.trn:12:10-12:26) */
         { Site { function: 2, file: 0, line: 12, column: 10, end_line: 12, end_column: 26 } },
-        /* terrane-site-row: site 5: /collection-boundary-contextual-typing::take-nested-list (case.trn:14:10-14:19) */
+        /* terrane-site-row: site 6: /collection-boundary-contextual-typing::take-nested-list (case.trn:14:10-14:19) */
         { Site { function: 3, file: 0, line: 14, column: 10, end_line: 14, end_column: 19 } },
-        /* terrane-site-row: site 6: /collection-boundary-contextual-typing::take-nested-list (case.trn:14:10-14:22) */
+        /* terrane-site-row: site 7: /collection-boundary-contextual-typing::take-nested-list (case.trn:14:20-14:21) */
+        { Site { function: 3, file: 0, line: 14, column: 20, end_line: 14, end_column: 21 } },
+        /* terrane-site-row: site 8: /collection-boundary-contextual-typing::take-nested-list (case.trn:14:10-14:22) */
         { Site { function: 3, file: 0, line: 14, column: 10, end_line: 14, end_column: 22 } },
-        /* terrane-site-row: site 7: /collection-boundary-contextual-typing::take-map-list (case.trn:16:10-16:21) */
+        /* terrane-site-row: site 9: /collection-boundary-contextual-typing::take-map-list (case.trn:16:10-16:21) */
         { Site { function: 4, file: 0, line: 16, column: 10, end_line: 16, end_column: 21 } },
-        /* terrane-site-row: site 8: /collection-boundary-contextual-typing::take-map-list (case.trn:16:10-16:24) */
+        /* terrane-site-row: site 10: /collection-boundary-contextual-typing::take-map-list (case.trn:16:22-16:23) */
+        { Site { function: 4, file: 0, line: 16, column: 22, end_line: 16, end_column: 23 } },
+        /* terrane-site-row: site 11: /collection-boundary-contextual-typing::take-map-list (case.trn:16:10-16:24) */
         { Site { function: 4, file: 0, line: 16, column: 10, end_line: 16, end_column: 24 } },
-        /* terrane-site-row: site 9: /collection-boundary-contextual-typing::main (case.trn:27:22-27:30) */
+        /* terrane-site-row: site 12: /collection-boundary-contextual-typing::main (case.trn:27:22-27:30) */
         { Site { function: 5, file: 0, line: 27, column: 22, end_line: 27, end_column: 30 } },
-        /* terrane-site-row: site 10: /collection-boundary-contextual-typing::main (case.trn:27:32-27:39) */
+        /* terrane-site-row: site 13: /collection-boundary-contextual-typing::main (case.trn:27:37-27:38) */
+        { Site { function: 5, file: 0, line: 27, column: 37, end_line: 27, end_column: 38 } },
+        /* terrane-site-row: site 14: /collection-boundary-contextual-typing::main (case.trn:27:32-27:39) */
         { Site { function: 5, file: 0, line: 27, column: 32, end_line: 27, end_column: 39 } },
-        /* terrane-site-row: site 11: /collection-boundary-contextual-typing::main (case.trn:27:41-27:58) */
+        /* terrane-site-row: site 15: /collection-boundary-contextual-typing::main (case.trn:27:41-27:58) */
         { Site { function: 5, file: 0, line: 27, column: 41, end_line: 27, end_column: 58 } },
-        /* terrane-site-row: site 12: /collection-boundary-contextual-typing::main (case.trn:27:64-27:81) */
+        /* terrane-site-row: site 16: /collection-boundary-contextual-typing::main (case.trn:27:64-27:81) */
         { Site { function: 5, file: 0, line: 27, column: 64, end_line: 27, end_column: 81 } },
     ];
     #[cold]

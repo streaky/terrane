@@ -483,18 +483,28 @@ mod __terrane_trace {
         "/core/process::environment",
         "/core/process::parse-command-line",
     ];
-    pub static SITES: [Site; 6] = [
+    pub static SITES: [Site; 11] = [
         /* terrane-site-row: site 0: /core/process::current-executable (core/process.trn:42:9-42:74) */
         { Site { function: 0, file: 0, line: 42, column: 9, end_line: 42, end_column: 74 } },
-        /* terrane-site-row: site 1: /core/process::arguments (core/process.trn:67:49-67:63) */
+        /* terrane-site-row: site 1: /core/process::arguments (core/process.trn:67:57-67:62) */
+        { Site { function: 1, file: 0, line: 67, column: 57, end_line: 67, end_column: 62 } },
+        /* terrane-site-row: site 2: /core/process::arguments (core/process.trn:67:49-67:63) */
         { Site { function: 1, file: 0, line: 67, column: 49, end_line: 67, end_column: 63 } },
-        /* terrane-site-row: site 2: /core/process::environment (core/process.trn:76:40-76:54) */
+        /* terrane-site-row: site 3: /core/process::environment (core/process.trn:76:48-76:53) */
+        { Site { function: 2, file: 0, line: 76, column: 48, end_line: 76, end_column: 53 } },
+        /* terrane-site-row: site 4: /core/process::environment (core/process.trn:76:40-76:54) */
         { Site { function: 2, file: 0, line: 76, column: 40, end_line: 76, end_column: 54 } },
-        /* terrane-site-row: site 3: /core/process::environment (core/process.trn:77:41-77:59) */
+        /* terrane-site-row: site 5: /core/process::environment (core/process.trn:77:49-77:58) */
+        { Site { function: 2, file: 0, line: 77, column: 49, end_line: 77, end_column: 58 } },
+        /* terrane-site-row: site 6: /core/process::environment (core/process.trn:77:41-77:59) */
         { Site { function: 2, file: 0, line: 77, column: 41, end_line: 77, end_column: 59 } },
-        /* terrane-site-row: site 4: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
+        /* terrane-site-row: site 7: /core/process::parse-command-line (core/process.trn:112:29-112:34) */
+        { Site { function: 3, file: 0, line: 112, column: 29, end_line: 112, end_column: 34 } },
+        /* terrane-site-row: site 8: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
         { Site { function: 3, file: 0, line: 112, column: 20, end_line: 112, end_column: 35 } },
-        /* terrane-site-row: site 5: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
+        /* terrane-site-row: site 9: /core/process::parse-command-line (core/process.trn:127:52-127:61) */
+        { Site { function: 3, file: 0, line: 127, column: 52, end_line: 127, end_column: 61 } },
+        /* terrane-site-row: site 10: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
         { Site { function: 3, file: 0, line: 127, column: 43, end_line: 127, end_column: 62 } },
     ];
     #[cold]

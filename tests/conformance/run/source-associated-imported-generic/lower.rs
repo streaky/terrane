@@ -37,7 +37,8 @@ fn main() {
         terrane_int_support::Int,
     >>::from(TextRequest::terrane_construct());
     println!(
-        "{}", terrane_scalar_support::scalar_text(&value.dispatch(String::from("input")))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        String::from("input"); value.dispatch(__terrane_shared_argument_0) })
     );
 }
 // Source: contract/request.trn

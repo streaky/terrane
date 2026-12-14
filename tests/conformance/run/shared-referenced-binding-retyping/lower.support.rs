@@ -464,10 +464,14 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/shared-referenced-binding-retyping::main"];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /shared-referenced-binding-retyping::main (case.trn:8:12-8:20) */
+    pub static SITES: [Site; 4] = [
+        /* terrane-site-row: site 0: /shared-referenced-binding-retyping::main (case.trn:8:18-8:19) */
+        { Site { function: 0, file: 0, line: 8, column: 18, end_line: 8, end_column: 19 } },
+        /* terrane-site-row: site 1: /shared-referenced-binding-retyping::main (case.trn:8:12-8:20) */
         { Site { function: 0, file: 0, line: 8, column: 12, end_line: 8, end_column: 20 } },
-        /* terrane-site-row: site 1: /shared-referenced-binding-retyping::main (case.trn:8:22-8:30) */
+        /* terrane-site-row: site 2: /shared-referenced-binding-retyping::main (case.trn:8:28-8:29) */
+        { Site { function: 0, file: 0, line: 8, column: 28, end_line: 8, end_column: 29 } },
+        /* terrane-site-row: site 3: /shared-referenced-binding-retyping::main (case.trn:8:22-8:30) */
         { Site { function: 0, file: 0, line: 8, column: 22, end_line: 8, end_column: 30 } },
     ];
     #[cold]
@@ -502,6 +506,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

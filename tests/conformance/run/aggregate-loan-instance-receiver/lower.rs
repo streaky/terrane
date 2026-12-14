@@ -60,18 +60,20 @@ fn main() {
     owner = Holder::<terrane_collection_support::List<&String>>::terrane_construct(bag);
     result = owner.take();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(result
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:27:12-27:21 */)), 0 /* terrane-site: case.trn:27:12-27:21 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:27:19-27:20 */); __terrane_raised(result
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:27:12-27:21 */) })
     );
     moved = source;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
     label_value = Label::terrane_construct();
     view = label_value.view();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(view
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:33:12-33:19 */)), 1 /* terrane-site: case.trn:33:12-33:19 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:33:17-33:18 */); __terrane_raised(view
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:33:12-33:19 */) })
     );
     moved_label = label_value;
     println!("{}", terrane_scalar_support::scalar_text(&moved_label.text));

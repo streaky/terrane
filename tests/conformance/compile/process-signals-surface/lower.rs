@@ -8,7 +8,7 @@ async fn observe(
     let event: ProcessSignalEvent;
     let closed: ();
     event = __terrane_traced_err(
-        __terrane_await((&mut subscription).next()).await,
+        __terrane_await(subscription.next()).await,
         0 /* terrane-site: case.trn:7:40-7:58 */,
     )?;
     println!(

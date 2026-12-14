@@ -5,18 +5,18 @@ include!("lower.support.rs");
 fn eat(
     k: terrane_collection_support::List<terrane_int_support::Int>,
 ) -> terrane_int_support::Int {
-    return __terrane_raised(
-        k
-            .get_or_error(
-                __terrane_raised(
-                    terrane_collection_support::index_from_int(
-                        &terrane_int_support::Int::from(0_i128),
-                    ),
-                    0 /* terrane-site: case.trn:4:12-4:16 */,
-                ),
+    return {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
             ),
-        0 /* terrane-site: case.trn:4:12-4:16 */,
-    );
+            0 /* terrane-site: case.trn:4:14-4:15 */,
+        );
+        __terrane_raised(
+            k.get_or_error(__terrane_index),
+            1 /* terrane-site: case.trn:4:12-4:16 */,
+        )
+    };
 }
 fn main() {
     let mut o: Option<terrane_collection_support::List<terrane_int_support::Int>> = None;
@@ -71,9 +71,10 @@ fn main() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(o.as_ref()
-        .expect("flow-proven available binding")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:13:12-13:16 */)), 1 /* terrane-site: case.trn:13:12-13:16 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:13:14-13:15 */); __terrane_raised(o.as_ref()
+        .expect("flow-proven available binding").get_or_error(__terrane_index),
+        3 /* terrane-site: case.trn:13:12-13:16 */) })
     );
 }

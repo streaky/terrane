@@ -21,14 +21,20 @@ fn main() {
     let output_closed: StreamOperationResult;
     input = stdin();
     reader = input;
-    first = reader.read_exact(terrane_int_support::Int::from(3_i128));
+    first = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
+        reader.read_exact(__terrane_shared_argument_0)
+    };
     if first.failed {
         println!("{}", terrane_scalar_support::scalar_text(&first.message));
     }
     if first.completed.clone() != terrane_int_support::Int::from(3_i128) || first.end {
         println!("{}", String::from("unexpected first read"));
     }
-    remainder = reader.read_all(terrane_int_support::Int::from(100_i128));
+    remainder = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(100_i128);
+        reader.read_all(__terrane_shared_argument_0)
+    };
     if remainder.failed {
         println!("{}", terrane_scalar_support::scalar_text(&remainder.message));
     }
@@ -39,15 +45,24 @@ fn main() {
     }
     output = stdout();
     writer = output;
-    first_write = writer.write_all(first.data.clone());
+    first_write = {
+        let __terrane_shared_argument_0 = first.data.clone();
+        writer.write_all(__terrane_shared_argument_0)
+    };
     if first_write.failed {
         println!("{}", terrane_scalar_support::scalar_text(&first_write.message));
     }
-    second_write = writer.write_all(remainder.data.clone());
+    second_write = {
+        let __terrane_shared_argument_0 = remainder.data.clone();
+        writer.write_all(__terrane_shared_argument_0)
+    };
     if second_write.failed {
         println!("{}", terrane_scalar_support::scalar_text(&second_write.message));
     }
-    prefix = writer.write(Vec::<u8>::from([100]));
+    prefix = {
+        let __terrane_shared_argument_0 = Vec::<u8>::from([100]);
+        writer.write(__terrane_shared_argument_0)
+    };
     partial = WriteResult::terrane_construct(
         Vec::<u8>::from([100, 101, 102]),
         terrane_int_support::Int::from(1_i128),
@@ -55,7 +70,10 @@ fn main() {
         String::from(""),
         false,
     );
-    resumed = writer.resume(partial);
+    resumed = {
+        let __terrane_shared_argument_0 = partial;
+        writer.resume(__terrane_shared_argument_0)
+    };
     if prefix.completed.clone() != terrane_int_support::Int::from(1_i128)
         || resumed.completed.clone() != terrane_int_support::Int::from(3_i128)
     {

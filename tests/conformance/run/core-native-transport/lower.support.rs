@@ -510,7 +510,7 @@ mod __terrane_trace {
         "/core/time::sleep-until",
         "/core/time::interval",
     ];
-    pub static SITES: [Site; 27] = [
+    pub static SITES: [Site; 33] = [
         /* terrane-site-row: site 0: /core-native-transport::main (src/main.trn:20:22-20:56) */
         { Site { function: 0, file: 0, line: 20, column: 22, end_line: 20, end_column: 56 } },
         /* terrane-site-row: site 1: /core-native-transport::main (src/main.trn:24:25-24:46) */
@@ -525,45 +525,57 @@ mod __terrane_trace {
         { Site { function: 1, file: 1, line: 236, column: 13, end_line: 236, end_column: 76 } },
         /* terrane-site-row: site 6: /core/networking::listen-tcp (core/networking.trn:285:9-285:65) */
         { Site { function: 2, file: 1, line: 285, column: 9, end_line: 285, end_column: 65 } },
-        /* terrane-site-row: site 7: /core/networking::lookup-dns (core/networking.trn:404:28-404:49) */
+        /* terrane-site-row: site 7: /core/networking::lookup-dns (core/networking.trn:404:43-404:48) */
+        { Site { function: 3, file: 1, line: 404, column: 43, end_line: 404, end_column: 48 } },
+        /* terrane-site-row: site 8: /core/networking::lookup-dns (core/networking.trn:404:28-404:49) */
         { Site { function: 3, file: 1, line: 404, column: 28, end_line: 404, end_column: 49 } },
-        /* terrane-site-row: site 8: /core/process::current-executable (core/process.trn:42:9-42:74) */
+        /* terrane-site-row: site 9: /core/process::current-executable (core/process.trn:42:9-42:74) */
         { Site { function: 4, file: 2, line: 42, column: 9, end_line: 42, end_column: 74 } },
-        /* terrane-site-row: site 9: /core/process::arguments (core/process.trn:67:49-67:63) */
+        /* terrane-site-row: site 10: /core/process::arguments (core/process.trn:67:57-67:62) */
+        { Site { function: 5, file: 2, line: 67, column: 57, end_line: 67, end_column: 62 } },
+        /* terrane-site-row: site 11: /core/process::arguments (core/process.trn:67:49-67:63) */
         { Site { function: 5, file: 2, line: 67, column: 49, end_line: 67, end_column: 63 } },
-        /* terrane-site-row: site 10: /core/process::environment (core/process.trn:76:40-76:54) */
+        /* terrane-site-row: site 12: /core/process::environment (core/process.trn:76:48-76:53) */
+        { Site { function: 6, file: 2, line: 76, column: 48, end_line: 76, end_column: 53 } },
+        /* terrane-site-row: site 13: /core/process::environment (core/process.trn:76:40-76:54) */
         { Site { function: 6, file: 2, line: 76, column: 40, end_line: 76, end_column: 54 } },
-        /* terrane-site-row: site 11: /core/process::environment (core/process.trn:77:41-77:59) */
+        /* terrane-site-row: site 14: /core/process::environment (core/process.trn:77:49-77:58) */
+        { Site { function: 6, file: 2, line: 77, column: 49, end_line: 77, end_column: 58 } },
+        /* terrane-site-row: site 15: /core/process::environment (core/process.trn:77:41-77:59) */
         { Site { function: 6, file: 2, line: 77, column: 41, end_line: 77, end_column: 59 } },
-        /* terrane-site-row: site 12: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
+        /* terrane-site-row: site 16: /core/process::parse-command-line (core/process.trn:112:29-112:34) */
+        { Site { function: 7, file: 2, line: 112, column: 29, end_line: 112, end_column: 34 } },
+        /* terrane-site-row: site 17: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
         { Site { function: 7, file: 2, line: 112, column: 20, end_line: 112, end_column: 35 } },
-        /* terrane-site-row: site 13: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
+        /* terrane-site-row: site 18: /core/process::parse-command-line (core/process.trn:127:52-127:61) */
+        { Site { function: 7, file: 2, line: 127, column: 52, end_line: 127, end_column: 61 } },
+        /* terrane-site-row: site 19: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
         { Site { function: 7, file: 2, line: 127, column: 43, end_line: 127, end_column: 62 } },
-        /* terrane-site-row: site 14: /core/streams::read (core/streams.trn:381:23-381:50) */
+        /* terrane-site-row: site 20: /core/streams::read (core/streams.trn:381:23-381:50) */
         { Site { function: 8, file: 3, line: 381, column: 23, end_line: 381, end_column: 50 } },
-        /* terrane-site-row: site 15: /core/streams::read-exact (core/streams.trn:403:23-403:46) */
+        /* terrane-site-row: site 21: /core/streams::read-exact (core/streams.trn:403:23-403:46) */
         { Site { function: 9, file: 3, line: 403, column: 23, end_line: 403, end_column: 46 } },
-        /* terrane-site-row: site 16: /core/streams::read-all (core/streams.trn:422:23-422:46) */
+        /* terrane-site-row: site 22: /core/streams::read-all (core/streams.trn:422:23-422:46) */
         { Site { function: 10, file: 3, line: 422, column: 23, end_line: 422, end_column: 46 } },
-        /* terrane-site-row: site 17: /core/streams::read-async (core/streams.trn:427:23-427:50) */
+        /* terrane-site-row: site 23: /core/streams::read-async (core/streams.trn:427:23-427:50) */
         { Site { function: 11, file: 3, line: 427, column: 23, end_line: 427, end_column: 50 } },
-        /* terrane-site-row: site 18: /core/time::multiply (core/time.trn:62:13-62:45) */
+        /* terrane-site-row: site 24: /core/time::multiply (core/time.trn:62:13-62:45) */
         { Site { function: 12, file: 4, line: 62, column: 13, end_line: 62, end_column: 45 } },
-        /* terrane-site-row: site 19: /core/time::seconds (core/time.trn:38:13-38:45) */
+        /* terrane-site-row: site 25: /core/time::seconds (core/time.trn:38:13-38:45) */
         { Site { function: 13, file: 4, line: 38, column: 13, end_line: 38, end_column: 45 } },
-        /* terrane-site-row: site 20: /core/time::milliseconds (core/time.trn:43:13-43:45) */
+        /* terrane-site-row: site 26: /core/time::milliseconds (core/time.trn:43:13-43:45) */
         { Site { function: 14, file: 4, line: 43, column: 13, end_line: 43, end_column: 45 } },
-        /* terrane-site-row: site 21: /core/time::microseconds (core/time.trn:48:13-48:45) */
+        /* terrane-site-row: site 27: /core/time::microseconds (core/time.trn:48:13-48:45) */
         { Site { function: 15, file: 4, line: 48, column: 13, end_line: 48, end_column: 45 } },
-        /* terrane-site-row: site 22: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
+        /* terrane-site-row: site 28: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
         { Site { function: 16, file: 4, line: 53, column: 13, end_line: 53, end_column: 45 } },
-        /* terrane-site-row: site 23: /core/time::duration-until (core/time.trn:76:13-76:45) */
+        /* terrane-site-row: site 29: /core/time::duration-until (core/time.trn:76:13-76:45) */
         { Site { function: 17, file: 4, line: 76, column: 13, end_line: 76, end_column: 45 } },
-        /* terrane-site-row: site 24: /core/time::at (core/time.trn:105:13-105:45) */
+        /* terrane-site-row: site 30: /core/time::at (core/time.trn:105:13-105:45) */
         { Site { function: 18, file: 4, line: 105, column: 13, end_line: 105, end_column: 45 } },
-        /* terrane-site-row: site 25: /core/time::sleep-until (core/time.trn:161:13-161:45) */
+        /* terrane-site-row: site 31: /core/time::sleep-until (core/time.trn:161:13-161:45) */
         { Site { function: 19, file: 4, line: 161, column: 13, end_line: 161, end_column: 45 } },
-        /* terrane-site-row: site 26: /core/time::interval (core/time.trn:172:13-172:45) */
+        /* terrane-site-row: site 32: /core/time::interval (core/time.trn:172:13-172:45) */
         { Site { function: 20, file: 4, line: 172, column: 13, end_line: 172, end_column: 45 } },
     ];
     #[cold]
@@ -598,6 +610,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///
@@ -3168,7 +3183,12 @@ impl TcpStream {
         let mut operation_token: Option<TerranePlatformCapability>;
         let mut part: TerranePlatformResult;
         progress = WriteProgress::terrane_construct();
-        while progress.pending(terrane_int_support::Int::from(data.len() as i128)) {
+        while {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                data.len() as i128,
+            );
+            progress.pending(__terrane_shared_argument_0)
+        } {
             operation_timeout = operation_deadline(options.clone());
             operation_token = operation_cancellation(options.clone());
             part = __terrane_await(
@@ -3181,15 +3201,26 @@ impl TcpStream {
                     ),
                 )
                 .await;
-            progress
-                .advance(
-                    terrane_platform_result_int(&part),
-                    terrane_platform_result_failed(&part),
-                    terrane_platform_result_deadline_exceeded(&part),
-                    terrane_platform_result_message(&part),
+            {
+                let __terrane_shared_argument_0 = terrane_platform_result_int(&part);
+                let __terrane_shared_argument_1 = terrane_platform_result_failed(&part);
+                let __terrane_shared_argument_2 = terrane_platform_result_deadline_exceeded(
+                    &part,
                 );
+                let __terrane_shared_argument_3 = terrane_platform_result_message(&part);
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_write_all_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -3201,7 +3232,12 @@ impl TcpStream {
         let mut operation_token: Option<TerranePlatformCapability>;
         let mut part: TerranePlatformResult;
         progress = WriteProgress::terrane_construct();
-        while progress.pending(terrane_int_support::Int::from(data.len() as i128)) {
+        while {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                data.len() as i128,
+            );
+            progress.pending(__terrane_shared_argument_0)
+        } {
             operation_timeout = operation_deadline(options.clone());
             operation_token = operation_cancellation(options.clone());
             part = __terrane_await(
@@ -3223,15 +3259,26 @@ impl TcpStream {
                     ),
                 )
                 .await;
-            progress
-                .advance(
-                    terrane_platform_result_int(&part),
-                    terrane_platform_result_failed(&part),
-                    terrane_platform_result_deadline_exceeded(&part),
-                    terrane_platform_result_message(&part),
+            {
+                let __terrane_shared_argument_0 = terrane_platform_result_int(&part);
+                let __terrane_shared_argument_1 = terrane_platform_result_failed(&part);
+                let __terrane_shared_argument_2 = terrane_platform_result_deadline_exceeded(
+                    &part,
                 );
+                let __terrane_shared_argument_3 = terrane_platform_result_message(&part);
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn read_exact_async(
         &self,
@@ -3242,14 +3289,31 @@ impl TcpStream {
         let mut data: Vec<u8>;
         let mut part: ReadResult;
         if count < terrane_int_support::Int::from(0_i128) {
-            return __terrane_await(self.read_async(count.clone(), options)).await;
+            return __terrane_await({
+                    let __terrane_shared_argument_0 = count.clone();
+                    let __terrane_shared_argument_1 = options;
+                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                    self.read_async(
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+                })
+                .await;
         }
         progress = ExactReadProgress::terrane_construct(count.clone());
         data = Vec::<u8>::from([]);
         while progress.pending() {
-            part = __terrane_await(
-                    self.read_async(progress.remaining(), options.clone()),
-                )
+            part = __terrane_await({
+                    let __terrane_shared_argument_0 = progress.remaining();
+                    let __terrane_shared_argument_1 = options.clone();
+                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                    self.read_async(
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+                })
                 .await;
             data = {
                 let mut bytes = data;
@@ -3267,16 +3331,26 @@ impl TcpStream {
                 bytes.extend(part_0);
                 bytes
             };
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.end,
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.end;
+                let __terrane_shared_argument_2 = part.failed;
+                let __terrane_shared_argument_3 = part.deadline_exceeded;
+                let __terrane_shared_argument_4 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_4,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_read_exact_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -3333,16 +3407,26 @@ impl TcpStream {
                 bytes.extend(part_0);
                 bytes
             };
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.end,
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.end;
+                let __terrane_shared_argument_2 = part.failed;
+                let __terrane_shared_argument_3 = part.deadline_exceeded;
+                let __terrane_shared_argument_4 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_4,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn read_into_async(
         &self,
@@ -4471,19 +4555,18 @@ pub async fn lookup_dns(
             {
                 let __terrane_collection_argument_0 = __terrane_raised(
                     {
-                        let __terrane_receiver = &raw_candidates;
                         let __terrane_index = __terrane_raised(
                             terrane_collection_support::index_from_int(&index.clone()),
-                            7 /* terrane-site: core/networking.trn:404:28-404:49 */,
+                            7 /* terrane-site: core/networking.trn:404:43-404:48 */,
                         );
-                        __terrane_receiver
+                        raw_candidates
                             .get(__terrane_index)
                             .cloned()
                             .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                                 __terrane_index,
                             ))
                     },
-                    7 /* terrane-site: core/networking.trn:404:28-404:49 */,
+                    8 /* terrane-site: core/networking.trn:404:28-404:49 */,
                 );
                 __terrane_list_append_0.push(__terrane_collection_argument_0);
             };
@@ -4609,7 +4692,7 @@ pub fn current_executable() -> Result<NativeString, TerraneError> {
                 TerraneErrorKind::Custom(DescriptorId(1)),
                 message,
                 rendered,
-                8 /* terrane-site: core/process.trn:42:9-42:74 */,
+                9 /* terrane-site: core/process.trn:42:9-42:74 */,
             )
         });
     }
@@ -4688,19 +4771,18 @@ pub fn arguments() -> terrane_collection_support::List<NativeString> {
                 let __terrane_collection_argument_0 = NativeString::terrane_construct(
                     __terrane_raised(
                         {
-                            let __terrane_receiver = &encoded;
                             let __terrane_index = __terrane_raised(
                                 terrane_collection_support::index_from_int(&index.clone()),
-                                9 /* terrane-site: core/process.trn:67:49-67:63 */,
+                                10 /* terrane-site: core/process.trn:67:57-67:62 */,
                             );
-                            __terrane_receiver
+                            encoded
                                 .get(__terrane_index)
                                 .cloned()
                                 .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                                     __terrane_index,
                                 ))
                         },
-                        9 /* terrane-site: core/process.trn:67:49-67:63 */,
+                        11 /* terrane-site: core/process.trn:67:49-67:63 */,
                     ),
                 );
                 __terrane_list_append_0.push(__terrane_collection_argument_0);
@@ -4727,39 +4809,37 @@ pub fn environment() -> terrane_collection_support::List<EnvironmentEntry> {
             name = NativeString::terrane_construct(
                 __terrane_raised(
                     {
-                        let __terrane_receiver = &encoded;
                         let __terrane_index = __terrane_raised(
                             terrane_collection_support::index_from_int(&index.clone()),
-                            10 /* terrane-site: core/process.trn:76:40-76:54 */,
+                            12 /* terrane-site: core/process.trn:76:48-76:53 */,
                         );
-                        __terrane_receiver
+                        encoded
                             .get(__terrane_index)
                             .cloned()
                             .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                                 __terrane_index,
                             ))
                     },
-                    10 /* terrane-site: core/process.trn:76:40-76:54 */,
+                    13 /* terrane-site: core/process.trn:76:40-76:54 */,
                 ),
             );
             value = NativeString::terrane_construct(
                 __terrane_raised(
                     {
-                        let __terrane_receiver = &encoded;
                         let __terrane_index = __terrane_raised(
                             terrane_collection_support::index_from_int(
                                 &(&index + &terrane_int_support::Int::from(1_i128)),
                             ),
-                            11 /* terrane-site: core/process.trn:77:41-77:59 */,
+                            14 /* terrane-site: core/process.trn:77:49-77:58 */,
                         );
-                        __terrane_receiver
+                        encoded
                             .get(__terrane_index)
                             .cloned()
                             .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                                 __terrane_index,
                             ))
                     },
-                    11 /* terrane-site: core/process.trn:77:41-77:59 */,
+                    15 /* terrane-site: core/process.trn:77:41-77:59 */,
                 ),
             );
             {
@@ -4875,16 +4955,16 @@ pub fn parse_command_line(
         let __terrane_list_append_6 = option_values.make_unique();
         let __terrane_list_append_7 = positionals.make_unique();
         while index < terrane_int_support::Int::from(supplied.length()) {
-            argument = __terrane_raised(
-                supplied
-                    .get_or_error(
-                        __terrane_raised(
-                            terrane_collection_support::index_from_int(&index.clone()),
-                            12 /* terrane-site: core/process.trn:112:20-112:35 */,
-                        ),
-                    ),
-                12 /* terrane-site: core/process.trn:112:20-112:35 */,
-            );
+            argument = {
+                let __terrane_index = __terrane_raised(
+                    terrane_collection_support::index_from_int(&index.clone()),
+                    16 /* terrane-site: core/process.trn:112:29-112:34 */,
+                );
+                __terrane_raised(
+                    supplied.get_or_error(__terrane_index),
+                    17 /* terrane-site: core/process.trn:112:20-112:35 */,
+                )
+            };
             if !argument.is_text {
                 {
                     let __terrane_collection_argument_0 = index.clone();
@@ -4943,18 +5023,18 @@ pub fn parse_command_line(
                                 .push(__terrane_collection_argument_0);
                         };
                         {
-                            let __terrane_collection_argument_0 = __terrane_raised(
-                                supplied
-                                    .get_or_error(
-                                        __terrane_raised(
-                                            terrane_collection_support::index_from_int(
-                                                &(&index + &terrane_int_support::Int::from(1_i128)),
-                                            ),
-                                            13 /* terrane-site: core/process.trn:127:43-127:62 */,
-                                        ),
+                            let __terrane_collection_argument_0 = {
+                                let __terrane_index = __terrane_raised(
+                                    terrane_collection_support::index_from_int(
+                                        &(&index + &terrane_int_support::Int::from(1_i128)),
                                     ),
-                                13 /* terrane-site: core/process.trn:127:43-127:62 */,
-                            );
+                                    18 /* terrane-site: core/process.trn:127:52-127:61 */,
+                                );
+                                __terrane_raised(
+                                    supplied.get_or_error(__terrane_index),
+                                    19 /* terrane-site: core/process.trn:127:43-127:62 */,
+                                )
+                            };
                             __terrane_list_append_6
                                 .push(__terrane_collection_argument_0);
                         };
@@ -6172,14 +6252,31 @@ impl ByteReader {
         let mut data: Vec<u8>;
         let mut part: ReadResult;
         if count < terrane_int_support::Int::from(0_i128) {
-            return __terrane_await(self.read_async(count.clone(), options)).await;
+            return __terrane_await({
+                    let __terrane_shared_argument_0 = count.clone();
+                    let __terrane_shared_argument_1 = options;
+                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                    self.read_async(
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+                })
+                .await;
         }
         progress = ExactReadProgress::terrane_construct(count.clone());
         data = Vec::<u8>::from([]);
         while progress.pending() {
-            part = __terrane_await(
-                    self.read_async(progress.remaining(), options.clone()),
-                )
+            part = __terrane_await({
+                    let __terrane_shared_argument_0 = progress.remaining();
+                    let __terrane_shared_argument_1 = options.clone();
+                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                    self.read_async(
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+                })
                 .await;
             data = {
                 let mut bytes = data;
@@ -6197,16 +6294,26 @@ impl ByteReader {
                 bytes.extend(part_0);
                 bytes
             };
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.end,
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.end;
+                let __terrane_shared_argument_2 = part.failed;
+                let __terrane_shared_argument_3 = part.deadline_exceeded;
+                let __terrane_shared_argument_4 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_4,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_read_exact_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -6263,16 +6370,26 @@ impl ByteReader {
                 bytes.extend(part_0);
                 bytes
             };
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.end,
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.end;
+                let __terrane_shared_argument_2 = part.failed;
+                let __terrane_shared_argument_3 = part.deadline_exceeded;
+                let __terrane_shared_argument_4 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_4,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn read_into_async(
         &self,
@@ -6594,7 +6711,12 @@ impl ByteWriter {
         let mut operation_token: Option<TerranePlatformCapability>;
         let mut part: TerranePlatformWriteResult;
         progress = WriteProgress::terrane_construct();
-        while progress.pending(terrane_int_support::Int::from(data.len() as i128)) {
+        while {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                data.len() as i128,
+            );
+            progress.pending(__terrane_shared_argument_0)
+        } {
             operation_timeout = operation_deadline(options.clone());
             operation_token = operation_cancellation(options.clone());
             part = __terrane_await(
@@ -6607,16 +6729,25 @@ impl ByteWriter {
                     ),
                 )
                 .await;
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.failed;
+                let __terrane_shared_argument_2 = part.deadline_exceeded;
+                let __terrane_shared_argument_3 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            };
             data = part.data.clone();
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_write_all_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -6628,7 +6759,12 @@ impl ByteWriter {
         let mut operation_token: Option<TerranePlatformCapability>;
         let mut part: TerranePlatformWriteResult;
         progress = WriteProgress::terrane_construct();
-        while progress.pending(terrane_int_support::Int::from(data.len() as i128)) {
+        while {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                data.len() as i128,
+            );
+            progress.pending(__terrane_shared_argument_0)
+        } {
             operation_timeout = operation_deadline(options.clone());
             operation_token = operation_cancellation(options.clone());
             part = __terrane_await(
@@ -6650,16 +6786,25 @@ impl ByteWriter {
                     ),
                 )
                 .await;
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.failed;
+                let __terrane_shared_argument_2 = part.deadline_exceeded;
+                let __terrane_shared_argument_3 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            };
             data = part.data.clone();
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub fn text(&self, codec: terrane_string_support::Encoding) -> TextWriter {
         return TextWriter::terrane_construct(
@@ -6796,7 +6941,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&raw.data, __terrane_string_argument_0),
-                14 /* terrane-site: core/streams.trn:381:23-381:50 */,
+                20 /* terrane-site: core/streams.trn:381:23-381:50 */,
             )?
         };
         return Ok(
@@ -6865,7 +7010,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&data, __terrane_string_argument_0),
-                15 /* terrane-site: core/streams.trn:403:23-403:46 */,
+                21 /* terrane-site: core/streams.trn:403:23-403:46 */,
             )?
         };
         return Ok(
@@ -6930,7 +7075,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&data, __terrane_string_argument_0),
-                16 /* terrane-site: core/streams.trn:422:23-422:46 */,
+                22 /* terrane-site: core/streams.trn:422:23-422:46 */,
             )?
         };
         return Ok(
@@ -6962,7 +7107,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&raw.data, __terrane_string_argument_0),
-                17 /* terrane-site: core/streams.trn:427:23-427:50 */,
+                23 /* terrane-site: core/streams.trn:427:23-427:50 */,
             )?
         };
         return Ok(
@@ -7010,7 +7155,7 @@ impl TextReader {
             };
             __terrane_raised_err(
                 terrane_string_support::decode(&raw.data, __terrane_string_argument_0),
-                17 /* terrane-site: core/streams.trn:427:23-427:50 */,
+                23 /* terrane-site: core/streams.trn:427:23-427:50 */,
             )?
         };
         return Ok(
@@ -7161,8 +7306,8 @@ impl TextWriter {
         );
     }
     pub fn line(&self, text: String) -> WriteResult {
-        return self
-            .write_all({
+        return {
+            let __terrane_shared_argument_0 = {
                 let mut __terrane_text = String::with_capacity(1);
                 terrane_scalar_support::ScalarDisplay::write_scalar(
                     &text,
@@ -7170,10 +7315,15 @@ impl TextWriter {
                 );
                 __terrane_text.push_str("\n");
                 __terrane_text
-            });
+            };
+            self.write_all(__terrane_shared_argument_0)
+        };
     }
     pub async fn write_async(&self, text: String) -> WriteResult {
-        return self.write(text);
+        return {
+            let __terrane_shared_argument_0 = text;
+            self.write(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_write_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -7382,7 +7532,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    18 /* terrane-site: core/time.trn:62:13-62:45 */,
+                    24 /* terrane-site: core/time.trn:62:13-62:45 */,
                 )
             });
         }
@@ -7411,7 +7561,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    19 /* terrane-site: core/time.trn:38:13-38:45 */,
+                    25 /* terrane-site: core/time.trn:38:13-38:45 */,
                 )
             });
         }
@@ -7439,7 +7589,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    20 /* terrane-site: core/time.trn:43:13-43:45 */,
+                    26 /* terrane-site: core/time.trn:43:13-43:45 */,
                 )
             });
         }
@@ -7468,7 +7618,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    21 /* terrane-site: core/time.trn:48:13-48:45 */,
+                    27 /* terrane-site: core/time.trn:48:13-48:45 */,
                 )
             });
         }
@@ -7497,7 +7647,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    22 /* terrane-site: core/time.trn:53:13-53:45 */,
+                    28 /* terrane-site: core/time.trn:53:13-53:45 */,
                 )
             });
         }
@@ -7568,7 +7718,7 @@ impl MonotonicInstant {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    23 /* terrane-site: core/time.trn:76:13-76:45 */,
+                    29 /* terrane-site: core/time.trn:76:13-76:45 */,
                 )
             });
         }
@@ -7675,7 +7825,7 @@ impl Deadline {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    24 /* terrane-site: core/time.trn:105:13-105:45 */,
+                    30 /* terrane-site: core/time.trn:105:13-105:45 */,
                 )
             });
         }
@@ -7734,6 +7884,7 @@ impl Tick {
 }
 #[derive(Clone)]
 pub struct Ticker {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub anchor: MonotonicInstant,
     pub period: Duration,
@@ -7742,6 +7893,7 @@ pub struct Ticker {
 impl Ticker {
     pub fn terrane_construct(interval: Duration) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             anchor: MonotonicInstant::terrane_construct(
                 terrane_int_support::Int::from(0_i128),
                 terrane_int_support::Int::from(0_i128),
@@ -7754,6 +7906,7 @@ impl Ticker {
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(interval);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -7928,6 +8081,9 @@ impl Ticker {
 }
 impl Drop for Ticker {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }
@@ -7976,7 +8132,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    25 /* terrane-site: core/time.trn:161:13-161:45 */,
+                    31 /* terrane-site: core/time.trn:161:13-161:45 */,
                 )
             });
         }
@@ -8012,7 +8168,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(2)),
                     message,
                     rendered,
-                    26 /* terrane-site: core/time.trn:172:13-172:45 */,
+                    32 /* terrane-site: core/time.trn:172:13-172:45 */,
                 )
             });
         }

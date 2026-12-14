@@ -492,56 +492,78 @@ mod __terrane_trace {
         "/core/filesystem/paths::path-stem",
         "/core/filesystem/paths::path-extension",
     ];
-    pub static SITES: [Site; 25] = [
-        /* terrane-site-row: site 0: /conformance/filesystem-facilities::exercise-directory-operations (case.trn:30:16-30:34) */
+    pub static SITES: [Site; 36] = [
+        /* terrane-site-row: site 0: /conformance/filesystem-facilities::exercise-directory-operations (case.trn:30:32-30:33) */
+        { Site { function: 0, file: 0, line: 30, column: 32, end_line: 30, end_column: 33 } },
+        /* terrane-site-row: site 1: /conformance/filesystem-facilities::exercise-directory-operations (case.trn:30:16-30:34) */
         { Site { function: 0, file: 0, line: 30, column: 16, end_line: 30, end_column: 34 } },
-        /* terrane-site-row: site 1: /conformance/filesystem-facilities::dropped-file (case.trn:82:12-82:56) */
+        /* terrane-site-row: site 2: /conformance/filesystem-facilities::dropped-file (case.trn:82:12-82:56) */
         { Site { function: 1, file: 0, line: 82, column: 12, end_line: 82, end_column: 56 } },
-        /* terrane-site-row: site 2: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:86:17-86:80) */
+        /* terrane-site-row: site 3: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:86:17-86:80) */
         { Site { function: 2, file: 0, line: 86, column: 17, end_line: 86, end_column: 80 } },
-        /* terrane-site-row: site 3: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:90:12-90:59) */
+        /* terrane-site-row: site 4: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:90:12-90:59) */
         { Site { function: 2, file: 0, line: 90, column: 12, end_line: 90, end_column: 59 } },
-        /* terrane-site-row: site 4: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:91:15-91:62) */
+        /* terrane-site-row: site 5: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:91:15-91:62) */
         { Site { function: 2, file: 0, line: 91, column: 15, end_line: 91, end_column: 62 } },
-        /* terrane-site-row: site 5: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:99:15-99:42) */
+        /* terrane-site-row: site 6: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:99:15-99:42) */
         { Site { function: 2, file: 0, line: 99, column: 15, end_line: 99, end_column: 42 } },
-        /* terrane-site-row: site 6: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:105:9-105:56) */
+        /* terrane-site-row: site 7: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:105:9-105:56) */
         { Site { function: 2, file: 0, line: 105, column: 9, end_line: 105, end_column: 56 } },
-        /* terrane-site-row: site 7: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:109:15-109:51) */
+        /* terrane-site-row: site 8: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:109:15-109:51) */
         { Site { function: 2, file: 0, line: 109, column: 15, end_line: 109, end_column: 51 } },
-        /* terrane-site-row: site 8: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:114:16-114:52) */
+        /* terrane-site-row: site 9: /conformance/filesystem-facilities::exercise-temporary-paths (case.trn:114:16-114:52) */
         { Site { function: 2, file: 0, line: 114, column: 16, end_line: 114, end_column: 52 } },
-        /* terrane-site-row: site 9: /conformance/filesystem-facilities::main (case.trn:158:5-158:53) */
+        /* terrane-site-row: site 10: /conformance/filesystem-facilities::main (case.trn:158:5-158:53) */
         { Site { function: 3, file: 0, line: 158, column: 5, end_line: 158, end_column: 53 } },
-        /* terrane-site-row: site 10: /core/filesystem::create-temporary-path (core/filesystem.trn:80:9-80:53) */
+        /* terrane-site-row: site 11: /core/filesystem::create-temporary-path (core/filesystem.trn:80:9-80:53) */
         { Site { function: 4, file: 1, line: 80, column: 9, end_line: 80, end_column: 53 } },
-        /* terrane-site-row: site 11: /core/filesystem::filesystem-create-temporary-directory (core/filesystem.trn:84:12-84:47) */
+        /* terrane-site-row: site 12: /core/filesystem::filesystem-create-temporary-directory (core/filesystem.trn:84:12-84:47) */
         { Site { function: 5, file: 1, line: 84, column: 12, end_line: 84, end_column: 47 } },
-        /* terrane-site-row: site 12: /core/filesystem::filesystem-create-temporary-file (core/filesystem.trn:87:12-87:48) */
+        /* terrane-site-row: site 13: /core/filesystem::filesystem-create-temporary-file (core/filesystem.trn:87:12-87:48) */
         { Site { function: 6, file: 1, line: 87, column: 12, end_line: 87, end_column: 48 } },
-        /* terrane-site-row: site 13: /core/filesystem/paths::path-components (core/paths.trn:16:16-16:28) */
+        /* terrane-site-row: site 14: /core/filesystem/paths::path-components (core/paths.trn:16:22-16:27) */
+        { Site { function: 7, file: 2, line: 16, column: 22, end_line: 16, end_column: 27 } },
+        /* terrane-site-row: site 15: /core/filesystem/paths::path-components (core/paths.trn:16:16-16:28) */
         { Site { function: 7, file: 2, line: 16, column: 16, end_line: 16, end_column: 28 } },
-        /* terrane-site-row: site 14: /core/filesystem/paths::normalise-path (core/paths.trn:32:16-32:33) */
+        /* terrane-site-row: site 16: /core/filesystem/paths::normalise-path (core/paths.trn:32:22-32:32) */
+        { Site { function: 8, file: 2, line: 32, column: 22, end_line: 32, end_column: 32 } },
+        /* terrane-site-row: site 17: /core/filesystem/paths::normalise-path (core/paths.trn:32:16-32:33) */
         { Site { function: 8, file: 2, line: 32, column: 16, end_line: 32, end_column: 33 } },
-        /* terrane-site-row: site 15: /core/filesystem/paths::normalise-path (core/paths.trn:35:34-35:49) */
+        /* terrane-site-row: site 18: /core/filesystem/paths::normalise-path (core/paths.trn:35:39-35:48) */
+        { Site { function: 8, file: 2, line: 35, column: 39, end_line: 35, end_column: 48 } },
+        /* terrane-site-row: site 19: /core/filesystem/paths::normalise-path (core/paths.trn:35:34-35:49) */
         { Site { function: 8, file: 2, line: 35, column: 34, end_line: 35, end_column: 49 } },
-        /* terrane-site-row: site 16: /core/filesystem/paths::normalise-path (core/paths.trn:40:29-40:50) */
+        /* terrane-site-row: site 20: /core/filesystem/paths::normalise-path (core/paths.trn:40:29-40:50) */
         { Site { function: 8, file: 2, line: 40, column: 29, end_line: 40, end_column: 50 } },
-        /* terrane-site-row: site 17: /core/filesystem/paths::normalise-path (core/paths.trn:46:21-46:42) */
+        /* terrane-site-row: site 21: /core/filesystem/paths::normalise-path (core/paths.trn:46:21-46:42) */
         { Site { function: 8, file: 2, line: 46, column: 21, end_line: 46, end_column: 42 } },
-        /* terrane-site-row: site 18: /core/filesystem/paths::normalise-path (core/paths.trn:56:33-56:44) */
+        /* terrane-site-row: site 22: /core/filesystem/paths::normalise-path (core/paths.trn:56:38-56:43) */
+        { Site { function: 8, file: 2, line: 56, column: 38, end_line: 56, end_column: 43 } },
+        /* terrane-site-row: site 23: /core/filesystem/paths::normalise-path (core/paths.trn:56:33-56:44) */
         { Site { function: 8, file: 2, line: 56, column: 33, end_line: 56, end_column: 44 } },
-        /* terrane-site-row: site 19: /core/filesystem/paths::path-name (core/paths.trn:69:12-69:35) */
+        /* terrane-site-row: site 24: /core/filesystem/paths::path-name (core/paths.trn:69:18-69:34) */
+        { Site { function: 9, file: 2, line: 69, column: 18, end_line: 69, end_column: 34 } },
+        /* terrane-site-row: site 25: /core/filesystem/paths::path-name (core/paths.trn:69:12-69:35) */
         { Site { function: 9, file: 2, line: 69, column: 12, end_line: 69, end_column: 35 } },
-        /* terrane-site-row: site 20: /core/filesystem/paths::path-parent (core/paths.trn:83:33-83:45) */
+        /* terrane-site-row: site 26: /core/filesystem/paths::path-parent (core/paths.trn:83:39-83:44) */
+        { Site { function: 10, file: 2, line: 83, column: 39, end_line: 83, end_column: 44 } },
+        /* terrane-site-row: site 27: /core/filesystem/paths::path-parent (core/paths.trn:83:33-83:45) */
         { Site { function: 10, file: 2, line: 83, column: 33, end_line: 83, end_column: 45 } },
-        /* terrane-site-row: site 21: /core/filesystem/paths::path-stem (core/paths.trn:95:31-95:40) */
+        /* terrane-site-row: site 28: /core/filesystem/paths::path-stem (core/paths.trn:95:38-95:39) */
+        { Site { function: 11, file: 2, line: 95, column: 38, end_line: 95, end_column: 39 } },
+        /* terrane-site-row: site 29: /core/filesystem/paths::path-stem (core/paths.trn:95:31-95:40) */
         { Site { function: 11, file: 2, line: 95, column: 31, end_line: 95, end_column: 40 } },
-        /* terrane-site-row: site 22: /core/filesystem/paths::path-stem (core/paths.trn:102:33-102:46) */
+        /* terrane-site-row: site 30: /core/filesystem/paths::path-stem (core/paths.trn:102:40-102:45) */
+        { Site { function: 11, file: 2, line: 102, column: 40, end_line: 102, end_column: 45 } },
+        /* terrane-site-row: site 31: /core/filesystem/paths::path-stem (core/paths.trn:102:33-102:46) */
         { Site { function: 11, file: 2, line: 102, column: 33, end_line: 102, end_column: 46 } },
-        /* terrane-site-row: site 23: /core/filesystem/paths::path-extension (core/paths.trn:111:31-111:40) */
+        /* terrane-site-row: site 32: /core/filesystem/paths::path-extension (core/paths.trn:111:38-111:39) */
+        { Site { function: 12, file: 2, line: 111, column: 38, end_line: 111, end_column: 39 } },
+        /* terrane-site-row: site 33: /core/filesystem/paths::path-extension (core/paths.trn:111:31-111:40) */
         { Site { function: 12, file: 2, line: 111, column: 31, end_line: 111, end_column: 40 } },
-        /* terrane-site-row: site 24: /core/filesystem/paths::path-extension (core/paths.trn:113:12-113:37) */
+        /* terrane-site-row: site 34: /core/filesystem/paths::path-extension (core/paths.trn:113:19-113:36) */
+        { Site { function: 12, file: 2, line: 113, column: 19, end_line: 113, end_column: 36 } },
+        /* terrane-site-row: site 35: /core/filesystem/paths::path-extension (core/paths.trn:113:12-113:37) */
         { Site { function: 12, file: 2, line: 113, column: 12, end_line: 113, end_column: 37 } },
     ];
     #[cold]
@@ -1527,7 +1549,7 @@ pub fn create_temporary_path(
                 TerraneErrorKind::Custom(DescriptorId(0)),
                 message,
                 rendered,
-                10 /* terrane-site: core/filesystem.trn:80:9-80:53 */,
+                11 /* terrane-site: core/filesystem.trn:80:9-80:53 */,
             )
         });
     }
@@ -1541,7 +1563,7 @@ pub fn filesystem_create_temporary_directory(
     return Ok(
         __terrane_traced_err(
             create_temporary_path(parent, true),
-            11 /* terrane-site: core/filesystem.trn:84:12-84:47 */,
+            12 /* terrane-site: core/filesystem.trn:84:12-84:47 */,
         )?,
     );
 }
@@ -1553,7 +1575,7 @@ pub fn filesystem_create_temporary_file(
     return Ok(
         __terrane_traced_err(
             create_temporary_path(parent, false),
-            12 /* terrane-site: core/filesystem.trn:87:12-87:48 */,
+            13 /* terrane-site: core/filesystem.trn:87:12-87:48 */,
         )?,
     );
 }
@@ -2392,19 +2414,18 @@ pub fn path_components(subject: Path) -> terrane_collection_support::List<String
         while index < terrane_int_support::Int::from(parts.len() as i128) {
             part = __terrane_raised(
                 {
-                    let __terrane_receiver = &parts;
                     let __terrane_index = __terrane_raised(
                         terrane_collection_support::index_from_int(&index.clone()),
-                        13 /* terrane-site: core/paths.trn:16:16-16:28 */,
+                        14 /* terrane-site: core/paths.trn:16:22-16:27 */,
                     );
-                    __terrane_receiver
+                    parts
                         .get(__terrane_index)
                         .cloned()
                         .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                             __terrane_index,
                         ))
                 },
-                13 /* terrane-site: core/paths.trn:16:16-16:28 */,
+                15 /* terrane-site: core/paths.trn:16:16-16:28 */,
             );
             if part.as_str() != "" {
                 {
@@ -2450,35 +2471,34 @@ pub fn normalise_path(subject: Path) -> Path {
     while part_index < terrane_int_support::Int::from(parts.len() as i128) {
         part = __terrane_raised(
             {
-                let __terrane_receiver = &parts;
                 let __terrane_index = __terrane_raised(
                     terrane_collection_support::index_from_int(&part_index.clone()),
-                    14 /* terrane-site: core/paths.trn:32:16-32:33 */,
+                    16 /* terrane-site: core/paths.trn:32:22-32:32 */,
                 );
-                __terrane_receiver
+                parts
                     .get(__terrane_index)
                     .cloned()
                     .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                         __terrane_index,
                     ))
             },
-            14 /* terrane-site: core/paths.trn:32:16-32:33 */,
+            17 /* terrane-site: core/paths.trn:32:16-32:33 */,
         );
         if part.as_str() != "" && part.as_str() != "." {
             if part.as_str() == ".." {
                 if count > terrane_int_support::Int::from(0_i128)
-                    && __terrane_raised(
-                            kept
-                                .get_or_error(
-                                    __terrane_raised(
-                                        terrane_collection_support::index_from_int(
-                                            &(&count - &terrane_int_support::Int::from(1_i128)),
-                                        ),
-                                        15 /* terrane-site: core/paths.trn:35:34-35:49 */,
-                                    ),
-                                ),
-                            15 /* terrane-site: core/paths.trn:35:34-35:49 */,
+                    && {
+                        let __terrane_index = __terrane_raised(
+                            terrane_collection_support::index_from_int(
+                                &(&count - &terrane_int_support::Int::from(1_i128)),
+                            ),
+                            18 /* terrane-site: core/paths.trn:35:39-35:48 */,
+                        );
+                        __terrane_raised(
+                            kept.get_or_error(__terrane_index),
+                            19 /* terrane-site: core/paths.trn:35:34-35:49 */,
                         )
+                    }
                         .as_str() != ".."
                 {
                     count = &count - &terrane_int_support::Int::from(1_i128);
@@ -2488,7 +2508,7 @@ pub fn normalise_path(subject: Path) -> Path {
                             {
                                 let __terrane_collection_argument_0 = __terrane_raised(
                                     terrane_collection_support::index_from_int(&count.clone()),
-                                    16 /* terrane-site: core/paths.trn:40:29-40:50 */,
+                                    20 /* terrane-site: core/paths.trn:40:29-40:50 */,
                                 );
                                 let __terrane_collection_argument_1 = part;
                                 __terrane_raised(
@@ -2497,7 +2517,7 @@ pub fn normalise_path(subject: Path) -> Path {
                                             __terrane_collection_argument_0,
                                             __terrane_collection_argument_1,
                                         ),
-                                    16 /* terrane-site: core/paths.trn:40:29-40:50 */,
+                                    20 /* terrane-site: core/paths.trn:40:29-40:50 */,
                                 );
                             };
                         } else {
@@ -2514,7 +2534,7 @@ pub fn normalise_path(subject: Path) -> Path {
                     {
                         let __terrane_collection_argument_0 = __terrane_raised(
                             terrane_collection_support::index_from_int(&count.clone()),
-                            17 /* terrane-site: core/paths.trn:46:21-46:42 */,
+                            21 /* terrane-site: core/paths.trn:46:21-46:42 */,
                         );
                         let __terrane_collection_argument_1 = part;
                         __terrane_raised(
@@ -2523,7 +2543,7 @@ pub fn normalise_path(subject: Path) -> Path {
                                     __terrane_collection_argument_0,
                                     __terrane_collection_argument_1,
                                 ),
-                            17 /* terrane-site: core/paths.trn:46:21-46:42 */,
+                            21 /* terrane-site: core/paths.trn:46:21-46:42 */,
                         );
                     };
                 } else {
@@ -2558,16 +2578,16 @@ pub fn normalise_path(subject: Path) -> Path {
                 &mut __terrane_text,
             );
             terrane_scalar_support::ScalarDisplay::write_scalar(
-                &__terrane_raised(
-                    kept
-                        .get_or_error(
-                            __terrane_raised(
-                                terrane_collection_support::index_from_int(&index.clone()),
-                                18 /* terrane-site: core/paths.trn:56:33-56:44 */,
-                            ),
-                        ),
-                    18 /* terrane-site: core/paths.trn:56:33-56:44 */,
-                ),
+                &{
+                    let __terrane_index = __terrane_raised(
+                        terrane_collection_support::index_from_int(&index.clone()),
+                        22 /* terrane-site: core/paths.trn:56:38-56:43 */,
+                    );
+                    __terrane_raised(
+                        kept.get_or_error(__terrane_index),
+                        23 /* terrane-site: core/paths.trn:56:33-56:44 */,
+                    )
+                },
                 &mut __terrane_text,
             );
             __terrane_text
@@ -2632,16 +2652,16 @@ pub fn path_parent(subject: Path) -> Path {
                 &mut __terrane_text,
             );
             terrane_scalar_support::ScalarDisplay::write_scalar(
-                &__terrane_raised(
-                    parts
-                        .get_or_error(
-                            __terrane_raised(
-                                terrane_collection_support::index_from_int(&index.clone()),
-                                20 /* terrane-site: core/paths.trn:83:33-83:45 */,
-                            ),
-                        ),
-                    20 /* terrane-site: core/paths.trn:83:33-83:45 */,
-                ),
+                &{
+                    let __terrane_index = __terrane_raised(
+                        terrane_collection_support::index_from_int(&index.clone()),
+                        26 /* terrane-site: core/paths.trn:83:39-83:44 */,
+                    );
+                    __terrane_raised(
+                        parts.get_or_error(__terrane_index),
+                        27 /* terrane-site: core/paths.trn:83:33-83:45 */,
+                    )
+                },
                 &mut __terrane_text,
             );
             __terrane_text

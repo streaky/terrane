@@ -7,19 +7,18 @@ fn main() {
     let body: FrameBody;
     let value: f64;
     frame = make_frame();
-    body = __terrane_raised(
-        frame
-            .bodies
-            .get_or_error(
-                __terrane_raised(
-                    terrane_collection_support::index_from_int(
-                        &terrane_int_support::Int::from(0_i128),
-                    ),
-                    0 /* terrane-site: src/main.trn:7:12-7:27 */,
-                ),
+    body = {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
             ),
-        0 /* terrane-site: src/main.trn:7:12-7:27 */,
-    );
+            0 /* terrane-site: src/main.trn:7:25-7:26 */,
+        );
+        __terrane_raised(
+            frame.bodies.get_or_error(__terrane_index),
+            1 /* terrane-site: src/main.trn:7:12-7:27 */,
+        )
+    };
     value = body.x;
     let _ = &value;
 }

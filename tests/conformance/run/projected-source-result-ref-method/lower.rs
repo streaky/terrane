@@ -17,7 +17,7 @@ impl Maker {
 }
 fn observe(maker: &Maker) {
     let y: Holder;
-    y = maker.clone().make();
+    y = (*maker).make();
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match

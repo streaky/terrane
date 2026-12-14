@@ -466,8 +466,10 @@ mod __terrane_trace {
     pub static FUNCTIONS: [&str; 1] = [
         "/completion-parameter-body-only-restore::restored",
     ];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /completion-parameter-body-only-restore::restored (case.trn:13:12-13:20) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /completion-parameter-body-only-restore::restored (case.trn:13:18-13:19) */
+        { Site { function: 0, file: 0, line: 13, column: 18, end_line: 13, end_column: 19 } },
+        /* terrane-site-row: site 1: /completion-parameter-body-only-restore::restored (case.trn:13:12-13:20) */
         { Site { function: 0, file: 0, line: 13, column: 12, end_line: 13, end_column: 20 } },
     ];
     #[cold]

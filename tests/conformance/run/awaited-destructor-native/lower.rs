@@ -90,10 +90,11 @@ fn main() {
                 outcomes = __terrane_await(std::boxed::Box::pin(group.prepare_drain()))
                     .await;
                 println!(
-                    "{}", terrane_scalar_support::scalar_text(&__terrane_raised(outcomes
-                    .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-                    1 /* terrane-site: case.trn:20:12-20:23 */)),
-                    1 /* terrane-site: case.trn:20:12-20:23 */).completed)
+                    "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+                    __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+                    1 /* terrane-site: case.trn:20:21-20:22 */);
+                    __terrane_raised(outcomes.get_or_error(__terrane_index),
+                    2 /* terrane-site: case.trn:20:12-20:23 */) } .completed)
                 );
                 println!("{}", String::from("after"));
             })

@@ -7,10 +7,16 @@ fn main() {
     let zero: ReadResult;
     let rest: ReadResult;
     input = stdin();
-    zero = input.read(terrane_int_support::Int::from(0_i128));
+    zero = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
+        input.read(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&zero.completed));
     println!("{}", terrane_scalar_support::scalar_text(&zero.end));
-    rest = input.read_exact(terrane_int_support::Int::from(3_i128));
+    rest = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
+        input.read_exact(__terrane_shared_argument_0)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_argument_0 =
         terrane_string_support::Encoding::Utf8;

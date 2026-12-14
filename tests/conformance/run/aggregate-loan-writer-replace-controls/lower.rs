@@ -22,7 +22,10 @@ fn last_use(x: Parent) {
     a = String::from("dead holder");
     loan = &a;
     saved = terrane_collection_support::List::<&String>::new(vec![loan]);
-    x.keep(&mut saved);
+    {
+        let __terrane_shared_argument_0 = &mut saved;
+        x.keep(__terrane_shared_argument_0)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(saved
         .length()))
@@ -42,7 +45,10 @@ fn replace_local(x: Parent) {
     loan = &a;
     fresh = &b;
     saved = terrane_collection_support::List::<&String>::new(vec![loan]);
-    x.keep(&mut saved);
+    {
+        let __terrane_shared_argument_0 = &mut saved;
+        x.keep(__terrane_shared_argument_0)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(saved
         .length()))
@@ -51,9 +57,10 @@ fn replace_local(x: Parent) {
     moved = a;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(saved
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:30:12-30:20 */)), 0 /* terrane-site: case.trn:30:12-30:20 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:30:18-30:19 */); __terrane_raised(saved
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:30:12-30:20 */) })
     );
 }
 fn main() {

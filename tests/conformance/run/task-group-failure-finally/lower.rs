@@ -197,30 +197,30 @@ fn main() {
                 };
                 outcomes = __terrane_await(std::boxed::Box::pin(group.prepare_drain()))
                     .await;
-                first = __terrane_raised(
-                    outcomes
-                        .get_or_error(
-                            __terrane_raised(
-                                terrane_collection_support::index_from_int(
-                                    &terrane_int_support::Int::from(0_i128),
-                                ),
-                                4 /* terrane-site: case.trn:30:13-30:24 */,
-                            ),
+                first = {
+                    let __terrane_index = __terrane_raised(
+                        terrane_collection_support::index_from_int(
+                            &terrane_int_support::Int::from(0_i128),
                         ),
-                    4 /* terrane-site: case.trn:30:13-30:24 */,
-                );
-                second = __terrane_raised(
-                    outcomes
-                        .get_or_error(
-                            __terrane_raised(
-                                terrane_collection_support::index_from_int(
-                                    &terrane_int_support::Int::from(1_i128),
-                                ),
-                                5 /* terrane-site: case.trn:31:14-31:25 */,
-                            ),
+                        4 /* terrane-site: case.trn:30:22-30:23 */,
+                    );
+                    __terrane_raised(
+                        outcomes.get_or_error(__terrane_index),
+                        5 /* terrane-site: case.trn:30:13-30:24 */,
+                    )
+                };
+                second = {
+                    let __terrane_index = __terrane_raised(
+                        terrane_collection_support::index_from_int(
+                            &terrane_int_support::Int::from(1_i128),
                         ),
-                    5 /* terrane-site: case.trn:31:14-31:25 */,
-                );
+                        6 /* terrane-site: case.trn:31:23-31:24 */,
+                    );
+                    __terrane_raised(
+                        outcomes.get_or_error(__terrane_index),
+                        7 /* terrane-site: case.trn:31:14-31:25 */,
+                    )
+                };
                 println!(
                     "{}", terrane_scalar_support::scalar_text(&(first.cancelled &&! first
                     .completed))
@@ -243,7 +243,7 @@ fn main() {
                                     Some(value) => value,
                                     _ => unreachable!("flow-proven storage refinement"),
                                 }
-                                    .at(6 /* terrane-site: case.trn:38:13-38:24 */),
+                                    .at(8 /* terrane-site: case.trn:38:13-38:24 */),
                             );
                         }
                         TerraneCompletion::Normal

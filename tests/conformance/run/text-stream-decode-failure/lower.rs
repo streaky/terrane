@@ -4,10 +4,13 @@ include!("lower.support.rs");
 // Namespace: text-stream-decode-failure
 fn read_all(input: TextReader) -> Result<String, TerraneError> {
     let decoded: TextReadResult;
-    decoded = __terrane_traced_err(
-        input.read_all(terrane_int_support::Int::from(10_i128)),
-        0 /* terrane-site: case.trn:6:15-6:33 */,
-    )?;
+    decoded = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(10_i128);
+        __terrane_traced_err(
+            input.read_all(__terrane_shared_argument_0),
+            0 /* terrane-site: case.trn:6:15-6:33 */,
+        )?
+    };
     input.close();
     return Ok(decoded.text.clone());
 }
@@ -15,7 +18,10 @@ fn main() {
     let bytes_input: ByteReader;
     let input: TextReader;
     bytes_input = stdin();
-    input = bytes_input.text(terrane_string_support::Encoding::Utf8);
+    input = {
+        let __terrane_shared_argument_0 = terrane_string_support::Encoding::Utf8;
+        bytes_input.text(__terrane_shared_argument_0)
+    };
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(

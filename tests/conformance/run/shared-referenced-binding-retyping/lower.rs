@@ -25,14 +25,17 @@ fn main() {
         ),
     );
     println!(
-        "{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_0 = &owner;
-        __terrane_raised(__terrane_owner_0.lock()
-        .expect("shared reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:8:12-8:20 */)), 0 /* terrane-site: case.trn:8:12-8:20 */) }), terrane_scalar_support::scalar_text(&{ let
-        __terrane_owner_1 = &value; __terrane_raised(__terrane_owner_1.lock()
-        .expect("reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:8:22-8:30 */)), 1 /* terrane-site: case.trn:8:22-8:30 */) })
+        "{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_0 = &owner; {
+        let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:8:18-8:19 */); __terrane_raised(__terrane_owner_0
+        .lock().expect("shared reference lock poisoned").get_or_error(__terrane_index),
+        1 /* terrane-site: case.trn:8:12-8:20 */) } }),
+        terrane_scalar_support::scalar_text(&{ let __terrane_owner_1 = &value; { let
+        __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:8:28-8:29 */); __terrane_raised(__terrane_owner_1
+        .lock().expect("reference lock poisoned").get_or_error(__terrane_index),
+        3 /* terrane-site: case.trn:8:22-8:30 */) } })
     );
 }

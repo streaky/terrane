@@ -180,21 +180,29 @@ fn main() {
     operation = std::sync::Arc::new(increment);
     direct = DirectHolder::terrane_construct(operation.clone());
     println!(
-        "{}", terrane_scalar_support::scalar_text(&direct.apply(operation.clone(),
-        terrane_int_support::Int::from(4_i128)))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        operation.clone(); let __terrane_shared_argument_1 =
+        terrane_int_support::Int::from(4_i128); direct.apply(__terrane_shared_argument_0,
+        __terrane_shared_argument_1) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&direct.ignore(operation.clone(),
-        terrane_int_support::Int::from(9_i128)))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        operation.clone(); let __terrane_shared_argument_1 =
+        terrane_int_support::Int::from(9_i128); direct
+        .ignore(__terrane_shared_argument_0, __terrane_shared_argument_1) })
     );
     base = BaseHolder::terrane_construct(operation.clone());
     println!(
-        "{}", terrane_scalar_support::scalar_text(&base.apply(operation.clone(),
-        terrane_int_support::Int::from(5_i128)))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        operation.clone(); let __terrane_shared_argument_1 =
+        terrane_int_support::Int::from(5_i128); base.apply(__terrane_shared_argument_0,
+        __terrane_shared_argument_1) })
     );
     child = ChildHolder::terrane_construct(operation.clone());
     println!(
-        "{}", terrane_scalar_support::scalar_text(&child.apply(operation.clone(),
-        terrane_int_support::Int::from(6_i128)))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        operation.clone(); let __terrane_shared_argument_1 =
+        terrane_int_support::Int::from(6_i128); child.apply(__terrane_shared_argument_0,
+        __terrane_shared_argument_1) })
     );
 }

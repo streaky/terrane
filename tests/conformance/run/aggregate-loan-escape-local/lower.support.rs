@@ -464,12 +464,18 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 2] = ["/app::local", "/app::main"];
-    pub static SITES: [Site; 3] = [
-        /* terrane-site-row: site 0: /app::local (case.trn:19:12-19:20) */
+    pub static SITES: [Site; 6] = [
+        /* terrane-site-row: site 0: /app::local (case.trn:19:18-19:19) */
+        { Site { function: 0, file: 0, line: 19, column: 18, end_line: 19, end_column: 19 } },
+        /* terrane-site-row: site 1: /app::local (case.trn:19:12-19:20) */
         { Site { function: 0, file: 0, line: 19, column: 12, end_line: 19, end_column: 20 } },
-        /* terrane-site-row: site 1: /app::local (case.trn:19:12-19:23) */
+        /* terrane-site-row: site 2: /app::local (case.trn:19:21-19:22) */
+        { Site { function: 0, file: 0, line: 19, column: 21, end_line: 19, end_column: 22 } },
+        /* terrane-site-row: site 3: /app::local (case.trn:19:12-19:23) */
         { Site { function: 0, file: 0, line: 19, column: 12, end_line: 19, end_column: 23 } },
-        /* terrane-site-row: site 2: /app::main (case.trn:25:12-25:20) */
+        /* terrane-site-row: site 4: /app::main (case.trn:25:18-25:19) */
+        { Site { function: 1, file: 0, line: 25, column: 18, end_line: 25, end_column: 19 } },
+        /* terrane-site-row: site 5: /app::main (case.trn:25:12-25:20) */
         { Site { function: 1, file: 0, line: 25, column: 12, end_line: 25, end_column: 20 } },
     ];
     #[cold]
@@ -504,6 +510,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

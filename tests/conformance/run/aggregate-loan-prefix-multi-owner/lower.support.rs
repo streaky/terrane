@@ -464,22 +464,38 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::trial"];
-    pub static SITES: [Site; 8] = [
-        /* terrane-site-row: site 0: /app::trial (case.trn:33:20-33:34) */
+    pub static SITES: [Site; 16] = [
+        /* terrane-site-row: site 0: /app::trial (case.trn:33:32-33:33) */
+        { Site { function: 0, file: 0, line: 33, column: 32, end_line: 33, end_column: 33 } },
+        /* terrane-site-row: site 1: /app::trial (case.trn:33:20-33:34) */
         { Site { function: 0, file: 0, line: 33, column: 20, end_line: 33, end_column: 34 } },
-        /* terrane-site-row: site 1: /app::trial (case.trn:33:20-33:37) */
+        /* terrane-site-row: site 2: /app::trial (case.trn:33:35-33:36) */
+        { Site { function: 0, file: 0, line: 33, column: 35, end_line: 33, end_column: 36 } },
+        /* terrane-site-row: site 3: /app::trial (case.trn:33:20-33:37) */
         { Site { function: 0, file: 0, line: 33, column: 20, end_line: 33, end_column: 37 } },
-        /* terrane-site-row: site 2: /app::trial (case.trn:34:20-34:34) */
+        /* terrane-site-row: site 4: /app::trial (case.trn:34:32-34:33) */
+        { Site { function: 0, file: 0, line: 34, column: 32, end_line: 34, end_column: 33 } },
+        /* terrane-site-row: site 5: /app::trial (case.trn:34:20-34:34) */
         { Site { function: 0, file: 0, line: 34, column: 20, end_line: 34, end_column: 34 } },
-        /* terrane-site-row: site 3: /app::trial (case.trn:34:20-34:37) */
+        /* terrane-site-row: site 6: /app::trial (case.trn:34:35-34:36) */
+        { Site { function: 0, file: 0, line: 34, column: 35, end_line: 34, end_column: 36 } },
+        /* terrane-site-row: site 7: /app::trial (case.trn:34:20-34:37) */
         { Site { function: 0, file: 0, line: 34, column: 20, end_line: 34, end_column: 37 } },
-        /* terrane-site-row: site 4: /app::trial (case.trn:35:20-35:34) */
+        /* terrane-site-row: site 8: /app::trial (case.trn:35:32-35:33) */
+        { Site { function: 0, file: 0, line: 35, column: 32, end_line: 35, end_column: 33 } },
+        /* terrane-site-row: site 9: /app::trial (case.trn:35:20-35:34) */
         { Site { function: 0, file: 0, line: 35, column: 20, end_line: 35, end_column: 34 } },
-        /* terrane-site-row: site 5: /app::trial (case.trn:35:20-35:37) */
+        /* terrane-site-row: site 10: /app::trial (case.trn:35:35-35:36) */
+        { Site { function: 0, file: 0, line: 35, column: 35, end_line: 35, end_column: 36 } },
+        /* terrane-site-row: site 11: /app::trial (case.trn:35:20-35:37) */
         { Site { function: 0, file: 0, line: 35, column: 20, end_line: 35, end_column: 37 } },
-        /* terrane-site-row: site 6: /app::trial (case.trn:36:20-36:34) */
+        /* terrane-site-row: site 12: /app::trial (case.trn:36:32-36:33) */
+        { Site { function: 0, file: 0, line: 36, column: 32, end_line: 36, end_column: 33 } },
+        /* terrane-site-row: site 13: /app::trial (case.trn:36:20-36:34) */
         { Site { function: 0, file: 0, line: 36, column: 20, end_line: 36, end_column: 34 } },
-        /* terrane-site-row: site 7: /app::trial (case.trn:36:20-36:37) */
+        /* terrane-site-row: site 14: /app::trial (case.trn:36:35-36:36) */
+        { Site { function: 0, file: 0, line: 36, column: 35, end_line: 36, end_column: 36 } },
+        /* terrane-site-row: site 15: /app::trial (case.trn:36:20-36:37) */
         { Site { function: 0, file: 0, line: 36, column: 20, end_line: 36, end_column: 37 } },
     ];
     #[cold]
@@ -514,6 +530,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

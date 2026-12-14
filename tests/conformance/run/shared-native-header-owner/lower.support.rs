@@ -464,10 +464,14 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:53:13-53:24) */
+    pub static SITES: [Site; 4] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:53:22-53:23) */
+        { Site { function: 0, file: 0, line: 53, column: 22, end_line: 53, end_column: 23 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:53:13-53:24) */
         { Site { function: 0, file: 0, line: 53, column: 13, end_line: 53, end_column: 24 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:59:14-59:25) */
+        /* terrane-site-row: site 2: /app::main (src/main.trn:59:23-59:24) */
+        { Site { function: 0, file: 0, line: 59, column: 23, end_line: 59, end_column: 24 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:59:14-59:25) */
         { Site { function: 0, file: 0, line: 59, column: 14, end_line: 59, end_column: 25 } },
     ];
     #[cold]
@@ -502,6 +506,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

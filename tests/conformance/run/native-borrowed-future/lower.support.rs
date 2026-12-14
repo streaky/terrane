@@ -518,7 +518,7 @@ mod __terrane_trace {
         "/app::invoke",
         "/app::main",
     ];
-    pub static SITES: [Site; 37] = [
+    pub static SITES: [Site; 38] = [
         /* terrane-site-row: site 0: /app::exercise (src/main.trn:6:15-6:28) */
         { Site { function: 0, file: 0, line: 6, column: 15, end_line: 6, end_column: 28 } },
         /* terrane-site-row: site 1: /app::exercise (src/main.trn:7:20-7:34) */
@@ -575,23 +575,25 @@ mod __terrane_trace {
         { Site { function: 5, file: 0, line: 61, column: 32, end_line: 61, end_column: 61 } },
         /* terrane-site-row: site 27: /app::main (src/main.trn:62:13-62:32) */
         { Site { function: 5, file: 0, line: 62, column: 13, end_line: 62, end_column: 32 } },
-        /* terrane-site-row: site 28: /app::main (src/main.trn:62:35-62:46) */
+        /* terrane-site-row: site 28: /app::main (src/main.trn:62:44-62:45) */
+        { Site { function: 5, file: 0, line: 62, column: 44, end_line: 62, end_column: 45 } },
+        /* terrane-site-row: site 29: /app::main (src/main.trn:62:35-62:46) */
         { Site { function: 5, file: 0, line: 62, column: 35, end_line: 62, end_column: 46 } },
-        /* terrane-site-row: site 29: /app::main (src/main.trn:65:15-65:30) */
+        /* terrane-site-row: site 30: /app::main (src/main.trn:65:15-65:30) */
         { Site { function: 5, file: 0, line: 65, column: 15, end_line: 65, end_column: 30 } },
-        /* terrane-site-row: site 30: /app::main (src/main.trn:70:15-70:36) */
+        /* terrane-site-row: site 31: /app::main (src/main.trn:70:15-70:36) */
         { Site { function: 5, file: 0, line: 70, column: 15, end_line: 70, end_column: 36 } },
-        /* terrane-site-row: site 31: /app::main (src/main.trn:73:17-73:30) */
+        /* terrane-site-row: site 32: /app::main (src/main.trn:73:17-73:30) */
         { Site { function: 5, file: 0, line: 73, column: 17, end_line: 73, end_column: 30 } },
-        /* terrane-site-row: site 32: /app::main (src/main.trn:74:15-74:33) */
+        /* terrane-site-row: site 33: /app::main (src/main.trn:74:15-74:33) */
         { Site { function: 5, file: 0, line: 74, column: 15, end_line: 74, end_column: 33 } },
-        /* terrane-site-row: site 33: /app::main (src/main.trn:75:22-75:38) */
+        /* terrane-site-row: site 34: /app::main (src/main.trn:75:22-75:38) */
         { Site { function: 5, file: 0, line: 75, column: 22, end_line: 75, end_column: 38 } },
-        /* terrane-site-row: site 34: /app::main (src/main.trn:78:19-78:42) */
+        /* terrane-site-row: site 35: /app::main (src/main.trn:78:19-78:42) */
         { Site { function: 5, file: 0, line: 78, column: 19, end_line: 78, end_column: 42 } },
-        /* terrane-site-row: site 35: /app::main (src/main.trn:82:17-82:30) */
+        /* terrane-site-row: site 36: /app::main (src/main.trn:82:17-82:30) */
         { Site { function: 5, file: 0, line: 82, column: 17, end_line: 82, end_column: 30 } },
-        /* terrane-site-row: site 36: /app::main (src/main.trn:83:30-83:42) */
+        /* terrane-site-row: site 37: /app::main (src/main.trn:83:30-83:42) */
         { Site { function: 5, file: 0, line: 83, column: 30, end_line: 83, end_column: 42 } },
     ];
     #[cold]
@@ -626,6 +628,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

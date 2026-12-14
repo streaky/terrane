@@ -14,7 +14,13 @@ fn main() {
             terrane_int_support::Int::from(1_i128))
         ],
     );
-    current = counts.get(&String::from("apple")).cloned();
+    current = {
+        let __terrane_result = {
+            let __terrane_key = &String::from("apple");
+            counts.get(__terrane_key).cloned()
+        };
+        __terrane_result
+    };
     if (&current).is_some() {
         {
             let __terrane_key = String::from("apple");
@@ -26,7 +32,8 @@ fn main() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(counts
-        .get_or_error(&String::from("apple")), 0 /* terrane-site: case.trn:10:10-10:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_key =
+        &String::from("apple"); __terrane_raised(counts.get_or_error(__terrane_key),
+        0 /* terrane-site: case.trn:10:10-10:25 */) })
     );
 }

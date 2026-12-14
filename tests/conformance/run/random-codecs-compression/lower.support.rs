@@ -1464,7 +1464,10 @@ pub fn sign_hmac(
     );
 }
 pub fn signature_equals(left: SignatureValue, right: SignatureValue) -> bool {
-    return left.constant_time_equals(right);
+    return {
+        let __terrane_shared_argument_0 = right;
+        left.constant_time_equals(__terrane_shared_argument_0)
+    };
 }
 // Source: core/uuid.trn
 // Namespace: core/random/uuid

@@ -3,10 +3,13 @@ include!("lower.support.rs");
 // Source: src/main.trn
 // Namespace: app
 fn get(values: terrane_collection_support::Map<String, Token>) -> Token {
-    return __terrane_raised(
-        values.get_or_error(&String::from("item")),
-        0 /* terrane-site: src/main.trn:7:10-7:24 */,
-    );
+    return {
+        let __terrane_key = &String::from("item");
+        __terrane_raised(
+            values.get_or_error(__terrane_key),
+            0 /* terrane-site: src/main.trn:7:10-7:24 */,
+        )
+    };
 }
 fn main() {
     let values: terrane_collection_support::Map<String, Token>;

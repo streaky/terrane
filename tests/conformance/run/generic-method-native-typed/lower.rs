@@ -87,13 +87,13 @@ fn main() {
         u128)) } } (), 1 /* terrane-site: src/main.trn:23:13-23:28 */))
     );
     factory = Factory::terrane_construct();
-    __trn_626f78 = factory
-        .both(
-            __terrane_raised(
-                terrane_static_trn_486f6c646572_new(),
-                2 /* terrane-site: src/main.trn:25:40-25:52 */,
-            ),
+    __trn_626f78 = {
+        let __terrane_shared_argument_0 = __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+            2 /* terrane-site: src/main.trn:25:40-25:52 */,
         );
+        factory.both(__terrane_shared_argument_0)
+    };
     value = unbox(__trn_626f78);
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,

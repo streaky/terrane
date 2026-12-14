@@ -94,16 +94,22 @@ fn main() {
             .append(__terrane_collection_argument_0);
     };
     println!(
-        "{}{}{}", terrane_scalar_support::scalar_text(&__terrane_raised(word_snapshot
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:20:10-20:26 */)), 0 /* terrane-site: case.trn:20:10-20:26 */)), terrane_scalar_support::scalar_text(&{ let
-        __terrane_owner_8 = &words; __terrane_raised(__terrane_owner_8.lock()
-        .expect("reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        1 /* terrane-site: case.trn:20:28-20:36 */)), 1 /* terrane-site: case.trn:20:28-20:36 */) }), terrane_scalar_support::scalar_text(&{ let
-        __terrane_owner_9 = (&word_observer).upgrade().expect("reference expired");
+        "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:20:24-20:25 */); __terrane_raised(word_snapshot
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:20:10-20:26 */)
+        }), terrane_scalar_support::scalar_text(&{ let __terrane_owner_8 = &words; { let
+        __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+        2 /* terrane-site: case.trn:20:34-20:35 */);
+        __terrane_raised(__terrane_owner_8.lock().expect("reference lock poisoned")
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:20:28-20:36 */) }
+        }), terrane_scalar_support::scalar_text(&{ let __terrane_owner_9 =
+        (&word_observer).upgrade().expect("reference expired"); { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(2_i128)),
+        4 /* terrane-site: case.trn:20:52-20:53 */);
         __terrane_raised(__terrane_owner_9.lock().expect("reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(2_i128)),
-        2 /* terrane-site: case.trn:20:38-20:54 */)), 2 /* terrane-site: case.trn:20:38-20:54 */) })
+        .get_or_error(__terrane_index), 5 /* terrane-site: case.trn:20:38-20:54 */) }
+        })
     );
 }

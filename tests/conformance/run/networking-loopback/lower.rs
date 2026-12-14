@@ -25,13 +25,13 @@ fn main() {
         bound = bind_udp(address.value.clone());
         socket = bound.value;
         destination = socket_address_from_string(socket.local_address.clone());
-        configured = socket
-            .configure(
-                UdpOptions::terrane_construct(
-                    false,
-                    terrane_int_support::Int::from(32_i128),
-                ),
+        configured = {
+            let __terrane_shared_argument_0 = UdpOptions::terrane_construct(
+                false,
+                terrane_int_support::Int::from(32_i128),
             );
+            socket.configure(__terrane_shared_argument_0)
+        };
         cancellation = CancellationToken::terrane_construct();
         options = IoOperationOptions::terrane_construct(
             Some(
@@ -46,26 +46,46 @@ fn main() {
             ),
             Some(cancellation),
         );
-        sent = __terrane_await(
-                (&socket)
+        sent = __terrane_await({
+                let __terrane_shared_argument_0 = Vec::<
+                    u8,
+                >::from([116, 101, 114, 114, 97, 110, 101]);
+                let __terrane_shared_argument_1 = destination.value.clone();
+                let __terrane_shared_argument_2 = Some(options.clone());
+                let __terrane_shared_argument_3 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_4 = __terrane_shared_argument_1;
+                let __terrane_shared_argument_5 = __terrane_shared_argument_2;
+                socket
                     .send_to(
-                        Vec::<u8>::from([116, 101, 114, 114, 97, 110, 101]),
-                        destination.value.clone(),
-                        Some(options.clone()),
-                    ),
-            )
+                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_4,
+                        __terrane_shared_argument_5,
+                    )
+            })
             .await;
-        received = __terrane_await(
-                (&socket)
-                    .receive_from(terrane_int_support::Int::from(32_i128), Some(options)),
-            )
+        received = __terrane_await({
+                let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                    32_i128,
+                );
+                let __terrane_shared_argument_1 = Some(options);
+                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                socket
+                    .receive_from(
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            })
             .await;
         println!("{}", terrane_scalar_support::scalar_text(&! configured.failed));
         println!("{}", terrane_scalar_support::scalar_text(&sent.completed));
         bytes_output = stdout();
-        output = bytes_output.text(terrane_string_support::Encoding::Utf8);
-        written = output
-            .line({
+        output = {
+            let __terrane_shared_argument_0 = terrane_string_support::Encoding::Utf8;
+            bytes_output.text(__terrane_shared_argument_0)
+        };
+        written = {
+            let __terrane_shared_argument_0 = {
                 let __terrane_string_argument_0 = terrane_string_support::Encoding::Utf8;
                 __terrane_raised(
                     terrane_string_support::decode(
@@ -74,7 +94,9 @@ fn main() {
                     ),
                     1 /* terrane-site: case.trn:24:29-24:55 */,
                 )
-            });
+            };
+            output.line(__terrane_shared_argument_0)
+        };
         if written.failed {
             println!("{}", terrane_scalar_support::scalar_text(&written.message));
         }

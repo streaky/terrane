@@ -12,8 +12,14 @@ fn main() {
     let data_sync: StreamOperationResult;
     let all_sync: StreamOperationResult;
     output = stdout();
-    prefix = output.write(Vec::<u8>::from([97]));
-    writer = output.text(terrane_string_support::Encoding::Utf8);
+    prefix = {
+        let __terrane_shared_argument_0 = Vec::<u8>::from([97]);
+        output.write(__terrane_shared_argument_0)
+    };
+    writer = {
+        let __terrane_shared_argument_0 = terrane_string_support::Encoding::Utf8;
+        output.text(__terrane_shared_argument_0)
+    };
     partial = WriteResult::terrane_construct(
         Vec::<u8>::from([97, 98, 99]),
         terrane_int_support::Int::from(1_i128),
@@ -21,8 +27,14 @@ fn main() {
         String::from(""),
         false,
     );
-    resumed = writer.resume(partial);
-    line = writer.line(String::from("x"));
+    resumed = {
+        let __terrane_shared_argument_0 = partial;
+        writer.resume(__terrane_shared_argument_0)
+    };
+    line = {
+        let __terrane_shared_argument_0 = String::from("x");
+        writer.line(__terrane_shared_argument_0)
+    };
     data_sync = writer.sync_data();
     all_sync = writer.sync_all();
     println!("{}", terrane_scalar_support::scalar_text(&prefix.completed));

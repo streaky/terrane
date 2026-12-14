@@ -71,9 +71,10 @@ fn main() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(o.as_ref()
-        .expect("flow-proven available binding")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:15:12-15:16 */)), 0 /* terrane-site: case.trn:15:12-15:16 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:15:14-15:15 */); __terrane_raised(o.as_ref()
+        .expect("flow-proven available binding").get_or_error(__terrane_index),
+        1 /* terrane-site: case.trn:15:12-15:16 */) })
     );
 }

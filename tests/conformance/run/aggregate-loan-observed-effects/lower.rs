@@ -74,10 +74,16 @@ fn trial(flag: bool) {
             ),
         );
         handle = bag.clone();
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
         println!("{}", terrane_scalar_support::scalar_text(&owned.tag));
         owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&owned.tag),

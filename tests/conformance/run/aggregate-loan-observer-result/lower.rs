@@ -54,8 +54,9 @@ fn main() {
     word = String::from("plain");
     labels = store(&word);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(labels
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:22:12-22:21 */)), 1 /* terrane-site: case.trn:22:12-22:21 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        1 /* terrane-site: case.trn:22:19-22:20 */); __terrane_raised(labels
+        .get_or_error(__terrane_index), 2 /* terrane-site: case.trn:22:12-22:21 */) })
     );
 }

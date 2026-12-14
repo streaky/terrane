@@ -82,10 +82,11 @@ fn run_command() -> terrane_int_support::Int {
         while index < terrane_int_support::Int::from(parsed.diagnostic_messages.length())
         {
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised(parsed
-                .diagnostic_messages
-                .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&index
-                .clone()), 1 /* terrane-site: .trn/generated/cli/cli-binder.trn:18:20-18:53 */)), 1 /* terrane-site: .trn/generated/cli/cli-binder.trn:18:20-18:53 */))
+                "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+                __terrane_raised(terrane_collection_support::index_from_int(&index
+                .clone()), 1 /* terrane-site: .trn/generated/cli/cli-binder.trn:18:47-18:52 */);
+                __terrane_raised(parsed.diagnostic_messages
+                .get_or_error(__terrane_index), 2 /* terrane-site: .trn/generated/cli/cli-binder.trn:18:20-18:53 */) })
             );
             index = &index + &terrane_int_support::Int::from(1_i128);
         }
@@ -106,34 +107,26 @@ fn run_command() -> terrane_int_support::Int {
     limit = terrane_int_support::Int::from(10_i128);
     option_index = terrane_int_support::Int::from(0_i128);
     while option_index < terrane_int_support::Int::from(parsed.option_names.length()) {
-        option_name = __terrane_raised(
-            parsed
-                .option_names
-                .get_or_error(
-                    __terrane_raised(
-                        terrane_collection_support::index_from_int(
-                            &option_index.clone(),
-                        ),
-
-                            2 /* terrane-site: .trn/generated/cli/cli-binder.trn:33:23-33:56 */,
-                    ),
-                ),
-            2 /* terrane-site: .trn/generated/cli/cli-binder.trn:33:23-33:56 */,
-        );
-        option_value = __terrane_raised(
-            parsed
-                .option_values
-                .get_or_error(
-                    __terrane_raised(
-                        terrane_collection_support::index_from_int(
-                            &option_index.clone(),
-                        ),
-
-                            3 /* terrane-site: .trn/generated/cli/cli-binder.trn:34:24-34:58 */,
-                    ),
-                ),
-            3 /* terrane-site: .trn/generated/cli/cli-binder.trn:34:24-34:58 */,
-        );
+        option_name = {
+            let __terrane_index = __terrane_raised(
+                terrane_collection_support::index_from_int(&option_index.clone()),
+                3 /* terrane-site: .trn/generated/cli/cli-binder.trn:33:43-33:55 */,
+            );
+            __terrane_raised(
+                parsed.option_names.get_or_error(__terrane_index),
+                4 /* terrane-site: .trn/generated/cli/cli-binder.trn:33:23-33:56 */,
+            )
+        };
+        option_value = {
+            let __terrane_index = __terrane_raised(
+                terrane_collection_support::index_from_int(&option_index.clone()),
+                5 /* terrane-site: .trn/generated/cli/cli-binder.trn:34:45-34:57 */,
+            );
+            __terrane_raised(
+                parsed.option_values.get_or_error(__terrane_index),
+                6 /* terrane-site: .trn/generated/cli/cli-binder.trn:34:24-34:58 */,
+            )
+        };
         if option_name.as_str() == "--name" {
             name = option_value.text.clone();
             seen_name = true;
@@ -144,7 +137,7 @@ fn run_command() -> terrane_int_support::Int {
                 let __terrane_try_0: TerraneCompletion<terrane_int_support::Int> = (|| {
                     limit = __terrane_raised_completion!(
                         terrane_int_support::parse_radix(&option_value.text, &10),
-                        4 /* terrane-site: .trn/generated/cli/cli-binder.trn:40:25-40:52 */
+                        7 /* terrane-site: .trn/generated/cli/cli-binder.trn:40:25-40:52 */
                     );
                     TerraneCompletion::Normal
                 })();

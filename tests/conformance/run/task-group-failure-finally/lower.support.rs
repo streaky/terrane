@@ -494,7 +494,7 @@ mod __terrane_trace {
         "/core/time::sleep-until",
         "/core/time::interval",
     ];
-    pub static SITES: [Site; 16] = [
+    pub static SITES: [Site; 18] = [
         /* terrane-site-row: site 0: /task-group-failure-finally::wait (case.trn:15:17-15:38) */
         { Site { function: 0, file: 0, line: 15, column: 17, end_line: 15, end_column: 38 } },
         /* terrane-site-row: site 1: /task-group-failure-finally::fail (case.trn:22:5-22:33) */
@@ -503,29 +503,33 @@ mod __terrane_trace {
         { Site { function: 2, file: 0, line: 27, column: 19, end_line: 27, end_column: 33 } },
         /* terrane-site-row: site 3: /task-group-failure-finally::main (case.trn:28:19-28:24) */
         { Site { function: 2, file: 0, line: 28, column: 19, end_line: 28, end_column: 24 } },
-        /* terrane-site-row: site 4: /task-group-failure-finally::main (case.trn:30:13-30:24) */
+        /* terrane-site-row: site 4: /task-group-failure-finally::main (case.trn:30:22-30:23) */
+        { Site { function: 2, file: 0, line: 30, column: 22, end_line: 30, end_column: 23 } },
+        /* terrane-site-row: site 5: /task-group-failure-finally::main (case.trn:30:13-30:24) */
         { Site { function: 2, file: 0, line: 30, column: 13, end_line: 30, end_column: 24 } },
-        /* terrane-site-row: site 5: /task-group-failure-finally::main (case.trn:31:14-31:25) */
+        /* terrane-site-row: site 6: /task-group-failure-finally::main (case.trn:31:23-31:24) */
+        { Site { function: 2, file: 0, line: 31, column: 23, end_line: 31, end_column: 24 } },
+        /* terrane-site-row: site 7: /task-group-failure-finally::main (case.trn:31:14-31:25) */
         { Site { function: 2, file: 0, line: 31, column: 14, end_line: 31, end_column: 25 } },
-        /* terrane-site-row: site 6: /task-group-failure-finally::main (case.trn:38:13-38:24) */
+        /* terrane-site-row: site 8: /task-group-failure-finally::main (case.trn:38:13-38:24) */
         { Site { function: 2, file: 0, line: 38, column: 13, end_line: 38, end_column: 24 } },
-        /* terrane-site-row: site 7: /core/time::multiply (core/time.trn:62:13-62:45) */
+        /* terrane-site-row: site 9: /core/time::multiply (core/time.trn:62:13-62:45) */
         { Site { function: 3, file: 1, line: 62, column: 13, end_line: 62, end_column: 45 } },
-        /* terrane-site-row: site 8: /core/time::seconds (core/time.trn:38:13-38:45) */
+        /* terrane-site-row: site 10: /core/time::seconds (core/time.trn:38:13-38:45) */
         { Site { function: 4, file: 1, line: 38, column: 13, end_line: 38, end_column: 45 } },
-        /* terrane-site-row: site 9: /core/time::milliseconds (core/time.trn:43:13-43:45) */
+        /* terrane-site-row: site 11: /core/time::milliseconds (core/time.trn:43:13-43:45) */
         { Site { function: 5, file: 1, line: 43, column: 13, end_line: 43, end_column: 45 } },
-        /* terrane-site-row: site 10: /core/time::microseconds (core/time.trn:48:13-48:45) */
+        /* terrane-site-row: site 12: /core/time::microseconds (core/time.trn:48:13-48:45) */
         { Site { function: 6, file: 1, line: 48, column: 13, end_line: 48, end_column: 45 } },
-        /* terrane-site-row: site 11: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
+        /* terrane-site-row: site 13: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
         { Site { function: 7, file: 1, line: 53, column: 13, end_line: 53, end_column: 45 } },
-        /* terrane-site-row: site 12: /core/time::duration-until (core/time.trn:76:13-76:45) */
+        /* terrane-site-row: site 14: /core/time::duration-until (core/time.trn:76:13-76:45) */
         { Site { function: 8, file: 1, line: 76, column: 13, end_line: 76, end_column: 45 } },
-        /* terrane-site-row: site 13: /core/time::at (core/time.trn:105:13-105:45) */
+        /* terrane-site-row: site 15: /core/time::at (core/time.trn:105:13-105:45) */
         { Site { function: 9, file: 1, line: 105, column: 13, end_line: 105, end_column: 45 } },
-        /* terrane-site-row: site 14: /core/time::sleep-until (core/time.trn:161:13-161:45) */
+        /* terrane-site-row: site 16: /core/time::sleep-until (core/time.trn:161:13-161:45) */
         { Site { function: 10, file: 1, line: 161, column: 13, end_line: 161, end_column: 45 } },
-        /* terrane-site-row: site 15: /core/time::interval (core/time.trn:172:13-172:45) */
+        /* terrane-site-row: site 17: /core/time::interval (core/time.trn:172:13-172:45) */
         { Site { function: 11, file: 1, line: 172, column: 13, end_line: 172, end_column: 45 } },
     ];
     #[cold]
@@ -560,6 +564,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///
@@ -1846,7 +1853,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    7 /* terrane-site: core/time.trn:62:13-62:45 */,
+                    9 /* terrane-site: core/time.trn:62:13-62:45 */,
                 )
             });
         }
@@ -1875,7 +1882,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    8 /* terrane-site: core/time.trn:38:13-38:45 */,
+                    10 /* terrane-site: core/time.trn:38:13-38:45 */,
                 )
             });
         }
@@ -1903,7 +1910,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    9 /* terrane-site: core/time.trn:43:13-43:45 */,
+                    11 /* terrane-site: core/time.trn:43:13-43:45 */,
                 )
             });
         }
@@ -1932,7 +1939,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    10 /* terrane-site: core/time.trn:48:13-48:45 */,
+                    12 /* terrane-site: core/time.trn:48:13-48:45 */,
                 )
             });
         }
@@ -1961,7 +1968,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    11 /* terrane-site: core/time.trn:53:13-53:45 */,
+                    13 /* terrane-site: core/time.trn:53:13-53:45 */,
                 )
             });
         }
@@ -2032,7 +2039,7 @@ impl MonotonicInstant {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    12 /* terrane-site: core/time.trn:76:13-76:45 */,
+                    14 /* terrane-site: core/time.trn:76:13-76:45 */,
                 )
             });
         }
@@ -2139,7 +2146,7 @@ impl Deadline {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    13 /* terrane-site: core/time.trn:105:13-105:45 */,
+                    15 /* terrane-site: core/time.trn:105:13-105:45 */,
                 )
             });
         }
@@ -2198,6 +2205,7 @@ impl Tick {
 }
 #[derive(Clone)]
 pub struct Ticker {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub anchor: MonotonicInstant,
     pub period: Duration,
@@ -2206,6 +2214,7 @@ pub struct Ticker {
 impl Ticker {
     pub fn terrane_construct(interval: Duration) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             anchor: MonotonicInstant::terrane_construct(
                 terrane_int_support::Int::from(0_i128),
                 terrane_int_support::Int::from(0_i128),
@@ -2218,6 +2227,7 @@ impl Ticker {
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(interval);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -2392,6 +2402,9 @@ impl Ticker {
 }
 impl Drop for Ticker {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }
@@ -2440,7 +2453,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    14 /* terrane-site: core/time.trn:161:13-161:45 */,
+                    16 /* terrane-site: core/time.trn:161:13-161:45 */,
                 )
             });
         }
@@ -2476,7 +2489,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(1)),
                     message,
                     rendered,
-                    15 /* terrane-site: core/time.trn:172:13-172:45 */,
+                    17 /* terrane-site: core/time.trn:172:13-172:45 */,
                 )
             });
         }

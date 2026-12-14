@@ -178,17 +178,23 @@ fn main() {
         terrane_int_support::Int::from(6_i128),
         true,
     );
-    packed = gzip_codec
-        .compress(
-            Vec::<u8>::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]),
-            options.clone(),
-        );
+    packed = {
+        let __terrane_shared_argument_0 = Vec::<
+            u8,
+        >::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]);
+        let __terrane_shared_argument_1 = options.clone();
+        gzip_codec.compress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     limits = DecompressionLimits::terrane_construct(
         terrane_int_support::Int::from(1024_i128),
         terrane_int_support::Int::from(100_i128),
         terrane_int_support::Int::from(4096_i128),
     );
-    unpacked = gzip_codec.decompress(packed.value.clone(), limits.clone());
+    unpacked = {
+        let __terrane_shared_argument_0 = packed.value.clone();
+        let __terrane_shared_argument_1 = limits.clone();
+        gzip_codec.decompress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_argument_0 =
         terrane_string_support::Encoding::Utf8;
@@ -196,12 +202,18 @@ fn main() {
         __terrane_string_argument_0), 2 /* terrane-site: case.trn:64:13-64:40 */) })
     );
     zlib_codec = zlib();
-    zlib_packed = zlib_codec
-        .compress(
-            Vec::<u8>::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]),
-            options.clone(),
-        );
-    zlib_unpacked = zlib_codec.decompress(zlib_packed.value.clone(), limits.clone());
+    zlib_packed = {
+        let __terrane_shared_argument_0 = Vec::<
+            u8,
+        >::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]);
+        let __terrane_shared_argument_1 = options.clone();
+        zlib_codec.compress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
+    zlib_unpacked = {
+        let __terrane_shared_argument_0 = zlib_packed.value.clone();
+        let __terrane_shared_argument_1 = limits.clone();
+        zlib_codec.decompress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_argument_0 =
         terrane_string_support::Encoding::Utf8;
@@ -209,12 +221,18 @@ fn main() {
         __terrane_string_argument_0), 3 /* terrane-site: case.trn:68:13-68:45 */) })
     );
     raw_codec = deflate_raw();
-    raw_packed = raw_codec
-        .compress(
-            Vec::<u8>::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]),
-            options.clone(),
-        );
-    raw_unpacked = raw_codec.decompress(raw_packed.value.clone(), limits);
+    raw_packed = {
+        let __terrane_shared_argument_0 = Vec::<
+            u8,
+        >::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]);
+        let __terrane_shared_argument_1 = options.clone();
+        raw_codec.compress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
+    raw_unpacked = {
+        let __terrane_shared_argument_0 = raw_packed.value.clone();
+        let __terrane_shared_argument_1 = limits;
+        raw_codec.decompress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_argument_0 =
         terrane_string_support::Encoding::Utf8;
@@ -222,17 +240,23 @@ fn main() {
         __terrane_string_argument_0), 4 /* terrane-site: case.trn:72:13-72:44 */) })
     );
     zstd_codec = zstd();
-    zstd_packed = zstd_codec
-        .compress(
-            Vec::<u8>::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]),
-            options,
-        );
+    zstd_packed = {
+        let __terrane_shared_argument_0 = Vec::<
+            u8,
+        >::from([99, 111, 109, 112, 114, 101, 115, 115, 32, 109, 101]);
+        let __terrane_shared_argument_1 = options;
+        zstd_codec.compress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     zstd_limits = DecompressionLimits::terrane_construct(
         terrane_int_support::Int::from(1073741824_i128),
         terrane_int_support::Int::from(100_i128),
         terrane_int_support::Int::from(1073741824_i128),
     );
-    zstd_unpacked = zstd_codec.decompress(zstd_packed.value.clone(), zstd_limits);
+    zstd_unpacked = {
+        let __terrane_shared_argument_0 = zstd_packed.value.clone();
+        let __terrane_shared_argument_1 = zstd_limits;
+        zstd_codec.decompress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_argument_0 =
         terrane_string_support::Encoding::Utf8;
@@ -244,7 +268,11 @@ fn main() {
         terrane_int_support::Int::from(2_i128),
         terrane_int_support::Int::from(8_i128),
     );
-    refused = gzip_codec.decompress(packed.value.clone(), bomb_limits);
+    refused = {
+        let __terrane_shared_argument_0 = packed.value.clone();
+        let __terrane_shared_argument_1 = bomb_limits;
+        gzip_codec.decompress(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&refused.resource_limit));
     parsed = parse_uuid(String::from("01890f3e-7b4d-7cc0-98c8-77e22c318a14"));
     println!("{}", terrane_scalar_support::scalar_text(&parsed.value.string));

@@ -36,7 +36,10 @@ impl From<Selected> for Operation<terrane_int_support::Int> {
 fn through_interface(
     value: Operation<terrane_int_support::Int>,
 ) -> terrane_int_support::Int {
-    return value.dispatch(terrane_int_support::Int::from(13_i128));
+    return {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(13_i128);
+        value.dispatch(__terrane_shared_argument_0)
+    };
 }
 fn main() {
     let value: Selected;
@@ -44,12 +47,14 @@ fn main() {
     let generic: Generic<terrane_int_support::Int>;
     value = Selected::terrane_construct();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&value
-        .dispatch(terrane_int_support::Int::from(11_i128)))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        terrane_int_support::Int::from(11_i128); value
+        .dispatch(__terrane_shared_argument_0) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&value
-        .echo(terrane_int_support::Int::from(12_i128)))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        terrane_int_support::Int::from(12_i128); value.echo(__terrane_shared_argument_0)
+        })
     );
     println!(
         "{}",
@@ -61,8 +66,9 @@ fn main() {
         terrane_int_support::Int,
     >::terrane_construct(terrane_int_support::Int::from(14_i128));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&generic
-        .dispatch(terrane_int_support::Int::from(15_i128)))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        terrane_int_support::Int::from(15_i128); generic
+        .dispatch(__terrane_shared_argument_0) })
     );
 }
 // Source: contract/operation.trn

@@ -487,7 +487,7 @@ mod __terrane_trace {
         "/core/process::environment",
         "/core/process::parse-command-line",
     ];
-    pub static SITES: [Site; 42] = [
+    pub static SITES: [Site; 61] = [
         /* terrane-site-row: site 0: /list-append-bulk-mutation::validate-return (case.trn:23:14-23:23) */
         { Site { function: 0, file: 0, line: 23, column: 14, end_line: 23, end_column: 23 } },
         /* terrane-site-row: site 1: /list-append-bulk-mutation::validate-return (case.trn:24:5-24:12) */
@@ -506,71 +506,109 @@ mod __terrane_trace {
         { Site { function: 3, file: 0, line: 63, column: 5, end_line: 63, end_column: 12 } },
         /* terrane-site-row: site 8: /list-append-bulk-mutation::main (case.trn:73:41-73:52) */
         { Site { function: 3, file: 0, line: 73, column: 41, end_line: 73, end_column: 52 } },
-        /* terrane-site-row: site 9: /list-append-bulk-mutation::main (case.trn:75:31-75:46) */
+        /* terrane-site-row: site 9: /list-append-bulk-mutation::main (case.trn:75:44-75:45) */
+        { Site { function: 3, file: 0, line: 75, column: 44, end_line: 75, end_column: 45 } },
+        /* terrane-site-row: site 10: /list-append-bulk-mutation::main (case.trn:75:31-75:46) */
         { Site { function: 3, file: 0, line: 75, column: 31, end_line: 75, end_column: 46 } },
-        /* terrane-site-row: site 10: /list-append-bulk-mutation::main (case.trn:82:37-82:58) */
+        /* terrane-site-row: site 11: /list-append-bulk-mutation::main (case.trn:82:56-82:57) */
+        { Site { function: 3, file: 0, line: 82, column: 56, end_line: 82, end_column: 57 } },
+        /* terrane-site-row: site 12: /list-append-bulk-mutation::main (case.trn:82:37-82:58) */
         { Site { function: 3, file: 0, line: 82, column: 37, end_line: 82, end_column: 58 } },
-        /* terrane-site-row: site 11: /list-append-bulk-mutation::main (case.trn:99:5-99:19) */
+        /* terrane-site-row: site 13: /list-append-bulk-mutation::main (case.trn:99:5-99:19) */
         { Site { function: 3, file: 0, line: 99, column: 5, end_line: 99, end_column: 19 } },
-        /* terrane-site-row: site 12: /list-append-bulk-mutation::main (case.trn:97:47-97:61) */
+        /* terrane-site-row: site 14: /list-append-bulk-mutation::main (case.trn:97:47-97:61) */
         { Site { function: 3, file: 0, line: 97, column: 47, end_line: 97, end_column: 61 } },
-        /* terrane-site-row: site 13: /list-append-bulk-mutation::main (case.trn:105:23-105:39) */
+        /* terrane-site-row: site 15: /list-append-bulk-mutation::main (case.trn:105:23-105:39) */
         { Site { function: 3, file: 0, line: 105, column: 23, end_line: 105, end_column: 39 } },
-        /* terrane-site-row: site 14: /list-append-bulk-mutation::main (case.trn:135:5-135:18) */
+        /* terrane-site-row: site 16: /list-append-bulk-mutation::main (case.trn:135:5-135:18) */
         { Site { function: 3, file: 0, line: 135, column: 5, end_line: 135, end_column: 18 } },
-        /* terrane-site-row: site 15: /list-append-bulk-mutation::main (case.trn:152:28-152:40) */
+        /* terrane-site-row: site 17: /list-append-bulk-mutation::main (case.trn:152:38-152:39) */
+        { Site { function: 3, file: 0, line: 152, column: 38, end_line: 152, end_column: 39 } },
+        /* terrane-site-row: site 18: /list-append-bulk-mutation::main (case.trn:152:28-152:40) */
         { Site { function: 3, file: 0, line: 152, column: 28, end_line: 152, end_column: 40 } },
-        /* terrane-site-row: site 16: /list-append-bulk-mutation::main (case.trn:156:22-156:37) */
+        /* terrane-site-row: site 19: /list-append-bulk-mutation::main (case.trn:156:22-156:37) */
         { Site { function: 3, file: 0, line: 156, column: 22, end_line: 156, end_column: 37 } },
-        /* terrane-site-row: site 17: /list-append-bulk-mutation::main (case.trn:157:10-157:21) */
+        /* terrane-site-row: site 20: /list-append-bulk-mutation::main (case.trn:157:19-157:20) */
+        { Site { function: 3, file: 0, line: 157, column: 19, end_line: 157, end_column: 20 } },
+        /* terrane-site-row: site 21: /list-append-bulk-mutation::main (case.trn:157:10-157:21) */
         { Site { function: 3, file: 0, line: 157, column: 10, end_line: 157, end_column: 21 } },
-        /* terrane-site-row: site 18: /list-append-bulk-mutation::main (case.trn:164:28-164:40) */
+        /* terrane-site-row: site 22: /list-append-bulk-mutation::main (case.trn:164:38-164:39) */
+        { Site { function: 3, file: 0, line: 164, column: 38, end_line: 164, end_column: 39 } },
+        /* terrane-site-row: site 23: /list-append-bulk-mutation::main (case.trn:164:28-164:40) */
         { Site { function: 3, file: 0, line: 164, column: 28, end_line: 164, end_column: 40 } },
-        /* terrane-site-row: site 19: /list-append-bulk-mutation::main (case.trn:182:5-182:21) */
+        /* terrane-site-row: site 24: /list-append-bulk-mutation::main (case.trn:182:5-182:21) */
         { Site { function: 3, file: 0, line: 182, column: 5, end_line: 182, end_column: 21 } },
-        /* terrane-site-row: site 20: /list-append-bulk-mutation::main (case.trn:189:28-189:40) */
+        /* terrane-site-row: site 25: /list-append-bulk-mutation::main (case.trn:189:28-189:40) */
         { Site { function: 3, file: 0, line: 189, column: 28, end_line: 189, end_column: 40 } },
-        /* terrane-site-row: site 21: /list-append-bulk-mutation::main (case.trn:191:5-191:19) */
+        /* terrane-site-row: site 26: /list-append-bulk-mutation::main (case.trn:191:5-191:19) */
         { Site { function: 3, file: 0, line: 191, column: 5, end_line: 191, end_column: 19 } },
-        /* terrane-site-row: site 22: /list-append-bulk-mutation::main (case.trn:192:25-192:34) */
+        /* terrane-site-row: site 27: /list-append-bulk-mutation::main (case.trn:192:32-192:33) */
+        { Site { function: 3, file: 0, line: 192, column: 32, end_line: 192, end_column: 33 } },
+        /* terrane-site-row: site 28: /list-append-bulk-mutation::main (case.trn:192:25-192:34) */
         { Site { function: 3, file: 0, line: 192, column: 25, end_line: 192, end_column: 34 } },
-        /* terrane-site-row: site 23: /list-append-bulk-mutation::main (case.trn:200:41-200:66) */
+        /* terrane-site-row: site 29: /list-append-bulk-mutation::main (case.trn:200:64-200:65) */
+        { Site { function: 3, file: 0, line: 200, column: 64, end_line: 200, end_column: 65 } },
+        /* terrane-site-row: site 30: /list-append-bulk-mutation::main (case.trn:200:41-200:66) */
         { Site { function: 3, file: 0, line: 200, column: 41, end_line: 200, end_column: 66 } },
-        /* terrane-site-row: site 24: /list-append-bulk-mutation::main (case.trn:200:68-200:93) */
+        /* terrane-site-row: site 31: /list-append-bulk-mutation::main (case.trn:200:91-200:92) */
+        { Site { function: 3, file: 0, line: 200, column: 91, end_line: 200, end_column: 92 } },
+        /* terrane-site-row: site 32: /list-append-bulk-mutation::main (case.trn:200:68-200:93) */
         { Site { function: 3, file: 0, line: 200, column: 68, end_line: 200, end_column: 93 } },
-        /* terrane-site-row: site 25: /list-append-bulk-mutation::main (case.trn:209:44-209:72) */
+        /* terrane-site-row: site 33: /list-append-bulk-mutation::main (case.trn:209:70-209:71) */
+        { Site { function: 3, file: 0, line: 209, column: 70, end_line: 209, end_column: 71 } },
+        /* terrane-site-row: site 34: /list-append-bulk-mutation::main (case.trn:209:44-209:72) */
         { Site { function: 3, file: 0, line: 209, column: 44, end_line: 209, end_column: 72 } },
-        /* terrane-site-row: site 26: /list-append-bulk-mutation::main (case.trn:209:74-209:102) */
+        /* terrane-site-row: site 35: /list-append-bulk-mutation::main (case.trn:209:100-209:101) */
+        { Site { function: 3, file: 0, line: 209, column: 100, end_line: 209, end_column: 101 } },
+        /* terrane-site-row: site 36: /list-append-bulk-mutation::main (case.trn:209:74-209:102) */
         { Site { function: 3, file: 0, line: 209, column: 74, end_line: 209, end_column: 102 } },
-        /* terrane-site-row: site 27: /list-append-bulk-mutation::main (case.trn:228:33-228:50) */
+        /* terrane-site-row: site 37: /list-append-bulk-mutation::main (case.trn:228:48-228:49) */
+        { Site { function: 3, file: 0, line: 228, column: 48, end_line: 228, end_column: 49 } },
+        /* terrane-site-row: site 38: /list-append-bulk-mutation::main (case.trn:228:33-228:50) */
         { Site { function: 3, file: 0, line: 228, column: 33, end_line: 228, end_column: 50 } },
-        /* terrane-site-row: site 28: /list-append-bulk-mutation::main (case.trn:235:27-235:38) */
+        /* terrane-site-row: site 39: /list-append-bulk-mutation::main (case.trn:235:36-235:37) */
+        { Site { function: 3, file: 0, line: 235, column: 36, end_line: 235, end_column: 37 } },
+        /* terrane-site-row: site 40: /list-append-bulk-mutation::main (case.trn:235:27-235:38) */
         { Site { function: 3, file: 0, line: 235, column: 27, end_line: 235, end_column: 38 } },
-        /* terrane-site-row: site 29: /list-append-bulk-mutation::main (case.trn:242:7-242:23) */
+        /* terrane-site-row: site 41: /list-append-bulk-mutation::main (case.trn:242:7-242:23) */
         { Site { function: 3, file: 0, line: 242, column: 7, end_line: 242, end_column: 23 } },
-        /* terrane-site-row: site 30: /list-append-bulk-mutation::main (case.trn:250:5-250:18) */
+        /* terrane-site-row: site 42: /list-append-bulk-mutation::main (case.trn:250:5-250:18) */
         { Site { function: 3, file: 0, line: 250, column: 5, end_line: 250, end_column: 18 } },
-        /* terrane-site-row: site 31: /list-append-bulk-mutation::main (case.trn:260:33-260:50) */
+        /* terrane-site-row: site 43: /list-append-bulk-mutation::main (case.trn:260:48-260:49) */
+        { Site { function: 3, file: 0, line: 260, column: 48, end_line: 260, end_column: 49 } },
+        /* terrane-site-row: site 44: /list-append-bulk-mutation::main (case.trn:260:33-260:50) */
         { Site { function: 3, file: 0, line: 260, column: 33, end_line: 260, end_column: 50 } },
-        /* terrane-site-row: site 32: /list-append-bulk-mutation::main (case.trn:260:76-260:94) */
+        /* terrane-site-row: site 45: /list-append-bulk-mutation::main (case.trn:260:92-260:93) */
+        { Site { function: 3, file: 0, line: 260, column: 92, end_line: 260, end_column: 93 } },
+        /* terrane-site-row: site 46: /list-append-bulk-mutation::main (case.trn:260:76-260:94) */
         { Site { function: 3, file: 0, line: 260, column: 76, end_line: 260, end_column: 94 } },
-        /* terrane-site-row: site 33: /list-append-bulk-mutation::main (case.trn:264:28-264:51) */
+        /* terrane-site-row: site 47: /list-append-bulk-mutation::main (case.trn:264:28-264:51) */
         { Site { function: 3, file: 0, line: 264, column: 28, end_line: 264, end_column: 51 } },
-        /* terrane-site-row: site 34: /list-append-bulk-mutation::main (case.trn:267:24-267:55) */
+        /* terrane-site-row: site 48: /list-append-bulk-mutation::main (case.trn:267:24-267:55) */
         { Site { function: 3, file: 0, line: 267, column: 24, end_line: 267, end_column: 55 } },
-        /* terrane-site-row: site 35: /list-append-bulk-mutation::main (case.trn:269:11-269:27) */
+        /* terrane-site-row: site 49: /list-append-bulk-mutation::main (case.trn:269:11-269:27) */
         { Site { function: 3, file: 0, line: 269, column: 11, end_line: 269, end_column: 27 } },
-        /* terrane-site-row: site 36: /core/process::current-executable (core/process.trn:42:9-42:74) */
+        /* terrane-site-row: site 50: /core/process::current-executable (core/process.trn:42:9-42:74) */
         { Site { function: 4, file: 1, line: 42, column: 9, end_line: 42, end_column: 74 } },
-        /* terrane-site-row: site 37: /core/process::arguments (core/process.trn:67:49-67:63) */
+        /* terrane-site-row: site 51: /core/process::arguments (core/process.trn:67:57-67:62) */
+        { Site { function: 5, file: 1, line: 67, column: 57, end_line: 67, end_column: 62 } },
+        /* terrane-site-row: site 52: /core/process::arguments (core/process.trn:67:49-67:63) */
         { Site { function: 5, file: 1, line: 67, column: 49, end_line: 67, end_column: 63 } },
-        /* terrane-site-row: site 38: /core/process::environment (core/process.trn:76:40-76:54) */
+        /* terrane-site-row: site 53: /core/process::environment (core/process.trn:76:48-76:53) */
+        { Site { function: 6, file: 1, line: 76, column: 48, end_line: 76, end_column: 53 } },
+        /* terrane-site-row: site 54: /core/process::environment (core/process.trn:76:40-76:54) */
         { Site { function: 6, file: 1, line: 76, column: 40, end_line: 76, end_column: 54 } },
-        /* terrane-site-row: site 39: /core/process::environment (core/process.trn:77:41-77:59) */
+        /* terrane-site-row: site 55: /core/process::environment (core/process.trn:77:49-77:58) */
+        { Site { function: 6, file: 1, line: 77, column: 49, end_line: 77, end_column: 58 } },
+        /* terrane-site-row: site 56: /core/process::environment (core/process.trn:77:41-77:59) */
         { Site { function: 6, file: 1, line: 77, column: 41, end_line: 77, end_column: 59 } },
-        /* terrane-site-row: site 40: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
+        /* terrane-site-row: site 57: /core/process::parse-command-line (core/process.trn:112:29-112:34) */
+        { Site { function: 7, file: 1, line: 112, column: 29, end_line: 112, end_column: 34 } },
+        /* terrane-site-row: site 58: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
         { Site { function: 7, file: 1, line: 112, column: 20, end_line: 112, end_column: 35 } },
-        /* terrane-site-row: site 41: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
+        /* terrane-site-row: site 59: /core/process::parse-command-line (core/process.trn:127:52-127:61) */
+        { Site { function: 7, file: 1, line: 127, column: 52, end_line: 127, end_column: 61 } },
+        /* terrane-site-row: site 60: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
         { Site { function: 7, file: 1, line: 127, column: 43, end_line: 127, end_column: 62 } },
     ];
     #[cold]
@@ -806,19 +844,18 @@ pub fn arguments() -> terrane_collection_support::List<NativeString> {
                 let __terrane_collection_argument_0 = NativeString::terrane_construct(
                     __terrane_raised(
                         {
-                            let __terrane_receiver = &encoded;
                             let __terrane_index = __terrane_raised(
                                 terrane_collection_support::index_from_int(&index.clone()),
-                                37 /* terrane-site: core/process.trn:67:49-67:63 */,
+                                51 /* terrane-site: core/process.trn:67:57-67:62 */,
                             );
-                            __terrane_receiver
+                            encoded
                                 .get(__terrane_index)
                                 .cloned()
                                 .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                                     __terrane_index,
                                 ))
                         },
-                        37 /* terrane-site: core/process.trn:67:49-67:63 */,
+                        52 /* terrane-site: core/process.trn:67:49-67:63 */,
                     ),
                 );
                 __terrane_list_append_0.push(__terrane_collection_argument_0);

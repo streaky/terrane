@@ -11,23 +11,44 @@ fn main() {
     let invalid_ordering: ConcurrencyIntResult;
     let local: ThreadLocalInt;
     counter = IntMutex::terrane_construct(terrane_int_support::Int::from(4_i128));
-    counter.increase(terrane_int_support::Int::from(3_i128));
+    {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
+        counter.increase(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&counter.load().value));
     shared = IntReadWriteLock::terrane_construct(terrane_int_support::Int::from(8_i128));
-    shared.write(terrane_int_support::Int::from(9_i128));
+    {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(9_i128);
+        shared.write(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&shared.read().value));
     atomic = AtomicInt64::terrane_construct(10);
-    updated = atomic.increase(5, acquire_release_order());
+    updated = {
+        let __terrane_shared_argument_0 = 5;
+        let __terrane_shared_argument_1 = acquire_release_order();
+        atomic.increase(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&updated.failed));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&atomic.load(acquire_order()).value)
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        acquire_order(); atomic.load(__terrane_shared_argument_0) } .value)
     );
-    invalid_store = atomic.store(16, acquire_release_order());
+    invalid_store = {
+        let __terrane_shared_argument_0 = 16;
+        let __terrane_shared_argument_1 = acquire_release_order();
+        atomic.store(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&invalid_store.failed));
-    invalid_ordering = atomic.load(release_order());
+    invalid_ordering = {
+        let __terrane_shared_argument_0 = release_order();
+        atomic.load(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&invalid_ordering.failed));
     println!("{}", terrane_scalar_support::scalar_text(&invalid_ordering.available));
     local = ThreadLocalInt::terrane_construct(terrane_int_support::Int::from(20_i128));
-    local.write(terrane_int_support::Int::from(21_i128));
+    {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(21_i128);
+        local.write(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&local.get().value));
 }

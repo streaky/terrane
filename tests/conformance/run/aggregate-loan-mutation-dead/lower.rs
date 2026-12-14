@@ -33,13 +33,15 @@ fn main() {
         );
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(source
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:12:12-12:21 */)), 1 /* terrane-site: case.trn:12:12-12:21 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        1 /* terrane-site: case.trn:12:19-12:20 */); __terrane_raised(source
+        .get_or_error(__terrane_index), 2 /* terrane-site: case.trn:12:12-12:21 */) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(source
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        2 /* terrane-site: case.trn:13:12-13:21 */)), 2 /* terrane-site: case.trn:13:12-13:21 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+        3 /* terrane-site: case.trn:13:19-13:20 */); __terrane_raised(source
+        .get_or_error(__terrane_index), 4 /* terrane-site: case.trn:13:12-13:21 */) })
     );
 }

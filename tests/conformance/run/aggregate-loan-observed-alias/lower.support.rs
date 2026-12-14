@@ -464,8 +464,10 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::trial"];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /app::trial (case.trn:26:30-26:44) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /app::trial (case.trn:26:42-26:43) */
+        { Site { function: 0, file: 0, line: 26, column: 42, end_line: 26, end_column: 43 } },
+        /* terrane-site-row: site 1: /app::trial (case.trn:26:30-26:44) */
         { Site { function: 0, file: 0, line: 26, column: 30, end_line: 26, end_column: 44 } },
     ];
     #[cold]
@@ -500,6 +502,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

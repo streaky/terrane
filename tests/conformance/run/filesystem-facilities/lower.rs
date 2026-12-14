@@ -60,9 +60,10 @@ fn exercise_directory_operations(fs: Filesystem, outside: Path) {
             == terrane_int_support::Int::from(1_i128)
     {
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(entries.entries
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            0 /* terrane-site: case.trn:30:16-30:34 */)), 0 /* terrane-site: case.trn:30:16-30:34 */))
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            0 /* terrane-site: case.trn:30:32-30:33 */); __terrane_raised(entries
+            .entries.get_or_error(__terrane_index), 1 /* terrane-site: case.trn:30:16-30:34 */) })
         );
     } else {
         println!("{}", terrane_scalar_support::scalar_text(&entries.message));
@@ -318,7 +319,7 @@ fn dropped_file(fs: Filesystem, parent: Path) -> Result<Path, TerraneError> {
     let file: TemporaryPath;
     file = __terrane_traced_err(
         filesystem_create_temporary_file(fs, Some(parent)),
-        1 /* terrane-site: case.trn:82:12-82:56 */,
+        2 /* terrane-site: case.trn:82:12-82:56 */,
     )?;
     return Ok(file.location());
 }
@@ -346,7 +347,7 @@ fn exercise_temporary_paths(fs: Filesystem, outside: Path) -> Result<(), Terrane
             fs.clone(),
             Some(Path::terrane_construct(String::from("."))),
         ),
-        2 /* terrane-site: case.trn:86:17-86:80 */,
+        3 /* terrane-site: case.trn:86:17-86:80 */,
     )?;
     workspace = directory.location();
     info = filesystem_metadata(fs.clone(), workspace.clone());
@@ -356,11 +357,11 @@ fn exercise_temporary_paths(fs: Filesystem, outside: Path) -> Result<(), Terrane
     );
     file = __terrane_traced_err(
         filesystem_create_temporary_file(fs.clone(), Some(workspace.clone())),
-        3 /* terrane-site: case.trn:90:12-90:59 */,
+        4 /* terrane-site: case.trn:90:12-90:59 */,
     )?;
     sibling = __terrane_traced_err(
         filesystem_create_temporary_file(fs.clone(), Some(workspace.clone())),
-        4 /* terrane-site: case.trn:91:15-91:62 */,
+        5 /* terrane-site: case.trn:91:15-91:62 */,
     )?;
     target = file.location();
     other = sibling.keep();
@@ -381,7 +382,7 @@ fn exercise_temporary_paths(fs: Filesystem, outside: Path) -> Result<(), Terrane
     );
     expired = __terrane_traced_err(
         dropped_file(fs.clone(), workspace.clone()),
-        5 /* terrane-site: case.trn:99:15-99:42 */,
+        6 /* terrane-site: case.trn:99:15-99:42 */,
     )?;
     println!(
         "{}", terrane_scalar_support::scalar_text(&! filesystem_exists(fs.clone(),
@@ -410,7 +411,7 @@ fn exercise_temporary_paths(fs: Filesystem, outside: Path) -> Result<(), Terrane
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             __terrane_traced_completion!(
                 filesystem_create_temporary_file(fs.clone(), Some(workspace)),
-                6 /* terrane-site: case.trn:105:9-105:56 */
+                7 /* terrane-site: case.trn:105:9-105:56 */
             );
             println!("{}", terrane_scalar_support::scalar_text(&false));
             TerraneCompletion::Normal
@@ -452,7 +453,7 @@ fn exercise_temporary_paths(fs: Filesystem, outside: Path) -> Result<(), Terrane
     }
     missing = __terrane_traced_err(
         filesystem_create_temporary_file(fs.clone(), None),
-        7 /* terrane-site: case.trn:109:15-109:51 */,
+        8 /* terrane-site: case.trn:109:15-109:51 */,
     )?;
     location = missing.location();
     unlinked = filesystem_remove(fs.clone(), location);
@@ -462,7 +463,7 @@ fn exercise_temporary_paths(fs: Filesystem, outside: Path) -> Result<(), Terrane
     );
     replaced = __terrane_traced_err(
         filesystem_create_temporary_file(fs.clone(), None),
-        8 /* terrane-site: case.trn:114:16-114:52 */,
+        9 /* terrane-site: case.trn:114:16-114:52 */,
     )?;
     location = replaced.location();
     unlinked = filesystem_remove(fs.clone(), location.clone());
@@ -609,7 +610,7 @@ fn main() {
     exercise_open_modes(fs.clone());
     __terrane_traced(
         exercise_temporary_paths(fs.clone(), canonical.resolved.clone()),
-        9 /* terrane-site: case.trn:158:5-158:53 */,
+        10 /* terrane-site: case.trn:158:5-158:53 */,
     );
     base = Path::terrane_construct(String::from("."));
     escape = Path::terrane_construct(String::from("../Cargo.toml"));

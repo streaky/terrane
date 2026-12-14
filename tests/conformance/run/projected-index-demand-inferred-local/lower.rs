@@ -12,18 +12,18 @@ fn main() {
             __terrane_raised(terrane_static_trn_546f6b656e_new(), 0 /* terrane-site: src/main.trn:7:35-7:46 */)
         ],
     );
-    item = __terrane_raised(
-        values
-            .get_or_error(
-                __terrane_raised(
-                    terrane_collection_support::index_from_int(
-                        &terrane_int_support::Int::from(0_i128),
-                    ),
-                    1 /* terrane-site: src/main.trn:8:12-8:21 */,
-                ),
+    item = {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
             ),
-        1 /* terrane-site: src/main.trn:8:12-8:21 */,
-    );
+            1 /* terrane-site: src/main.trn:8:19-8:20 */,
+        );
+        __terrane_raised(
+            values.get_or_error(__terrane_index),
+            2 /* terrane-site: src/main.trn:8:12-8:21 */,
+        )
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match
@@ -32,6 +32,6 @@ fn main() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::Token::value")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 2 /* terrane-site: src/main.trn:9:13-9:24 */))
+        u128)) } } (), 3 /* terrane-site: src/main.trn:9:13-9:24 */))
     );
 }

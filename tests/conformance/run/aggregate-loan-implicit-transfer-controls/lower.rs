@@ -65,13 +65,17 @@ fn disjoint(flag: bool) {
         b.inside.stash.append(__terrane_collection_argument_0);
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 =
-        __terrane_raised(b.inside.stash
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:21:12-21:29 */)), 0 /* terrane-site: case.trn:21:12-21:29 */); __terrane_raised(__terrane_owner_0.lock()
-        .expect("shared reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:21:12-21:32 */)), 1 /* terrane-site: case.trn:21:12-21:32 */) })
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 = { let
+        __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:21:27-21:28 */); __terrane_raised(b.inside.stash
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:21:12-21:29 */) };
+        { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:21:30-21:31 */);
+        __terrane_raised(__terrane_owner_0.lock()
+        .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+        3 /* terrane-site: case.trn:21:12-21:32 */) } })
     );
     moved = source;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
@@ -90,9 +94,10 @@ fn main() {
     println!("{}", terrane_scalar_support::scalar_text(&copied));
     println!("{}", terrane_scalar_support::scalar_text(&source));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(observed
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: case.trn:33:12-33:23 */)), 2 /* terrane-site: case.trn:33:12-33:23 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        4 /* terrane-site: case.trn:33:21-33:22 */); __terrane_raised(observed
+        .get_or_error(__terrane_index), 5 /* terrane-site: case.trn:33:12-33:23 */) })
     );
     moved = source;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
