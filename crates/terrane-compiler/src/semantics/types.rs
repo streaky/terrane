@@ -1455,7 +1455,18 @@ pub(super) fn diagnostic_value_type(
             } else {
                 ""
             };
-            format!("{prefix}{from} to {}{throws}{captures}", nested(result))
+            let future = if matches!(
+                value_type,
+                ValueType::AsyncFunction(_, _, TaskTransferability::Local, _)
+            ) {
+                " (executor-local future)"
+            } else {
+                ""
+            };
+            format!(
+                "{prefix}{from} to {}{throws}{captures}{future}",
+                nested(result)
+            )
         }
         ValueType::Task(result, _) => format!("task of {}", nested(result)),
         ValueType::ScopedTask(result, _) => format!("scoped task of {}", nested(result)),

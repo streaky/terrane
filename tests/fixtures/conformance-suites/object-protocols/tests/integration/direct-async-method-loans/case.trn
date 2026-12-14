@@ -1,0 +1,28 @@
+namespace direct-async-method-loans
+from /core/errors import throwable
+
+class session
+    mutable async function receive; message mutable ref string
+        message = 'base'
+
+    static async function report; message ref string
+        print; message
+
+class queued extends session
+    mutable async function receive; message mutable ref string
+        message = 'queued'
+
+async function handle throws throwable; socket session
+    message = 'empty'
+    await socket.receive; message
+    await session::report; message
+
+async function invoke throws throwable; handler async function from session to none throws throwable
+    await handler; (instance session;)
+    await handler; (instance queued;)
+
+async function test-scenario;
+    try
+        await invoke; handle
+    catch throwable
+        print; 'unexpected error'

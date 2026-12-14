@@ -2652,7 +2652,10 @@ pub(super) fn throwable_fits_bound(package: &SemanticPackage, identity: &str, bo
     clippy::too_many_lines,
     reason = "the fixed-point call graph and its local traversals form one auditable effect analysis"
 )]
-pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
+pub(super) fn infer_throwing_effects(
+    package: &mut SemanticPackage,
+    overrides: &super::objects::OverrideEffectEdges,
+) -> Result<(), SemanticFailure> {
     let mut inferred_throwables = BTreeMap::<FunctionKey, BTreeSet<String>>::new();
     let mut bodies = BTreeMap::<FunctionKey, (usize, &SyntaxNode)>::new();
     let mut written_abis = BTreeSet::new();
@@ -2696,7 +2699,6 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
             inferred_throwables.insert(function_key, BTreeSet::new());
         }
     }
-    let overrides = super::objects::override_effect_edges(package);
     let trait_slots_bottom_up = overrides.trait_slots_bottom_up();
     let mut trait_slots = super::objects::TraitSlotEffects::new();
     // Body effects are distinct from the slot reached by a call. Only

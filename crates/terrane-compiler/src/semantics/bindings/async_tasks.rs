@@ -10,11 +10,12 @@ use crate::semantics::{
     diagnostics::{failure, node_text, unary_operator_text},
     expressions::{call_base_contract, call_base_designator, infer_value_type},
     generics::substitute_value_type,
+    member_inference::descriptor_contract,
     model::{
         FunctionContract, ObjectKind, SemanticFailure, SemanticPackage, SemanticUnit,
         TaskTransferability, TypedBinding, ValueType,
     },
-    objects::effective_object_fields,
+    objects::{OverrideEffectEdges, effective_object_fields},
 };
 
 pub(super) fn collect_suspension_points(
@@ -568,11 +569,29 @@ fn awaits_local_value(
     true
 }
 
+fn has_concrete_future(
+    unit: &SemanticUnit,
+    head: &SyntaxNode,
+    contract: &FunctionContract,
+) -> bool {
+    if head.kind == SyntaxKind::Name {
+        return contract.owner.is_none() && !contract.is_anonymous;
+    }
+    // Classes (including composed traits) and static methods emit concrete
+    // futures. Interface dispatch instead boxes the future at the slot ABI.
+    contract.owner_identity.as_ref().is_some_and(|owner| {
+        !owner.namespace.starts_with("/deps/")
+            && descriptor_contract(unit, owner)
+                .is_some_and(|object| matches!(object.kind, ObjectKind::Class | ObjectKind::Trait))
+    })
+}
+
 fn async_boundary_transferability(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     function_span: Span,
+    overrides: &OverrideEffectEdges,
     direct: &mut DirectFutures,
 ) -> TaskTransferability {
     if node.span != function_span
@@ -644,22 +663,21 @@ fn async_boundary_transferability(
             .is_some()
         {
             boundary = TaskTransferability::RustProven;
-        } else if head.kind == SyntaxKind::Name
-            && contract.owner.is_none()
-            && !contract.is_anonymous
-        {
-            direct
-                .callers
-                .entry(contract.span)
-                .or_default()
-                .push(function_span);
+        } else if has_concrete_future(unit, head, contract) {
+            let mut record = |body| direct.callers.entry(body).or_default().push(function_span);
+            record(contract.span);
+            if head.kind == SyntaxKind::MemberExpression {
+                overrides.visit_overrides(unit, head, contract, record);
+            }
         } else if contract.task_transferability == TaskTransferability::Local {
             return TaskTransferability::Local;
         }
     }
     node.children
         .iter()
-        .map(|child| async_boundary_transferability(package, unit, child, function_span, direct))
+        .map(|child| {
+            async_boundary_transferability(package, unit, child, function_span, overrides, direct)
+        })
         .chain([boundary])
         .min_by_key(|transferability| match transferability {
             TaskTransferability::Local => 0,
@@ -669,7 +687,7 @@ fn async_boundary_transferability(
         .expect("the node contributes its own boundary")
 }
 
-fn direct_futures(package: &SemanticPackage) -> DirectFutures {
+fn direct_futures(package: &SemanticPackage, overrides: &OverrideEffectEdges) -> DirectFutures {
     fn callable_nodes<'a>(node: &'a SyntaxNode, nodes: &mut BTreeMap<Span, &'a SyntaxNode>) {
         if matches!(
             node.kind,
@@ -709,6 +727,7 @@ fn direct_futures(package: &SemanticPackage) -> DirectFutures {
                                 unit,
                                 node,
                                 contract.span,
+                                overrides,
                                 &mut direct,
                             )
                         });
@@ -760,8 +779,11 @@ fn direct_futures(package: &SemanticPackage) -> DirectFutures {
     direct
 }
 
-pub(in crate::semantics) fn infer_task_transferability(package: &mut SemanticPackage) -> bool {
-    let updates = direct_futures(package).resolve();
+pub(in crate::semantics) fn infer_task_transferability(
+    package: &mut SemanticPackage,
+    overrides: &OverrideEffectEdges,
+) -> bool {
+    let updates = direct_futures(package, overrides).resolve();
     let mut changed = false;
     for unit in &mut package.units {
         for contract in &mut unit.functions {
