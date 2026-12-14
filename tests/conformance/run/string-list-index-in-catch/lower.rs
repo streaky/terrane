@@ -20,12 +20,12 @@ fn main() {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!({
-                let __terrane_receiver = &fields; let __terrane_index =
+                let __terrane_index =
                 __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(2_i128)),
-                0 /* terrane-site: src/main.trn:12:16-12:25 */); __terrane_receiver
+                0 /* terrane-site: src/main.trn:12:23-12:24 */); fields
                 .get(__terrane_index).cloned().ok_or_else(| |
                 terrane_collection_support::IndexError::from_usize(__terrane_index)) },
-                0 /* terrane-site: src/main.trn:12:16-12:25 */))
+                1 /* terrane-site: src/main.trn:12:16-12:25 */))
             );
             TerraneCompletion::Normal
         })();
@@ -43,24 +43,24 @@ fn main() {
                     println!(
                         "{}",
                         terrane_scalar_support::scalar_text(&__terrane_raised_completion!({
-                        let __terrane_receiver = &fields; let __terrane_index =
+                        let __terrane_index =
                         __terrane_raised_completion!(terrane_collection_support::index_from_int(&selected_index()),
-                        1 /* terrane-site: src/main.trn:14:16-14:41 */);
-                        __terrane_receiver.get(__terrane_index).cloned().ok_or_else(| |
+                        2 /* terrane-site: src/main.trn:14:23-14:40 */); fields
+                        .get(__terrane_index).cloned().ok_or_else(| |
                         terrane_collection_support::IndexError::from_usize(__terrane_index))
-                        }, 1 /* terrane-site: src/main.trn:14:16-14:41 */))
+                        }, 3 /* terrane-site: src/main.trn:14:16-14:41 */))
                     );
                     let __terrane_completion_1: TerraneCompletion<()> = (|| {
                         let __terrane_try_1: TerraneCompletion<()> = (|| {
                             println!(
                                 "{}",
                                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!({
-                                let __terrane_receiver = &fields; let __terrane_index =
+                                let __terrane_index =
                                 __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(-
-                                1_i128)), 2 /* terrane-site: src/main.trn:16:20-16:31 */); __terrane_receiver
-                                .get(__terrane_index).cloned().ok_or_else(| |
+                                1_i128)), 4 /* terrane-site: src/main.trn:16:28-16:30 */); fields.get(__terrane_index)
+                                .cloned().ok_or_else(| |
                                 terrane_collection_support::IndexError::from_usize(__terrane_index))
-                                }, 2 /* terrane-site: src/main.trn:16:20-16:31 */))
+                                }, 5 /* terrane-site: src/main.trn:16:20-16:31 */))
                             );
                             TerraneCompletion::Normal
                         })();

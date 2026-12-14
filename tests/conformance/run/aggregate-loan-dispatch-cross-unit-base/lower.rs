@@ -51,19 +51,29 @@ fn main() {
     first = &original;
     saved = terrane_collection_support::List::<&String>::new(vec![first]);
     receiver = Parent::terrane_construct();
-    receiver.keep(&mut saved, &extra);
+    {
+        let __terrane_shared_argument_0 = &mut saved;
+        let __terrane_shared_argument_1 = &extra;
+        receiver.keep(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&extra));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(saved
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: src/main.trn:15:12-15:20 */)), 0 /* terrane-site: src/main.trn:15:12-15:20 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: src/main.trn:15:18-15:19 */); __terrane_raised(saved
+        .get_or_error(__terrane_index), 1 /* terrane-site: src/main.trn:15:12-15:20 */) })
     );
     separate = Child::terrane_construct();
     other = terrane_collection_support::List::<&String>::new(Vec::new());
-    separate.keep(&mut other, &original);
+    {
+        let __terrane_shared_argument_0 = &mut other;
+        let __terrane_shared_argument_1 = &original;
+        separate.keep(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(other
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: src/main.trn:19:12-19:20 */)), 1 /* terrane-site: src/main.trn:19:12-19:20 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: src/main.trn:19:18-19:19 */); __terrane_raised(other
+        .get_or_error(__terrane_index), 3 /* terrane-site: src/main.trn:19:12-19:20 */) })
     );
 }

@@ -121,13 +121,17 @@ fn trial(receiver: Parent<'_>) {
     let unused: String;
     original = String::from("original");
     unused = String::from("unused");
-    receiver.keep(&original, &unused);
+    {
+        let __terrane_shared_argument_0 = &original;
+        let __terrane_shared_argument_1 = &unused;
+        receiver.keep(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&unused));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(receiver
-        .terrane_field_items()
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: src/main.trn:11:12-11:29 */)), 0 /* terrane-site: src/main.trn:11:12-11:29 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: src/main.trn:11:27-11:28 */); __terrane_raised(receiver
+        .terrane_field_items().get_or_error(__terrane_index), 1 /* terrane-site: src/main.trn:11:12-11:29 */) })
     );
 }
 fn main() {

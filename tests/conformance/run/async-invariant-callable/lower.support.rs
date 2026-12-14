@@ -470,20 +470,32 @@ mod __terrane_trace {
         "/app::shared-right",
         "/app::call-shared",
     ];
-    pub static SITES: [Site; 7] = [
-        /* terrane-site-row: site 0: /app::mutable-left (case.trn:6:18-6:25) */
+    pub static SITES: [Site; 13] = [
+        /* terrane-site-row: site 0: /app::mutable-left (case.trn:6:23-6:24) */
+        { Site { function: 0, file: 0, line: 6, column: 23, end_line: 6, end_column: 24 } },
+        /* terrane-site-row: site 1: /app::mutable-left (case.trn:6:18-6:25) */
         { Site { function: 0, file: 0, line: 6, column: 18, end_line: 6, end_column: 25 } },
-        /* terrane-site-row: site 1: /app::mutable-left (case.trn:6:27-6:34) */
+        /* terrane-site-row: site 2: /app::mutable-left (case.trn:6:32-6:33) */
+        { Site { function: 0, file: 0, line: 6, column: 32, end_line: 6, end_column: 33 } },
+        /* terrane-site-row: site 3: /app::mutable-left (case.trn:6:27-6:34) */
         { Site { function: 0, file: 0, line: 6, column: 27, end_line: 6, end_column: 34 } },
-        /* terrane-site-row: site 2: /app::mutable-right (case.trn:9:18-9:26) */
+        /* terrane-site-row: site 4: /app::mutable-right (case.trn:9:24-9:25) */
+        { Site { function: 1, file: 0, line: 9, column: 24, end_line: 9, end_column: 25 } },
+        /* terrane-site-row: site 5: /app::mutable-right (case.trn:9:18-9:26) */
         { Site { function: 1, file: 0, line: 9, column: 18, end_line: 9, end_column: 26 } },
-        /* terrane-site-row: site 3: /app::shared-left (case.trn:12:18-12:25) */
+        /* terrane-site-row: site 6: /app::shared-left (case.trn:12:23-12:24) */
+        { Site { function: 2, file: 0, line: 12, column: 23, end_line: 12, end_column: 24 } },
+        /* terrane-site-row: site 7: /app::shared-left (case.trn:12:18-12:25) */
         { Site { function: 2, file: 0, line: 12, column: 18, end_line: 12, end_column: 25 } },
-        /* terrane-site-row: site 4: /app::shared-right (case.trn:15:18-15:26) */
+        /* terrane-site-row: site 8: /app::shared-right (case.trn:15:24-15:25) */
+        { Site { function: 3, file: 0, line: 15, column: 24, end_line: 15, end_column: 25 } },
+        /* terrane-site-row: site 9: /app::shared-right (case.trn:15:18-15:26) */
         { Site { function: 3, file: 0, line: 15, column: 18, end_line: 15, end_column: 26 } },
-        /* terrane-site-row: site 5: /app::shared-right (case.trn:15:28-15:36) */
+        /* terrane-site-row: site 10: /app::shared-right (case.trn:15:34-15:35) */
+        { Site { function: 3, file: 0, line: 15, column: 34, end_line: 15, end_column: 35 } },
+        /* terrane-site-row: site 11: /app::shared-right (case.trn:15:28-15:36) */
         { Site { function: 3, file: 0, line: 15, column: 28, end_line: 15, end_column: 36 } },
-        /* terrane-site-row: site 6: /app::call-shared (case.trn:53:20-53:62) */
+        /* terrane-site-row: site 12: /app::call-shared (case.trn:53:20-53:62) */
         { Site { function: 4, file: 0, line: 53, column: 20, end_line: 53, end_column: 62 } },
     ];
     #[cold]
@@ -518,6 +530,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

@@ -272,7 +272,10 @@ fn trial(operation: terrane_int_support::Int) {
                                         .expect("flow-proven available binding"))
                                     );
                                 }
-                                owned.remember(handle.clone());
+                                {
+                                    let __terrane_shared_argument_0 = handle.clone();
+                                    owned.remember(__terrane_shared_argument_0)
+                                };
                                 {
                                     let __terrane_key = String::from("second");
                                     let __terrane_value = terrane_int_support::Int::from(
@@ -350,8 +353,9 @@ fn trial(operation: terrane_int_support::Int) {
         .items.length()))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(lookup
-        .get_or_error(&String::from("second")), 10 /* terrane-site: case.trn:75:12-75:28 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_key =
+        &String::from("second"); __terrane_raised(lookup.get_or_error(__terrane_key),
+        10 /* terrane-site: case.trn:75:12-75:28 */) })
     );
 }
 fn main() {

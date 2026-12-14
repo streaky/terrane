@@ -68,7 +68,10 @@ fn trial(store: bool) {
                                     );
                                     break '__terrane_pending_break_0;
                                 }
-                                owned.remember(handle.clone());
+                                {
+                                    let __terrane_shared_argument_0 = handle.clone();
+                                    owned.remember(__terrane_shared_argument_0)
+                                };
                                 println!(
                                     "{}{}", String::from("stored "),
                                     terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
@@ -163,7 +166,10 @@ fn nested(mode: terrane_int_support::Int) -> terrane_int_support::Int {
                                                                 );
                                                                 break '__terrane_pending_break_2;
                                                             }
-                                                            owned.remember(handle.clone());
+                                                            {
+                                                                let __terrane_shared_argument_0 = handle.clone();
+                                                                owned.remember(__terrane_shared_argument_0)
+                                                            };
                                                             println!(
                                                                 "{}{}", String::from("nested store "),
                                                                 terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

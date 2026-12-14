@@ -13,6 +13,9 @@ fn main() {
     let explicit: witness::Builder<bool>;
     let flagged: witness::Builder<bool>;
     let other: witness::Builder<bool>;
+    let make: std::sync::Arc<dyn Fn() -> Builder<bool> + Send + Sync>;
+    let make_default: std::sync::Arc<dyn Fn() -> witness::Builder<bool> + Send + Sync>;
+    let make_string: std::sync::Arc<dyn Fn() -> witness::Builder<bool> + Send + Sync>;
     defaulted = __terrane_raised(
         terrane_static_trn_4275696c646572_new::<()>(),
         0 /* terrane-site: src/main.trn:10:25-10:38 */,
@@ -253,5 +256,32 @@ fn main() {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         other; __terrane_raised(flag_value(__terrane_conversion_input_0),
         15 /* terrane-site: src/main.trn:23:13-23:30 */) })
+    );
+    make = std::sync::Arc::new(move || __terrane_raised(
+        terrane_static_trn_4275696c646572_new::<bool>(),
+        16 /* terrane-site: src/main.trn:24:12-24:34 */,
+    ));
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
+        make(); __terrane_raised(flag_value(__terrane_conversion_input_0),
+        17 /* terrane-site: src/main.trn:25:13-25:32 */) })
+    );
+    make_default = std::sync::Arc::new(move || __terrane_raised(
+        terrane_static_trn_4275696c646572_flagged::<()>(),
+        18 /* terrane-site: src/main.trn:26:20-26:36 */,
+    ));
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
+        make_default(); __terrane_raised(flag_value(__terrane_conversion_input_0),
+        19 /* terrane-site: src/main.trn:27:13-27:40 */) })
+    );
+    make_string = std::sync::Arc::new(move || __terrane_raised(
+        terrane_static_trn_4275696c646572_flagged::<String>(),
+        20 /* terrane-site: src/main.trn:28:19-28:47 */,
+    ));
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
+        make_string(); __terrane_raised(flag_value(__terrane_conversion_input_0),
+        21 /* terrane-site: src/main.trn:29:13-29:39 */) })
     );
 }

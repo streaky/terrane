@@ -81,7 +81,10 @@ fn trial(flag: terrane_int_support::Int) {
                                         );
                                     }
                                 };
-                                owned.remember(handle.clone());
+                                {
+                                    let __terrane_shared_argument_0 = handle.clone();
+                                    owned.remember(__terrane_shared_argument_0)
+                                };
                                 break '__terrane_normal_0;
                             };
                             if __terrane_error_0.kind

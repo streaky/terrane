@@ -62,7 +62,12 @@ impl<TerraneType54> Counter<TerraneType54> {
         &mut self,
         delta: terrane_int_support::Int,
     ) -> terrane_int_support::Int {
-        return __terrane_await(self.inner(delta.clone())).await;
+        return __terrane_await({
+                let __terrane_shared_argument_0 = delta.clone();
+                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+                self.inner(__terrane_shared_argument_1)
+            })
+            .await;
     }
     pub async fn __terrane_shared_async_outer(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,

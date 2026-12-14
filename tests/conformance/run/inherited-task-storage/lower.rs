@@ -113,11 +113,11 @@ fn main() {
         let value: Leaf;
         value = Leaf::terrane_construct();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await((&value)
-            .inherited()). await)
+            "{}", terrane_scalar_support::scalar_text(&__terrane_await(value.inherited())
+            . await)
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await((&value).own()).
+            "{}", terrane_scalar_support::scalar_text(&__terrane_await(value.own()).
             await)
         );
     });

@@ -149,7 +149,10 @@ fn trial(operation: terrane_int_support::Int) {
                                         __terrane_fresh_error(error, 4 /* terrane-site: case.trn:50:20-50:33 */); } })
                                     );
                                 }
-                                owned.remember(handle.clone());
+                                {
+                                    let __terrane_shared_argument_0 = handle.clone();
+                                    owned.remember(__terrane_shared_argument_0)
+                                };
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&value
                                     .rem_euclid(2))
@@ -191,21 +194,23 @@ fn trial(operation: terrane_int_support::Int) {
                                 );
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&{ let
-                                    __terrane_collection = &numbers;
+                                    __terrane_result = match
                                     terrane_collection_support::index_from_int(&terrane_int_support::Int::from(4_i128))
-                                    .ok().and_then(| index | __terrane_collection.get(index)
-                                    .cloned()) } .is_none())
+                                    .ok() { Some(index) => numbers.get(index).cloned(), None =>
+                                    None }; __terrane_result } .is_none())
                                 );
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&{ let
-                                    __terrane_collection = &pair;
+                                    __terrane_result = match
                                     terrane_collection_support::index_from_int(&terrane_int_support::Int::from(-
-                                    1_i128)).ok().and_then(| index | __terrane_collection
-                                    .get(index).cloned()) } .is_none())
+                                    1_i128)).ok() { Some(index) => pair.get(index).cloned(),
+                                    None => None }; __terrane_result } .is_none())
                                 );
                                 println!(
-                                    "{}", terrane_scalar_support::scalar_text(&counts
-                                    .get(&String::from("missing")).cloned().is_none())
+                                    "{}", terrane_scalar_support::scalar_text(&{ let
+                                    __terrane_result = { let __terrane_key =
+                                    &String::from("missing"); counts.get(__terrane_key).cloned()
+                                    }; __terrane_result } .is_none())
                                 );
                                 println!(
                                     "{}",
@@ -213,12 +218,18 @@ fn trial(operation: terrane_int_support::Int) {
                                     .ok().is_none())
                                 );
                                 println!(
-                                    "{}{}{}", terrane_scalar_support::scalar_text(&local
-                                    .get(terrane_int_support::Int::from(5_i128))),
-                                    terrane_scalar_support::scalar_text(&local
-                                    .radix(terrane_int_support::Int::from(6_i128))),
-                                    terrane_scalar_support::scalar_text(&local
-                                    .parse(terrane_int_support::Int::from(7_i128)))
+                                    "{}{}{}", terrane_scalar_support::scalar_text(&{ let
+                                    __terrane_shared_argument_0 =
+                                    terrane_int_support::Int::from(5_i128); local
+                                    .get(__terrane_shared_argument_0) }),
+                                    terrane_scalar_support::scalar_text(&{ let
+                                    __terrane_shared_argument_0 =
+                                    terrane_int_support::Int::from(6_i128); local
+                                    .radix(__terrane_shared_argument_0) }),
+                                    terrane_scalar_support::scalar_text(&{ let
+                                    __terrane_shared_argument_0 =
+                                    terrane_int_support::Int::from(7_i128); local
+                                    .parse(__terrane_shared_argument_0) })
                                 );
                                 break '__terrane_normal_0;
                             };

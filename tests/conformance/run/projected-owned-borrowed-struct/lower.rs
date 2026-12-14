@@ -937,15 +937,16 @@ fn field_errors() -> Result<(), TerraneError> {
         let __terrane_try_3: TerraneCompletion<()> = (|| {
             {
                 let __terrane_value: usize = __terrane_raised_completion!(
-                    { let __terrane_field_value : terrane_int_support::Int =
-                    __terrane_raised_completion!(numbers
-                    .get_or_error(__terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(4_i128)),
-                    57 /* terrane-site: src/main.trn:75:23-75:33 */)),
-                    57 /* terrane-site: src/main.trn:75:23-75:33 */); | | -> Result <
-                    _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce:: <
-                    usize > (&__terrane_field_value).map_err(| error | crate
+                    { let __terrane_field_value : terrane_int_support::Int = { let
+                    __terrane_index =
+                    __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(4_i128)),
+                    57 /* terrane-site: src/main.trn:75:31-75:32 */);
+                    __terrane_raised_completion!(numbers.get_or_error(__terrane_index),
+                    58 /* terrane-site: src/main.trn:75:23-75:33 */) }; | | -> Result
+                    < _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce::
+                    < usize > (&__terrane_field_value).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } () }, 58 /* terrane-site: src/main.trn:75:9-75:33 */
+                    ::TERRANE_NO_SITE))) ?) } () }, 59 /* terrane-site: src/main.trn:75:9-75:33 */
                 );
                 sizes.count = __terrane_value;
             }
@@ -984,15 +985,16 @@ fn field_errors() -> Result<(), TerraneError> {
         let __terrane_try_4: TerraneCompletion<()> = (|| {
             {
                 let __terrane_value: usize = __terrane_raised_completion!(
-                    { let __terrane_field_value : terrane_int_support::Int =
-                    __terrane_raised_completion!(numbers
-                    .get_or_error(__terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-                    59 /* terrane-site: src/main.trn:80:23-80:33 */)),
-                    59 /* terrane-site: src/main.trn:80:23-80:33 */); | | -> Result <
-                    _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce:: <
-                    usize > (&__terrane_field_value).map_err(| error | crate
+                    { let __terrane_field_value : terrane_int_support::Int = { let
+                    __terrane_index =
+                    __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+                    60 /* terrane-site: src/main.trn:80:31-80:32 */);
+                    __terrane_raised_completion!(numbers.get_or_error(__terrane_index),
+                    61 /* terrane-site: src/main.trn:80:23-80:33 */) }; | | -> Result
+                    < _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce::
+                    < usize > (&__terrane_field_value).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } () }, 60 /* terrane-site: src/main.trn:80:9-80:33 */
+                    ::TERRANE_NO_SITE))) ?) } () }, 62 /* terrane-site: src/main.trn:80:9-80:33 */
                 );
                 sizes.count = __terrane_value;
             }
@@ -1031,18 +1033,18 @@ fn field_errors() -> Result<(), TerraneError> {
     {
         let __terrane_value: usize = __terrane_raised_err(
             {
-                let __terrane_field_value: terrane_int_support::Int = __terrane_raised_err(
-                    numbers
-                        .get_or_error(
-                            __terrane_raised_err(
-                                terrane_collection_support::index_from_int(
-                                    &terrane_int_support::Int::from(0_i128),
-                                ),
-                                61 /* terrane-site: src/main.trn:84:19-84:29 */,
-                            )?,
+                let __terrane_field_value: terrane_int_support::Int = {
+                    let __terrane_index = __terrane_raised_err(
+                        terrane_collection_support::index_from_int(
+                            &terrane_int_support::Int::from(0_i128),
                         ),
-                    61 /* terrane-site: src/main.trn:84:19-84:29 */,
-                )?;
+                        63 /* terrane-site: src/main.trn:84:27-84:28 */,
+                    )?;
+                    __terrane_raised_err(
+                        numbers.get_or_error(__terrane_index),
+                        64 /* terrane-site: src/main.trn:84:19-84:29 */,
+                    )?
+                };
                 || -> Result<_, crate::TerraneForeignError> {
                     Ok(
                         terrane_int_support::coerce::<usize>(&__terrane_field_value)
@@ -1052,7 +1054,7 @@ fn field_errors() -> Result<(), TerraneError> {
                     )
                 }()
             },
-            62 /* terrane-site: src/main.trn:84:5-84:29 */,
+            65 /* terrane-site: src/main.trn:84:5-84:29 */,
         )?;
         sizes.count = __terrane_value;
     }
@@ -1079,7 +1081,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                         ))?,
                 )
             }(),
-            63 /* terrane-site: src/main.trn:91:43-91:44 */,
+            66 /* terrane-site: src/main.trn:91:43-91:44 */,
         )?;
         let __terrane_conversion_input_1 = terrane_int_support::Int::from(0_i128);
         let __terrane_checked_native_input_1 = __terrane_raised_err(
@@ -1091,7 +1093,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                         ))?,
                 )
             }(),
-            64 /* terrane-site: src/main.trn:91:54-91:55 */,
+            67 /* terrane-site: src/main.trn:91:54-91:55 */,
         )?;
         let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(3_i128));
         let __terrane_checked_native_input_3 = __terrane_raised_err(
@@ -1112,7 +1114,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                         .transpose()?,
                 )
             }(),
-            65 /* terrane-site: src/main.trn:91:68-91:69 */,
+            68 /* terrane-site: src/main.trn:91:68-91:69 */,
         )?;
         let __terrane_conversion_input_2 = terrane_collection_support::List::<
             terrane_int_support::Int,
@@ -1133,7 +1135,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                         .collect::<Result<Vec<isize>, _>>()?,
                 )
             }(),
-            66 /* terrane-site: src/main.trn:91:81-91:90 */,
+            69 /* terrane-site: src/main.trn:91:81-91:90 */,
         )?;
         __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
@@ -1144,7 +1146,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                     optional: __terrane_checked_native_input_3.into(),
                 })
             }(),
-            67 /* terrane-site: src/main.trn:91:13-91:90 */,
+            70 /* terrane-site: src/main.trn:91:13-91:90 */,
         )?
     };
     numbers = terrane_collection_support::List::<
@@ -1164,27 +1166,26 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                                 view = &next;
                                 {
                                     let __terrane_value: usize = match {
-                                        let __terrane_field_value: terrane_int_support::Int = match numbers
-                                            .get_or_error(
-                                                match terrane_collection_support::index_from_int(
-                                                    &terrane_int_support::Int::from(4_i128),
-                                                ) {
-                                                    Ok(value) => value,
-                                                    Err(error) => {
-                                                        break '__terrane_catch_5 __terrane_fresh_error(
-                                                            error,
-                                                            68 /* terrane-site: src/main.trn:96:23-96:33 */,
-                                                        );
-                                                    }
-                                                },
-                                            )
-                                        {
-                                            Ok(value) => value,
-                                            Err(error) => {
-                                                break '__terrane_catch_5 __terrane_fresh_error(
-                                                    error,
-                                                    68 /* terrane-site: src/main.trn:96:23-96:33 */,
-                                                );
+                                        let __terrane_field_value: terrane_int_support::Int = {
+                                            let __terrane_index = match terrane_collection_support::index_from_int(
+                                                &terrane_int_support::Int::from(4_i128),
+                                            ) {
+                                                Ok(value) => value,
+                                                Err(error) => {
+                                                    break '__terrane_catch_5 __terrane_fresh_error(
+                                                        error,
+                                                        71 /* terrane-site: src/main.trn:96:31-96:32 */,
+                                                    );
+                                                }
+                                            };
+                                            match numbers.get_or_error(__terrane_index) {
+                                                Ok(value) => value,
+                                                Err(error) => {
+                                                    break '__terrane_catch_5 __terrane_fresh_error(
+                                                        error,
+                                                        72 /* terrane-site: src/main.trn:96:23-96:33 */,
+                                                    );
+                                                }
                                             }
                                         };
                                         || -> Result<_, crate::TerraneForeignError> {
@@ -1200,7 +1201,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                                         Err(error) => {
                                             break '__terrane_catch_5 __terrane_fresh_error(
                                                 error,
-                                                69 /* terrane-site: src/main.trn:96:9-96:33 */,
+                                                73 /* terrane-site: src/main.trn:96:9-96:33 */,
                                             );
                                         }
                                     };

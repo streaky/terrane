@@ -232,7 +232,13 @@ async fn trial(receiver: Parent) {
     let empty: terrane_collection_support::List<&String>;
     source = String::from("kept");
     ignored = String::from("not retained");
-    pending = (&receiver).pick(&source, &ignored);
+    pending = {
+        let __terrane_shared_argument_0 = &source;
+        let __terrane_shared_argument_1 = &ignored;
+        let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+        let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+        receiver.pick(__terrane_shared_argument_2, __terrane_shared_argument_3)
+    };
     picked = __terrane_await(pending).await;
     println!("{}", terrane_scalar_support::scalar_text(&ignored));
     println!(
@@ -241,7 +247,11 @@ async fn trial(receiver: Parent) {
     );
     println!("{}", terrane_scalar_support::scalar_text(&source));
     observed = String::from("observed while polling");
-    empty_task = (&receiver).empty(&observed);
+    empty_task = {
+        let __terrane_shared_argument_0 = &observed;
+        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+        receiver.empty(__terrane_shared_argument_1)
+    };
     empty = __terrane_await(empty_task).await;
     println!("{}", terrane_scalar_support::scalar_text(&observed));
     println!(
@@ -256,9 +266,10 @@ fn main() {
         source = String::from("forwarded");
         picked = __terrane_await(forward(&source)).await;
         println!(
-            "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(picked
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            0 /* terrane-site: case.trn:42:12-42:21 */)), 0 /* terrane-site: case.trn:42:12-42:21 */))
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            0 /* terrane-site: case.trn:42:19-42:20 */); __terrane_raised(picked
+            .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:42:12-42:21 */) })
         );
         println!("{}", terrane_scalar_support::scalar_text(&source));
         __terrane_await(trial(Parent::Child(Child::terrane_construct()))).await;

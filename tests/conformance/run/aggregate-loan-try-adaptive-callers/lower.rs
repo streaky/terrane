@@ -121,12 +121,16 @@ fn mapped(count: terrane_int_support::Int) -> Result<(), TerraneError> {
         terrane_collection_support::List::new(__terrane_pipeline_output)
     };
     println!(
-        "{}{}{}", terrane_scalar_support::scalar_text(&__terrane_raised_err(result
-        .get_or_error(__terrane_raised_err(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        9 /* terrane-site: case.trn:34:12-34:21 */) ?), 9 /* terrane-site: case.trn:34:12-34:21 */) ?), String::from(" "),
-        terrane_scalar_support::scalar_text(&__terrane_raised_err(result
-        .get_or_error(__terrane_raised_err(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        10 /* terrane-site: case.trn:34:28-34:37 */) ?), 10 /* terrane-site: case.trn:34:28-34:37 */) ?)
+        "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised_err(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        9 /* terrane-site: case.trn:34:19-34:20 */) ?; __terrane_raised_err(result
+        .get_or_error(__terrane_index), 10 /* terrane-site: case.trn:34:12-34:21 */) ?
+        }), String::from(" "), terrane_scalar_support::scalar_text(&{ let __terrane_index
+        =
+        __terrane_raised_err(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+        11 /* terrane-site: case.trn:34:35-34:36 */) ?; __terrane_raised_err(result
+        .get_or_error(__terrane_index), 12 /* terrane-site: case.trn:34:28-34:37 */) ?
+        })
     );
     Ok(())
 }
@@ -140,7 +144,7 @@ fn main() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(right(terrane_int_support::Int::from(1_i128),
-                terrane_int_support::Int::from(- 1_i128)), 11 /* terrane-site: case.trn:38:17-38:29 */))
+                terrane_int_support::Int::from(- 1_i128)), 13 /* terrane-site: case.trn:38:17-38:29 */))
             );
             TerraneCompletion::Normal
         })();
@@ -177,7 +181,7 @@ fn main() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(named_right(terrane_int_support::Int::from(1_i128),
-                terrane_int_support::Int::from(- 1_i128)), 12 /* terrane-site: case.trn:42:17-42:35 */))
+                terrane_int_support::Int::from(- 1_i128)), 14 /* terrane-site: case.trn:42:17-42:35 */))
             );
             TerraneCompletion::Normal
         })();
@@ -214,7 +218,7 @@ fn main() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(left(terrane_int_support::Int::from(1_i128),
-                terrane_int_support::Int::from(- 1_i128)), 13 /* terrane-site: case.trn:46:17-46:28 */))
+                terrane_int_support::Int::from(- 1_i128)), 15 /* terrane-site: case.trn:46:17-46:28 */))
             );
             TerraneCompletion::Normal
         })();
@@ -251,7 +255,7 @@ fn main() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(named_left(terrane_int_support::Int::from(1_i128),
-                terrane_int_support::Int::from(- 1_i128)), 14 /* terrane-site: case.trn:50:17-50:34 */))
+                terrane_int_support::Int::from(- 1_i128)), 16 /* terrane-site: case.trn:50:17-50:34 */))
             );
             TerraneCompletion::Normal
         })();
@@ -286,10 +290,10 @@ fn main() {
     let __terrane_completion_4: TerraneCompletion<()> = (|| {
         let __terrane_try_4: TerraneCompletion<()> = (|| {
             __terrane_traced_completion!(
-                mapped(terrane_int_support::Int::from(1_i128)), 15 /* terrane-site: case.trn:54:9-54:18 */
+                mapped(terrane_int_support::Int::from(1_i128)), 17 /* terrane-site: case.trn:54:9-54:18 */
             );
             __terrane_traced_completion!(
-                mapped(terrane_int_support::Int::from(- 1_i128)), 16 /* terrane-site: case.trn:55:9-55:19 */
+                mapped(terrane_int_support::Int::from(- 1_i128)), 18 /* terrane-site: case.trn:55:9-55:19 */
             );
             TerraneCompletion::Normal
         })();
@@ -326,7 +330,7 @@ fn main() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(quotient(terrane_int_support::Int::from(10_i128),
-                terrane_int_support::Int::from(0_i128)), 17 /* terrane-site: case.trn:59:17-59:32 */))
+                terrane_int_support::Int::from(0_i128)), 19 /* terrane-site: case.trn:59:17-59:32 */))
             );
             TerraneCompletion::Normal
         })();
@@ -363,7 +367,7 @@ fn main() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(remainder(terrane_int_support::Int::from(10_i128),
-                terrane_int_support::Int::from(0_i128)), 18 /* terrane-site: case.trn:63:17-63:33 */))
+                terrane_int_support::Int::from(0_i128)), 20 /* terrane-site: case.trn:63:17-63:33 */))
             );
             TerraneCompletion::Normal
         })();
@@ -400,7 +404,7 @@ fn main() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(combined(terrane_int_support::Int::from(10_i128),
-                terrane_int_support::Int::from(0_i128)), 19 /* terrane-site: case.trn:67:17-67:32 */))
+                terrane_int_support::Int::from(0_i128)), 21 /* terrane-site: case.trn:67:17-67:32 */))
             );
             TerraneCompletion::Normal
         })();
@@ -446,21 +450,21 @@ fn main() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced(right(__terrane_traced(left(terrane_int_support::Int::from(3_i128),
-        terrane_int_support::Int::from(1048576_i128)), 20 /* terrane-site: case.trn:74:21-74:37 */), terrane_int_support::Int::from(1048576_i128)),
-        21 /* terrane-site: case.trn:74:13-74:47 */))
+        terrane_int_support::Int::from(1048576_i128)), 22 /* terrane-site: case.trn:74:21-74:37 */), terrane_int_support::Int::from(1048576_i128)),
+        23 /* terrane-site: case.trn:74:13-74:47 */))
     );
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced(named_right(__terrane_traced(named_left(terrane_int_support::Int::from(-
-        3_i128), terrane_int_support::Int::from(1048576_i128)), 22 /* terrane-site: case.trn:75:27-75:50 */), terrane_int_support::Int::from(1048576_i128)),
-        23 /* terrane-site: case.trn:75:13-75:60 */))
+        3_i128), terrane_int_support::Int::from(1048576_i128)), 24 /* terrane-site: case.trn:75:27-75:50 */), terrane_int_support::Int::from(1048576_i128)),
+        25 /* terrane-site: case.trn:75:13-75:60 */))
     );
     let __terrane_completion_8: TerraneCompletion<()> = (|| {
         let __terrane_try_8: TerraneCompletion<()> = (|| {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(left(terrane_int_support::Int::from(1_i128),
-                terrane_int_support::Int::from(1048577_i128)), 24 /* terrane-site: case.trn:77:17-77:33 */))
+                terrane_int_support::Int::from(1048577_i128)), 26 /* terrane-site: case.trn:77:17-77:33 */))
             );
             TerraneCompletion::Normal
         })();
@@ -498,7 +502,7 @@ fn main() {
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(named_left(terrane_int_support::Int::from(-
                 1_i128), terrane_int_support::Int::from(1048577_i128)),
-                25 /* terrane-site: case.trn:81:17-81:40 */))
+                27 /* terrane-site: case.trn:81:17-81:40 */))
             );
             TerraneCompletion::Normal
         })();
@@ -533,12 +537,12 @@ fn main() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced(left(terrane_int_support::Int::from(0_i128),
-        terrane_int_support::Int::from(1048577_i128)), 26 /* terrane-site: case.trn:84:13-84:29 */))
+        terrane_int_support::Int::from(1048577_i128)), 28 /* terrane-site: case.trn:84:13-84:29 */))
     );
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced(named_right(terrane_int_support::Int::from(-
-        2_i128), terrane_int_support::Int::from(1048577_i128)), 27 /* terrane-site: case.trn:85:13-85:37 */))
+        2_i128), terrane_int_support::Int::from(1048577_i128)), 29 /* terrane-site: case.trn:85:13-85:37 */))
     );
     constant_zero = 0;
     floor = -1;

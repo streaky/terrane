@@ -30,11 +30,15 @@ async fn mutable_left<'loan_arg0: 'loan_result, 'loan_result>(
         &String,
     >::new(
         vec![
-            __terrane_raised(left
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            0 /* terrane-site: case.trn:6:18-6:25 */)), 0 /* terrane-site: case.trn:6:18-6:25 */), __terrane_raised(left
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            1 /* terrane-site: case.trn:6:27-6:34 */)), 1 /* terrane-site: case.trn:6:27-6:34 */)
+            { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            0 /* terrane-site: case.trn:6:23-6:24 */); __terrane_raised((* left)
+            .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:6:18-6:25 */)
+            }, { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            2 /* terrane-site: case.trn:6:32-6:33 */); __terrane_raised((* left)
+            .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:6:27-6:34 */)
+            }
         ],
     );
 }
@@ -48,9 +52,11 @@ async fn mutable_right<'loan_arg1: 'loan_result, 'loan_result>(
         &String,
     >::new(
         vec![
-            __terrane_raised(right
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            2 /* terrane-site: case.trn:9:18-9:26 */)), 2 /* terrane-site: case.trn:9:18-9:26 */)
+            { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            4 /* terrane-site: case.trn:9:24-9:25 */); __terrane_raised((* right)
+            .get_or_error(__terrane_index), 5 /* terrane-site: case.trn:9:18-9:26 */)
+            }
         ],
     );
 }
@@ -66,10 +72,12 @@ async fn shared_left<'loan_arg0: 'loan_result, 'loan_result>(
         &String,
     >::new(
         vec![
-            { let __terrane_owner_0 = &left; __terrane_raised(__terrane_owner_0.lock()
-            .expect("shared reference lock poisoned")
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            3 /* terrane-site: case.trn:12:18-12:25 */)), 3 /* terrane-site: case.trn:12:18-12:25 */) }
+            { let __terrane_owner_0 = &left; { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            6 /* terrane-site: case.trn:12:23-12:24 */);
+            __terrane_raised(__terrane_owner_0.lock()
+            .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+            7 /* terrane-site: case.trn:12:18-12:25 */) } }
         ],
     );
 }
@@ -85,14 +93,18 @@ async fn shared_right<'loan_arg1: 'loan_result, 'loan_result>(
         &String,
     >::new(
         vec![
-            { let __terrane_owner_1 = &right; __terrane_raised(__terrane_owner_1.lock()
-            .expect("shared reference lock poisoned")
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            4 /* terrane-site: case.trn:15:18-15:26 */)), 4 /* terrane-site: case.trn:15:18-15:26 */) }, { let __terrane_owner_2 = &right;
+            { let __terrane_owner_1 = &right; { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            8 /* terrane-site: case.trn:15:24-15:25 */);
+            __terrane_raised(__terrane_owner_1.lock()
+            .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+            9 /* terrane-site: case.trn:15:18-15:26 */) } }, { let __terrane_owner_2 =
+            &right; { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            10 /* terrane-site: case.trn:15:34-15:35 */);
             __terrane_raised(__terrane_owner_2.lock()
-            .expect("shared reference lock poisoned")
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            5 /* terrane-site: case.trn:15:28-15:36 */)), 5 /* terrane-site: case.trn:15:28-15:36 */) }
+            .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+            11 /* terrane-site: case.trn:15:28-15:36 */) } }
         ],
     );
 }
@@ -516,7 +528,7 @@ async fn call_shared(alternate: bool) {
     result = __terrane_traced(
         __terrane_await(widened(left_cell.clone(), right_cell.clone(), &observer, None))
             .await,
-        6 /* terrane-site: case.trn:53:20-53:62 */,
+        12 /* terrane-site: case.trn:53:20-53:62 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&observer));
     println!(

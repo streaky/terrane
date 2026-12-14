@@ -45,20 +45,26 @@ fn main() {
             .append(__terrane_collection_argument_0);
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_1 =
-        __terrane_raised(stash
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:15:12-15:20 */)), 0 /* terrane-site: case.trn:15:12-15:20 */); let __terrane_read_guard_2 = __terrane_owner_1.lock()
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_1 = { let
+        __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:15:18-15:19 */); __terrane_raised(stash
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:15:12-15:20 */) };
+        let __terrane_read_guard_2 = __terrane_owner_1.lock()
         .expect("shared reference lock poisoned");
         terrane_int_support::Int::from(__terrane_read_guard_2.length()) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_3 =
-        __terrane_raised(stash
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:16:12-16:20 */)), 1 /* terrane-site: case.trn:16:12-16:20 */); __terrane_raised(__terrane_owner_3.lock()
-        .expect("shared reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        2 /* terrane-site: case.trn:16:12-16:23 */)), 2 /* terrane-site: case.trn:16:12-16:23 */) })
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_3 = { let
+        __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:16:18-16:19 */); __terrane_raised(stash
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:16:12-16:20 */) };
+        { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+        4 /* terrane-site: case.trn:16:21-16:22 */);
+        __terrane_raised(__terrane_owner_3.lock()
+        .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+        5 /* terrane-site: case.trn:16:12-16:23 */) } })
     );
 }

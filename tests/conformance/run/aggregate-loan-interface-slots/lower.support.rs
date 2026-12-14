@@ -464,10 +464,14 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::trial"];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /app::trial (case.trn:34:12-34:21) */
+    pub static SITES: [Site; 4] = [
+        /* terrane-site-row: site 0: /app::trial (case.trn:34:19-34:20) */
+        { Site { function: 0, file: 0, line: 34, column: 19, end_line: 34, end_column: 20 } },
+        /* terrane-site-row: site 1: /app::trial (case.trn:34:12-34:21) */
         { Site { function: 0, file: 0, line: 34, column: 12, end_line: 34, end_column: 21 } },
-        /* terrane-site-row: site 1: /app::trial (case.trn:35:12-35:20) */
+        /* terrane-site-row: site 2: /app::trial (case.trn:35:18-35:19) */
+        { Site { function: 0, file: 0, line: 35, column: 18, end_line: 35, end_column: 19 } },
+        /* terrane-site-row: site 3: /app::trial (case.trn:35:12-35:20) */
         { Site { function: 0, file: 0, line: 35, column: 12, end_line: 35, end_column: 20 } },
     ];
     #[cold]

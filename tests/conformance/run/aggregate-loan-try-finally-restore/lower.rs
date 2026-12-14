@@ -59,7 +59,10 @@ fn trial(fail: bool) {
                                         '__terrane_pending_break_1: {
                                             let __terrane_pending_value: () = '__terrane_pending_return_1: {
                                                 let __terrane_pending_error: TerraneError = '__terrane_pending_error_1: {
-                                                    owned.remember(handle.clone());
+                                                    {
+                                                        let __terrane_shared_argument_0 = handle.clone();
+                                                        owned.remember(__terrane_shared_argument_0)
+                                                    };
                                                     if fail {
                                                         break '__terrane_pending_error_1 TerraneError::raised(
                                                             TerraneErrorKind::ArithmeticOverflow,
@@ -74,6 +77,7 @@ fn trial(fail: bool) {
                                                     owned = Holder::<
                                                         terrane_collection_support::List<&String>,
                                                     >::terrane_construct();
+                                                    let _ = &owned;
                                                     break '__terrane_after_1;
                                                 };
                                                 println!(
@@ -84,6 +88,7 @@ fn trial(fail: bool) {
                                                 owned = Holder::<
                                                     terrane_collection_support::List<&String>,
                                                 >::terrane_construct();
+                                                let _ = &owned;
                                                 break '__terrane_catch_0 __terrane_pending_error;
                                             };
                                         };

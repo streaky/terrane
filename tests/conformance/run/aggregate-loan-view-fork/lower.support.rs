@@ -467,14 +467,22 @@ mod __terrane_trace {
         "/app::one-arm-correlated",
         "/app::one-arm-correlated-discarded",
     ];
-    pub static SITES: [Site; 4] = [
-        /* terrane-site-row: site 0: /app::one-arm-correlated (case.trn:49:12-49:19) */
+    pub static SITES: [Site; 8] = [
+        /* terrane-site-row: site 0: /app::one-arm-correlated (case.trn:49:17-49:18) */
+        { Site { function: 0, file: 0, line: 49, column: 17, end_line: 49, end_column: 18 } },
+        /* terrane-site-row: site 1: /app::one-arm-correlated (case.trn:49:12-49:19) */
         { Site { function: 0, file: 0, line: 49, column: 12, end_line: 49, end_column: 19 } },
-        /* terrane-site-row: site 1: /app::one-arm-correlated (case.trn:49:12-49:22) */
+        /* terrane-site-row: site 2: /app::one-arm-correlated (case.trn:49:20-49:21) */
+        { Site { function: 0, file: 0, line: 49, column: 20, end_line: 49, end_column: 21 } },
+        /* terrane-site-row: site 3: /app::one-arm-correlated (case.trn:49:12-49:22) */
         { Site { function: 0, file: 0, line: 49, column: 12, end_line: 49, end_column: 22 } },
-        /* terrane-site-row: site 2: /app::one-arm-correlated-discarded (case.trn:71:12-71:19) */
+        /* terrane-site-row: site 4: /app::one-arm-correlated-discarded (case.trn:71:17-71:18) */
+        { Site { function: 1, file: 0, line: 71, column: 17, end_line: 71, end_column: 18 } },
+        /* terrane-site-row: site 5: /app::one-arm-correlated-discarded (case.trn:71:12-71:19) */
         { Site { function: 1, file: 0, line: 71, column: 12, end_line: 71, end_column: 19 } },
-        /* terrane-site-row: site 3: /app::one-arm-correlated-discarded (case.trn:71:12-71:22) */
+        /* terrane-site-row: site 6: /app::one-arm-correlated-discarded (case.trn:71:20-71:21) */
+        { Site { function: 1, file: 0, line: 71, column: 20, end_line: 71, end_column: 21 } },
+        /* terrane-site-row: site 7: /app::one-arm-correlated-discarded (case.trn:71:12-71:22) */
         { Site { function: 1, file: 0, line: 71, column: 12, end_line: 71, end_column: 22 } },
     ];
     #[cold]
@@ -509,6 +517,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

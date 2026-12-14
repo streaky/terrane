@@ -513,7 +513,7 @@ mod __terrane_trace {
         "/app::field-errors",
         "/app::retarget-and-write",
     ];
-    pub static SITES: [Site; 70] = [
+    pub static SITES: [Site; 74] = [
         /* terrane-site-row: site 0: /app::main (src/main.trn:8:29-8:152) */
         { Site { function: 0, file: 0, line: 8, column: 29, end_line: 8, end_column: 152 } },
         /* terrane-site-row: site 1: /app::main (src/main.trn:9:19-9:68) */
@@ -628,31 +628,39 @@ mod __terrane_trace {
         { Site { function: 1, file: 0, line: 72, column: 81, end_line: 72, end_column: 90 } },
         /* terrane-site-row: site 56: /app::field-errors (src/main.trn:72:13-72:90) */
         { Site { function: 1, file: 0, line: 72, column: 13, end_line: 72, end_column: 90 } },
-        /* terrane-site-row: site 57: /app::field-errors (src/main.trn:75:23-75:33) */
+        /* terrane-site-row: site 57: /app::field-errors (src/main.trn:75:31-75:32) */
+        { Site { function: 1, file: 0, line: 75, column: 31, end_line: 75, end_column: 32 } },
+        /* terrane-site-row: site 58: /app::field-errors (src/main.trn:75:23-75:33) */
         { Site { function: 1, file: 0, line: 75, column: 23, end_line: 75, end_column: 33 } },
-        /* terrane-site-row: site 58: /app::field-errors (src/main.trn:75:9-75:33) */
+        /* terrane-site-row: site 59: /app::field-errors (src/main.trn:75:9-75:33) */
         { Site { function: 1, file: 0, line: 75, column: 9, end_line: 75, end_column: 33 } },
-        /* terrane-site-row: site 59: /app::field-errors (src/main.trn:80:23-80:33) */
+        /* terrane-site-row: site 60: /app::field-errors (src/main.trn:80:31-80:32) */
+        { Site { function: 1, file: 0, line: 80, column: 31, end_line: 80, end_column: 32 } },
+        /* terrane-site-row: site 61: /app::field-errors (src/main.trn:80:23-80:33) */
         { Site { function: 1, file: 0, line: 80, column: 23, end_line: 80, end_column: 33 } },
-        /* terrane-site-row: site 60: /app::field-errors (src/main.trn:80:9-80:33) */
+        /* terrane-site-row: site 62: /app::field-errors (src/main.trn:80:9-80:33) */
         { Site { function: 1, file: 0, line: 80, column: 9, end_line: 80, end_column: 33 } },
-        /* terrane-site-row: site 61: /app::field-errors (src/main.trn:84:19-84:29) */
+        /* terrane-site-row: site 63: /app::field-errors (src/main.trn:84:27-84:28) */
+        { Site { function: 1, file: 0, line: 84, column: 27, end_line: 84, end_column: 28 } },
+        /* terrane-site-row: site 64: /app::field-errors (src/main.trn:84:19-84:29) */
         { Site { function: 1, file: 0, line: 84, column: 19, end_line: 84, end_column: 29 } },
-        /* terrane-site-row: site 62: /app::field-errors (src/main.trn:84:5-84:29) */
+        /* terrane-site-row: site 65: /app::field-errors (src/main.trn:84:5-84:29) */
         { Site { function: 1, file: 0, line: 84, column: 5, end_line: 84, end_column: 29 } },
-        /* terrane-site-row: site 63: /app::retarget-and-write (src/main.trn:91:43-91:44) */
+        /* terrane-site-row: site 66: /app::retarget-and-write (src/main.trn:91:43-91:44) */
         { Site { function: 2, file: 0, line: 91, column: 43, end_line: 91, end_column: 44 } },
-        /* terrane-site-row: site 64: /app::retarget-and-write (src/main.trn:91:54-91:55) */
+        /* terrane-site-row: site 67: /app::retarget-and-write (src/main.trn:91:54-91:55) */
         { Site { function: 2, file: 0, line: 91, column: 54, end_line: 91, end_column: 55 } },
-        /* terrane-site-row: site 65: /app::retarget-and-write (src/main.trn:91:68-91:69) */
+        /* terrane-site-row: site 68: /app::retarget-and-write (src/main.trn:91:68-91:69) */
         { Site { function: 2, file: 0, line: 91, column: 68, end_line: 91, end_column: 69 } },
-        /* terrane-site-row: site 66: /app::retarget-and-write (src/main.trn:91:81-91:90) */
+        /* terrane-site-row: site 69: /app::retarget-and-write (src/main.trn:91:81-91:90) */
         { Site { function: 2, file: 0, line: 91, column: 81, end_line: 91, end_column: 90 } },
-        /* terrane-site-row: site 67: /app::retarget-and-write (src/main.trn:91:13-91:90) */
+        /* terrane-site-row: site 70: /app::retarget-and-write (src/main.trn:91:13-91:90) */
         { Site { function: 2, file: 0, line: 91, column: 13, end_line: 91, end_column: 90 } },
-        /* terrane-site-row: site 68: /app::retarget-and-write (src/main.trn:96:23-96:33) */
+        /* terrane-site-row: site 71: /app::retarget-and-write (src/main.trn:96:31-96:32) */
+        { Site { function: 2, file: 0, line: 96, column: 31, end_line: 96, end_column: 32 } },
+        /* terrane-site-row: site 72: /app::retarget-and-write (src/main.trn:96:23-96:33) */
         { Site { function: 2, file: 0, line: 96, column: 23, end_line: 96, end_column: 33 } },
-        /* terrane-site-row: site 69: /app::retarget-and-write (src/main.trn:96:9-96:33) */
+        /* terrane-site-row: site 73: /app::retarget-and-write (src/main.trn:96:9-96:33) */
         { Site { function: 2, file: 0, line: 96, column: 9, end_line: 96, end_column: 33 } },
     ];
     #[cold]

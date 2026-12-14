@@ -117,11 +117,17 @@ fn arm_read_then_retarget(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             drop(owned);
             __terrane_empty
         };
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
@@ -167,13 +173,17 @@ fn one_arm_correlated(flag: bool) {
     view = &stash;
     let mut __terrane_length_1344 = view.length();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 =
-        __terrane_raised(view
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:49:12-49:19 */)), 0 /* terrane-site: case.trn:49:12-49:19 */); __terrane_raised(__terrane_owner_2.lock()
-        .expect("shared reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:49:12-49:22 */)), 1 /* terrane-site: case.trn:49:12-49:22 */) })
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 = { let
+        __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:49:17-49:18 */); __terrane_raised((* view)
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:49:12-49:19 */) };
+        { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:49:20-49:21 */);
+        __terrane_raised(__terrane_owner_2.lock()
+        .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+        3 /* terrane-site: case.trn:49:12-49:22 */) } })
     );
     spare = terrane_collection_support::List::<
         std::sync::Arc<TerraneSharedCell<terrane_collection_support::List<&String>>>,
@@ -198,11 +208,17 @@ fn one_arm_correlated(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             drop(owned);
             __terrane_empty
         };
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
@@ -249,13 +265,17 @@ fn one_arm_correlated_discarded(flag: bool) {
     view = &stash;
     let mut __terrane_length_1990 = view.length();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_3 =
-        __terrane_raised(view
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: case.trn:71:12-71:19 */)), 2 /* terrane-site: case.trn:71:12-71:19 */); __terrane_raised(__terrane_owner_3.lock()
-        .expect("shared reference lock poisoned")
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        3 /* terrane-site: case.trn:71:12-71:22 */)), 3 /* terrane-site: case.trn:71:12-71:22 */) })
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_3 = { let
+        __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        4 /* terrane-site: case.trn:71:17-71:18 */); __terrane_raised((* view)
+        .get_or_error(__terrane_index), 5 /* terrane-site: case.trn:71:12-71:19 */) };
+        { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        6 /* terrane-site: case.trn:71:20-71:21 */);
+        __terrane_raised(__terrane_owner_3.lock()
+        .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+        7 /* terrane-site: case.trn:71:12-71:22 */) } })
     );
     spare = terrane_collection_support::List::<
         std::sync::Arc<TerraneSharedCell<terrane_collection_support::List<&String>>>,
@@ -271,7 +291,10 @@ fn one_arm_correlated_discarded(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             drop(owned);
             __terrane_empty
         };

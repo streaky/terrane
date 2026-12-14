@@ -469,26 +469,46 @@ mod __terrane_trace {
         "/app::collection",
         "/app::stored-join",
     ];
-    pub static SITES: [Site; 10] = [
-        /* terrane-site-row: site 0: /app::homogeneous (case.trn:16:15-16:25) */
+    pub static SITES: [Site; 20] = [
+        /* terrane-site-row: site 0: /app::homogeneous (case.trn:16:23-16:24) */
+        { Site { function: 0, file: 0, line: 16, column: 23, end_line: 16, end_column: 24 } },
+        /* terrane-site-row: site 1: /app::homogeneous (case.trn:16:15-16:25) */
         { Site { function: 0, file: 0, line: 16, column: 15, end_line: 16, end_column: 25 } },
-        /* terrane-site-row: site 1: /app::homogeneous (case.trn:20:12-20:21) */
+        /* terrane-site-row: site 2: /app::homogeneous (case.trn:20:19-20:20) */
+        { Site { function: 0, file: 0, line: 20, column: 19, end_line: 20, end_column: 20 } },
+        /* terrane-site-row: site 3: /app::homogeneous (case.trn:20:12-20:21) */
         { Site { function: 0, file: 0, line: 20, column: 12, end_line: 20, end_column: 21 } },
-        /* terrane-site-row: site 2: /app::mixed (case.trn:31:21-31:29) */
+        /* terrane-site-row: site 4: /app::mixed (case.trn:31:27-31:28) */
+        { Site { function: 1, file: 0, line: 31, column: 27, end_line: 31, end_column: 28 } },
+        /* terrane-site-row: site 5: /app::mixed (case.trn:31:21-31:29) */
         { Site { function: 1, file: 0, line: 31, column: 21, end_line: 31, end_column: 29 } },
-        /* terrane-site-row: site 3: /app::mixed (case.trn:33:24-33:32) */
+        /* terrane-site-row: site 6: /app::mixed (case.trn:33:30-33:31) */
+        { Site { function: 1, file: 0, line: 33, column: 30, end_line: 33, end_column: 31 } },
+        /* terrane-site-row: site 7: /app::mixed (case.trn:33:24-33:32) */
         { Site { function: 1, file: 0, line: 33, column: 24, end_line: 33, end_column: 32 } },
-        /* terrane-site-row: site 4: /app::mixed (case.trn:39:12-39:20) */
+        /* terrane-site-row: site 8: /app::mixed (case.trn:39:18-39:19) */
+        { Site { function: 1, file: 0, line: 39, column: 18, end_line: 39, end_column: 19 } },
+        /* terrane-site-row: site 9: /app::mixed (case.trn:39:12-39:20) */
         { Site { function: 1, file: 0, line: 39, column: 12, end_line: 39, end_column: 20 } },
-        /* terrane-site-row: site 5: /app::mixed (case.trn:39:27-39:35) */
+        /* terrane-site-row: site 10: /app::mixed (case.trn:39:33-39:34) */
+        { Site { function: 1, file: 0, line: 39, column: 33, end_line: 39, end_column: 34 } },
+        /* terrane-site-row: site 11: /app::mixed (case.trn:39:27-39:35) */
         { Site { function: 1, file: 0, line: 39, column: 27, end_line: 39, end_column: 35 } },
-        /* terrane-site-row: site 6: /app::collection (case.trn:46:21-46:35) */
+        /* terrane-site-row: site 12: /app::collection (case.trn:46:29-46:34) */
+        { Site { function: 2, file: 0, line: 46, column: 29, end_line: 46, end_column: 34 } },
+        /* terrane-site-row: site 13: /app::collection (case.trn:46:21-46:35) */
         { Site { function: 2, file: 0, line: 46, column: 21, end_line: 46, end_column: 35 } },
-        /* terrane-site-row: site 7: /app::collection (case.trn:49:12-49:21) */
+        /* terrane-site-row: site 14: /app::collection (case.trn:49:19-49:20) */
+        { Site { function: 2, file: 0, line: 49, column: 19, end_line: 49, end_column: 20 } },
+        /* terrane-site-row: site 15: /app::collection (case.trn:49:12-49:21) */
         { Site { function: 2, file: 0, line: 49, column: 12, end_line: 49, end_column: 21 } },
-        /* terrane-site-row: site 8: /app::stored-join (case.trn:60:12-60:20) */
+        /* terrane-site-row: site 16: /app::stored-join (case.trn:60:18-60:19) */
+        { Site { function: 3, file: 0, line: 60, column: 18, end_line: 60, end_column: 19 } },
+        /* terrane-site-row: site 17: /app::stored-join (case.trn:60:12-60:20) */
         { Site { function: 3, file: 0, line: 60, column: 12, end_line: 60, end_column: 20 } },
-        /* terrane-site-row: site 9: /app::stored-join (case.trn:65:12-65:21) */
+        /* terrane-site-row: site 18: /app::stored-join (case.trn:65:19-65:20) */
+        { Site { function: 3, file: 0, line: 65, column: 19, end_line: 65, end_column: 20 } },
+        /* terrane-site-row: site 19: /app::stored-join (case.trn:65:12-65:21) */
         { Site { function: 3, file: 0, line: 65, column: 12, end_line: 65, end_column: 21 } },
     ];
     #[cold]

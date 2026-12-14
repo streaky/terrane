@@ -10,6 +10,8 @@ static __TERRANE_F0_ZERO: std::sync::LazyLock<terrane_int_support::Int> = std::s
 &*__TERRANE_F0_TWO - &*__TERRANE_F0_TWO);
 static __TERRANE_F0_NEGATIVE: std::sync::LazyLock<terrane_int_support::Int> = std::sync::LazyLock::new(||
 &*__TERRANE_F0_BASE - &terrane_int_support::Int::from(1_i128));
+static __TERRANE_F0_FIXED: std::sync::LazyLock<i8> = std::sync::LazyLock::new(|| 2);
+static __TERRANE_F0_LIMIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 3.5);
 fn divide_infix(value: terrane_int_support::Int) -> terrane_int_support::Int {
     return value
         .euclidean_div(&*__TERRANE_F0_TWO)
@@ -63,6 +65,35 @@ fn shift_right_far(value: terrane_int_support::Int) -> terrane_int_support::Int 
         .shift_right(&terrane_int_support::adaptive(&*__TERRANE_F1_HUGE))
         .expect("proved infallible integer arithmetic");
 }
+fn remainder_fixed(value: terrane_int_support::Int) -> terrane_int_support::Int {
+    return value
+        .clone()
+        .modulo(
+            &terrane_int_support::Int::from(
+                __terrane_raised(
+                    terrane_int_support::fixed_addition(*__TERRANE_F0_FIXED, 3),
+                    0 /* terrane-site: app/main.trn:41:21-41:30 */,
+                ) as i128,
+            ),
+        )
+        .expect("proved infallible integer arithmetic");
+}
+fn shift_fixed(value: terrane_int_support::Int) -> terrane_int_support::Int {
+    return value
+        .clone()
+        .shift_left(
+            &terrane_int_support::Int::from(
+                __terrane_raised(
+                    terrane_int_support::fixed_addition(*__TERRANE_F1_FIXED_COUNT, 3),
+                    1 /* terrane-site: app/main.trn:44:22-44:37 */,
+                ) as i128,
+            ),
+        )
+        .expect("proved infallible integer arithmetic");
+}
+fn scale(input: f64, factor: i8) -> f64 {
+    return input * factor as f64;
+}
 fn apply(
     operation: std::sync::Arc<
         dyn Fn(terrane_int_support::Int) -> terrane_int_support::Int + Send + Sync,
@@ -112,13 +143,27 @@ fn main() {
         terrane_scalar_support::scalar_text(&apply(std::sync::Arc::new(shift_right_far),
         terrane_int_support::Int::from(- 9_i128)))
     );
+    println!(
+        "{}",
+        terrane_scalar_support::scalar_text(&apply(std::sync::Arc::new(remainder_fixed),
+        terrane_int_support::Int::from(10_i128)))
+    );
+    println!(
+        "{}",
+        terrane_scalar_support::scalar_text(&apply(std::sync::Arc::new(shift_fixed),
+        terrane_int_support::Int::from(10_i128)))
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&scale(* __TERRANE_F0_LIMIT, *
+        __TERRANE_F1_FIXED_COUNT))
+    );
     value = 9;
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::Int::from(value
-                as i128).euclidean_div(&* __TERRANE_F0_ZERO), 0 /* terrane-site: app/main.trn:53:16-53:28 */))
+                as i128).euclidean_div(&* __TERRANE_F0_ZERO), 2 /* terrane-site: app/main.trn:67:16-67:28 */))
             );
             TerraneCompletion::Normal
         })();
@@ -156,7 +201,7 @@ fn main() {
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!((*
                 __TERRANE_F0_ZERO).shift_left(&* __TERRANE_F0_NEGATIVE),
-                1 /* terrane-site: app/main.trn:57:16-57:32 */))
+                3 /* terrane-site: app/main.trn:71:16-71:32 */))
             );
             TerraneCompletion::Normal
         })();
@@ -194,7 +239,7 @@ fn main() {
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::Int::from(value
                 as i128).shift_left(&terrane_int_support::adaptive(&*
-                __TERRANE_F1_HUGE)), 2 /* terrane-site: app/main.trn:61:16-61:29 */))
+                __TERRANE_F1_HUGE)), 4 /* terrane-site: app/main.trn:75:16-75:29 */))
             );
             TerraneCompletion::Normal
         })();
@@ -237,7 +282,7 @@ fn main() {
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(terrane_int_support::Int::from(value
                 as i128).euclidean_div(&* two.as_ref()
-                .expect("flow-proven available binding")), 3 /* terrane-site: app/main.trn:67:16-67:27 */))
+                .expect("flow-proven available binding")), 5 /* terrane-site: app/main.trn:81:16-81:27 */))
             );
             TerraneCompletion::Normal
         })();

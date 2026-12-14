@@ -92,7 +92,10 @@ fn discarded(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
@@ -162,7 +165,10 @@ fn retained(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
@@ -172,7 +178,10 @@ fn retained(flag: bool) {
             __terrane_empty
         };
         alias = bag.clone();
-        owned.remember(alias.clone());
+        {
+            let __terrane_shared_argument_0 = alias.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned
@@ -237,7 +246,10 @@ fn retained_field(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             saved = owned.items.clone();
             drop(owned);
             __terrane_empty

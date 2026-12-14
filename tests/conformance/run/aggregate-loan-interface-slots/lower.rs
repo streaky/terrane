@@ -195,17 +195,31 @@ fn trial(worker: Picker) {
             )
     };
     saved = terrane_collection_support::List::<&String>::new(Vec::new());
-    worker.keep(&mut saved, first, second, ignored);
+    {
+        let __terrane_shared_argument_0 = &mut saved;
+        let __terrane_shared_argument_1 = first;
+        let __terrane_shared_argument_2 = second;
+        let __terrane_shared_argument_3 = ignored;
+        worker
+            .keep(
+                __terrane_shared_argument_0,
+                __terrane_shared_argument_1,
+                __terrane_shared_argument_2,
+                __terrane_shared_argument_3,
+            )
+    };
     moved = spare;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(chosen
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:34:12-34:21 */)), 0 /* terrane-site: case.trn:34:12-34:21 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:34:19-34:20 */); __terrane_raised(chosen
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:34:12-34:21 */) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(saved
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:35:12-35:20 */)), 1 /* terrane-site: case.trn:35:12-35:20 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:35:18-35:19 */); __terrane_raised(saved
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:35:12-35:20 */) })
     );
     println!("{}", terrane_scalar_support::scalar_text(&moved));
 }

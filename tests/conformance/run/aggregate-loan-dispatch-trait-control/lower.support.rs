@@ -468,12 +468,18 @@ mod __terrane_trace {
         "/app::trial-storage",
         "/app::main",
     ];
-    pub static SITES: [Site; 3] = [
-        /* terrane-site-row: site 0: /app::trial (case.trn:40:12-40:20) */
+    pub static SITES: [Site; 6] = [
+        /* terrane-site-row: site 0: /app::trial (case.trn:40:18-40:19) */
+        { Site { function: 0, file: 0, line: 40, column: 18, end_line: 40, end_column: 19 } },
+        /* terrane-site-row: site 1: /app::trial (case.trn:40:12-40:20) */
         { Site { function: 0, file: 0, line: 40, column: 12, end_line: 40, end_column: 20 } },
-        /* terrane-site-row: site 1: /app::trial-storage (case.trn:45:12-45:29) */
+        /* terrane-site-row: site 2: /app::trial-storage (case.trn:45:27-45:28) */
+        { Site { function: 1, file: 0, line: 45, column: 27, end_line: 45, end_column: 28 } },
+        /* terrane-site-row: site 3: /app::trial-storage (case.trn:45:12-45:29) */
         { Site { function: 1, file: 0, line: 45, column: 12, end_line: 45, end_column: 29 } },
-        /* terrane-site-row: site 2: /app::main (case.trn:53:12-53:29) */
+        /* terrane-site-row: site 4: /app::main (case.trn:53:27-53:28) */
+        { Site { function: 2, file: 0, line: 53, column: 27, end_line: 53, end_column: 28 } },
+        /* terrane-site-row: site 5: /app::main (case.trn:53:12-53:29) */
         { Site { function: 2, file: 0, line: 53, column: 12, end_line: 53, end_column: 29 } },
     ];
     #[cold]

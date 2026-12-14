@@ -463,16 +463,24 @@ mod __terrane_trace {
         pub end_column: u32,
     }
     pub static FILES: [&str; 1] = ["app/main.trn"];
-    pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 4] = [
-        /* terrane-site-row: site 0: /app::main (app/main.trn:53:16-53:28) */
-        { Site { function: 0, file: 0, line: 53, column: 16, end_line: 53, end_column: 28 } },
-        /* terrane-site-row: site 1: /app::main (app/main.trn:57:16-57:32) */
-        { Site { function: 0, file: 0, line: 57, column: 16, end_line: 57, end_column: 32 } },
-        /* terrane-site-row: site 2: /app::main (app/main.trn:61:16-61:29) */
-        { Site { function: 0, file: 0, line: 61, column: 16, end_line: 61, end_column: 29 } },
-        /* terrane-site-row: site 3: /app::main (app/main.trn:67:16-67:27) */
-        { Site { function: 0, file: 0, line: 67, column: 16, end_line: 67, end_column: 27 } },
+    pub static FUNCTIONS: [&str; 3] = [
+        "/app::remainder-fixed",
+        "/app::shift-fixed",
+        "/app::main",
+    ];
+    pub static SITES: [Site; 6] = [
+        /* terrane-site-row: site 0: /app::remainder-fixed (app/main.trn:41:21-41:30) */
+        { Site { function: 0, file: 0, line: 41, column: 21, end_line: 41, end_column: 30 } },
+        /* terrane-site-row: site 1: /app::shift-fixed (app/main.trn:44:22-44:37) */
+        { Site { function: 1, file: 0, line: 44, column: 22, end_line: 44, end_column: 37 } },
+        /* terrane-site-row: site 2: /app::main (app/main.trn:67:16-67:28) */
+        { Site { function: 2, file: 0, line: 67, column: 16, end_line: 67, end_column: 28 } },
+        /* terrane-site-row: site 3: /app::main (app/main.trn:71:16-71:32) */
+        { Site { function: 2, file: 0, line: 71, column: 16, end_line: 71, end_column: 32 } },
+        /* terrane-site-row: site 4: /app::main (app/main.trn:75:16-75:29) */
+        { Site { function: 2, file: 0, line: 75, column: 16, end_line: 75, end_column: 29 } },
+        /* terrane-site-row: site 5: /app::main (app/main.trn:81:16-81:27) */
+        { Site { function: 2, file: 0, line: 81, column: 16, end_line: 81, end_column: 27 } },
     ];
     #[cold]
     #[inline(never)]

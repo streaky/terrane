@@ -470,102 +470,122 @@ mod __terrane_trace {
         "/borrowed-text-observations::decode-input",
         "/borrowed-text-observations::main",
     ];
-    pub static SITES: [Site; 48] = [
-        /* terrane-site-row: site 0: /borrowed-text-observations::indexed-read (case.trn:19:16-19:34) */
+    pub static SITES: [Site; 58] = [
+        /* terrane-site-row: site 0: /borrowed-text-observations::indexed-read (case.trn:19:27-19:33) */
+        { Site { function: 0, file: 0, line: 19, column: 27, end_line: 19, end_column: 33 } },
+        /* terrane-site-row: site 1: /borrowed-text-observations::indexed-read (case.trn:19:16-19:34) */
         { Site { function: 0, file: 0, line: 19, column: 16, end_line: 19, end_column: 34 } },
-        /* terrane-site-row: site 1: /borrowed-text-observations::indexed-contains (case.trn:23:17-23:30) */
+        /* terrane-site-row: site 2: /borrowed-text-observations::indexed-contains (case.trn:23:17-23:30) */
         { Site { function: 1, file: 0, line: 23, column: 17, end_line: 23, end_column: 30 } },
-        /* terrane-site-row: site 2: /borrowed-text-observations::indexed-contains (case.trn:23:41-23:59) */
+        /* terrane-site-row: site 3: /borrowed-text-observations::indexed-contains (case.trn:23:41-23:59) */
         { Site { function: 1, file: 0, line: 23, column: 41, end_line: 23, end_column: 59 } },
-        /* terrane-site-row: site 3: /borrowed-text-observations::keyed-read (case.trn:27:16-27:38) */
+        /* terrane-site-row: site 4: /borrowed-text-observations::indexed-contains (case.trn:23:52-23:58) */
+        { Site { function: 1, file: 0, line: 23, column: 52, end_line: 23, end_column: 58 } },
+        /* terrane-site-row: site 5: /borrowed-text-observations::keyed-read (case.trn:27:16-27:38) */
         { Site { function: 2, file: 0, line: 27, column: 16, end_line: 27, end_column: 38 } },
-        /* terrane-site-row: site 4: /borrowed-text-observations::decode-input (case.trn:42:12-42:31) */
+        /* terrane-site-row: site 6: /borrowed-text-observations::decode-input (case.trn:42:12-42:31) */
         { Site { function: 3, file: 0, line: 42, column: 12, end_line: 42, end_column: 31 } },
-        /* terrane-site-row: site 5: /borrowed-text-observations::main (case.trn:65:13-65:36) */
+        /* terrane-site-row: site 7: /borrowed-text-observations::main (case.trn:65:13-65:36) */
         { Site { function: 4, file: 0, line: 65, column: 13, end_line: 65, end_column: 36 } },
-        /* terrane-site-row: site 6: /borrowed-text-observations::main (case.trn:72:13-72:22) */
+        /* terrane-site-row: site 8: /borrowed-text-observations::main (case.trn:72:13-72:22) */
         { Site { function: 4, file: 0, line: 72, column: 13, end_line: 72, end_column: 22 } },
-        /* terrane-site-row: site 7: /borrowed-text-observations::main (case.trn:90:12-90:49) */
+        /* terrane-site-row: site 9: /borrowed-text-observations::main (case.trn:90:25-90:48) */
+        { Site { function: 4, file: 0, line: 90, column: 25, end_line: 90, end_column: 48 } },
+        /* terrane-site-row: site 10: /borrowed-text-observations::main (case.trn:90:12-90:49) */
         { Site { function: 4, file: 0, line: 90, column: 12, end_line: 90, end_column: 49 } },
-        /* terrane-site-row: site 8: /borrowed-text-observations::main (case.trn:93:13-93:37) */
+        /* terrane-site-row: site 11: /borrowed-text-observations::main (case.trn:93:13-93:37) */
         { Site { function: 4, file: 0, line: 93, column: 13, end_line: 93, end_column: 37 } },
-        /* terrane-site-row: site 9: /borrowed-text-observations::main (case.trn:99:13-99:22) */
+        /* terrane-site-row: site 12: /borrowed-text-observations::main (case.trn:99:13-99:22) */
         { Site { function: 4, file: 0, line: 99, column: 13, end_line: 99, end_column: 22 } },
-        /* terrane-site-row: site 10: /borrowed-text-observations::main (case.trn:99:33-99:42) */
+        /* terrane-site-row: site 13: /borrowed-text-observations::main (case.trn:99:33-99:42) */
         { Site { function: 4, file: 0, line: 99, column: 33, end_line: 99, end_column: 42 } },
-        /* terrane-site-row: site 11: /borrowed-text-observations::main (case.trn:101:13-101:26) */
+        /* terrane-site-row: site 14: /borrowed-text-observations::main (case.trn:101:13-101:26) */
         { Site { function: 4, file: 0, line: 101, column: 13, end_line: 101, end_column: 26 } },
-        /* terrane-site-row: site 12: /borrowed-text-observations::main (case.trn:101:37-101:50) */
+        /* terrane-site-row: site 15: /borrowed-text-observations::main (case.trn:101:37-101:50) */
         { Site { function: 4, file: 0, line: 101, column: 37, end_line: 101, end_column: 50 } },
-        /* terrane-site-row: site 13: /borrowed-text-observations::main (case.trn:103:13-103:28) */
+        /* terrane-site-row: site 16: /borrowed-text-observations::main (case.trn:103:13-103:28) */
         { Site { function: 4, file: 0, line: 103, column: 13, end_line: 103, end_column: 28 } },
-        /* terrane-site-row: site 14: /borrowed-text-observations::main (case.trn:103:39-103:54) */
+        /* terrane-site-row: site 17: /borrowed-text-observations::main (case.trn:103:39-103:54) */
         { Site { function: 4, file: 0, line: 103, column: 39, end_line: 103, end_column: 54 } },
-        /* terrane-site-row: site 15: /borrowed-text-observations::main (case.trn:107:13-107:20) */
+        /* terrane-site-row: site 18: /borrowed-text-observations::main (case.trn:107:13-107:20) */
         { Site { function: 4, file: 0, line: 107, column: 13, end_line: 107, end_column: 20 } },
-        /* terrane-site-row: site 16: /borrowed-text-observations::main (case.trn:107:13-107:23) */
+        /* terrane-site-row: site 19: /borrowed-text-observations::main (case.trn:107:13-107:23) */
         { Site { function: 4, file: 0, line: 107, column: 13, end_line: 107, end_column: 23 } },
-        /* terrane-site-row: site 17: /borrowed-text-observations::main (case.trn:108:13-108:20) */
+        /* terrane-site-row: site 20: /borrowed-text-observations::main (case.trn:108:13-108:20) */
         { Site { function: 4, file: 0, line: 108, column: 13, end_line: 108, end_column: 20 } },
-        /* terrane-site-row: site 18: /borrowed-text-observations::main (case.trn:108:13-108:23) */
+        /* terrane-site-row: site 21: /borrowed-text-observations::main (case.trn:108:13-108:23) */
         { Site { function: 4, file: 0, line: 108, column: 13, end_line: 108, end_column: 23 } },
-        /* terrane-site-row: site 19: /borrowed-text-observations::main (case.trn:108:34-108:41) */
+        /* terrane-site-row: site 22: /borrowed-text-observations::main (case.trn:108:34-108:41) */
         { Site { function: 4, file: 0, line: 108, column: 34, end_line: 108, end_column: 41 } },
-        /* terrane-site-row: site 20: /borrowed-text-observations::main (case.trn:108:34-108:44) */
+        /* terrane-site-row: site 23: /borrowed-text-observations::main (case.trn:108:34-108:44) */
         { Site { function: 4, file: 0, line: 108, column: 34, end_line: 108, end_column: 44 } },
-        /* terrane-site-row: site 21: /borrowed-text-observations::main (case.trn:109:22-109:29) */
+        /* terrane-site-row: site 24: /borrowed-text-observations::main (case.trn:109:22-109:29) */
         { Site { function: 4, file: 0, line: 109, column: 22, end_line: 109, end_column: 29 } },
-        /* terrane-site-row: site 22: /borrowed-text-observations::main (case.trn:109:22-109:32) */
+        /* terrane-site-row: site 25: /borrowed-text-observations::main (case.trn:109:22-109:32) */
         { Site { function: 4, file: 0, line: 109, column: 22, end_line: 109, end_column: 32 } },
-        /* terrane-site-row: site 23: /borrowed-text-observations::main (case.trn:112:13-112:31) */
+        /* terrane-site-row: site 26: /borrowed-text-observations::main (case.trn:112:13-112:31) */
         { Site { function: 4, file: 0, line: 112, column: 13, end_line: 112, end_column: 31 } },
-        /* terrane-site-row: site 24: /borrowed-text-observations::main (case.trn:112:13-112:39) */
+        /* terrane-site-row: site 27: /borrowed-text-observations::main (case.trn:112:13-112:39) */
         { Site { function: 4, file: 0, line: 112, column: 13, end_line: 112, end_column: 39 } },
-        /* terrane-site-row: site 25: /borrowed-text-observations::main (case.trn:112:50-112:67) */
+        /* terrane-site-row: site 28: /borrowed-text-observations::main (case.trn:112:50-112:67) */
         { Site { function: 4, file: 0, line: 112, column: 50, end_line: 112, end_column: 67 } },
-        /* terrane-site-row: site 26: /borrowed-text-observations::main (case.trn:112:50-112:76) */
+        /* terrane-site-row: site 29: /borrowed-text-observations::main (case.trn:112:50-112:76) */
         { Site { function: 4, file: 0, line: 112, column: 50, end_line: 112, end_column: 76 } },
-        /* terrane-site-row: site 27: /borrowed-text-observations::main (case.trn:113:13-113:54) */
+        /* terrane-site-row: site 30: /borrowed-text-observations::main (case.trn:113:13-113:54) */
         { Site { function: 4, file: 0, line: 113, column: 13, end_line: 113, end_column: 54 } },
-        /* terrane-site-row: site 28: /borrowed-text-observations::main (case.trn:113:13-113:85) */
+        /* terrane-site-row: site 31: /borrowed-text-observations::main (case.trn:113:13-113:85) */
         { Site { function: 4, file: 0, line: 113, column: 13, end_line: 113, end_column: 85 } },
-        /* terrane-site-row: site 29: /borrowed-text-observations::main (case.trn:113:96-113:136) */
+        /* terrane-site-row: site 32: /borrowed-text-observations::main (case.trn:113:96-113:136) */
         { Site { function: 4, file: 0, line: 113, column: 96, end_line: 113, end_column: 136 } },
-        /* terrane-site-row: site 30: /borrowed-text-observations::main (case.trn:113:96-113:168) */
+        /* terrane-site-row: site 33: /borrowed-text-observations::main (case.trn:113:96-113:168) */
         { Site { function: 4, file: 0, line: 113, column: 96, end_line: 113, end_column: 168 } },
-        /* terrane-site-row: site 31: /borrowed-text-observations::main (case.trn:116:17-116:27) */
+        /* terrane-site-row: site 34: /borrowed-text-observations::main (case.trn:116:17-116:27) */
         { Site { function: 4, file: 0, line: 116, column: 17, end_line: 116, end_column: 27 } },
-        /* terrane-site-row: site 32: /borrowed-text-observations::main (case.trn:120:17-120:25) */
+        /* terrane-site-row: site 35: /borrowed-text-observations::main (case.trn:120:17-120:25) */
         { Site { function: 4, file: 0, line: 120, column: 17, end_line: 120, end_column: 25 } },
-        /* terrane-site-row: site 33: /borrowed-text-observations::main (case.trn:120:17-120:50) */
+        /* terrane-site-row: site 36: /borrowed-text-observations::main (case.trn:120:17-120:50) */
         { Site { function: 4, file: 0, line: 120, column: 17, end_line: 120, end_column: 50 } },
-        /* terrane-site-row: site 34: /borrowed-text-observations::main (case.trn:122:16-122:31) */
+        /* terrane-site-row: site 37: /borrowed-text-observations::main (case.trn:122:29-122:30) */
+        { Site { function: 4, file: 0, line: 122, column: 29, end_line: 122, end_column: 30 } },
+        /* terrane-site-row: site 38: /borrowed-text-observations::main (case.trn:122:16-122:31) */
         { Site { function: 4, file: 0, line: 122, column: 16, end_line: 122, end_column: 31 } },
-        /* terrane-site-row: site 35: /borrowed-text-observations::main (case.trn:124:12-124:34) */
+        /* terrane-site-row: site 39: /borrowed-text-observations::main (case.trn:124:25-124:33) */
+        { Site { function: 4, file: 0, line: 124, column: 25, end_line: 124, end_column: 33 } },
+        /* terrane-site-row: site 40: /borrowed-text-observations::main (case.trn:124:12-124:34) */
         { Site { function: 4, file: 0, line: 124, column: 12, end_line: 124, end_column: 34 } },
-        /* terrane-site-row: site 36: /borrowed-text-observations::main (case.trn:125:13-125:28) */
+        /* terrane-site-row: site 41: /borrowed-text-observations::main (case.trn:125:13-125:28) */
         { Site { function: 4, file: 0, line: 125, column: 13, end_line: 125, end_column: 28 } },
-        /* terrane-site-row: site 37: /borrowed-text-observations::main (case.trn:125:39-125:61) */
+        /* terrane-site-row: site 42: /borrowed-text-observations::main (case.trn:125:52-125:60) */
+        { Site { function: 4, file: 0, line: 125, column: 52, end_line: 125, end_column: 60 } },
+        /* terrane-site-row: site 43: /borrowed-text-observations::main (case.trn:125:39-125:61) */
         { Site { function: 4, file: 0, line: 125, column: 39, end_line: 125, end_column: 61 } },
-        /* terrane-site-row: site 38: /borrowed-text-observations::main (case.trn:127:12-127:33) */
+        /* terrane-site-row: site 44: /borrowed-text-observations::main (case.trn:127:25-127:32) */
+        { Site { function: 4, file: 0, line: 127, column: 25, end_line: 127, end_column: 32 } },
+        /* terrane-site-row: site 45: /borrowed-text-observations::main (case.trn:127:12-127:33) */
         { Site { function: 4, file: 0, line: 127, column: 12, end_line: 127, end_column: 33 } },
-        /* terrane-site-row: site 39: /borrowed-text-observations::main (case.trn:128:13-128:28) */
+        /* terrane-site-row: site 46: /borrowed-text-observations::main (case.trn:128:13-128:28) */
         { Site { function: 4, file: 0, line: 128, column: 13, end_line: 128, end_column: 28 } },
-        /* terrane-site-row: site 40: /borrowed-text-observations::main (case.trn:128:39-128:53) */
+        /* terrane-site-row: site 47: /borrowed-text-observations::main (case.trn:128:51-128:52) */
+        { Site { function: 4, file: 0, line: 128, column: 51, end_line: 128, end_column: 52 } },
+        /* terrane-site-row: site 48: /borrowed-text-observations::main (case.trn:128:39-128:53) */
         { Site { function: 4, file: 0, line: 128, column: 39, end_line: 128, end_column: 53 } },
-        /* terrane-site-row: site 41: /borrowed-text-observations::main (case.trn:130:35-130:50) */
+        /* terrane-site-row: site 49: /borrowed-text-observations::main (case.trn:130:35-130:50) */
         { Site { function: 4, file: 0, line: 130, column: 35, end_line: 130, end_column: 50 } },
-        /* terrane-site-row: site 42: /borrowed-text-observations::main (case.trn:131:12-131:38) */
+        /* terrane-site-row: site 50: /borrowed-text-observations::main (case.trn:131:12-131:38) */
         { Site { function: 4, file: 0, line: 131, column: 12, end_line: 131, end_column: 38 } },
-        /* terrane-site-row: site 43: /borrowed-text-observations::main (case.trn:132:13-132:38) */
+        /* terrane-site-row: site 51: /borrowed-text-observations::main (case.trn:132:13-132:38) */
         { Site { function: 4, file: 0, line: 132, column: 13, end_line: 132, end_column: 38 } },
-        /* terrane-site-row: site 44: /borrowed-text-observations::main (case.trn:132:49-132:72) */
+        /* terrane-site-row: site 52: /borrowed-text-observations::main (case.trn:132:49-132:72) */
         { Site { function: 4, file: 0, line: 132, column: 49, end_line: 132, end_column: 72 } },
-        /* terrane-site-row: site 45: /borrowed-text-observations::main (case.trn:133:34-133:49) */
+        /* terrane-site-row: site 53: /borrowed-text-observations::main (case.trn:133:47-133:48) */
+        { Site { function: 4, file: 0, line: 133, column: 47, end_line: 133, end_column: 48 } },
+        /* terrane-site-row: site 54: /borrowed-text-observations::main (case.trn:133:34-133:49) */
         { Site { function: 4, file: 0, line: 133, column: 34, end_line: 133, end_column: 49 } },
-        /* terrane-site-row: site 46: /borrowed-text-observations::main (case.trn:133:51-133:65) */
+        /* terrane-site-row: site 55: /borrowed-text-observations::main (case.trn:133:63-133:64) */
+        { Site { function: 4, file: 0, line: 133, column: 63, end_line: 133, end_column: 64 } },
+        /* terrane-site-row: site 56: /borrowed-text-observations::main (case.trn:133:51-133:65) */
         { Site { function: 4, file: 0, line: 133, column: 51, end_line: 133, end_column: 65 } },
-        /* terrane-site-row: site 47: /borrowed-text-observations::main (case.trn:134:13-134:45) */
+        /* terrane-site-row: site 57: /borrowed-text-observations::main (case.trn:134:13-134:45) */
         { Site { function: 4, file: 0, line: 134, column: 13, end_line: 134, end_column: 45 } },
     ];
     #[cold]
@@ -600,6 +620,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

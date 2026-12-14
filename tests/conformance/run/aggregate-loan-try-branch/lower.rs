@@ -59,7 +59,10 @@ fn trial(flag: bool) {
                             );
                             break '__terrane_pending_return_0 ();
                         } else {
-                            owned.remember(handle.clone());
+                            {
+                                let __terrane_shared_argument_0 = handle.clone();
+                                owned.remember(__terrane_shared_argument_0)
+                            };
                         }
                         println!("{}", terrane_scalar_support::scalar_text(&7));
                         break '__terrane_after_0;

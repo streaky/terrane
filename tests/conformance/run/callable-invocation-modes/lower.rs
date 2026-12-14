@@ -318,7 +318,7 @@ fn main() {
                     let _invocation = __terrane_invocation.enter().await;
                     {
                         let callable_capture_value = &async_counter.snapshot() + &delta;
-                        async_counter.replace(callable_capture_value);
+                        *async_counter.lock() = callable_capture_value;
                     }
                     return async_counter.snapshot();
                 })
@@ -394,17 +394,23 @@ fn main() {
         );
         async_value = AsyncAccumulator::terrane_construct();
         async_bound = {
-            let receiver = TerraneAsyncMutableState::new(async_value);
+            let receiver = (
+                TerraneAsyncInvocationGate::new(),
+                TerraneAsyncMutableState::new(async_value),
+            );
             TerraneMutableCallable::new(move |
                 (argument_0,): (terrane_int_support::Int,),
             | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
-                let receiver = receiver.share();
+                let __terrane_gate = receiver.0.share();
+                let receiver = receiver.1.share();
                 Box::pin(async move {
-                    receiver
-                        .with_receiver(move |receiver| Box::pin(async move {
-                            receiver.add(argument_0).await
-                        }))
-                        .await
+                    {
+                        let _invocation = __terrane_gate.enter().await;
+                        let mut value = receiver.snapshot();
+                        let result = value.add(argument_0).await;
+                        *receiver.lock() = value;
+                        result
+                    }
                 })
             })
         };
@@ -456,7 +462,10 @@ fn main() {
         );
         gated_value = GatedAccumulator::terrane_construct();
         gated_bound = {
-            let receiver = TerraneAsyncMutableState::new(gated_value);
+            let receiver = (
+                TerraneAsyncInvocationGate::new(),
+                TerraneAsyncMutableState::new(gated_value),
+            );
             TerraneMutableCallable::new(move |
                 (
                     argument_0,
@@ -468,13 +477,16 @@ fn main() {
                     TerraneChannelReceiver<terrane_int_support::Int>,
                 ),
             | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
-                let receiver = receiver.share();
+                let __terrane_gate = receiver.0.share();
+                let receiver = receiver.1.share();
                 Box::pin(async move {
-                    receiver
-                        .with_receiver(move |receiver| Box::pin(async move {
-                            receiver.add(argument_0, argument_1, argument_2).await
-                        }))
-                        .await
+                    {
+                        let _invocation = __terrane_gate.enter().await;
+                        let mut value = receiver.snapshot();
+                        let result = value.add(argument_0, argument_1, argument_2).await;
+                        *receiver.lock() = value;
+                        result
+                    }
                 })
             })
         };

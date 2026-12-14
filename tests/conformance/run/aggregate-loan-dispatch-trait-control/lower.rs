@@ -224,23 +224,32 @@ fn trial(receiver: Keeper) {
     unused = String::from("unused");
     loan = &original;
     saved = terrane_collection_support::List::<&String>::new(vec![loan]);
-    receiver.keep(&mut saved, &unused);
+    {
+        let __terrane_shared_argument_0 = &mut saved;
+        let __terrane_shared_argument_1 = &unused;
+        receiver.keep(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&unused));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(saved
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:40:12-40:20 */)), 0 /* terrane-site: case.trn:40:12-40:20 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:40:18-40:19 */); __terrane_raised(saved
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:40:12-40:20 */) })
     );
 }
 fn trial_storage(receiver: InheritedStorage<'_>) {
     let mut receiver: InheritedStorage<'_> = receiver;
     let owner: String;
     owner = String::from("inherited");
-    receiver.remember(&owner);
+    {
+        let __terrane_shared_argument_0 = &owner;
+        receiver.remember(__terrane_shared_argument_0)
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(receiver.items
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:45:12-45:29 */)), 1 /* terrane-site: case.trn:45:12-45:29 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:45:27-45:28 */); __terrane_raised(receiver.items
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:45:12-45:29 */) })
     );
 }
 fn main() {
@@ -251,12 +260,15 @@ fn main() {
     trial(<Keeper>::from(Independent::terrane_construct()));
     owner = String::from("composed");
     composed = Direct::terrane_construct();
-    composed.remember(&owner);
+    {
+        let __terrane_shared_argument_0 = &owner;
+        composed.remember(__terrane_shared_argument_0)
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(composed
-        .terrane_field_items()
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: case.trn:53:12-53:29 */)), 2 /* terrane-site: case.trn:53:12-53:29 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        4 /* terrane-site: case.trn:53:27-53:28 */); __terrane_raised(composed
+        .terrane_field_items().get_or_error(__terrane_index), 5 /* terrane-site: case.trn:53:12-53:29 */) })
     );
     trial_storage(InheritedStorage::terrane_construct());
     overridden = Shadow::terrane_construct();
