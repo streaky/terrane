@@ -204,40 +204,6 @@ pub(in crate::semantics) struct OverrideEffectEdges {
 }
 
 impl OverrideEffectEdges {
-    /// A concrete class future can run any override of its selected slot.
-    /// A trait body, unlike a class declaration, may back unrelated slots.
-    pub(in crate::semantics) fn visit_overrides(
-        &self,
-        unit: &SemanticUnit,
-        head: &SyntaxNode,
-        method: &FunctionContract,
-        mut visit: impl FnMut(Span),
-    ) {
-        let Some(children) = self.declarations.get(&method.span).or_else(|| {
-            if self.traits.is_empty() {
-                return None;
-            }
-            let receiver =
-                super::super::namespaces::instance_call_identity(unit, head.children.first()?)?;
-            self.traits.get(&trait_slot(unit, &receiver, method)?)
-        }) else {
-            return;
-        };
-        let mut pending = Vec::from_iter(children);
-        while let Some(slot) = pending.pop() {
-            if slot.1 != method.span {
-                visit(slot.1);
-            }
-            if let Some(children) = self
-                .declarations
-                .get(&slot.1)
-                .or_else(|| self.traits.get(slot))
-            {
-                pending.extend(children);
-            }
-        }
-    }
-
     pub(in crate::semantics) fn trait_slots_bottom_up(&self) -> Vec<TraitSlot> {
         let mut ordered = Vec::with_capacity(self.traits.len());
         let mut visited = BTreeSet::new();

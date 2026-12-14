@@ -1280,7 +1280,8 @@ fn analyze_parsed_with_projection(
     super::ownership::validate_return_preservation(&semantic)?;
     // Callable values and pending tasks carry the producer's execution
     // contract. A newly local producer may change a caller on the next pass.
-    while infer_task_transferability(&mut semantic, &overrides) {
+    let mut futures = super::bindings::FutureOverrides::new(&overrides);
+    while infer_task_transferability(&mut semantic, &mut futures) {
         refresh_typed_bindings_after_effect_inference(&mut semantic)?;
         record_binding_mutability(&mut semantic);
         record_binding_events(&mut semantic);

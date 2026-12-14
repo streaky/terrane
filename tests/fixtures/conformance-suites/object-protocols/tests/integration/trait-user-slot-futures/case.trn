@@ -1,0 +1,29 @@
+namespace trait-user-slot-futures
+
+async function read; text ref string
+    print; text
+
+trait reader
+    async function show; text ref string
+        await read; text
+
+class first uses reader
+class second uses reader
+
+class local-reader extends second
+    async function show; text ref string
+        erased = read
+        await erased; text
+
+async function handle; value first
+    message = 'transferable'
+    await value.show; message
+
+async function invoke; handler async function from first to none
+    await handler; (instance first;)
+
+async function test-scenario;
+    value second = instance local-reader;
+    message = 'local'
+    await value.show; message
+    await invoke; handle

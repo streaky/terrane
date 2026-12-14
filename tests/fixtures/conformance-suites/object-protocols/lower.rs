@@ -5442,7 +5442,7 @@ impl Queued {
         println!("{}", terrane_scalar_support::scalar_text(&* message));
     }
 }
-async fn handle(mut socket: Session) {
+async fn handle_terrane_direct_async_method_loans(mut socket: Session) {
     let mut message: String;
     message = String::from("empty");
     __terrane_await({
@@ -5480,8 +5480,9 @@ async fn test_scenario_terrane_direct_async_method_loans() {
             __terrane_traced_completion!(
                 __terrane_await(invoke_terrane_direct_async_method_loans(std::sync::Arc::new(move
                 | argument_0 : Session | -> std::pin::Pin < Box < dyn Future < Output = _
-                > + Send >> { Box::pin(async move { Ok(handle(argument_0). await) }) })))
-                . await, 52 /* terrane-site: tests/integration/direct-async-method-loans/case.trn:26:15-26:29 */
+                > + Send >> { Box::pin(async move {
+                Ok(handle_terrane_direct_async_method_loans(argument_0). await) }) }))).
+                await, 52 /* terrane-site: tests/integration/direct-async-method-loans/case.trn:26:15-26:29 */
             );
             TerraneCompletion::Normal
         }
@@ -17516,6 +17517,195 @@ fn test_scenario_terrane_trait_user_slot_effects() -> Result<(), TerraneError> {
     }
     Ok(())
 }
+// Source: tests/integration/trait-user-slot-futures/case.trn
+// Namespace: trait-user-slot-futures
+async fn read(text: &String) {
+    println!("{}", terrane_scalar_support::scalar_text(&* text));
+}
+#[derive(Clone)]
+pub struct First {}
+impl First {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+    pub async fn show(&self, text: &String) {
+        __terrane_await(read(text)).await;
+    }
+    pub async fn __terrane_shared_async_show(
+        __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
+        text: &String,
+    ) {
+        __terrane_await(read(text)).await;
+    }
+}
+#[derive(Clone)]
+pub struct SecondStorage {}
+impl SecondStorage {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+    pub async fn show(&self, text: &String) {
+        __terrane_await(read(text)).await;
+    }
+    pub async fn __terrane_shared_async_show(
+        __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
+        text: &String,
+    ) {
+        __terrane_await(read(text)).await;
+    }
+}
+#[derive(Clone)]
+pub enum Second {
+    Own(SecondStorage),
+    LocalReader(LocalReader),
+}
+impl Second {
+    pub fn terrane_construct() -> Self {
+        Self::Own(SecondStorage::terrane_construct())
+    }
+    pub async fn show(&self, text: &String) {
+        match self {
+            Self::Own(value) => value.show(text).await,
+            Self::LocalReader(value) => value.show(text).await,
+        }
+    }
+    pub async fn __terrane_shared_async_show(
+        __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
+        text: &String,
+    ) {
+        let __terrane_variant = {
+            let value = __terrane_shared_handle
+                .lock()
+                .expect("shared async receiver lock poisoned");
+            match &*value {
+                Self::Own(_) => 0,
+                Self::LocalReader(_) => 1,
+            }
+        };
+        match __terrane_variant {
+            0 => {
+                SecondStorage::__terrane_shared_async_show(
+                        TerraneSharedProjection::new(
+                            __terrane_shared_handle,
+                            |value: &Self| match value {
+                                Self::Own(value) => value,
+                                _ => unreachable!("shared receiver variant changed"),
+                            },
+                            |value: &mut Self| match value {
+                                Self::Own(value) => value,
+                                _ => unreachable!("shared receiver variant changed"),
+                            },
+                        ),
+                        text,
+                    )
+                    .await
+            }
+            1 => {
+                LocalReader::__terrane_shared_async_show(
+                        TerraneSharedProjection::new(
+                            __terrane_shared_handle,
+                            |value: &Self| match value {
+                                Self::LocalReader(value) => value,
+                                _ => unreachable!("shared receiver variant changed"),
+                            },
+                            |value: &mut Self| match value {
+                                Self::LocalReader(value) => value,
+                                _ => unreachable!("shared receiver variant changed"),
+                            },
+                        ),
+                        text,
+                    )
+                    .await
+            }
+            _ => unreachable!("invalid shared receiver variant"),
+        }
+    }
+}
+#[derive(Clone)]
+pub struct LocalReader {}
+impl LocalReader {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+    pub async fn show(&self, text: &String) {
+        let erased: std::sync::Arc<
+            dyn for<'loan> Fn(
+                &'loan String,
+            ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'loan>> + Send + Sync,
+        >;
+        erased = {
+            let __terrane_callable: std::sync::Arc<
+                dyn for<'loan> Fn(
+                    &'loan String,
+                ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'loan>> + Send + Sync,
+            > = std::sync::Arc::new(move |argument_0| {
+                Box::pin(read(argument_0)) as _
+            });
+            __terrane_callable
+        };
+        __terrane_await(erased(text)).await;
+    }
+    pub async fn __terrane_shared_async_show(
+        __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
+        text: &String,
+    ) {
+        let erased: std::sync::Arc<
+            dyn for<'loan> Fn(
+                &'loan String,
+            ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'loan>> + Send + Sync,
+        >;
+        erased = {
+            let __terrane_callable: std::sync::Arc<
+                dyn for<'loan> Fn(
+                    &'loan String,
+                ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'loan>> + Send + Sync,
+            > = std::sync::Arc::new(move |argument_0| {
+                Box::pin(read(argument_0)) as _
+            });
+            __terrane_callable
+        };
+        __terrane_await(erased(text)).await;
+    }
+}
+async fn handle_terrane_trait_user_slot_futures(value: First) {
+    let message: String;
+    message = String::from("transferable");
+    __terrane_await({
+            let __terrane_shared_argument_0 = &message;
+            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+            value.show(__terrane_shared_argument_1)
+        })
+        .await;
+}
+async fn invoke_terrane_trait_user_slot_futures(
+    handler: std::sync::Arc<
+        dyn Fn(First) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync,
+    >,
+) {
+    __terrane_await(handler(First::terrane_construct())).await;
+}
+async fn test_scenario_terrane_trait_user_slot_futures() {
+    let value: Second;
+    let message: String;
+    value = Second::LocalReader(LocalReader::terrane_construct());
+    message = String::from("local");
+    __terrane_await({
+            let __terrane_shared_argument_0 = &message;
+            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+            value.show(__terrane_shared_argument_1)
+        })
+        .await;
+    __terrane_await(
+            invoke_terrane_trait_user_slot_futures(
+                std::sync::Arc::new(move |
+                    argument_0: First,
+                | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
+                    Box::pin(handle_terrane_trait_user_slot_futures(argument_0))
+                }),
+            ),
+        )
+        .await;
+}
 // Source: <compiler-generated test registry>
 // Namespace: core/testing/runner
 fn __terrane_test_hex(value: &str) -> String {
@@ -17924,6 +18114,11 @@ fn main() {
                 );
                 std::process::exit(if skipped { 102 } else { 101 });
             }
+        }
+        "102" => {
+            __terrane_run(async move {
+                test_scenario_terrane_trait_user_slot_futures().await;
+            });
         }
         _ => {
             eprintln!("unknown Terrane test case");

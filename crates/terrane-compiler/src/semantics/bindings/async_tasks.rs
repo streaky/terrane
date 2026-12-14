@@ -15,7 +15,8 @@ use crate::semantics::{
         FunctionContract, ObjectKind, SemanticFailure, SemanticPackage, SemanticUnit,
         TaskTransferability, TypedBinding, ValueType,
     },
-    objects::{OverrideEffectEdges, effective_object_fields},
+    namespaces::instance_call_identity,
+    objects::{OverrideEffectEdges, TraitSlot, effective_object_fields, trait_slot},
 };
 
 pub(super) fn collect_suspension_points(
@@ -488,31 +489,122 @@ pub(in crate::semantics) fn value_type_is_owned_static(value_type: &ValueType) -
     }
 }
 
+// A local override makes calls through its slot local, not the overridden body.
+// In particular, unrelated classes may compose the very same trait body.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum FutureSource {
+    Body(Span),
+    Class(Span),
+    Trait(TraitSlot),
+}
+
+pub(in crate::semantics) struct FutureOverrides<'a> {
+    edges: &'a OverrideEffectEdges,
+    parents: BTreeMap<FutureSource, Vec<FutureSource>>,
+}
+
+impl<'a> FutureOverrides<'a> {
+    pub(in crate::semantics) fn new(edges: &'a OverrideEffectEdges) -> Self {
+        Self {
+            edges,
+            parents: BTreeMap::new(),
+        }
+    }
+
+    fn source(
+        &mut self,
+        unit: &SemanticUnit,
+        head: &SyntaxNode,
+        method: &FunctionContract,
+    ) -> FutureSource {
+        use FutureSource::{Body, Class, Trait};
+
+        if head.kind != SyntaxKind::MemberExpression {
+            return Body(method.span);
+        }
+        let root = if self.edges.declarations.contains_key(&method.span) {
+            Class(method.span)
+        } else if !self.edges.traits.is_empty()
+            && let Some(receiver) = head
+                .children
+                .first()
+                .and_then(|node| instance_call_identity(unit, node))
+            && let Some(slot) = trait_slot(unit, &receiver, method)
+            && self.edges.traits.contains_key(&slot)
+        {
+            Trait(slot)
+        } else {
+            return Body(method.span);
+        };
+
+        // Index only slots reached by concrete async calls. An entry (even
+        // with no parents) means its edges are shared by all calls and passes.
+        if self.parents.contains_key(&root) {
+            return root;
+        }
+        self.parents.insert(root, Vec::new());
+        let mut pending = vec![root];
+        while let Some(slot) = pending.pop() {
+            let (method, children) = match slot {
+                Class(span) => (span, &self.edges.declarations[&span]),
+                Trait(key) => (key.1, &self.edges.traits[&key]),
+                Body(_) => unreachable!("only virtual slots have overrides"),
+            };
+            self.parents.entry(Body(method)).or_default().push(slot);
+            for &child in children {
+                let source = if self.edges.declarations.contains_key(&child.1) {
+                    Class(child.1)
+                } else if self.edges.traits.contains_key(&child) {
+                    Trait(child)
+                } else {
+                    Body(child.1)
+                };
+                self.parents
+                    .entry(source)
+                    .or_insert_with(|| {
+                        if !matches!(source, Body(_)) {
+                            pending.push(source);
+                        }
+                        Vec::new()
+                    })
+                    .push(slot);
+            }
+        }
+        root
+    }
+}
+
 // A direct call keeps its concrete future. An input loan prevents the task
 // itself from being spawned, but not a caller that owns the lender. Propagate
 // genuinely local bodies through direct calls before imposing that restriction.
 #[derive(Default)]
 struct DirectFutures {
-    callers: BTreeMap<Span, Vec<Span>>,
+    callers: BTreeMap<FutureSource, Vec<Span>>,
     borrowed: Vec<Span>,
     transfer: BTreeMap<Span, TaskTransferability>,
 }
 
 impl DirectFutures {
-    fn resolve(mut self) -> BTreeMap<Span, TaskTransferability> {
+    fn resolve(mut self, overrides: &FutureOverrides<'_>) -> BTreeMap<Span, TaskTransferability> {
+        let mut local_slots = BTreeSet::new();
         let mut local = self
             .transfer
             .iter()
             .filter_map(|(&span, &transfer)| {
-                (transfer == TaskTransferability::Local).then_some(span)
+                (transfer == TaskTransferability::Local).then_some(FutureSource::Body(span))
             })
             .collect::<Vec<_>>();
         while let Some(callee) = local.pop() {
+            for &slot in overrides.parents.get(&callee).into_iter().flatten() {
+                if local_slots.insert(slot) {
+                    local.push(slot);
+                }
+            }
             for caller in self.callers.remove(&callee).into_iter().flatten() {
                 if self.transfer.insert(caller, TaskTransferability::Local)
                     != Some(TaskTransferability::Local)
                 {
-                    local.push(caller);
+                    local.push(FutureSource::Body(caller));
                 }
             }
         }
@@ -591,7 +683,7 @@ fn async_boundary_transferability(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     function_span: Span,
-    overrides: &OverrideEffectEdges,
+    overrides: &mut FutureOverrides<'_>,
     direct: &mut DirectFutures,
 ) -> TaskTransferability {
     if node.span != function_span
@@ -664,11 +756,12 @@ fn async_boundary_transferability(
         {
             boundary = TaskTransferability::RustProven;
         } else if has_concrete_future(unit, head, contract) {
-            let mut record = |body| direct.callers.entry(body).or_default().push(function_span);
-            record(contract.span);
-            if head.kind == SyntaxKind::MemberExpression {
-                overrides.visit_overrides(unit, head, contract, record);
-            }
+            let source = overrides.source(unit, head, contract);
+            direct
+                .callers
+                .entry(source)
+                .or_default()
+                .push(function_span);
         } else if contract.task_transferability == TaskTransferability::Local {
             return TaskTransferability::Local;
         }
@@ -687,7 +780,7 @@ fn async_boundary_transferability(
         .expect("the node contributes its own boundary")
 }
 
-fn direct_futures(package: &SemanticPackage, overrides: &OverrideEffectEdges) -> DirectFutures {
+fn direct_futures(package: &SemanticPackage, overrides: &mut FutureOverrides<'_>) -> DirectFutures {
     fn callable_nodes<'a>(node: &'a SyntaxNode, nodes: &mut BTreeMap<Span, &'a SyntaxNode>) {
         if matches!(
             node.kind,
@@ -781,9 +874,9 @@ fn direct_futures(package: &SemanticPackage, overrides: &OverrideEffectEdges) ->
 
 pub(in crate::semantics) fn infer_task_transferability(
     package: &mut SemanticPackage,
-    overrides: &OverrideEffectEdges,
+    overrides: &mut FutureOverrides<'_>,
 ) -> bool {
-    let updates = direct_futures(package, overrides).resolve();
+    let updates = direct_futures(package, overrides).resolve(overrides);
     let mut changed = false;
     for unit in &mut package.units {
         for contract in &mut unit.functions {

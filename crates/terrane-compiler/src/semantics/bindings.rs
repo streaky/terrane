@@ -19,9 +19,9 @@ use super::{
 };
 
 pub(super) use async_tasks::{
-    AutoTraitObligation, infer_task_transferability, synchronize_execution_requirements,
-    validate_suspension_ownership, validate_task_consumption, validate_task_transferability,
-    value_type_is_owned_static, value_type_satisfies_auto_trait,
+    AutoTraitObligation, FutureOverrides, infer_task_transferability,
+    synchronize_execution_requirements, validate_suspension_ownership, validate_task_consumption,
+    validate_task_transferability, value_type_is_owned_static, value_type_satisfies_auto_trait,
 };
 pub(crate) use callbacks::{callback_contract, projected_macro_for_call};
 pub(in crate::semantics) use callbacks::{
