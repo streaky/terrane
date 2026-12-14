@@ -1,0 +1,16 @@
+namespace app
+
+from /core/collections import list
+
+async function pick list of ref string; item ref string
+    return list; item
+
+async function main;
+    owner = 'pending'
+    callback = pick
+    pending = callback; owner
+    transferred = move pending
+    moved = move owner
+    print; moved
+    picked = await transferred
+    print; picked.length

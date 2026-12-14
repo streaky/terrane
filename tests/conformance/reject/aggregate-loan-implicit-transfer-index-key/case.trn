@@ -1,0 +1,12 @@
+namespace app
+
+from /core/collections import list, map
+
+function main;
+    source = 'stored'
+    loan = ref source
+    bag = list; loan
+    values map of string, int = map
+    values[source] = 42
+    print; values.length
+    print; bag[0]

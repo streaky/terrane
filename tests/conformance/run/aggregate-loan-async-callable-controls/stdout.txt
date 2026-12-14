@@ -1,0 +1,63 @@
+closure
+closure
+alias
+alias
+not retained
+not retained
+lender
+lender
+first input
+first input
+second input
+second input
+inline
+inline
+7
+branch input
+branch input
+branch lender
+alternate
+branch input
+branch lender
+before
+before independent
+before lender
+joined
+joined
+joined left
+snapshot
+joined left
+after
+after independent
+after lender
+empty alternative
+1
+before
+before independent
+before lender
+joined
+joined
+joined right
+snapshot
+joined right
+after
+after independent
+after lender
+empty alternative
+0
+early
+early lender
+1
+aggregate input
+aggregate input
+aggregate lender
+owned completion input
+owned completion input
+widened alias input
+widened alias input
+widened alias lender
+1
+widened closure input
+widened closure lender
+original alias
+widened alias lender

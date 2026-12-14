@@ -1,0 +1,11 @@
+namespace app
+
+from /core/collections import list
+
+async function main;
+    callback = async function list of ref string; item ref string
+        return list; item
+    owner = 'local'
+    scope = task-scope;
+    child = scope.spawn; (callback; owner)
+    await scope.join; child

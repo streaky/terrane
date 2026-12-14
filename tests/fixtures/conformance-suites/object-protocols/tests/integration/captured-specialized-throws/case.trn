@@ -1,0 +1,47 @@
+namespace captured-specialized-throws
+from /core/errors import throwable, coercion-error, division-by-zero
+
+class problem of (T) implements throwable
+    message string = 'failure'
+    function construct; message string
+        this.message = message
+    function render string;
+        return this.message
+
+interface decoder of (First, Second)
+    function decode int throws First; text string
+    async function divide int throws Second; value int
+
+interface flipped of (X, Y) implements decoder of (Y, X)
+
+class parser implements flipped of (division-by-zero, problem of int)
+    function decode int; _text string
+        throw problem of int; 'failure'
+    async function divide int; value int
+        return 21 / value
+
+function forward int throws problem of int; source flipped of (division-by-zero, problem of int)
+    callback = source.decode
+    alias = callback
+    try
+        return ((alias); 'z')
+    catch problem
+        print; 'inner'
+        throw
+
+async function forward-later int throws division-by-zero; source flipped of (division-by-zero, problem of int)
+    callback = source.divide
+    task = ((callback); 0)
+    return await task
+
+async function test-scenario;
+    source flipped of (division-by-zero, problem of int) = instance parser;
+    try
+        print; (forward; source)
+    catch problem
+        print; 'outer'
+    source = instance parser;
+    try
+        print; await (forward-later; source)
+    catch division-by-zero
+        print; 'async caught'

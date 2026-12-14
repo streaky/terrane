@@ -1,0 +1,7 @@
+namespace contracts
+
+from /core/collections import list
+
+class parent
+    function keep; writer mutable ref list of ref string, value ref string
+        return

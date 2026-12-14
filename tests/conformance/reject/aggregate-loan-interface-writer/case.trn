@@ -1,0 +1,39 @@
+namespace app
+
+from /core/collections import list
+
+interface picker
+    function choose list of ref string; first ref string, second ref string, unused ref string
+    function keep; writer mutable ref list of ref string, first ref string, second ref string, unused ref string
+
+class left implements picker
+    function choose list of ref string; first ref string, second ref string, unused ref string
+        return list; first
+
+    function keep; writer mutable ref list of ref string, first ref string, second ref string, unused ref string
+        writer.append; second
+
+class right implements picker
+    function choose list of ref string; first ref string, second ref string, unused ref string
+        return list; second
+
+    function keep; writer mutable ref list of ref string, first ref string, second ref string, unused ref string
+        writer.append; first
+
+function trial; worker picker
+    one = 'one'
+    two = 'two'
+    spare = 'unused'
+    first = ref one
+    second = ref two
+    ignored = ref spare
+    saved list of ref string = list
+    worker.keep; saved, first, second, ignored
+    moved = move one
+    print; moved, saved.length
+
+function main;
+    a picker = instance left;
+    b picker = instance right;
+    trial; a
+    trial; b

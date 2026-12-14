@@ -1,0 +1,74 @@
+namespace live-collection-receiver
+from /core/collections import list, map, tuple
+from /core/errors import coercion-error, index-error
+
+class holder
+    items list of int = list; 4
+
+function append-next int; items mutable ref list of int
+    items.append; 6
+    return 1
+
+function append-shared int; items shared ref list of int
+    items.append; 7
+    return 1
+
+function append-text int; items mutable ref list of string
+    items.append; ' new '
+    return 1
+
+function replace-shared string; items shared ref map of string, string
+    items.set; 'k', 'after'
+    return 'k'
+
+function replace-key string; items mutable ref map of string, int
+    items = map; k=88
+    return 'k'
+
+function get-list list of int; text string
+    print; 'list receiver'
+    return list; (text.radix; 16)
+
+function get-tuple tuple of int; text string
+    print; 'tuple receiver'
+    return tuple; (text.radix; 16)
+
+function mark int; value int
+    print; value
+    return value
+
+function test-scenario;
+    bare = list; 4
+    print; ((bare).get; (append-next; bare))
+    indexed = list; 4
+    print; indexed[(append-next; indexed)]
+    words = list; 'old'
+    print; (words[(append-text; words)].trim;)
+    obj = instance holder;
+    print; (obj.items.get.checked; (append-next; obj.items))
+    matrix list of list of int = list; (list; 4), (list; 5)
+    print; (matrix[(mark; 0)].get; (append-next; matrix[0]))
+    print; matrix[0].length, ' ', matrix[1].length
+    storage = list; 4
+    alias = shared ref storage
+    print; (alias.get; (append-shared; storage))
+    print; storage.length
+    entries = map; k='before'
+    shared = shared ref entries
+    print; shared[(replace-shared; entries)]
+    print; shared['k']
+    shared.set; 'k', 'again'
+    print; (shared[(replace-shared; entries)].trim;)
+    print; shared['k']
+    by-key = map; k=11
+    print; (by-key.get; (replace-key; by-key))
+    print; by-key['k']
+    try
+        print; (matrix[8].get; (mark; 90))
+    catch index-error
+        print; 'bad receiver index'
+    try
+        print; ((get-list; 'not hex').get; (mark; 91))
+    catch coercion-error
+        print; 'receiver rejected'
+    print; ((get-tuple; 'a').get; (mark; 0))

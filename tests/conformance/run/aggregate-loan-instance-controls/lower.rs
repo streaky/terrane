@@ -33,7 +33,18 @@ impl Helper {
         item: &'loan_arg1 String,
         ignored: TerraneType54,
     ) {
-        self.append::<TerraneType54>(&mut *writer, item, ignored);
+        {
+            let __terrane_shared_argument_0 = &mut *writer;
+            let __terrane_shared_argument_1 = item;
+            let __terrane_shared_argument_2 = ignored;
+            self.append::<
+                    TerraneType54,
+                >(
+                __terrane_shared_argument_0,
+                __terrane_shared_argument_1,
+                __terrane_shared_argument_2,
+            )
+        };
     }
     pub fn select<'loan_arg0: 'loan_result, 'loan_result, TerraneType54>(
         &self,
@@ -101,11 +112,17 @@ fn main() {
     loan = &source;
     bag = terrane_collection_support::List::<&String>::new(Vec::new());
     writer = &mut bag;
-    worker.replace::<&String>(&mut *writer, loan);
+    {
+        let __terrane_shared_argument_0 = &mut *writer;
+        let __terrane_shared_argument_1 = loan;
+        worker
+            .replace::<&String>(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(bag
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:34:12-34:18 */)), 0 /* terrane-site: case.trn:34:12-34:18 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:34:16-34:17 */); __terrane_raised(bag
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:34:12-34:18 */) })
     );
     moved = source;
     println!("{}", terrane_scalar_support::scalar_text(&moved));
@@ -115,23 +132,45 @@ fn main() {
     ignored_loan = &ignored;
     appended = terrane_collection_support::List::<&String>::new(Vec::new());
     append_writer = &mut appended;
-    worker.forward::<&String>(&mut *append_writer, kept_loan, ignored_loan);
-    selected = worker.select::<&String>(kept_loan, ignored_loan);
+    {
+        let __terrane_shared_argument_0 = &mut *append_writer;
+        let __terrane_shared_argument_1 = kept_loan;
+        let __terrane_shared_argument_2 = ignored_loan;
+        worker
+            .forward::<
+                &String,
+            >(
+                __terrane_shared_argument_0,
+                __terrane_shared_argument_1,
+                __terrane_shared_argument_2,
+            )
+    };
+    selected = {
+        let __terrane_shared_argument_0 = ignored_loan;
+        let __terrane_shared_argument_1 = kept_loan;
+        worker
+            .select::<&String>(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
     moved_ignored = ignored;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(appended
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:47:12-47:23 */)), 1 /* terrane-site: case.trn:47:12-47:23 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:47:21-47:22 */); __terrane_raised(appended
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:47:12-47:23 */) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(selected
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: case.trn:48:12-48:23 */)), 2 /* terrane-site: case.trn:48:12-48:23 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        4 /* terrane-site: case.trn:48:21-48:22 */); __terrane_raised(selected
+        .get_or_error(__terrane_index), 5 /* terrane-site: case.trn:48:12-48:23 */) })
     );
     println!("{}", terrane_scalar_support::scalar_text(&moved_ignored));
     empty_source = String::from("empty");
     empty_loan = &empty_source;
-    empty_result = worker.empty::<&String>(empty_loan);
+    empty_result = {
+        let __terrane_shared_argument_0 = empty_loan;
+        worker.empty::<&String>(__terrane_shared_argument_0)
+    };
     moved_empty = empty_source;
     println!(
         "{}",
@@ -144,11 +183,16 @@ fn main() {
     typed_loan = &typed_source;
     typed_bag = terrane_collection_support::List::<&String>::new(Vec::new());
     typed_writer = &mut typed_bag;
-    typed_worker.replace(&mut *typed_writer, typed_loan);
+    {
+        let __terrane_shared_argument_0 = &mut *typed_writer;
+        let __terrane_shared_argument_1 = typed_loan;
+        typed_worker.replace(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(typed_bag
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        3 /* terrane-site: case.trn:64:12-64:24 */)), 3 /* terrane-site: case.trn:64:12-64:24 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        6 /* terrane-site: case.trn:64:22-64:23 */); __terrane_raised(typed_bag
+        .get_or_error(__terrane_index), 7 /* terrane-site: case.trn:64:12-64:24 */) })
     );
     moved_typed = typed_source;
     println!("{}", terrane_scalar_support::scalar_text(&moved_typed));

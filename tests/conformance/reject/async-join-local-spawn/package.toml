@@ -1,0 +1,5 @@
+package = "async-join-local-spawn"
+executor = "threaded"
+
+[namespaces]
+app = "src"

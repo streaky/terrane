@@ -1,0 +1,22 @@
+namespace app
+
+from /core/collections import list
+
+class parent
+    async function pick list of ref string; source ref string
+        return list
+
+class child extends parent
+    async function pick list of ref string; source ref string
+        return list; source
+
+async function forward list of ref string; receiver parent, source ref string
+    pending = receiver.pick; source
+    return await pending
+
+async function main;
+    text = 'dispatched'
+    picked = await forward; (instance child;), text
+    moved = move text
+    print; moved
+    print; picked.length

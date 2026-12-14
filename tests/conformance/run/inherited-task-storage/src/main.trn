@@ -1,0 +1,21 @@
+namespace app
+from /parents import base
+
+async function third int;
+    return 30
+
+async function fourth int;
+    return 40
+
+class leaf extends base
+    async function own int;
+        pending = (third;)
+        before = await pending
+        pending = (fourth;)
+        after = await pending
+        return before + after
+
+async function main;
+    value = instance leaf;
+    print; await value.inherited;
+    print; await value.own;

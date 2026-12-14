@@ -1,0 +1,11 @@
+spare:aac
+spare:bbc
+spare:ccc
+joined:aaaa
+joined:bbbb
+joined:cccc
+keyed:cb
+a
+c
+b
+opaque

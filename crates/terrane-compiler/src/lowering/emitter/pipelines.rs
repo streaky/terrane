@@ -2,17 +2,17 @@ use super::super::prelude::*;
 use crate::semantics::pipelines::{PipelinePlan, PipelineStage};
 
 impl Emitter<'_> {
-    pub(super) fn sequential_pipeline(&mut self, node: &SyntaxNode, plan: PipelinePlan) -> String {
+    pub(super) fn sequential_pipeline(&mut self, node: &SyntaxNode, plan: &PipelinePlan) -> String {
         let source_type = match &plan.source_type {
             ValueType::Reference(item)
             | ValueType::MutableReference(item)
-            | ValueType::SharedReference(item) => item.value_type(),
-            value_type => value_type.clone(),
+            | ValueType::SharedReference(item) => item.value_type_ref(),
+            value_type => value_type,
         };
-        let ValueType::List(source_item) = &source_type else {
+        let ValueType::List(source_item) = source_type else {
             unreachable!("pipeline source is a list");
         };
-        let (setup, limits) = self.pipeline_setup(node, &source_type, &plan.stages);
+        let (setup, limits) = self.pipeline_setup(node, source_type, &plan.stages);
         let has_filter = plan
             .stages
             .iter()
@@ -41,10 +41,7 @@ impl Emitter<'_> {
         } else {
             format!("if !({exhausted}) {{ {loop_body} }}")
         };
-        let ValueType::List(output_item) = plan.result_type else {
-            unreachable!("collect produces a list");
-        };
-        let output_type = rust_value_type(self.package, output_item.value_type());
+        let output_type = rust_value_type(self.package, plan.output_item.value_type());
         let allocation = if has_filter {
             "Vec::new()".to_owned()
         } else {
@@ -245,13 +242,7 @@ impl Emitter<'_> {
                     };
                     let call = if effects.requires_throwing_abi() {
                         let site = self.error_site(&node.children[*stage_node]);
-                        if self.try_completion {
-                            format!("__terrane_traced_completion!({call}, {site})")
-                        } else if self.propagate_errors {
-                            format!("__terrane_traced_err({call}, {site})?")
-                        } else {
-                            format!("__terrane_traced({call}, {site})")
-                        }
+                        self.traced_at(&call, &site)
                     } else {
                         call
                     };

@@ -908,6 +908,9 @@ fn lower_with_tests(
     if requirements.descriptor_runtime {
         runtime.push(descriptor_runtime_module());
     }
+    if requirements.builtin_error_types {
+        runtime.push(builtin_error_types_module());
+    }
     emit_global_storage(package, &registry, &mut globals);
     let static_method_references = index_projected_static_method_references(package);
     let dependency_import_owners =
@@ -1004,8 +1007,17 @@ fn lower_with_tests(
             items: vec![Item::generated(&support)],
         });
     }
-    let has_async_mutable_callables = registry.uses_async_mutable_state.get();
+    let has_async_mutable_callables = registry.uses_async_invocation_gate.get();
     if has_async_mutable_callables {
+        runtime.push(GeneratedModule {
+            name: "async-invocation-gate",
+            source_files: vec!["async_invocation_gate.rs"],
+            items: vec![Item::generated(include_str!(
+                "../../runtime/async_invocation_gate.rs"
+            ))],
+        });
+    }
+    if registry.uses_async_mutable_state.get() {
         runtime.push(GeneratedModule {
             name: "async-mutable-state",
             source_files: vec!["async_mutable_state.rs"],

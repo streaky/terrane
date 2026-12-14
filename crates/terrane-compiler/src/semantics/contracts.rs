@@ -1,4 +1,7 @@
 use super::prelude::*;
+use crate::checked_program::expr::{
+    AdaptiveIntegerArithmetic, BinaryExpr, FixedIntegerArithmetic, scalar_type_at,
+};
 
 fn descriptor_expression_contract<'a>(
     package: &SemanticPackage,
@@ -620,8 +623,7 @@ pub(super) fn analyze_function_contract(
                         )
                     })?;
                 validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     node_text(&unit.source, parameter_name),
                     expected,
                     &actual,
@@ -664,7 +666,16 @@ pub(super) fn analyze_function_contract(
                 .iter()
                 .find(|part| part.kind == SyntaxKind::TypeExpression)
         {
-            thrown_types.push(declared_value_type(unit, type_node, aliases)?);
+            let bound = declared_value_type(unit, type_node, aliases)?;
+            if !matches!(bound, ValueType::Object(_) | ValueType::TypeParameter(_)) {
+                return Err(failure(
+                    &unit.source,
+                    "T0027",
+                    "`throws` upper bound must be a throwable object type",
+                    type_node.span,
+                ));
+            }
+            thrown_types.push(bound);
         }
     }
     let declared_async = node.children.iter().any(|child| {
@@ -745,6 +756,21 @@ pub(super) fn analyze_function_contract(
         },
         |name| node_text(&unit.source, name).to_owned(),
     );
+    let borrows_input = is_async
+        && parameters.iter().any(|parameter| {
+            parameter
+                .value_type
+                .as_ref()
+                .is_some_and(|ty| super::has_explicit_loans(ty, &|_| false))
+        });
+    let static_class_result = if is_static
+        && matches!(&return_type, Some(ValueType::Object(returned))
+            if owner_identity.as_ref() == Some(returned))
+    {
+        super::objects::class_factory_result(unit, node)
+    } else {
+        StaticClassResult::Declared
+    };
     Ok(FunctionContract {
         name,
         span: node.span,
@@ -764,7 +790,9 @@ pub(super) fn analyze_function_contract(
             child.kind == SyntaxKind::DeclarationQualifier
                 && node_text(&unit.source, child) == "unsafe"
         }),
-        task_transferability: if unit.namespace.starts_with("/deps/") {
+        async_result_lenders: None,
+        async_writer_lenders: Vec::new(),
+        task_transferability: if borrows_input || unit.namespace.starts_with("/deps/") {
             TaskTransferability::Local
         } else {
             TaskTransferability::Transferable
@@ -775,6 +803,7 @@ pub(super) fn analyze_function_contract(
             crate::execution::ExecutionRequirements::default()
         },
         is_static,
+        static_class_result,
         written_invocation_mode,
         exact_invocation_mode,
         exported,
@@ -786,118 +815,119 @@ type FunctionKey = (u32, usize, usize);
 fn key(span: Span) -> FunctionKey {
     (span.file, span.start, span.end)
 }
-fn direct_errors(
+
+const THROWABLE: &str = "/core/errors::throwable";
+const INDEX_ERROR: &str = "/core/errors::index-error";
+const MISSING_KEY: &str = "/core/errors::missing-key";
+const ARITHMETIC_OVERFLOW: &str = "/core/errors::arithmetic-overflow";
+const DIVISION_BY_ZERO: &str = "/core/errors::division-by-zero";
+const NEGATIVE_SHIFT_COUNT: &str = "/core/errors::negative-shift-count";
+const RESOURCE_ERROR: &str = "/core/errors::resource-error";
+
+fn thrown_errors(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
+    caught: &BTreeSet<String>,
 ) -> BTreeSet<String> {
-    if node.kind == SyntaxKind::FunctionDeclaration {
-        return BTreeSet::new();
+    let Some(error) = node.children.first() else {
+        return caught.clone();
+    };
+    if let Ok(Some(ValueType::Object(identity))) =
+        infer_value_type(unit, error, &unit.typed_bindings)
+    {
+        return BTreeSet::from([identity.qualified_base()]);
     }
-    if node.kind == SyntaxKind::ThrowStatement {
-        return node
-            .children
-            .first()
-            .and_then(|error| {
-                if let Ok(Some(ValueType::Object(identity))) =
-                    infer_value_type(unit, error, &unit.typed_bindings)
-                {
-                    return Some(identity.qualified_base());
-                }
-                let descriptor = if error.kind == SyntaxKind::CallExpression {
-                    error.children.first().unwrap_or(error)
-                } else {
-                    error
-                };
-                let descriptor = if descriptor.kind == SyntaxKind::ConstructionExpression {
-                    descriptor.children.first().unwrap_or(descriptor)
-                } else {
-                    descriptor
-                };
-                package
-                    .resolve_name_at(
-                        unit,
-                        descriptor.span.start,
-                        node_text(&unit.source, descriptor),
-                    )
-                    .map(|symbol| symbol.identity.clone())
-            })
-            .into_iter()
-            .collect();
-    }
-    if node.kind == SyntaxKind::TryStatement {
-        let mut errors = node
-            .children
-            .first()
-            .map_or_else(BTreeSet::new, |block| direct_errors(package, unit, block));
-        let mut clauses_finished = false;
-        let mut handler_errors = BTreeSet::new();
-        for child in node.children.iter().skip(1) {
-            if child.kind == SyntaxKind::CatchClause {
-                let mut descriptors = child
-                    .children
-                    .iter()
-                    .take_while(|candidate| candidate.kind == SyntaxKind::Name)
-                    .peekable();
-                if descriptors.peek().is_none() {
-                    errors.clear();
-                }
-                for descriptor in descriptors {
-                    if let Some(symbol) = package.resolve_name_at(
-                        unit,
-                        descriptor.span.start,
-                        node_text(&unit.source, descriptor),
-                    ) {
-                        if symbol.identity == "/core/errors::throwable" {
-                            errors.clear();
-                        } else {
-                            errors.remove(&symbol.identity);
-                        }
-                    }
-                }
-                if let Some(block) = child.children.last() {
-                    handler_errors.extend(direct_errors(package, unit, block));
-                }
-                clauses_finished = true;
-            } else if child.kind == SyntaxKind::FinallyClause
-                && let Some(block) = child.children.last()
-            {
-                errors.append(&mut handler_errors);
-                let finally_errors = direct_errors(package, unit, block);
-                if super::scope_validation::block_may_fall_through(block) {
-                    errors.extend(finally_errors);
-                } else {
-                    errors = finally_errors;
-                }
-            } else if !clauses_finished {
-                errors.extend(direct_errors(package, unit, child));
-            }
-        }
-        errors.extend(handler_errors);
-        return errors;
-    }
-    node.children
-        .iter()
-        .flat_map(|child| direct_errors(package, unit, child))
+    let error = error.type_designator_head().unwrap_or(error);
+    let descriptor = if error.kind == SyntaxKind::CallExpression {
+        error.children.first().unwrap_or(error)
+    } else {
+        error
+    };
+    let descriptor = descriptor.type_designator_head().unwrap_or(descriptor);
+    let descriptor = if descriptor.kind == SyntaxKind::ConstructionExpression {
+        descriptor.children.first().unwrap_or(descriptor)
+    } else {
+        descriptor
+    };
+    let descriptor = descriptor.type_designator_head().unwrap_or(descriptor);
+    package
+        .resolve_name_at(
+            unit,
+            descriptor.span.start,
+            node_text(&unit.source, descriptor),
+        )
+        .map(|symbol| symbol.identity.clone())
+        .into_iter()
         .collect()
 }
 
-fn numeric_coercion_error(unit: &SemanticUnit, node: &SyntaxNode) -> Option<&'static str> {
-    let callee = node.children.first()?;
+/// Only errors from the protected body enter these handlers. A bare throw
+/// forwards the subset selected here, never errors raised by a sibling catch.
+fn take_caught_errors(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    clause: &SyntaxNode,
+    pending: &mut EscapingErrors,
+) -> BTreeSet<String> {
+    let mut descriptors = clause
+        .children
+        .iter()
+        .take_while(|child| child.kind == SyntaxKind::Name)
+        .peekable();
+    if descriptors.peek().is_none() {
+        return pending.take_all();
+    }
+    let mut caught = BTreeSet::new();
+    for descriptor in descriptors {
+        if let Some(symbol) = package.resolve_name_at(
+            unit,
+            descriptor.span.start,
+            node_text(&unit.source, descriptor),
+        ) {
+            if symbol.identity == THROWABLE {
+                caught.extend(pending.take_all());
+                break;
+            }
+            let runtime_check = pending.runtime_checks.remove(symbol.identity.as_str());
+            if let Some(identity) = pending.declared.take(&symbol.identity) {
+                caught.insert(identity);
+            } else if runtime_check || pending.declared.contains(THROWABLE) {
+                // An opaque throwable source can contain this exact runtime
+                // kind; retain its residual broad effect for subsequent clauses.
+                caught.insert(symbol.identity.clone());
+            }
+        }
+    }
+    caught
+}
+
+fn numeric_coercion_error(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> Option<&'static str> {
+    let [callee, arguments] = node.children.as_slice() else {
+        return None;
+    };
+    // The two-argument overload invokes the supplied callback instead.
+    let [argument] = arguments.children.as_slice() else {
+        return None;
+    };
+    let callee = callee.type_designator_head()?;
     let (source_node, CoercionPolicy::Default) = numeric_coercion_call(&unit.source, callee)?
     else {
         return None;
     };
-    let Ok(Some(ValueType::Scalar(source))) =
+    let ValueType::Scalar(source) =
         infer_receiver_value_type(unit, source_node, &unit.typed_bindings)
+            .ok()
+            .flatten()?
     else {
         return None;
     };
-    let destination_node = node.children.get(1)?.children.first()?.children.last()?;
-    let destination = unit.descriptor_alias_at(
-        node_text(&unit.source, destination_node),
-        destination_node.span.start,
-    )?;
+    let destination =
+        descriptor_expression_type(package, unit, argument.children.last().unwrap_or(argument))?;
     if destination.is_integer() {
         if destination == ScalarType::Int {
             return None;
@@ -965,38 +995,77 @@ fn numeric_conversion_can_fail(source: ScalarType, destination: ScalarType) -> b
         && (destination.is_integer() || destination == ScalarType::Float32)
 }
 
-fn destination_conversion_can_fail(
+// Builtin lengths are nonnegative host sizes. A user field has no such bound.
+fn builtin_length(unit: &SemanticUnit, value: &SyntaxNode) -> bool {
+    let [receiver, member] = value.children.as_slice() else {
+        return false;
+    };
+    value.kind == SyntaxKind::MemberExpression
+        && node_text(&unit.source, member) == "length"
+        && matches!(
+            infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
+            Ok(Some(
+                ValueType::StringView(_)
+                    | ValueType::Scalar(ScalarType::Bytes | ScalarType::String)
+                    | ValueType::StringList
+                    | ValueType::TextRangeList
+                    | ValueType::List(_)
+                    | ValueType::Map(_, _)
+                    | ValueType::Set(_)
+                    | ValueType::Tuple(_, _)
+                    | ValueType::UnorderedMap(_, _)
+                    | ValueType::UnorderedSet(_)
+            ))
+        )
+}
+
+// Contextual conversion happens as each value is evaluated. The escaping
+// set needs only the error kind; flow needs each individual evaluation site.
+fn destination_conversions(
     unit: &SemanticUnit,
     expected: &ValueType,
     value: &SyntaxNode,
-) -> bool {
+    report: &mut dyn FnMut(Span),
+) {
     if value.kind == SyntaxKind::GroupExpression
         && let [grouped] = value.children.as_slice()
     {
-        return destination_conversion_can_fail(unit, expected, grouped);
+        return destination_conversions(unit, expected, grouped, report);
     }
     if let ValueType::Optional(inner) = expected {
-        return destination_conversion_can_fail(unit, inner, value);
+        return destination_conversions(unit, inner, value, report);
     }
     if let ValueType::Scalar(destination) = expected {
         if contextual_constant(&unit.source, value, *destination).is_some() {
-            return false;
+            return;
         }
         let Ok(Some(ValueType::Scalar(source))) =
             infer_value_type(unit, value, &unit.typed_bindings)
         else {
-            return false;
+            return;
         };
-        return numeric_conversion_can_fail(source, *destination);
+        if source == ScalarType::Int
+            && matches!(
+                destination,
+                ScalarType::Uint64 | ScalarType::Uint128 | ScalarType::Int128
+            )
+            && builtin_length(unit, value)
+        {
+            return;
+        }
+        if numeric_conversion_can_fail(source, *destination) {
+            report(value.span);
+        }
+        return;
     }
     let [callee, arguments] = value.children.as_slice() else {
-        return false;
+        return;
     };
     if value.kind != SyntaxKind::CallExpression {
-        return false;
+        return;
     }
     let Some(identity) = collection_constructor_identity(unit, callee, &unit.typed_bindings) else {
-        return false;
+        return;
     };
     let name = identity
         .strip_prefix("/core/collections::")
@@ -1008,96 +1077,134 @@ fn destination_conversion_can_fail(
             | ValueType::Tuple(item, _)
             | ValueType::Set(item)
             | ValueType::UnorderedSet(item),
-        ) => arguments.children.iter().any(|argument| {
-            destination_conversion_can_fail(
-                unit,
-                &item.value_type(),
-                argument.children.last().unwrap_or(argument),
-            )
-        }),
+        ) => {
+            for argument in &arguments.children {
+                destination_conversions(
+                    unit,
+                    item.value_type_ref(),
+                    argument.children.last().unwrap_or(argument),
+                    report,
+                );
+            }
+        }
         ("entry", ValueType::Entry(key, entry_value)) => {
-            let [key_argument, value_argument] = arguments.children.as_slice() else {
-                return false;
-            };
-            destination_conversion_can_fail(
-                unit,
-                &key.value_type(),
-                key_argument.children.last().unwrap_or(key_argument),
-            ) || destination_conversion_can_fail(
-                unit,
-                &entry_value.value_type(),
-                value_argument.children.last().unwrap_or(value_argument),
-            )
+            for (argument, item) in arguments.children.iter().zip([key, entry_value]) {
+                destination_conversions(
+                    unit,
+                    item.value_type_ref(),
+                    argument.children.last().unwrap_or(argument),
+                    report,
+                );
+            }
         }
         (
             "map" | "unordered-map",
             ValueType::Map(key, map_value) | ValueType::UnorderedMap(key, map_value),
-        ) => arguments.children.iter().any(|argument| {
-            let value_node = argument.children.last().unwrap_or(argument);
-            if argument.children.len() < 2
-                && matches!(
-                    infer_value_type(unit, value_node, &unit.typed_bindings),
-                    Ok(Some(ValueType::Entry(_, _)))
-                )
-            {
-                destination_conversion_can_fail(
-                    unit,
-                    &ValueType::Entry(key.clone(), map_value.clone()),
-                    value_node,
-                )
-            } else {
-                destination_conversion_can_fail(unit, &map_value.value_type(), value_node)
+        ) => {
+            for argument in &arguments.children {
+                let value = argument.children.last().unwrap_or(argument);
+                if argument.children.len() < 2
+                    && matches!(
+                        infer_value_type(unit, value, &unit.typed_bindings),
+                        Ok(Some(ValueType::Entry(_, _)))
+                    )
+                {
+                    destination_conversions(
+                        unit,
+                        &ValueType::Entry(key.clone(), map_value.clone()),
+                        value,
+                        report,
+                    );
+                } else {
+                    destination_conversions(unit, map_value.value_type_ref(), value, report);
+                }
             }
-        }),
-        _ => false,
+        }
+        _ => {}
     }
+}
+
+fn collection_argument_errors(
+    unit: &SemanticUnit,
+    callee: &SyntaxNode,
+    arguments: &SyntaxNode,
+    report: &mut dyn FnMut(Span),
+) -> BTreeSet<String> {
+    let mut errors = BTreeSet::new();
+    if let Ok(Some((_, receiver, member))) =
+        collection_member_call(unit, callee, &unit.typed_bindings)
+    {
+        let mut argument = |index: usize, expected: &ElementType| {
+            if let Some(argument) = arguments.children.get(index) {
+                destination_conversions(
+                    unit,
+                    expected.value_type_ref(),
+                    argument.children.last().unwrap_or(argument),
+                    report,
+                );
+            }
+        };
+        match (&receiver, member.as_str()) {
+            (ValueType::List(item), "append")
+            | (
+                ValueType::Set(item) | ValueType::UnorderedSet(item),
+                "add" | "contains" | "remove",
+            ) => argument(0, item),
+            (ValueType::List(item), "set") => argument(1, item),
+            (ValueType::Map(key, value) | ValueType::UnorderedMap(key, value), "set") => {
+                argument(0, key);
+                argument(1, value);
+            }
+            (
+                ValueType::Map(key, _) | ValueType::UnorderedMap(key, _),
+                "get" | "get.checked" | "remove" | "remove.checked",
+            ) => {
+                argument(0, key);
+                if member == "remove" {
+                    errors.insert("/core/errors::missing-key".to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    errors
 }
 
 fn call_argument_errors(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
+    report: &mut dyn FnMut(Span),
 ) -> BTreeSet<String> {
-    let mut errors = BTreeSet::new();
-    let [callee, arguments] = node.children.as_slice() else {
-        return errors;
-    };
     if node.kind != SyntaxKind::CallExpression {
+        return BTreeSet::new();
+    }
+    let [callee, arguments] = node.children.as_slice() else {
+        return BTreeSet::new();
+    };
+    let errors = collection_argument_errors(unit, callee, arguments, report);
+    if arguments.children.is_empty() {
         return errors;
     }
-    if callee.kind == SyntaxKind::MemberExpression
-        && let [receiver, member] = callee.children.as_slice()
-        && let Ok(Some(receiver_type)) =
-            infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
-    {
-        let argument_can_fail = |index: usize, expected: &ValueType| {
-            arguments.children.get(index).is_some_and(|argument| {
-                destination_conversion_can_fail(
-                    unit,
-                    expected,
-                    argument.children.last().unwrap_or(argument),
-                )
-            })
-        };
-        let conversion_can_fail = match (receiver_type, node_text(&unit.source, member)) {
-            (ValueType::List(item), "append")
-            | (
-                ValueType::Set(item) | ValueType::UnorderedSet(item),
-                "add" | "contains" | "remove",
-            ) => argument_can_fail(0, &item.value_type()),
-            (ValueType::List(item), "set") => argument_can_fail(1, &item.value_type()),
-            (ValueType::Map(key, value) | ValueType::UnorderedMap(key, value), "set") => {
-                argument_can_fail(0, &key.value_type()) || argument_can_fail(1, &value.value_type())
-            }
-            _ => false,
-        };
-        if conversion_can_fail {
-            errors.insert("/core/errors::integer-conversion-overflow".to_owned());
-        }
-    }
-    let Some(parameters) = function_parameters(package, unit, callee) else {
+    let head = callee.type_designator_head().unwrap_or(callee);
+    let is_unsafe = crate::syntax::call_is_unsafe(node) || crate::syntax::call_is_unsafe(head);
+    let Some(contract) = direct_callable_contract(package, unit, head, is_unsafe) else {
+        callable_argument_conversions(unit, callee, arguments, report);
         return errors;
     };
+    // A method or constructor's declaration can be monomorphic while its
+    // owner supplies type arguments. Use the destinations lowering selected.
+    let specialized = (!contract.generic_parameters.is_empty()
+        || contract.owner_identity.as_ref().is_some_and(|owner| {
+            package
+                .find_nominal_descriptor(owner, |descriptor| {
+                    !descriptor.generic_parameters.is_empty()
+                })
+                .is_some()
+        }))
+    .then(|| super::calls::selected_callable_contract(package, unit, node, is_unsafe))
+    .flatten();
+    let parameters = &specialized.as_ref().unwrap_or(contract).parameters;
     let mut positional = 0;
     for argument in &arguments.children {
         let name = argument
@@ -1115,14 +1222,39 @@ fn call_argument_errors(
             parameter
         };
         let value = argument.children.last().unwrap_or(argument);
-        if parameter
-            .and_then(ParameterContract::element_value_type)
-            .is_some_and(|expected| destination_conversion_can_fail(unit, &expected, value))
-        {
-            errors.insert("/core/errors::integer-conversion-overflow".to_owned());
+        if let Some(expected) = parameter.and_then(ParameterContract::element_value_type) {
+            destination_conversions(unit, &expected, value, report);
         }
     }
     errors
+}
+
+fn callable_argument_conversions(
+    unit: &SemanticUnit,
+    callee: &SyntaxNode,
+    arguments: &SyntaxNode,
+    report: &mut dyn FnMut(Span),
+) {
+    // Callable values carry destinations but no parameter names. Each
+    // argument in the variadic tail converts to the element type.
+    if let Some(
+        ValueType::Function(parameters, _, _) | ValueType::AsyncFunction(parameters, _, _, _),
+    ) = unit.inferred_value_type(callee)
+    {
+        let variadic = parameters
+            .last()
+            .filter(|parameter| parameter.is_variadic());
+        for (index, argument) in arguments.children.iter().enumerate() {
+            if let Some(parameter) = parameters.get(index).or(variadic) {
+                destination_conversions(
+                    unit,
+                    parameter.value_type_ref(),
+                    argument.children.last().unwrap_or(argument),
+                    report,
+                );
+            }
+        }
+    }
 }
 
 fn native_field_coercion_errors(
@@ -1153,18 +1285,101 @@ fn native_field_coercion_errors(
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "Keeps exhaustive local builtin error recognition together."
-)]
-fn local_builtin_errors(
+fn assignment_errors(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
+    errors: &mut BTreeSet<String>,
+    report: &mut dyn FnMut(Span),
+) {
+    let Some((target, value)) = node.assignment_target().zip(node.children.get(1)) else {
+        return;
+    };
+    if let [receiver, member_or_index] = target.children.as_slice()
+        && matches!(
+            target.kind,
+            SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+        )
+        && let Ok(Some(receiver_type)) =
+            infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
+    {
+        match (target.kind, receiver_type) {
+            (SyntaxKind::IndexExpression, ValueType::List(item)) => {
+                return destination_conversions(unit, item.value_type_ref(), value, report);
+            }
+            (
+                SyntaxKind::IndexExpression,
+                ValueType::Map(key, item) | ValueType::UnorderedMap(key, item),
+            ) => {
+                // Index syntax here inserts a key; it does not perform a lookup.
+                destination_conversions(unit, key.value_type_ref(), member_or_index, report);
+                return destination_conversions(unit, item.value_type_ref(), value, report);
+            }
+            (SyntaxKind::MemberExpression, ValueType::Object(identity)) => {
+                if let Some(projected) = super::objects::projected_stored_field_type(
+                    package,
+                    &identity,
+                    node_text(&unit.source, member_or_index),
+                ) {
+                    native_field_coercion_errors(&projected, errors);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(expected) = unit.inferred_value_type(target) {
+        let expected = match &expected {
+            ValueType::MutableReference(item) => item.value_type_ref(),
+            _ => &expected,
+        };
+        destination_conversions(unit, expected, value, report);
+    }
+}
+
+fn local_call_errors(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    report: &mut dyn FnMut(Span),
 ) -> BTreeSet<String> {
-    let mut errors = call_argument_errors(package, unit, node);
-    if node.kind == SyntaxKind::CallExpression
-        && let Some(callee) = node.children.first()
+    if node.kind != SyntaxKind::CallExpression {
+        return BTreeSet::new();
+    }
+    let mut errors = call_argument_errors(package, unit, node, report);
+    let callee = node
+        .children
+        .first()
+        .and_then(SyntaxNode::type_designator_head);
+    if let Some(callee) = callee
+        && callee.kind == SyntaxKind::MemberExpression
+        && let [receiver, member] = callee.children.as_slice()
+        && node_text(&unit.source, member) == "radix"
+        && matches!(infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
+            Ok(Some(ValueType::Scalar(scalar))) if scalar == ScalarType::String || scalar.is_integer())
+    {
+        errors.insert("/core/errors::coercion-error".to_owned());
+    }
+    if let Some(contract) =
+        super::native_constructors::implicit_record_constructor(package, unit, node)
+    {
+        errors.extend(contract.escaping_throwables);
+    }
+    super::macros::input_conversion_errors(package, unit, node, &mut errors);
+    if let Some(callee) = callee
+        && callee.kind == SyntaxKind::MemberExpression
+        && let [receiver, member] = callee.children.as_slice()
+        && node_text(&unit.source, member) == "decode"
+        && matches!(
+            infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
+            Ok(Some(ValueType::Scalar(ScalarType::Bytes)))
+        )
+    {
+        errors.insert("/core/errors::decode-error".to_owned());
+    }
+    if let Some(error) = numeric_coercion_error(package, unit, node) {
+        errors.insert(error.to_owned());
+    }
+    if let Some(callee) = callee
         && callee.kind == SyntaxKind::MemberExpression
         && let [receiver, member] = callee.children.as_slice()
         && node_text(&unit.source, member) == "replace"
@@ -1199,19 +1414,16 @@ fn local_builtin_errors(
             errors.insert("/core/errors::replace-error".to_owned());
         }
     }
-    if node.kind == SyntaxKind::BinaryExpression
-        && let [left, right] = node.children.as_slice()
-        && matches!(
-            unit.inferred_value_type(node),
-            Some(ValueType::Scalar(ScalarType::Int))
-        )
-        && matches!(
-            unit.source.text()[left.span.end..right.span.start].trim(),
-            "/" | "%"
-        )
-    {
-        errors.insert("/core/errors::division-by-zero".to_owned());
-    }
+    errors
+}
+
+fn local_builtin_errors(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    report: &mut dyn FnMut(Span),
+) -> BTreeSet<String> {
+    let mut errors = local_call_errors(package, unit, node, report);
     if node.kind == SyntaxKind::MemberExpression
         && let [receiver, member] = node.children.as_slice()
         && matches!(
@@ -1227,52 +1439,16 @@ fn local_builtin_errors(
     {
         errors.insert("/core/errors::integer-conversion-overflow".to_owned());
     }
-    let destination = if node.kind == SyntaxKind::Binding {
-        node.children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::Name)
-            .and_then(|name| {
-                unit.typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == name.span)
-                    .map(|binding| binding.value_type.clone())
-            })
-            .zip(node.children.iter().find(|child| {
-                !matches!(
-                    child.kind,
-                    SyntaxKind::Name
-                        | SyntaxKind::Visibility
-                        | SyntaxKind::DeclarationQualifier
-                        | SyntaxKind::TypeExpression
-                )
-            }))
-    } else if node.kind == SyntaxKind::Assignment {
-        let [target, value] = node.children.as_slice() else {
-            return errors;
-        };
-        if target.kind == SyntaxKind::MemberExpression
-            && let [receiver, member] = target.children.as_slice()
-            && let Ok(Some(ValueType::Object(identity))) =
-                infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
-            && let Some(projected) = super::objects::projected_stored_field_type(
-                package,
-                &identity,
-                node_text(&unit.source, member),
-            )
-        {
-            native_field_coercion_errors(&projected, &mut errors);
+    match node.kind {
+        SyntaxKind::Binding => {
+            if let Some(value) = super::ownership::binding_initializer(node)
+                && let Some(binding) = super::bindings::declared_bindings_at_node(unit, node).next()
+            {
+                destination_conversions(unit, &binding.value_type, value, report);
+            }
         }
-        infer_value_type(unit, target, &unit.typed_bindings)
-            .ok()
-            .flatten()
-            .map(|expected| (expected, value))
-    } else {
-        None
-    };
-    if destination
-        .is_some_and(|(expected, value)| destination_conversion_can_fail(unit, &expected, value))
-    {
-        errors.insert("/core/errors::integer-conversion-overflow".to_owned());
+        SyntaxKind::Assignment => assignment_errors(package, unit, node, &mut errors, report),
+        _ => {}
     }
     if node.kind == SyntaxKind::ReturnStatement
         && let Some(value) = node.children.first()
@@ -1286,73 +1462,844 @@ fn local_builtin_errors(
             .iter()
             .find(|contract| contract.span == function_span)
             .and_then(|contract| contract.return_type.as_ref())
-        && destination_conversion_can_fail(unit, expected, value)
     {
-        errors.insert("/core/errors::integer-conversion-overflow".to_owned());
+        destination_conversions(unit, expected, value, report);
     }
     errors
 }
-fn callable_expression_errors(
+
+fn conversion_callback<'a>(unit: &SemanticUnit, node: &'a SyntaxNode) -> Option<&'a SyntaxNode> {
+    if node.kind != SyntaxKind::CallExpression {
+        return None;
+    }
+    let [callee, arguments] = node.children.as_slice() else {
+        return None;
+    };
+    let callee = callee.type_designator_head()?;
+    if callee.kind == SyntaxKind::MemberExpression
+        && let [receiver, member] = callee.children.as_slice()
+        && node_text(&unit.source, member) == "parse"
+        && let [callback] = arguments.children.as_slice()
+        && matches!(
+            infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
+            Ok(Some(ValueType::Scalar(ScalarType::String)))
+        )
+    {
+        return callback.children.last();
+    }
+    let [_, callback] = arguments.children.as_slice() else {
+        return None;
+    };
+    let (receiver, CoercionPolicy::Default) = numeric_coercion_call(&unit.source, callee)? else {
+        return None;
+    };
+    // Authored methods on nominal receivers are not builtin coercions.
+    let receiver_type = infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
+        .ok()
+        .flatten()?;
+    (!matches!(
+        receiver_type,
+        ValueType::Object(_) | ValueType::TypeParameter(_)
+    ))
+    .then(|| callback.children.last().unwrap_or(callback))
+}
+
+fn implicit_callbacks<'a>(
+    unit: &'a SemanticUnit,
+    node: &'a SyntaxNode,
+) -> impl Iterator<Item = &'a SyntaxNode> {
+    conversion_callback(unit, node).into_iter().chain(
+        (node.kind == SyntaxKind::PipelineExpression)
+            .then_some(node.children.as_slice())
+            .into_iter()
+            .flatten()
+            .skip(1)
+            .filter_map(|stage| {
+                let [operation, arguments] = stage.children.as_slice() else {
+                    return None;
+                };
+                matches!(node_text(&unit.source, operation), "filter" | "map")
+                    .then(|| arguments.children.first())
+                    .flatten()
+            }),
+    )
+}
+
+// These operations already report runtime errors to a local handler without
+// requiring a throwing callable ABI. Explicit rethrow promotes a matched
+// runtime error to an escaping effect.
+fn lookup_runtime_error(
     unit: &SemanticUnit,
-    callable: &SyntaxNode,
-    inferred: &BTreeMap<FunctionKey, BTreeSet<String>>,
-) -> BTreeSet<String> {
-    fn resolve(
-        unit: &SemanticUnit,
-        callable: &SyntaxNode,
-        inferred: &BTreeMap<FunctionKey, BTreeSet<String>>,
-        visited: &mut BTreeSet<FunctionKey>,
-    ) -> BTreeSet<String> {
-        if !visited.insert(key(callable.span)) {
-            return BTreeSet::new();
+    node: &SyntaxNode,
+    report: &mut dyn FnMut(Span),
+) -> Option<&'static str> {
+    match node.kind {
+        SyntaxKind::IndexExpression => {
+            let [receiver, _] = node.children.as_slice() else {
+                return None;
+            };
+            match infer_receiver_value_type(unit, receiver, &unit.typed_bindings).ok()?? {
+                ValueType::Map(..) | ValueType::UnorderedMap(..) => Some(MISSING_KEY),
+                _ => Some(INDEX_ERROR),
+            }
         }
-        if callable.kind == SyntaxKind::Name {
-            let name = node_text(&unit.source, callable);
-            if let Some(binding) = unit.typed_bindings.iter().rev().find(|binding| {
-                binding.name == name && binding.is_visible_at(unit.source.id(), callable.span.start)
-            }) && let Some(initializer) = find_binding_initializer(&unit.tree.root, binding.span)
+        SyntaxKind::Assignment => {
+            let target = node.assignment_target()?;
+            if target.kind == SyntaxKind::IndexExpression
+                && let [receiver, index] = target.children.as_slice()
+                && matches!(
+                    infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
+                    Ok(Some(ValueType::List(_)))
+                )
             {
-                return resolve(unit, initializer, inferred, visited);
-            }
-            if let Some(contract) = resolved_function_contract(unit, name, callable.span.start) {
-                return inferred
-                    .get(&key(contract.span))
-                    .cloned()
-                    .unwrap_or_else(|| contract.escaping_throwables.clone());
+                // Index conversion precedes the RHS; bounds checking follows it.
+                report(index.span);
+                Some(INDEX_ERROR)
+            } else {
+                None
             }
         }
-        if callable.kind == SyntaxKind::AnonymousFunction
-            && let Some(contract) = unit
-                .functions
-                .iter()
-                .find(|contract| contract.span == callable.span)
+        SyntaxKind::CallExpression => {
+            let [callee, arguments] = node.children.as_slice() else {
+                return None;
+            };
+            let callee = callee.type_designator_head()?;
+            let [receiver, member] = callee.children.as_slice() else {
+                return None;
+            };
+            if callee.kind != SyntaxKind::MemberExpression {
+                return None;
+            }
+            let name = node_text(&unit.source, member);
+            if !matches!(name, "get" | "remove" | "set") {
+                return None;
+            }
+            match (
+                infer_receiver_value_type(unit, receiver, &unit.typed_bindings).ok()??,
+                name,
+            ) {
+                (ValueType::List(_), "set") => {
+                    if let Some(index) = arguments.children.first() {
+                        report(index.span);
+                    }
+                    Some(INDEX_ERROR)
+                }
+                (ValueType::List(_), "remove" | "get") | (ValueType::Tuple(..), "get") => {
+                    Some(INDEX_ERROR)
+                }
+                (ValueType::Map(..) | ValueType::UnorderedMap(..), "get") => Some(MISSING_KEY),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn runtime_check(unit: &SemanticUnit, node: &SyntaxNode, report: &mut dyn FnMut(Span)) -> bool {
+    if node.kind == SyntaxKind::IndexExpression
+        || lookup_runtime_error(unit, node, report).is_some()
+    {
+        return true;
+    }
+    if node.kind != SyntaxKind::CallExpression {
+        return false;
+    }
+    let Some(callee) = node
+        .children
+        .first()
+        .and_then(SyntaxNode::type_designator_head)
+    else {
+        return false;
+    };
+    let range = match callee.children.as_slice() {
+        [receiver, member]
+            if callee.kind == SyntaxKind::MemberExpression
+                && node_text(&unit.source, member) == "through" =>
         {
-            return inferred
-                .get(&key(contract.span))
-                .cloned()
-                .unwrap_or_else(|| contract.escaping_throwables.clone());
+            receiver
         }
-        if callable.kind == SyntaxKind::MemberExpression
-            && let [receiver, member] = callable.children.as_slice()
-            && let Ok(Some(ValueType::Object(identity))) =
-                infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
-            && let Some(contract) =
-                object_method_contract(unit, &identity, node_text(&unit.source, member), false)
+        _ => callee,
+    };
+    resolved_compiler_object_identity(unit, range) == Some("/core/collections::range")
+}
+
+// Fixed-width checks can reach a local handler without changing the callable
+// ABI. Adaptive errors are part of both the local CFG and the escaping set.
+enum IntegerFailure {
+    Fixed([Option<&'static str>; 3]),
+    Division,
+    Shift { negative: bool, resource: bool },
+}
+
+fn fixed_integer_errors(
+    operation: Option<AdaptiveIntegerArithmetic>,
+    scalar: ScalarType,
+    default: bool,
+    unit: &SemanticUnit,
+    argument: Option<&SyntaxNode>,
+) -> IntegerFailure {
+    use AdaptiveIntegerArithmetic as Op;
+
+    let signed = !scalar.conforms_to(TypeCategory::UnsignedFixedInteger);
+    if matches!(operation, Some(Op::Divide | Op::Remainder | Op::DivRem)) {
+        return IntegerFailure::Fixed([
+            Some(DIVISION_BY_ZERO),
+            (default && signed).then_some(ARITHMETIC_OVERFLOW),
+            None,
+        ]);
+    }
+    if matches!(operation, Some(Op::ShiftLeft | Op::ShiftRight)) {
+        let (negative, unrepresentable, out_of_width) = if let Some(argument) = argument
+            && let Some(Ok(ContextualConstant::Integer(count))) =
+                contextual_constant(&unit.source, argument, ScalarType::Int)
         {
-            return inferred
-                .get(&key(contract.span))
-                .cloned()
-                .unwrap_or_else(|| contract.escaping_throwables.clone());
+            let negative = count.sign() == num_bigint::Sign::Minus;
+            let count = count.to_u32();
+            (
+                negative,
+                !negative && count.is_none(),
+                count
+                    .zip(fixed_integer_bits(scalar))
+                    .is_some_and(|(count, width)| count >= u32::from(width)),
+            )
+        } else {
+            let count_type = argument.and_then(|argument| scalar_type_at(unit, argument));
+            let count_signed =
+                count_type.is_none_or(|ty| !ty.conforms_to(TypeCategory::UnsignedFixedInteger));
+            (
+                count_signed,
+                count_type
+                    .and_then(fixed_integer_bits)
+                    .is_none_or(|bits| bits - u16::from(count_signed) > 32),
+                true,
+            )
+        };
+        return IntegerFailure::Fixed([
+            negative.then_some(NEGATIVE_SHIFT_COUNT),
+            (unrepresentable || (default && operation == Some(Op::ShiftRight) && out_of_width))
+                .then_some(RESOURCE_ERROR),
+            (default && operation == Some(Op::ShiftLeft)).then_some(ARITHMETIC_OVERFLOW),
+        ]);
+    }
+    IntegerFailure::Fixed([Some(ARITHMETIC_OVERFLOW), None, None])
+}
+
+fn integer_failure(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> Option<IntegerFailure> {
+    let (operation, value, argument) = match node.kind {
+        SyntaxKind::BinaryExpression => {
+            let scalar = scalar_type_at(unit, node)?;
+            let binary = BinaryExpr::new(node, unit);
+            if scalar != ScalarType::Int {
+                return matches!(
+                    binary.fixed_integer_arithmetic(unit, scalar),
+                    Some(FixedIntegerArithmetic::Checked(_))
+                )
+                .then(|| {
+                    fixed_integer_errors(
+                        binary.operator.adaptive_arithmetic(),
+                        scalar,
+                        true,
+                        unit,
+                        Some(binary.right),
+                    )
+                });
+            }
+            (
+                binary.operator.adaptive_arithmetic()?,
+                binary.left,
+                binary.right,
+            )
         }
-        match infer_value_type(unit, callable, &unit.typed_bindings) {
-            Ok(Some(
-                ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects),
-            )) => effects.possible_throwables(),
-            _ => BTreeSet::new(),
+        SyntaxKind::PostfixExpression => {
+            return scalar_type_at(unit, node.children.first()?)?
+                .conforms_to(TypeCategory::FixedInteger)
+                .then_some(IntegerFailure::Fixed([
+                    Some(ARITHMETIC_OVERFLOW),
+                    None,
+                    None,
+                ]));
         }
+        SyntaxKind::CallExpression => {
+            let callee = node.children.first()?.type_designator_head()?;
+            let BoundMethod {
+                family: MemberFamily::Arithmetic(family),
+                child,
+                ..
+            } = bound_method(&unit.source, callee)?
+            else {
+                return None;
+            };
+            // A policy child adds a member access: `value.add` vs `value.add.checked`.
+            let mut receiver = &callee.children[0];
+            if child != "default" {
+                receiver = &receiver.children[0];
+            }
+            let ValueType::Scalar(scalar) =
+                infer_receiver_value_type(unit, receiver, &unit.typed_bindings).ok()??
+            else {
+                return None;
+            };
+            if scalar.conforms_to(TypeCategory::FixedInteger) {
+                return family.fixed_helper_can_fail(child).then(|| {
+                    fixed_integer_errors(
+                        AdaptiveIntegerArithmetic::for_family(family),
+                        scalar,
+                        child == "default",
+                        unit,
+                        node.children
+                            .get(1)
+                            .and_then(|arguments| arguments.children.first()?.children.last()),
+                    )
+                });
+            }
+            if scalar != ScalarType::Int || child != "default" {
+                return None;
+            }
+            let operation = AdaptiveIntegerArithmetic::for_family(family)?;
+            let argument = node.children.get(1)?.children.first()?.children.last()?;
+            (operation, receiver, argument)
+        }
+        _ => return None,
+    };
+    adaptive_integer_failure(package, unit, operation, value, argument)
+}
+
+pub(crate) fn adaptive_integer_may_fail(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    operation: AdaptiveIntegerArithmetic,
+    value: &SyntaxNode,
+    argument: &SyntaxNode,
+) -> bool {
+    adaptive_integer_failure(package, unit, operation, value, argument).is_some()
+}
+
+fn adaptive_integer_failure(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    operation: AdaptiveIntegerArithmetic,
+    value: &SyntaxNode,
+    argument: &SyntaxNode,
+) -> Option<IntegerFailure> {
+    if !operation.is_shift() {
+        return contextual_int(package, unit, argument)
+            .is_none_or(|n| n.sign() == num_bigint::Sign::NoSign)
+            .then_some(IntegerFailure::Division);
+    }
+    let (negative, oversized) = shift_count_failures(package, unit, argument);
+    let resource = oversized
+        && operation == AdaptiveIntegerArithmetic::ShiftLeft
+        && contextual_int(package, unit, value)
+            .is_none_or(|n| n.sign() != num_bigint::Sign::NoSign);
+    (negative || resource).then_some(IntegerFailure::Shift { negative, resource })
+}
+
+fn contextual_int(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> Option<BigInt> {
+    IntegerProof {
+        package,
+        declarations: BTreeMap::new(),
+    }
+    .expression(unit, node, ScalarType::Int, 0)
+}
+
+struct IntegerProof<'a> {
+    package: &'a SemanticPackage,
+    // Unknown results also stand in for declarations on the active path.
+    declarations: BTreeMap<Span, Option<BigInt>>,
+}
+
+impl IntegerProof<'_> {
+    fn expression(
+        &mut self,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+        destination: ScalarType,
+        depth: usize,
+    ) -> Option<BigInt> {
+        // Alias chains need not be bounded by the parser's expression depth.
+        if depth == 128 {
+            return None;
+        }
+        let node = super::types::ungrouped_expression(node);
+        if let Some(constant) = contextual_constant(&unit.source, node, destination) {
+            return match constant.ok()? {
+                ContextualConstant::Integer(value) => Some(value),
+                _ => None,
+            };
+        }
+        let depth = depth + 1;
+        let value = match node.kind {
+            SyntaxKind::Name => self.initializer(unit, node, depth)?,
+            SyntaxKind::UnaryExpression => {
+                let operator = node.unary_operator_text(unit.source.text())?;
+                if !matches!(operator, "-" | "~") {
+                    return None;
+                }
+                let operand = node.children.last()?;
+                let scalar = scalar_type_at(unit, operand).filter(|ty| ty.is_integer())?;
+                let value = self.expression(unit, operand, scalar, depth)?;
+                let result = if operator == "-" {
+                    -value
+                } else if let Some(bits) = fixed_integer_bits(scalar)
+                    .filter(|_| scalar.conforms_to(TypeCategory::UnsignedFixedInteger))
+                {
+                    ((BigInt::from(1_u8) << usize::from(bits)) - 1_u8) ^ value
+                } else {
+                    !value
+                };
+                super::numeric::check_integer_range(&unit.source, scalar, &result, node.span)
+                    .ok()?;
+                result
+            }
+            SyntaxKind::BinaryExpression => self.binary(unit, node, depth)?,
+            _ => return None,
+        };
+        super::numeric::check_integer_range(&unit.source, destination, &value, node.span).ok()?;
+        Some(value)
     }
 
-    resolve(unit, callable, inferred, &mut BTreeSet::new())
+    fn initializer(
+        &mut self,
+        unit: &SemanticUnit,
+        name: &SyntaxNode,
+        depth: usize,
+    ) -> Option<BigInt> {
+        let symbol =
+            self.package
+                .resolve_name_at(unit, name.span.start, node_text(&unit.source, name))?;
+        let span = symbol.declaration_span?;
+        let key = span_key(name.span);
+        if symbol.kind != SymbolKind::Binding
+            || unit
+                .flow_binding_ids
+                .get(&key)
+                .is_some_and(|id| *id != span)
+            || unit
+                .flow_read_bindings
+                .get(&key)
+                .is_some_and(|origins| origins.iter().any(|origin| *origin != span))
+        {
+            return None;
+        }
+        if let Some(result) = self.declarations.get(&span) {
+            return result.clone();
+        }
+        let defining_unit = if span.file == unit.source.id() {
+            unit
+        } else {
+            self.package
+                .units
+                .iter()
+                .find(|unit| unit.source.id() == span.file)?
+        };
+        let declaration = super::scopes::find_binding_declaration(&defining_unit.tree.root, span)?;
+        if !declaration.children.iter().any(|child| {
+            child.kind == SyntaxKind::DeclarationQualifier
+                && node_text(&defining_unit.source, child) == "constant"
+        }) {
+            return None;
+        }
+        let ValueType::Scalar(scalar) = defining_unit
+            .typed_bindings
+            .iter()
+            .find(|binding| binding.span == span)?
+            .value_type
+        else {
+            return None;
+        };
+        if !scalar.is_integer() {
+            return None;
+        }
+        let name_index = declaration
+            .children
+            .iter()
+            .position(|child| child.kind == SyntaxKind::Name)?;
+        let initializer =
+            crate::checked_program::stmt::binding_initializer(declaration, name_index)?;
+        self.declarations.insert(span, None);
+        let result = self.expression(defining_unit, initializer, scalar, depth);
+        self.declarations.insert(span, result.clone());
+        result
+    }
+
+    fn binary(&mut self, unit: &SemanticUnit, node: &SyntaxNode, depth: usize) -> Option<BigInt> {
+        use crate::checked_program::expr::BinaryOperator as Op;
+        // A named expression DAG can expand to numbers arbitrarily larger
+        // than its source. Decline expensive speculative folds.
+        const MAX_PROOF_BITS: u64 = 4096;
+
+        let scalar = scalar_type_at(unit, node).filter(|ty| ty.is_integer())?;
+        let BinaryExpr {
+            left,
+            operator,
+            right,
+            ..
+        } = BinaryExpr::new(node, unit);
+        let (token, shift) = match operator {
+            Op::Add => ("+", false),
+            Op::Subtract => ("-", false),
+            Op::Multiply => ("*", false),
+            Op::Divide => ("/", false),
+            Op::Remainder => ("%", false),
+            Op::BitAnd => ("&", false),
+            Op::BitOr => ("|", false),
+            Op::BitXor => ("^", false),
+            Op::ShiftLeft => ("<<", true),
+            Op::ShiftRight => (">>", true),
+            _ => return None,
+        };
+        let left = self.expression(unit, left, scalar, depth)?;
+        let width = fixed_integer_bits(scalar);
+        let right_type = if shift && width.is_some() {
+            scalar_type_at(unit, right).filter(|ty| ty.is_integer())?
+        } else {
+            scalar
+        };
+        let right = self.expression(unit, right, right_type, depth)?;
+        if shift && width.is_some_and(|bits| right.to_u16().is_none_or(|count| count >= bits)) {
+            return None;
+        }
+        if operator == Op::Remainder && right.to_i8() == Some(-1) && width.is_some() {
+            // Checked fixed-width remainder, like division, can fail on MIN / -1.
+            super::numeric::check_integer_range(&unit.source, scalar, &(-&left), node.span).ok()?;
+        }
+        if left.bits().max(right.bits()) > MAX_PROOF_BITS
+            || (operator == Op::ShiftLeft
+                && left.sign() != num_bigint::Sign::NoSign
+                && right.to_u64().is_none_or(|count| count > MAX_PROOF_BITS))
+        {
+            return None;
+        }
+        let ContextualConstant::Integer(value) =
+            super::numeric::fold_integer_constant(&unit.source, node.span, token, left, right)
+                .ok()?
+        else {
+            return None;
+        };
+        super::numeric::check_integer_range(&unit.source, scalar, &value, node.span).ok()?;
+        Some(value)
+    }
+}
+
+fn shift_count_failures(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    count: &SyntaxNode,
+) -> (bool, bool) {
+    use terrane_int_support::MAX_MATERIALIZED_SHIFT_BITS;
+
+    // Do not turn an infallible `uint8` shift into a throwing callback. Large
+    // unsigned counts can fail on the left, but never on the right.
+    if let Some(value) = contextual_int(package, unit, count) {
+        let negative = value.sign() == num_bigint::Sign::Minus;
+        return (
+            negative,
+            !negative
+                && value
+                    .to_usize()
+                    .is_none_or(|n| n > MAX_MATERIALIZED_SHIFT_BITS),
+        );
+    }
+    let Ok(Some(ValueType::Scalar(scalar))) =
+        infer_receiver_value_type(unit, count, &unit.typed_bindings)
+    else {
+        return (true, true);
+    };
+    let signed = !scalar.conforms_to(TypeCategory::UnsignedFixedInteger);
+    let oversized = fixed_integer_bits(scalar).is_none_or(|bits| {
+        u32::from(bits) - u32::from(signed) > MAX_MATERIALIZED_SHIFT_BITS.ilog2()
+    });
+    (signed, oversized)
+}
+
+/// Storage planning needs the union of all precommit edges.
+pub(crate) fn operation_may_fail_before_commit(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> bool {
+    let mut conversion = false;
+    precommit_failures(package, unit, node, &mut |_| conversion = true) || conversion
+}
+
+/// Report operand-local failure sites separately from the final check.
+/// Authored calls can also throw after writing; flow handles those at the call.
+pub(super) fn precommit_failures(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    report: &mut dyn FnMut(Span),
+) -> bool {
+    let errors = local_builtin_errors(package, unit, node, report);
+    super::display::implicit_display_methods(package, unit, node, |operand, receiver, method| {
+        if method.throws || package.trait_carrier_throws(unit, receiver, method) {
+            report(operand);
+        }
+    });
+    runtime_check(unit, node, report)
+        || !errors.is_empty()
+        || integer_failure(package, unit, node).is_some()
+        || implicit_callbacks(unit, node).any(|callback| {
+            matches!(
+                unit.inferred_value_type(callback),
+                Some(ValueType::Function(_, _, effects)) if effects.requires_throwing_abi()
+            ) || function_contract_for_call(package, unit, callback)
+                .is_some_and(|contract| contract.throws && !contract.is_async)
+        })
+}
+
+pub(super) fn direct_callable_contract<'a>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    head: &SyntaxNode,
+    is_unsafe: bool,
+) -> Option<&'a FunctionContract> {
+    if head.kind == SyntaxKind::AnonymousFunction {
+        return unit
+            .functions
+            .iter()
+            .find(|contract| contract.span == head.span);
+    }
+    if head.kind == SyntaxKind::Name
+        && (unit.flow_binding_ids.contains_key(&span_key(head.span))
+            || !is_unsafe
+                && !package
+                    .resolve_name_at(unit, head.span.start, node_text(&unit.source, head))
+                    .is_some_and(|symbol| symbol.kind == SymbolKind::Function))
+    {
+        return None;
+    }
+    super::namespaces::function_contract_for_call_with_safety(package, unit, head, is_unsafe)
+}
+
+fn callable_bound_errors(
+    unit: &SemanticUnit,
+    callable: &SyntaxNode,
+    deferred: Option<bool>,
+) -> BTreeSet<String> {
+    match infer_value_type(unit, callable, &unit.typed_bindings) {
+        Ok(Some(ValueType::Function(_, _, effects))) if deferred != Some(true) => {
+            effects.possible_throwables()
+        }
+        Ok(Some(ValueType::AsyncFunction(_, _, _, effects))) if deferred != Some(false) => {
+            effects.possible_throwables()
+        }
+        _ => BTreeSet::new(),
+    }
+}
+
+struct EffectSources<'a> {
+    bodies: &'a BTreeMap<FunctionKey, BTreeSet<String>>,
+    trait_slots: Option<&'a super::objects::TraitSlotEffects>,
+}
+
+impl EffectSources<'_> {
+    fn body<'a>(&'a self, contract: &'a FunctionContract) -> &'a BTreeSet<String> {
+        self.bodies
+            .get(&key(contract.span))
+            .unwrap_or(&contract.escaping_throwables)
+    }
+
+    fn member_slot<'a>(
+        &'a self,
+        unit: &'a SemanticUnit,
+        receiver: &SyntaxNode,
+        contract: &FunctionContract,
+    ) -> Option<&'a BTreeSet<String>> {
+        if contract.is_static
+            || self
+                .trait_slots
+                .map_or(unit.trait_slot_effects.is_empty(), BTreeMap::is_empty)
+        {
+            return None;
+        }
+        let receiver = super::namespaces::instance_call_identity(unit, receiver)?;
+        self.slot(unit, &receiver, contract)
+    }
+
+    fn slot<'a>(
+        &'a self,
+        unit: &'a SemanticUnit,
+        receiver: &ObjectIdentity,
+        contract: &FunctionContract,
+    ) -> Option<&'a BTreeSet<String>> {
+        if let Some(slots) = self.trait_slots {
+            slots.get(&super::objects::trait_slot(unit, receiver, contract)?)
+        } else {
+            unit.trait_slot_errors(receiver, contract)
+        }
+    }
+}
+
+fn selected_body_errors(
+    unit: &SemanticUnit,
+    head: &SyntaxNode,
+    contract: &FunctionContract,
+    inferred: &EffectSources<'_>,
+) -> BTreeSet<String> {
+    if head.kind == SyntaxKind::MemberExpression
+        && !contract.thrown_types.is_empty()
+        && let Some(owner) = &contract.owner_identity
+        && !owner.namespace.starts_with("/deps/")
+        && super::member_inference::descriptor_contract(unit, owner)
+            .is_some_and(|descriptor| descriptor.kind == ObjectKind::Interface)
+        && let Ok(Some(
+            ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects),
+        )) = super::member_inference::infer_member_value_type(unit, head, &unit.typed_bindings)
+    {
+        // An opaque interface slot supplies its written bound. Specialize it
+        // at the member selection, whether called there or captured first.
+        return effects.possible_throwables();
+    }
+    let mut errors = inferred.body(contract).clone();
+    if head.kind == SyntaxKind::MemberExpression
+        && let Some(receiver) = head.children.first()
+        && let Some(slot) = inferred.member_slot(unit, receiver, contract)
+    {
+        errors.extend(slot.iter().cloned());
+    }
+    errors
+}
+
+fn list_callable_receiver<'a>(
+    unit: &SemanticUnit,
+    value: &'a SyntaxNode,
+) -> Option<&'a SyntaxNode> {
+    let receiver = match (value.kind, value.children.as_slice()) {
+        (SyntaxKind::IndexExpression, [receiver, _]) => receiver,
+        (SyntaxKind::CallExpression, [callee, _]) => {
+            let callee = callee.type_designator_head()?;
+            let [receiver, member] = callee.children.as_slice() else {
+                return None;
+            };
+            if callee.kind != SyntaxKind::MemberExpression
+                || !matches!(node_text(&unit.source, member), "get" | "remove")
+            {
+                return None;
+            }
+            receiver
+        }
+        _ => return None,
+    };
+    matches!(
+        infer_receiver_value_type(unit, receiver, &unit.typed_bindings),
+        Ok(Some(ValueType::List(_)))
+    )
+    .then_some(receiver)
+}
+
+fn callable_expression_errors(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    callable: &SyntaxNode,
+    inferred: &EffectSources<'_>,
+    deferred: Option<bool>,
+) -> BTreeSet<String> {
+    let mut errors = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    let mut pending = vec![(callable, false)];
+    while let Some((callable, list_items)) = pending.pop() {
+        let callable = task_transfer_source(unit, callable);
+        let Some(head) = callable.type_designator_head() else {
+            continue;
+        };
+        if list_items
+            && head.kind == SyntaxKind::UnaryExpression
+            && unary_operator_text(unit, head).as_deref() == Some("ref")
+            && let Some(operand) = head.children.last()
+        {
+            pending.push((operand, true));
+            continue;
+        }
+        if head.kind == SyntaxKind::Name {
+            if let Some(origins) = unit.flow_read_bindings.get(&span_key(head.span)) {
+                for &origin in origins {
+                    if visited.insert((origin, list_items)) {
+                        if let Some(value) = find_binding_initializer(&unit.tree.root, origin) {
+                            pending.push((value, list_items));
+                        } else if !list_items {
+                            errors.extend(callable_bound_errors(unit, callable, deferred));
+                        }
+                    }
+                }
+                continue;
+            }
+            let name = node_text(&unit.source, head);
+            if let Some(binding) = unit.typed_bindings.iter().rev().find(|binding| {
+                binding.name == name && binding.is_visible_at(unit.source.id(), head.span.start)
+            }) && let Some(initializer) = find_binding_initializer(&unit.tree.root, binding.span)
+            {
+                if visited.insert((binding.span, list_items)) {
+                    pending.push((initializer, list_items));
+                }
+                continue;
+            }
+        }
+        if list_items {
+            if head.kind == SyntaxKind::CallExpression
+                && super::collections::collection_constructor_identity(
+                    unit,
+                    head,
+                    &unit.typed_bindings,
+                )
+                .is_some_and(|identity| matches!(identity, "list" | "/core/collections::list"))
+                && let [_, arguments] = head.children.as_slice()
+            {
+                pending.extend(
+                    arguments
+                        .children
+                        .iter()
+                        .filter_map(|argument| argument.children.last())
+                        .map(|value| (value, false)),
+                );
+            }
+        } else if let Some(contract) = direct_callable_contract(package, unit, head, false) {
+            if deferred.is_none_or(|deferred| deferred == contract.is_async) {
+                errors.extend(selected_body_errors(unit, head, contract, inferred));
+            }
+        } else {
+            errors.extend(callable_bound_errors(unit, callable, deferred));
+            // The list's provisional element type predates inferred function
+            // effects. Follow its reaching literals in the same fixed point.
+            if let Some(receiver) = list_callable_receiver(unit, head) {
+                pending.push((receiver, true));
+            }
+        }
+    }
+    errors
+}
+
+fn invocation_body_errors(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    inferred: &EffectSources<'_>,
+    deferred: bool,
+) -> BTreeSet<String> {
+    let Some(callee) = node.children.first() else {
+        return BTreeSet::new();
+    };
+    let Some(head) = callee.type_designator_head() else {
+        return BTreeSet::new();
+    };
+    let is_unsafe = crate::syntax::call_is_unsafe(node)
+        || crate::syntax::call_is_unsafe(callee)
+        || crate::syntax::call_is_unsafe(head);
+    if let Some(contract) = direct_callable_contract(package, unit, head, is_unsafe) {
+        if contract.is_async != deferred {
+            return BTreeSet::new();
+        }
+        return selected_body_errors(unit, head, contract, inferred);
+    }
+    callable_expression_errors(package, unit, callee, inferred, Some(deferred))
 }
 
 pub(crate) fn task_transfer_source<'a>(
@@ -1376,13 +2323,13 @@ fn task_expression_throwables_with_inferred(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     expression: &SyntaxNode,
-    inferred: &BTreeMap<FunctionKey, BTreeSet<String>>,
+    inferred: &EffectSources<'_>,
 ) -> BTreeSet<String> {
     fn from_binding(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         binding_span: Span,
-        inferred: &BTreeMap<FunctionKey, BTreeSet<String>>,
+        inferred: &EffectSources<'_>,
         visited: &mut BTreeSet<Span>,
     ) -> BTreeSet<String> {
         if !visited.insert(binding_span) {
@@ -1398,7 +2345,7 @@ fn task_expression_throwables_with_inferred(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         value: &SyntaxNode,
-        inferred: &BTreeMap<FunctionKey, BTreeSet<String>>,
+        inferred: &EffectSources<'_>,
         visited: &mut BTreeSet<Span>,
     ) -> BTreeSet<String> {
         let value = task_transfer_source(unit, value);
@@ -1419,22 +2366,13 @@ fn task_expression_throwables_with_inferred(
                 return from_binding(package, unit, binding.span, inferred, visited);
             }
         }
-        if value.kind == SyntaxKind::CallExpression
-            && let Some(callee) = value.children.first()
-        {
-            return callable_expression_errors(unit, callee, inferred);
+        if value.kind == SyntaxKind::CallExpression {
+            return invocation_body_errors(package, unit, value, inferred, true);
         }
-        escaping_throwables(package, unit, value, inferred)
+        BTreeSet::new()
     }
 
-    let mut visited = BTreeSet::new();
-    if let Some(origins) = unit.flow_read_bindings.get(&span_key(expression.span)) {
-        return origins
-            .iter()
-            .flat_map(|origin| from_binding(package, unit, *origin, inferred, &mut visited))
-            .collect();
-    }
-    from_value(package, unit, expression, inferred, &mut visited)
+    from_value(package, unit, expression, inferred, &mut BTreeSet::new())
 }
 
 pub(crate) fn task_expression_throwables(
@@ -1442,12 +2380,43 @@ pub(crate) fn task_expression_throwables(
     unit: &SemanticUnit,
     expression: &SyntaxNode,
 ) -> BTreeSet<String> {
-    task_expression_throwables_with_inferred(package, unit, expression, &BTreeMap::new())
+    task_expression_throwables_with_inferred(
+        package,
+        unit,
+        expression,
+        &EffectSources {
+            bodies: &BTreeMap::new(),
+            trait_slots: None,
+        },
+    )
+}
+
+#[derive(Default)]
+struct EscapingErrors {
+    declared: BTreeSet<String>,
+    runtime_checks: BTreeSet<&'static str>,
+}
+
+impl EscapingErrors {
+    fn append(&mut self, other: Self) {
+        self.declared.extend(other.declared);
+        self.runtime_checks.extend(other.runtime_checks);
+    }
+
+    fn take_all(&mut self) -> BTreeSet<String> {
+        let mut all = std::mem::take(&mut self.declared);
+        all.extend(
+            std::mem::take(&mut self.runtime_checks)
+                .into_iter()
+                .map(str::to_owned),
+        );
+        all
+    }
 }
 
 enum EscapingTraversal {
-    Complete(BTreeSet<String>),
-    Children(BTreeSet<String>, usize),
+    Complete(EscapingErrors),
+    Children(BTreeSet<String>),
 }
 
 pub(super) fn escaping_throwables(
@@ -1456,37 +2425,108 @@ pub(super) fn escaping_throwables(
     node: &SyntaxNode,
     inferred: &BTreeMap<FunctionKey, BTreeSet<String>>,
 ) -> BTreeSet<String> {
-    let (mut errors, skip) = match escaping_node_errors(package, unit, node, inferred) {
+    escaping_with_caught(
+        package,
+        unit,
+        node,
+        &EffectSources {
+            bodies: inferred,
+            trait_slots: None,
+        },
+        &BTreeSet::new(),
+        false,
+    )
+    .declared
+}
+
+fn escaping_with_caught(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    inferred: &EffectSources<'_>,
+    caught: &BTreeSet<String>,
+    observe_runtime_checks: bool,
+) -> EscapingErrors {
+    let declared = match escaping_node_errors(
+        package,
+        unit,
+        node,
+        inferred,
+        caught,
+        observe_runtime_checks,
+    ) {
         EscapingTraversal::Complete(errors) => return errors,
-        EscapingTraversal::Children(errors, skip) => (errors, skip),
+        EscapingTraversal::Children(errors) => errors,
     };
-    for child in node.children.iter().skip(skip) {
-        errors.extend(escaping_throwables(package, unit, child, inferred));
+    let mut errors = EscapingErrors {
+        declared,
+        runtime_checks: BTreeSet::new(),
+    };
+    if observe_runtime_checks && let Some(error) = lookup_runtime_error(unit, node, &mut |_| {}) {
+        errors.runtime_checks.insert(error);
+    }
+    match integer_failure(package, unit, node) {
+        Some(IntegerFailure::Fixed(kinds)) if observe_runtime_checks => {
+            errors.runtime_checks.extend(kinds.into_iter().flatten());
+        }
+        Some(IntegerFailure::Division) => {
+            errors.declared.insert(DIVISION_BY_ZERO.to_owned());
+        }
+        Some(IntegerFailure::Shift { negative, resource }) => {
+            if negative {
+                errors.declared.insert(NEGATIVE_SHIFT_COUNT.to_owned());
+            }
+            if resource {
+                errors.declared.insert(RESOURCE_ERROR.to_owned());
+            }
+        }
+        _ => {}
+    }
+    for (index, child) in node.children.iter().enumerate() {
+        // Callee wrappers carry type arguments, not evaluated operands. The
+        // normalized head can still evaluate a receiver or a computed callable.
+        let child = if index == 0 && node.kind == SyntaxKind::CallExpression {
+            child.type_designator_head().unwrap_or(child)
+        } else {
+            child
+        };
+        errors.append(escaping_with_caught(
+            package,
+            unit,
+            child,
+            inferred,
+            caught,
+            observe_runtime_checks,
+        ));
     }
     errors
 }
 
 #[inline(never)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "canonical escaping effects combine evaluation, deferred tasks, and protected catches"
-)]
 fn escaping_node_errors(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    inferred: &BTreeMap<FunctionKey, BTreeSet<String>>,
+    inferred: &EffectSources<'_>,
+    caught: &BTreeSet<String>,
+    observe_runtime_checks: bool,
 ) -> EscapingTraversal {
     if matches!(
         node.kind,
         SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
     ) {
-        return EscapingTraversal::Complete(BTreeSet::new());
+        return EscapingTraversal::Complete(EscapingErrors::default());
     }
     if node.kind == SyntaxKind::ThrowStatement {
-        return EscapingTraversal::Complete(direct_errors(package, unit, node));
+        // Evaluate the throwable (including constructor arguments) before
+        // producing the error envelope. Either can transfer control.
+        return EscapingTraversal::Children(thrown_errors(package, unit, node, caught));
     }
-    let mut local_errors = local_builtin_errors(package, unit, node);
+    let mut conversion = false;
+    let mut local_errors = local_builtin_errors(package, unit, node, &mut |_| conversion = true);
+    if conversion {
+        local_errors.insert("/core/errors::integer-conversion-overflow".to_owned());
+    }
     if let Some(plan) = unit.checked_native_await_at(node.span) {
         if let Some(error) = &plan.result_error {
             local_errors.insert(
@@ -1500,196 +2540,122 @@ fn escaping_node_errors(
             );
         }
         // Construction and evaluation of the operand still run synchronously.
-        return EscapingTraversal::Children(local_errors, 0);
+        return EscapingTraversal::Children(local_errors);
     }
-    if node.kind == SyntaxKind::PipelineExpression {
-        for stage in node.children.iter().skip(1) {
-            if stage.children.first().is_some_and(|operation| {
-                matches!(node_text(&unit.source, operation), "filter" | "map")
-            }) && let Some(callback) = stage
-                .children
-                .get(1)
-                .and_then(|arguments| arguments.children.first())
-            {
-                local_errors.extend(callable_expression_errors(unit, callback, inferred));
-            }
-        }
+    for callback in implicit_callbacks(unit, node) {
+        local_errors.extend(callable_expression_errors(
+            package, unit, callback, inferred, None,
+        ));
     }
-    if node.kind == SyntaxKind::CallExpression
-        && let Some(contract) =
-            super::native_constructors::implicit_record_constructor(package, unit, node)
-    {
-        local_errors.extend(contract.escaping_throwables);
-    }
-    super::macros::input_conversion_errors(package, unit, node, &mut local_errors);
-    for method in super::display::implicit_display_methods(package, unit, node) {
-        local_errors.extend(
-            inferred
-                .get(&key(method.span))
-                .cloned()
-                .unwrap_or_else(|| method.escaping_throwables.clone()),
-        );
-    }
-    if node.kind == SyntaxKind::CallExpression
-        && let Some(callee) = node.children.first()
-        && callee.kind == SyntaxKind::StaticMemberExpression
-        && let Some(contract) = super::namespaces::function_contract_for_call_with_safety(
-            package,
-            unit,
-            callee,
-            crate::syntax::call_is_unsafe(node),
-        )
-    {
-        let mut errors = inferred
-            .get(&key(contract.span))
-            .cloned()
-            .unwrap_or_default();
-        errors.extend(local_errors);
-        return EscapingTraversal::Children(errors, 1);
-    }
-    if node.kind == SyntaxKind::CallExpression
-        && let Some(callee) = node.children.first()
-        && callee.kind == SyntaxKind::MemberExpression
-        && let [receiver, member] = callee.children.as_slice()
-    {
-        let member_name = node_text(&unit.source, member);
-        let receiver_type = infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
-            .ok()
-            .flatten();
-        let mut errors = if let Some(error) = numeric_coercion_error(unit, node) {
-            BTreeSet::from([error.to_owned()])
-        } else if member_name == "remove"
-            && matches!(
-                receiver_type,
-                Some(ValueType::Map(_, _) | ValueType::UnorderedMap(_, _))
-            )
-        {
-            BTreeSet::from(["/core/errors::missing-key".to_owned()])
-        } else if let Some(contract) = super::calls::selected_callable_contract(
-            package,
-            unit,
-            node,
-            crate::syntax::call_is_unsafe(node),
-        ) {
-            inferred
-                .get(&key(contract.span))
-                .cloned()
-                .unwrap_or_else(|| contract.escaping_throwables.clone())
-        } else if member_name == "decode" {
-            BTreeSet::from(["/core/errors::decode-error".to_owned()])
-        } else {
-            BTreeSet::new()
+    super::display::implicit_display_methods(package, unit, node, |_, receiver, method| {
+        local_errors.extend(inferred.body(method).iter().cloned());
+        let receiver = match receiver {
+            ValueType::Reference(item)
+            | ValueType::MutableReference(item)
+            | ValueType::SharedReference(item) => item.value_type_ref(),
+            receiver => receiver,
         };
-        if member_name == "coerce"
-            && let Some(arguments) = node.children.get(1)
-            && arguments.children.len() == 2
-            && let Some(callback) = arguments.children[1]
-                .children
-                .last()
-                .or(Some(&arguments.children[1]))
+        if let ValueType::Object(identity) = receiver
+            && let Some(slot) = inferred.slot(unit, identity, method)
         {
-            errors.extend(callable_expression_errors(unit, callback, inferred));
+            local_errors.extend(slot.iter().cloned());
         }
-        errors.extend(local_errors);
-        return EscapingTraversal::Children(errors, 0);
-    }
-    if node.kind == SyntaxKind::CallExpression
-        && let Some(callee) = node.children.first()
-        && callee.kind == SyntaxKind::Name
-        && let Some(symbol) =
-            package.resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))
-        && symbol.kind == SymbolKind::Function
-        && let Some(span) = symbol.declaration_span
-    {
-        let mut errors = inferred.get(&key(span)).cloned().unwrap_or_default();
-        errors.extend(local_errors);
-        return EscapingTraversal::Children(errors, 1);
+    });
+    if node.kind == SyntaxKind::CallExpression {
+        local_errors.extend(invocation_body_errors(package, unit, node, inferred, false));
     }
     if node.kind == SyntaxKind::UnaryExpression
         && unary_operator_text(unit, node).as_deref() == Some("await")
         && let Some(task) = node.children.last()
-        && matches!(
-            infer_value_type(unit, task, &unit.typed_bindings),
-            Ok(Some(ValueType::Task(_, _)))
-        )
     {
-        let mut errors = local_errors;
-        errors.extend(task_expression_throwables_with_inferred(
+        // The deferred body and the operand (receiver, arguments, conversions)
+        // are distinct effects. The normal child walk still evaluates the latter.
+        local_errors.extend(task_expression_throwables_with_inferred(
             package, unit, task, inferred,
         ));
-        return EscapingTraversal::Complete(errors);
-    }
-    if node.kind == SyntaxKind::CallExpression
-        && let Some(callee) = node.children.first()
-        && matches!(callee.kind, SyntaxKind::Name | SyntaxKind::MemberExpression)
-        && matches!(
-            infer_value_type(unit, callee, &unit.typed_bindings),
-            Ok(Some(ValueType::Function(..) | ValueType::AsyncFunction(..)))
-        )
-    {
-        let mut errors = callable_expression_errors(unit, callee, inferred);
-        errors.extend(local_errors);
-        return EscapingTraversal::Children(errors, 1);
     }
     if node.kind == SyntaxKind::TryStatement {
-        let mut errors = node.children.first().map_or_else(BTreeSet::new, |block| {
-            escaping_throwables(package, unit, block, inferred)
-        });
-        let mut clauses_finished = false;
-        let mut handler_errors = BTreeSet::new();
-        for child in node.children.iter().skip(1) {
-            if child.kind == SyntaxKind::CatchClause {
-                let mut descriptors = child
-                    .children
-                    .iter()
-                    .take_while(|candidate| candidate.kind == SyntaxKind::Name)
-                    .peekable();
-                if descriptors.peek().is_none() {
-                    errors.clear();
-                }
-                for descriptor in descriptors {
-                    if let Some(symbol) = package.resolve_name_at(
-                        unit,
-                        descriptor.span.start,
-                        node_text(&unit.source, descriptor),
-                    ) {
-                        if symbol.identity == "/core/errors::throwable" {
-                            errors.clear();
-                        } else {
-                            errors.remove(&symbol.identity);
-                        }
-                    }
-                }
-                if let Some(block) = child.children.last() {
-                    handler_errors.extend(escaping_throwables(package, unit, block, inferred));
-                }
-                clauses_finished = true;
-            } else if child.kind == SyntaxKind::FinallyClause
-                && let Some(block) = child.children.last()
-            {
-                errors.append(&mut handler_errors);
-                let finally_errors = escaping_throwables(package, unit, block, inferred);
-                if super::scope_validation::block_may_fall_through(block) {
-                    errors.extend(finally_errors);
-                } else {
-                    errors = finally_errors;
-                }
-            } else if !clauses_finished {
-                errors.extend(escaping_throwables(package, unit, child, inferred));
-            }
-        }
-        errors.extend(handler_errors);
-        return EscapingTraversal::Complete(errors);
+        return EscapingTraversal::Complete(escaping_try_errors(
+            package,
+            unit,
+            node,
+            inferred,
+            caught,
+            observe_runtime_checks,
+        ));
     }
-    EscapingTraversal::Children(local_errors, 0)
+    EscapingTraversal::Children(local_errors)
 }
+
+fn escaping_try_errors(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    inferred: &EffectSources<'_>,
+    caught: &BTreeSet<String>,
+    observe_runtime_checks: bool,
+) -> EscapingErrors {
+    let protected = observe_runtime_checks
+        || node
+            .children
+            .iter()
+            .any(|child| child.kind == SyntaxKind::CatchClause);
+    let mut pending = EscapingErrors::default();
+    let mut handlers = EscapingErrors::default();
+    for child in &node.children {
+        match child.kind {
+            SyntaxKind::CatchClause => {
+                let matched = take_caught_errors(package, unit, child, &mut pending);
+                if let Some(block) = child.children.last() {
+                    handlers.append(escaping_with_caught(
+                        package,
+                        unit,
+                        block,
+                        inferred,
+                        &matched,
+                        observe_runtime_checks,
+                    ));
+                }
+            }
+            SyntaxKind::FinallyClause => {
+                if let Some(block) = child.children.last() {
+                    let finally = escaping_with_caught(
+                        package,
+                        unit,
+                        block,
+                        inferred,
+                        caught,
+                        observe_runtime_checks,
+                    );
+                    if !super::scope_validation::block_may_fall_through(block) {
+                        return finally;
+                    }
+                    handlers.append(finally);
+                }
+            }
+            _ => pending.append(escaping_with_caught(
+                package, unit, child, inferred, caught, protected,
+            )),
+        }
+    }
+    pending.append(handlers);
+    pending
+}
+
+pub(super) fn throwable_fits_bound(package: &SemanticPackage, identity: &str, bound: &str) -> bool {
+    bound == "/core/errors::throwable"
+        || identity == bound
+        || identity_implements(package, identity, bound)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the fixed-point call graph and its local traversals form one auditable effect analysis"
 )]
 pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
     let mut inferred_throwables = BTreeMap::<FunctionKey, BTreeSet<String>>::new();
-    let mut bodies = BTreeMap::<FunctionKey, (usize, SyntaxNode)>::new();
+    let mut bodies = BTreeMap::<FunctionKey, (usize, &SyntaxNode)>::new();
+    let mut written_abis = BTreeSet::new();
     for (unit_index, unit) in package.units.iter().enumerate() {
         for contract in unit
             .functions
@@ -1705,6 +2671,9 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
                     })
                 })
             {
+                if contract.throws {
+                    written_abis.insert(contract.span);
+                }
                 inferred_throwables.insert(
                     key(contract.span),
                     contract
@@ -1722,26 +2691,92 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
                 continue;
             };
             let function_key = key(function.span);
-            bodies.insert(function_key, (unit_index, function.clone()));
-            let function_throwables = function
-                .children
-                .iter()
-                .flat_map(|child| direct_errors(package, unit, child))
-                .collect();
-            inferred_throwables.insert(function_key, function_throwables);
+            bodies.insert(function_key, (unit_index, function));
+            // Direct and transitive errors use the same catch and finally rules.
+            inferred_throwables.insert(function_key, BTreeSet::new());
         }
     }
+    let overrides = super::objects::override_effect_edges(package);
+    let trait_slots_bottom_up = overrides.trait_slots_bottom_up();
+    let mut trait_slots = super::objects::TraitSlotEffects::new();
+    // Body effects are distinct from the slot reached by a call. Only
+    // overriding implementations can add errors beyond the selected body.
+    let mut overridden_bodies = BTreeMap::new();
 
     loop {
         let mut changed = false;
+        for &slot in &trait_slots_bottom_up {
+            let errors = overrides.traits[&slot]
+                .iter()
+                .flat_map(|child| {
+                    trait_slots.get(child).into_iter().flatten().chain(
+                        inferred_throwables
+                            .get(&key(child.1))
+                            .filter(|_| slot.1 != child.1)
+                            .into_iter()
+                            .flatten(),
+                    )
+                })
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            if trait_slots
+                .get(&slot)
+                .map_or(!errors.is_empty(), |previous| previous != &errors)
+            {
+                if errors.is_empty() {
+                    trait_slots.remove(&slot);
+                } else {
+                    trait_slots.insert(slot, errors);
+                }
+                changed = true;
+            }
+        }
         for function in bodies.keys() {
             let (unit_index, body) = &bodies[function];
             let unit = &package.units[*unit_index];
             let combined_throwables = body
                 .children
                 .iter()
-                .flat_map(|child| escaping_throwables(package, unit, child, &inferred_throwables))
+                .flat_map(|child| {
+                    escaping_with_caught(
+                        package,
+                        unit,
+                        child,
+                        &EffectSources {
+                            bodies: &inferred_throwables,
+                            trait_slots: Some(&trait_slots),
+                        },
+                        &BTreeSet::new(),
+                        false,
+                    )
+                    .declared
+                })
                 .collect::<BTreeSet<_>>();
+            let combined_throwables =
+                if let Some(overriding) = overrides.declarations.get(&body.span) {
+                    let mut slot_throwables = overriding
+                        .iter()
+                        .flat_map(|implementation| {
+                            inferred_throwables
+                                .get(&key(implementation.1))
+                                .into_iter()
+                                .flatten()
+                                .chain(trait_slots.get(implementation).into_iter().flatten())
+                        })
+                        .filter(|error| !combined_throwables.contains(*error))
+                        .cloned()
+                        .collect::<BTreeSet<_>>();
+                    if slot_throwables.is_empty() {
+                        overridden_bodies.remove(function);
+                        combined_throwables
+                    } else {
+                        slot_throwables.extend(combined_throwables.iter().cloned());
+                        overridden_bodies.insert(*function, combined_throwables);
+                        slot_throwables
+                    }
+                } else {
+                    combined_throwables
+                };
             if combined_throwables != inferred_throwables[function] {
                 inferred_throwables.insert(*function, combined_throwables);
                 changed = true;
@@ -1749,6 +2784,14 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
         }
         if !changed {
             break;
+        }
+    }
+    let mut trait_overrides = BTreeMap::<Span, BTreeSet<_>>::new();
+    for ((_, method), children) in &overrides.traits {
+        for &child in children {
+            if child.1 != *method {
+                trait_overrides.entry(*method).or_default().insert(child);
+            }
         }
     }
     for unit in &package.units {
@@ -1765,18 +2808,17 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
                 continue;
             };
             let bound_identity = bound.qualified_base();
-            for identity in inferred_throwables
-                .get(&key(contract.span))
+            let declaration = key(contract.span);
+            for identity in overridden_bodies
+                .get(&declaration)
+                .or_else(|| inferred_throwables.get(&declaration))
                 .into_iter()
                 .flatten()
             {
                 let actual = identity
                     .rsplit_once("::")
                     .map_or(identity.as_str(), |(_, name)| name);
-                let compatible = bound_identity == "/core/errors::throwable"
-                    || &bound_identity == identity
-                    || identity_implements(package, identity, &bound_identity);
-                if !compatible {
+                if !throwable_fits_bound(package, identity, &bound_identity) {
                     return Err(failure(
                         &unit.source,
                         "T0027",
@@ -1788,10 +2830,44 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
                     ));
                 }
             }
+            for implementation in overrides
+                .declarations
+                .get(&contract.span)
+                .into_iter()
+                .chain(trait_overrides.get(&contract.span))
+                .flatten()
+            {
+                let Some(incompatible) = inferred_throwables
+                    .get(&key(implementation.1))
+                    .into_iter()
+                    .flatten()
+                    .chain(trait_slots.get(implementation).into_iter().flatten())
+                    .find(|identity| !throwable_fits_bound(package, identity, &bound_identity))
+                else {
+                    continue;
+                };
+                let implementation = implementation.1;
+                let implementation_unit = package
+                    .units
+                    .iter()
+                    .find(|unit| unit.source.id() == implementation.file)
+                    .expect("class override source belongs to the semantic package");
+                return Err(failure(
+                    &implementation_unit.source,
+                    "T0027",
+                    format!(
+                        "override of `{}` may throw `{incompatible}`, outside the base slot's `throws {bound}` contract",
+                        contract.name
+                    ),
+                    implementation,
+                ));
+            }
         }
     }
 
+    let trait_slots = std::sync::Arc::new(trait_slots);
     for unit in &mut package.units {
+        unit.trait_slot_effects = trait_slots.clone();
         for contract in &mut unit.functions {
             contract.escaping_throwables = inferred_throwables
                 .get(&key(contract.span))
@@ -1804,7 +2880,8 @@ pub(super) fn infer_throwing_effects(package: &mut SemanticPackage) -> Result<()
                 .as_ref()
                 .is_some_and(|owner| owner.namespace.starts_with("/deps/"))
             {
-                contract.throws = !contract.escaping_throwables.is_empty();
+                contract.throws = written_abis.contains(&contract.span)
+                    || !contract.escaping_throwables.is_empty();
             }
         }
     }

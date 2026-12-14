@@ -567,6 +567,9 @@ impl<T> TerraneSharedCell<T> {
             value: std::sync::Mutex::new(value),
         }
     }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///
     /// # Panics
@@ -1166,16 +1169,19 @@ impl ProcessSignalEvent {
 }
 #[derive(Clone)]
 pub struct ProcessSignalSubscription {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub handle: TerranePlatformCapability,
 }
 impl ProcessSignalSubscription {
     pub fn terrane_construct(capability: TerranePlatformCapability) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             handle: TerranePlatformCapability::default(),
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(capability);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -1300,6 +1306,9 @@ impl ProcessSignalSubscription {
 }
 impl Drop for ProcessSignalSubscription {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }
@@ -1815,6 +1824,7 @@ impl Tick {
 }
 #[derive(Clone)]
 pub struct Ticker {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub anchor: MonotonicInstant,
     pub period: Duration,
@@ -1823,6 +1833,7 @@ pub struct Ticker {
 impl Ticker {
     pub fn terrane_construct(interval: Duration) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             anchor: MonotonicInstant::terrane_construct(
                 terrane_int_support::Int::from(0_i128),
                 terrane_int_support::Int::from(0_i128),
@@ -1835,6 +1846,7 @@ impl Ticker {
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(interval);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -2009,6 +2021,9 @@ impl Ticker {
 }
 impl Drop for Ticker {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }

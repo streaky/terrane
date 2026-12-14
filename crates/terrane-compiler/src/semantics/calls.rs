@@ -93,8 +93,7 @@ pub(super) fn validate_string_member_expression(
                 super::expressions::infer_boundary_value_type(unit, value, bindings)?
             {
                 super::types::validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     name,
                     parameter.value_type_ref(),
                     &actual,
@@ -539,10 +538,7 @@ fn validate_node_call_contracts<'a>(
     }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, _] = node.children.as_slice()
-        && callee.kind == SyntaxKind::Name
-        && package
-            .resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))
-            .is_some_and(|symbol| symbol.identity == "/core/output::print")
+        && super::display::is_print_callee(package, unit, callee)
     {
         return Ok(CallTraversal::Print);
     }
@@ -673,8 +669,7 @@ fn validate_node_call_contracts<'a>(
                     expected => expected,
                 };
                 validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     "callable argument",
                     &expected_type,
                     &actual,
@@ -1285,6 +1280,14 @@ pub(super) fn validate_resolved_assignment(
     }) else {
         return Ok(());
     };
+    let name = node_text(&unit.source, name_node);
+    let destination = unit.bindings_named(name).rev().find(|binding| {
+        if node.kind == SyntaxKind::Binding {
+            binding.span == node.span
+        } else {
+            binding.is_visible_at(unit.source.id(), node.span.start)
+        }
+    });
     let mut actual = if let Some(actual) = resolved_call_type(package, unit, initializer, contracts)
     {
         actual
@@ -1303,7 +1306,14 @@ pub(super) fn validate_resolved_assignment(
         infer_collection_call_type(unit, initializer, &unit.typed_bindings)?
     {
         actual
-    } else if initializer.kind != SyntaxKind::CallExpression {
+    } else if initializer.kind != SyntaxKind::CallExpression
+        || (node.kind == SyntaxKind::Assignment
+            && destination
+                .is_some_and(|binding| matches!(binding.value_type, ValueType::Object(_))))
+    {
+        // Constructors and member calls can replace an inferred object without
+        // a named call contract. Check the settled type here: during binding
+        // collection, scoped native producers still have provisional facades.
         let Some(actual) = infer_value_type(unit, initializer, &unit.typed_bindings)? else {
             return Ok(());
         };
@@ -1311,34 +1321,20 @@ pub(super) fn validate_resolved_assignment(
     } else {
         return Ok(());
     };
-    let name = node_text(&unit.source, name_node);
-    let Some(expected) = unit
-        .typed_bindings
-        .iter()
-        .rev()
-        .find(|binding| {
-            binding.name == name
-                && if node.kind == SyntaxKind::Binding {
-                    binding.span == node.span
-                } else {
-                    binding.is_visible_at(unit.source.id(), node.span.start)
-                }
-        })
-        .map(|binding| {
-            if binding.destination_arms.len() <= 1 {
-                binding.value_type.clone()
-            } else {
-                ValueType::Union(
-                    binding
-                        .destination_arms
-                        .iter()
-                        .copied()
-                        .map(ValueType::Scalar)
-                        .collect(),
-                )
-            }
-        })
-    else {
+    let Some(expected) = destination.map(|binding| {
+        if binding.destination_arms.len() <= 1 {
+            binding.value_type.clone()
+        } else {
+            ValueType::Union(
+                binding
+                    .destination_arms
+                    .iter()
+                    .copied()
+                    .map(ValueType::Scalar)
+                    .collect(),
+            )
+        }
+    }) else {
         return Ok(());
     };
     let expected = match expected {
@@ -1383,15 +1379,7 @@ pub(super) fn validate_resolved_assignment(
             Ok(None) => {}
         }
     }
-    validate_value_destination(
-        &unit.source,
-        &unit.descriptors,
-        name,
-        &expected,
-        &actual,
-        initializer,
-        "T0002",
-    )
+    validate_value_destination(unit, name, &expected, &actual, initializer, "T0002")
 }
 
 pub(super) fn bind_projected_native_arguments(
@@ -2203,15 +2191,7 @@ fn validate_argument_destination(
     };
     bind_projected_generics(&validation_expected, actual, generic_bindings)
         .map_err(generic_failure)?;
-    validate_value_destination(
-        &unit.source,
-        &unit.descriptors,
-        name,
-        &validation_expected,
-        actual,
-        value,
-        "T0012",
-    )
+    validate_value_destination(unit, name, &validation_expected, actual, value, "T0012")
 }
 
 fn argument_conversion_failure(
@@ -2541,8 +2521,13 @@ fn specialize_static_owner(
     }
     let receiver = designator.children.first()?;
     let identity = super::namespaces::class_designator_identity(unit, receiver)?;
+    let effective_result = contract.effective_static_result(&identity);
     if identity.type_arguments.is_empty() {
-        return None;
+        return effective_result.map(|result| {
+            let mut specialized = contract.clone();
+            specialized.return_type = Some(result);
+            specialized
+        });
     }
     let descriptor = package
         .units
@@ -2556,16 +2541,10 @@ fn specialize_static_owner(
         .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
         .collect();
     let mut specialized = contract.clone();
-    for parameter in &mut specialized.parameters {
-        parameter.value_type = parameter
-            .value_type
-            .as_ref()
-            .map(|value_type| substitute_value_type(value_type, &substitutions));
+    specialized.substitute_source_signature(&substitutions);
+    if let Some(result) = effective_result {
+        specialized.return_type = Some(result);
     }
-    specialized.return_type = specialized
-        .return_type
-        .as_ref()
-        .map(|value_type| substitute_value_type(value_type, &substitutions));
     Some(specialized)
 }
 
@@ -2603,8 +2582,8 @@ fn close_non_generic_contract(
     }
     if callee.kind == SyntaxKind::MemberExpression
         && let Some(
-            ValueType::Function(parameters, result, _)
-            | ValueType::AsyncFunction(parameters, result, _, _),
+            ValueType::Function(parameters, result, effects)
+            | ValueType::AsyncFunction(parameters, result, _, effects),
         ) = infer_member_value_type(unit, callee, &unit.typed_bindings)
             .ok()
             .flatten()
@@ -2613,6 +2592,18 @@ fn close_non_generic_contract(
             parameter.value_type = Some(callable.value_type());
         }
         selected.return_type = Some(result.value_type());
+        if let Some(owner) = selected.owner_identity.as_ref()
+            && !owner.namespace.starts_with("/deps/")
+            && super::member_inference::descriptor_contract(unit, owner)
+                .is_some_and(|descriptor| descriptor.kind == ObjectKind::Interface)
+        {
+            selected.escaping_throwables = effects.possible_throwables();
+            selected.thrown_types = effects
+                .upper_bound
+                .into_iter()
+                .map(|bound| *bound)
+                .collect();
+        }
     }
     canonicalize_selected_contract(package, &mut selected);
     selected

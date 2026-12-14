@@ -66,7 +66,11 @@ fn middle(
         >,
     >,
 ) -> terrane_int_support::Int {
-    return inner(left.clone(), right.clone());
+    return {
+        let __terrane_shared_argument_0 = right.clone();
+        let __terrane_shared_argument_1 = left.clone();
+        inner(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
 }
 fn outer(
     alpha: std::sync::Arc<
@@ -80,7 +84,11 @@ fn outer(
         >,
     >,
 ) -> terrane_int_support::Int {
-    return middle(alpha.clone(), beta.clone());
+    return {
+        let __terrane_shared_argument_0 = beta.clone();
+        let __terrane_shared_argument_1 = alpha.clone();
+        middle(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
 }
 fn cycle_left(
     first: std::sync::Arc<
@@ -203,11 +211,15 @@ fn main() {
     hb = b.clone();
     copy = ha.clone();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&outer(copy.clone(), hb.clone()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 = hb
+        .clone(); let __terrane_shared_argument_1 = copy.clone();
+        outer(__terrane_shared_argument_1, __terrane_shared_argument_0) })
     );
     copy = hb.clone();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&outer(ha.clone(), copy.clone()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        copy.clone(); let __terrane_shared_argument_1 = ha.clone();
+        outer(__terrane_shared_argument_1, __terrane_shared_argument_0) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&cycle_right(ha.clone(), ha.clone(),

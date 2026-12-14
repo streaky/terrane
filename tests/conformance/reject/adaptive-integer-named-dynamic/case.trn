@@ -1,0 +1,11 @@
+namespace app
+
+constant denominator int = 2
+
+function compute int; value int, actual int
+    constant denominator int = actual
+    return value / (denominator + 1)
+
+function main;
+    operation function from int, int to int = compute
+    print; (operation; 9, -1)

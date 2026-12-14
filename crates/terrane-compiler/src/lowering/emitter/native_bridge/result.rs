@@ -66,7 +66,13 @@ impl Emitter<'_> {
         values: &[String],
         call: String,
     ) -> String {
-        let InvocationSite { node, callee, .. } = *site;
+        let InvocationSite {
+            node,
+            callee,
+            source_callee,
+            ..
+        } = *site;
+        let callee_head = callee.type_designator_head().unwrap_or(callee);
         let Completion {
             contract,
             projected_function,
@@ -224,11 +230,12 @@ impl Emitter<'_> {
             call
         };
         let function_value_call = (contract.is_none() || callable_field.is_some())
-            && matches!(
-                self.value_type(callee),
-                Some(ValueType::Function(_, _, effects)) if effects.requires_throwing_abi()
-            )
-            && (callee.kind == SyntaxKind::Name || callable_field.is_some());
+            && [source_callee, callee_head].into_iter().any(|value| {
+                matches!(
+                    self.value_type(value),
+                    Some(ValueType::Function(_, _, effects)) if effects.requires_throwing_abi()
+                )
+            });
         let dependency_contract = contract.as_ref().is_some_and(|contract| {
             !projected_interface_dispatch
                 && self.package.units.iter().any(|unit| {
@@ -256,12 +263,8 @@ impl Emitter<'_> {
             }
             if foreign_error || dependency_boundary {
                 self.fallible_at(&call, &site)
-            } else if self.try_completion {
-                format!("__terrane_traced_completion!({call}, {site})")
-            } else if self.propagate_errors {
-                format!("__terrane_traced_err({call}, {site})?")
             } else {
-                format!("__terrane_traced({call}, {site})")
+                self.traced_at(&call, &site)
             }
         };
         let result = if contract.as_ref().is_some_and(|contract| contract.is_async)

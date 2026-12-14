@@ -1,0 +1,61 @@
+namespace app
+
+from /core/collections import list
+
+class base
+    items list of ref string = list
+
+    mutable function retain; left ref string, right ref string, ignored ref string
+        this.items.append; left
+
+    function write; target mutable ref list of ref string, left ref string, right ref string, ignored ref string
+        target.append; left
+
+    function select list of ref string; left ref string, right ref string, ignored ref string
+        return list; left
+
+class branch extends base
+
+class override-leaf extends branch
+    mutable function retain; left ref string, right ref string, ignored ref string
+        this.items.append; right
+
+    function write; target mutable ref list of ref string, left ref string, right ref string, ignored ref string
+        target.append; right
+
+    function select list of ref string; left ref string, right ref string, ignored ref string
+        return list; right
+
+class stable extends base
+
+class stable-leaf extends stable
+
+function trial; receiver base
+    left string = 'left'
+    right string = 'right'
+    ignored string = 'ignored'
+    first = ref left
+    second = ref right
+    skip = ref ignored
+    receiver.retain; first, second, skip
+    target list of ref string = list
+    receiver.write; target, first, second, skip
+    selected = receiver.select; ignored = skip, right = second, left = first
+    moved = move ignored
+    print; moved
+    print; receiver.items[0]
+    print; target[0]
+    print; selected[0]
+
+function main;
+    trial; (instance base;)
+    trial; (instance override-leaf;)
+    left string = 'left'
+    right string = 'right'
+    first = ref left
+    second = ref right
+    receiver stable = instance stable-leaf;
+    selected = receiver.select; first, second, first
+    moved = move right
+    print; moved
+    print; selected[0]

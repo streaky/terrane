@@ -1,0 +1,16 @@
+namespace app
+
+from /core/collections import list
+
+async function pick-owner list of ref string; owner ref string, observe ref string
+    return list; owner
+
+async function main;
+    owner = 'kept'
+    observe = 'execution only'
+    choices = list; pick-owner
+    pending = choices[0]; owner, observe
+    moved = move observe
+    result = await pending
+    print; moved
+    print; result[0]

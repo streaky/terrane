@@ -20,7 +20,10 @@ fn main() {
     let result: ReadResult;
     source = StreamOwner::terrane_construct();
     destination = source;
-    result = destination.input.read(terrane_int_support::Int::from(1_i128));
+    result = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
+        destination.input.read(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&result.completed));
     finish(destination);
 }

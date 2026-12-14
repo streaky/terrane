@@ -1,0 +1,5 @@
+namespace app
+
+class helper
+  function shout string; suffix string
+    return suffix

@@ -168,10 +168,12 @@ async fn async_safe_render(value: terrane_int_support::Int) -> String {
     let _ = &value;
     return String::from("async-safe");
 }
-fn invoke_field(holder: OperationHolder) -> String {
-    return __terrane_traced(
-        (holder.operation)(terrane_int_support::Int::from(1_i128)),
-        5 /* terrane-site: case.trn:58:10-58:29 */,
+fn invoke_field(holder: OperationHolder) -> Result<String, TerraneError> {
+    return Ok(
+        __terrane_traced_err(
+            (holder.operation)(terrane_int_support::Int::from(1_i128)),
+            5 /* terrane-site: case.trn:58:10-58:29 */,
+        )?,
     );
 }
 fn invoke_maker(
@@ -482,9 +484,11 @@ fn main() {
             terrane_int_support::Int::from(1_i128)), 17 /* terrane-site: case.trn:111:11-111:39 */))
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(service
-            .invoke(bound.clone(), terrane_int_support::Int::from(1_i128)),
-            18 /* terrane-site: case.trn:112:11-112:35 */))
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0
+            = bound.clone(); let __terrane_shared_argument_1 =
+            terrane_int_support::Int::from(1_i128); __terrane_traced(service
+            .invoke(__terrane_shared_argument_0, __terrane_shared_argument_1),
+            18 /* terrane-site: case.trn:112:11-112:35 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&invoke_infallible(safe_operation
@@ -552,6 +556,10 @@ fn main() {
                 __terrane_generated_defect("loop control escaped a non-loop try")
             }
         }
-        println!("{}", terrane_scalar_support::scalar_text(&invoke_field(holder)));
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_traced(invoke_field(holder),
+            22 /* terrane-site: case.trn:124:11-124:31 */))
+        );
     });
 }

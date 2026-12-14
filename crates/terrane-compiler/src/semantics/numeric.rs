@@ -6,7 +6,7 @@ pub(super) fn infer_arithmetic_family_type(
     node: &SyntaxNode,
     bindings: &[TypedBinding],
 ) -> Result<Option<ValueType>, SemanticFailure> {
-    let Some(callee) = node.children.first() else {
+    let Some(callee) = node.children.first().map(ungrouped_expression) else {
         return Ok(None);
     };
     let Some(method) = bound_method(&unit.source, callee) else {
@@ -873,9 +873,16 @@ pub(super) fn contextual_constant_value(
                 .and_then(|child| contextual_constant_value(source, child, destination));
         }
         SyntaxKind::UnaryExpression => {
+            let operator = node.unary_operator_text(source.text())?;
+            if operator != "-" && !(operator == "~" && destination.is_integer()) {
+                return None;
+            }
             let operand = node.children.last()?;
             let value = contextual_constant_value(source, operand, destination)?;
             value.map(|value| match value {
+                ContextualConstant::Integer(value) if operator == "~" => {
+                    ContextualConstant::Integer(!value)
+                }
                 ContextualConstant::Integer(value) => ContextualConstant::Integer(-value),
                 ContextualConstant::Float32(value) => ContextualConstant::Float32(-value),
                 ContextualConstant::Float64(value) => ContextualConstant::Float64(-value),
@@ -1034,11 +1041,33 @@ pub(super) fn fold_integer_constant(
         "|" => left | right,
         "^" => left ^ right,
         "<<" | ">>" => {
-            let Some(count) = right.to_usize() else {
+            if right.sign() == num_bigint::Sign::Minus {
                 return Err(failure(
                     source,
                     "T0011",
-                    "constant shift count cannot be represented on this target",
+                    "negative constant shift count",
+                    span,
+                ));
+            }
+            if left.sign() == num_bigint::Sign::NoSign {
+                return Ok(ContextualConstant::Integer(left));
+            }
+            if operator == ">>" && right.to_u64().is_none_or(|n| n >= left.bits()) {
+                return Ok(ContextualConstant::Integer(BigInt::from(
+                    if left.sign() == num_bigint::Sign::Minus {
+                        -1
+                    } else {
+                        0
+                    },
+                )));
+            }
+            let Some(count) = right.to_usize().filter(|&n| {
+                operator == ">>" || n <= terrane_int_support::MAX_MATERIALIZED_SHIFT_BITS
+            }) else {
+                return Err(failure(
+                    source,
+                    "T0011",
+                    "constant left shift exceeds the materialization limit",
                     span,
                 ));
             };

@@ -1,0 +1,5 @@
+package = "imported-transitive-class-upcast"
+
+[namespaces]
+a = "a"
+b = "b"

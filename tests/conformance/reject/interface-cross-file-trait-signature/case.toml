@@ -1,0 +1,7 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0067"
+contains = "implements `talker.speak` with an incompatible signature: expected 0 parameters, found 1"
+source = "src/traits.trn"
+line = "4"

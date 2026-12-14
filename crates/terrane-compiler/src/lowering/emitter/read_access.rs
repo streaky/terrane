@@ -1,12 +1,51 @@
 use super::super::prelude::*;
 
-impl Emitter<'_> {
+impl<'unit> Emitter<'unit> {
     pub(super) fn read_snapshot(&mut self, operand: &SyntaxNode) -> String {
         let (setup, reference) = self.operand_reference_parts(operand, false);
         let name = self.fresh_read_binding_name("snapshot");
         // A statement boundary ends lock temporaries even when no setup was
         // needed (notably the shared-async `this` handle).
         format!("{{ {setup}let {name} = (*({reference})).clone(); {name} }}")
+    }
+
+    /// A computed ordinary reference is a pointer into an existing place,
+    /// never an owner to move into a task. Borrow the pointee at invocation.
+    pub(super) fn staged_reference_receiver_place(
+        &mut self,
+        receiver: &SyntaxNode,
+        mutable: bool,
+        setup: &mut String,
+    ) -> Option<String> {
+        if self.receiver_needs_live_guard(receiver)
+            || !matches!(
+                self.value_type(receiver),
+                Some(ValueType::Reference(_) | ValueType::MutableReference(_))
+            )
+        {
+            return None;
+        }
+        if receiver.kind == SyntaxKind::Name {
+            let value = self.expression(receiver);
+            return Some(format!("*({value})"));
+        }
+        let name = self.fresh_read_binding_name("receiver_reference");
+        let value = if mutable {
+            self.mutable_reference_address_expression(receiver)
+        } else {
+            self.expression(receiver)
+        };
+        write!(setup, "let {name} = {value}; ").expect("writing to a String cannot fail");
+        Some(format!("*{name}"))
+    }
+
+    pub(super) fn shared_async_view_source(&self, view: &SyntaxNode) -> Option<&'unit SyntaxNode> {
+        if !self.shared_async_receiver {
+            return None;
+        }
+        let plan = &self.unit.field_observations.shared_async;
+        let view = crate::semantics::ungrouped_expression(view);
+        plan.fields.get(plan.reads.get(&view.span)?)
     }
 
     pub(super) fn borrowed_string_literal(&self, expression: &SyntaxNode) -> Option<String> {

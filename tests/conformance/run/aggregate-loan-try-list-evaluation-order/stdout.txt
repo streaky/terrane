@@ -1,0 +1,6 @@
+1
+clear ran
+0
+1
+clear ran
+0

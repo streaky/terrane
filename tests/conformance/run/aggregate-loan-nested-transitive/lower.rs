@@ -64,15 +64,18 @@ fn main() {
     source = String::from("through several fields");
     loan = &source;
     item = Outer::terrane_construct();
-    item.remember(loan);
+    {
+        let __terrane_shared_argument_0 = loan;
+        item.remember(__terrane_shared_argument_0)
+    };
     relayed = relay(item);
     borrowed = borrow_outer(&relayed);
     println!(
-        "{}{}{}", terrane_scalar_support::scalar_text(&* __terrane_raised(borrowed
-        .middle_value.inner.items
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:32:12-32:48 */)), 0 /* terrane-site: case.trn:32:12-32:48 */)), String::from(" "),
-        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((* borrowed)
+        "{}{}{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:32:46-32:47 */); __terrane_raised((* borrowed)
+        .middle_value.inner.items.get_or_error(__terrane_index), 1 /* terrane-site: case.trn:32:12-32:48 */) }), String::from(" "),
+        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(borrowed
         .children.length()))
     );
 }

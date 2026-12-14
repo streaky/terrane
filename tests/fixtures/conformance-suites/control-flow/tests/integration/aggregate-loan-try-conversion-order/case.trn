@@ -1,0 +1,76 @@
+namespace aggregate-loan-try-conversion-order
+
+from /core/collections import list
+from /core/errors import coercion-error, index-error
+
+class broken
+    function to-string string;
+        throw coercion-error
+
+class sink
+    function show; first int8, second int8, third int8 = 9
+        print; first, second, third
+
+function receiver sink;
+    print; 'receiver'
+    return instance sink;
+
+function mark int8; value int8
+    print; value
+    return value
+
+function fill int8; writer mutable ref list of ref string, item ref string
+    writer.append; item
+    return 1
+
+function accept; first int8, second int8
+    print; first, second
+
+function ordered; mode int
+    source = 'retained'
+    saved list of ref string = list
+    wide int16 = 300
+    bad = instance broken;
+    try
+        if mode == 0
+            values list of int8 = list; wide, (fill; saved, source)
+            print; values.length
+            return
+        if mode == 1
+            accept; wide, (fill; saved, source)
+            return
+        if mode == 2
+            accept; second=wide, first=(fill; saved, source)
+            return
+        if mode == 3
+            callback = accept
+            callback; wide, (fill; saved, source)
+            return
+        if mode == 4
+            print; bad, (fill; saved, source)
+            return
+        if mode == 5
+            print; (''.concat; bad, (fill; saved, source))
+            return
+        print; (''.join; bad, (fill; saved, source))
+    catch
+        moved = move source
+        print; moved
+        print; saved.length
+
+function test-scenario;
+    ordered; 0
+    ordered; 1
+    ordered; 2
+    ordered; 3
+    ordered; 4
+    ordered; 5
+    ordered; 6
+    (receiver;).show; second=(mark; 2), first=(mark; 1)
+    (receiver;).show; (mark; 4), third=(mark; 6), second=(mark; 5)
+    receivers = list; (instance sink;)
+    receivers[0].show; second=(mark; 8), first=(mark; 7)
+    try
+        receivers[1].show; second=(mark; 2), first=(mark; 1)
+    catch index-error
+        print; 'receiver failed'

@@ -1,0 +1,152 @@
+namespace app
+
+from /core/collections import list
+from /core/errors import coercion-error, negative-shift-count
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+    mutable function remember-then-fail; value shared ref T
+        this.items.append; value
+        throw coercion-error
+
+function keep int; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    print; 'kept'
+    stash.append; items
+    return items.length
+
+function closure-dead; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = ref stash
+    print; view[0][0]
+    spare list of shared ref list of ref string = list
+    observe = function int;
+        return view.length
+    print; (observe;)
+    view = ref spare
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; owned.items.length
+    print; view.length
+
+function closure-after-retarget; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = ref stash
+    print; view[0][0]
+    spare list of shared ref list of ref string = list
+    view = ref spare
+    observe = function int;
+        return view.length
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; owned.items.length
+    print; (observe;)
+
+function lender-replace; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = ref stash
+    print; view[0][0]
+    spare list of shared ref list of ref string = list
+    view = ref spare
+    if flag
+        source = "replaced"
+        print; source
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; owned.items.length
+    print; view.length
+
+function sink-try; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = mutable ref stash
+    print; view.length
+    if flag
+        moved = move source
+        print; moved
+    else
+        try
+            owned.remember; handle
+            print; owned.items.length
+            owned = instance holder of (list of ref string);
+        finally
+            print; 4
+    print; owned.items.length
+
+function interrupted-reset; count int
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    try
+        owned.remember; handle
+        print; (1 << count)
+        owned = instance holder of (list of ref string);
+    catch negative-shift-count
+        print; 'before reset ', owned.items.length
+    finally
+        print; 'final ', owned.items.length
+
+function interrupted-writer;
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    try
+        owned.remember-then-fail; handle
+        owned = instance holder of (list of ref string);
+    catch coercion-error
+        print; 'writer ', owned.items.length
+
+function main;
+    closure-dead; true
+    closure-dead; false
+    closure-after-retarget; true
+    closure-after-retarget; false
+    lender-replace; true
+    lender-replace; false
+    sink-try; true
+    sink-try; false
+    interrupted-reset; -1
+    interrupted-reset; 2
+    interrupted-writer;

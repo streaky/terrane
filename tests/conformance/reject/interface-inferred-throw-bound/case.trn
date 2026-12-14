@@ -1,0 +1,17 @@
+namespace app
+
+from /core/errors import coercion-error, division-by-zero
+
+interface divider
+    function quotient int throws division-by-zero; value int, divisor int
+
+interface converter
+    function quotient int throws coercion-error; value int, divisor int
+
+class arithmetic implements divider, converter
+    function quotient int; value int, divisor int
+        return (value.divide; divisor)
+
+function main;
+    d converter = instance arithmetic;
+    print; (d.quotient; 7, 0)

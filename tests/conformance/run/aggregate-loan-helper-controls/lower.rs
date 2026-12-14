@@ -73,12 +73,17 @@ fn main() {
     discard = String::from("discard");
     kept = &keep;
     discarded = &discard;
-    selected = select_loan(discarded, kept);
+    selected = {
+        let __terrane_shared_argument_0 = kept;
+        let __terrane_shared_argument_1 = discarded;
+        select_loan(__terrane_shared_argument_1, __terrane_shared_argument_0)
+    };
     moved_discard = discard;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(selected
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:34:12-34:23 */)), 0 /* terrane-site: case.trn:34:12-34:23 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:34:21-34:22 */); __terrane_raised(selected
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:34:12-34:23 */) })
     );
     println!("{}", terrane_scalar_support::scalar_text(&moved_discard));
     other = String::from("ignored");
@@ -88,9 +93,10 @@ fn main() {
     forward_loan(&mut *writer, kept, other_loan);
     moved_other = other;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(bag
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:43:12-43:18 */)), 1 /* terrane-site: case.trn:43:12-43:18 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        2 /* terrane-site: case.trn:43:16-43:17 */); __terrane_raised(bag
+        .get_or_error(__terrane_index), 3 /* terrane-site: case.trn:43:12-43:18 */) })
     );
     println!("{}", terrane_scalar_support::scalar_text(&moved_other));
     replacement = String::from("replacement");
@@ -98,9 +104,10 @@ fn main() {
     replacement_writer = &mut bag;
     replace_loan::<&String>(&mut *replacement_writer, replacement_loan);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&* __terrane_raised(bag
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        2 /* terrane-site: case.trn:50:12-50:18 */)), 2 /* terrane-site: case.trn:50:12-50:18 */))
+        "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        4 /* terrane-site: case.trn:50:16-50:17 */); __terrane_raised(bag
+        .get_or_error(__terrane_index), 5 /* terrane-site: case.trn:50:12-50:18 */) })
     );
     moved_replacement = replacement;
     println!("{}", terrane_scalar_support::scalar_text(&moved_replacement));

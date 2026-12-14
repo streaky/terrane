@@ -21,6 +21,15 @@ impl<S> Builder<S> {
     }
 
     pub fn value(&self) -> i64 { self.value }
+
+    pub fn flagged() -> Builder<bool> {
+        let value = if std::mem::size_of::<S>() == 0 { 13 } else { 17 };
+        Builder { value, _state: PhantomData }
+    }
+}
+
+pub fn flag_value(builder: Builder<bool>) -> i64 {
+    builder.value
 }
 
 pub fn bool_builder() -> Builder<bool> {

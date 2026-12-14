@@ -169,10 +169,10 @@ fn main() {
             "{}{}{}", terrane_scalar_support::scalar_text(&(body.len() as i128)),
             terrane_scalar_support::scalar_text(&__terrane_raised(terrane_collection_support::byte_at(&body,
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            5 /* terrane-site: src/main.trn:12:23-12:30 */)), 5 /* terrane-site: src/main.trn:12:23-12:30 */)),
+            5 /* terrane-site: src/main.trn:12:28-12:29 */)), 6 /* terrane-site: src/main.trn:12:23-12:30 */)),
             terrane_scalar_support::scalar_text(&__terrane_raised(terrane_collection_support::byte_at(&body,
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            6 /* terrane-site: src/main.trn:12:32-12:39 */)), 6 /* terrane-site: src/main.trn:12:32-12:39 */))
+            7 /* terrane-site: src/main.trn:12:37-12:38 */)), 8 /* terrane-site: src/main.trn:12:32-12:39 */))
         );
         let __terrane_completion_0: TerraneCompletion<()> = (|| {
             let __terrane_try_0: TerraneCompletion<()> = (|| {
@@ -192,7 +192,7 @@ fn main() {
                             ::TerraneForeignError(crate
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } } (),
-                            7 /* terrane-site: src/main.trn:14:21-14:49 */
+                            9 /* terrane-site: src/main.trn:14:21-14:49 */
                         ),
                     );
                 println!(
@@ -257,7 +257,7 @@ fn main() {
                             ::TerraneForeignError(crate
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } } (),
-                            8 /* terrane-site: src/main.trn:19:26-19:52 */
+                            10 /* terrane-site: src/main.trn:19:26-19:52 */
                         ),
                     );
                 println!(
@@ -337,12 +337,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            9 /* terrane-site: src/main.trn:23:9-23:26 */,
+                            11 /* terrane-site: src/main.trn:23:9-23:26 */,
                         )
                     }
                 })
                 .await,
-            9 /* terrane-site: src/main.trn:23:9-23:26 */,
+            11 /* terrane-site: src/main.trn:23:9-23:26 */,
         );
     });
 }

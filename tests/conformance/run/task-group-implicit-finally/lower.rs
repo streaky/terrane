@@ -51,7 +51,7 @@ async fn risky() -> Result<(), TerraneError> {
 }
 async fn child(
     observer: std::sync::Arc<TerraneSharedCell<State>>,
-) -> terrane_int_support::Int {
+) -> Result<terrane_int_support::Int, TerraneError> {
     {
         let __terrane_owner_0 = &observer;
         let __terrane_value: bool = true;
@@ -135,13 +135,13 @@ async fn child(
     __terrane_finally_guard_0.finish();
     match __terrane_completion_0 {
         TerraneCompletion::Normal => {}
-        TerraneCompletion::Return(value) => return value,
-        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Return(value) => return Ok(value),
+        TerraneCompletion::Error(error) => return Err(error),
         TerraneCompletion::Break | TerraneCompletion::Continue => {
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    return terrane_int_support::Int::from(1_i128);
+    return Ok(terrane_int_support::Int::from(1_i128));
 }
 async fn worker(
     observer: std::sync::Arc<TerraneSharedCell<State>>,
@@ -163,7 +163,11 @@ async fn worker(
                             )
                             .await
                         {
-                            Some(value) => TerraneTaskResult::Completed(value),
+                            Some(Ok(value)) => TerraneTaskResult::Completed(value),
+                            Some(Err(error)) => {
+                                __terrane_scope.cancel();
+                                TerraneTaskResult::Failed(error)
+                            }
                             None => TerraneTaskResult::Cancelled,
                         }
                     })
@@ -187,7 +191,7 @@ async fn worker(
                                             terrane_time_sleep_after(
                                                 __terrane_traced_completion!(
                                                     Duration::terrane_static_nanoseconds(terrane_int_support::Int::from(1000000_i128)),
-                                                    2 /* terrane-site: case.trn:32:38-32:68 */
+                                                    3 /* terrane-site: case.trn:32:38-32:68 */
                                                 )
                                                     .total_nanoseconds
                                                     .clone(),
@@ -198,7 +202,7 @@ async fn worker(
                             }
                             {
                                 let _: () = __terrane_traced_completion!(
-                                    __terrane_await(risky()). await, 4 /* terrane-site: case.trn:33:19-33:27 */
+                                    __terrane_await(risky()). await, 5 /* terrane-site: case.trn:33:19-33:27 */
                                 );
                             }
                             TerraneCompletion::Normal
@@ -271,7 +275,7 @@ fn main() {
                 {
                     let _: () = __terrane_traced_completion!(
                         __terrane_await(worker(observer.clone())). await,
-                        6 /* terrane-site: case.trn:42:19-42:37 */
+                        7 /* terrane-site: case.trn:42:19-42:37 */
                     );
                 }
                 TerraneCompletion::Normal
@@ -334,7 +338,7 @@ async fn caught_call() {
                 let __terrane_try_3: TerraneCompletion<()> = async {
                     {
                         let _: () = __terrane_traced_completion!(
-                            __terrane_await(risky()). await, 8 /* terrane-site: case.trn:53:19-53:27 */
+                            __terrane_await(risky()). await, 9 /* terrane-site: case.trn:53:19-53:27 */
                         );
                     }
                     TerraneCompletion::Normal

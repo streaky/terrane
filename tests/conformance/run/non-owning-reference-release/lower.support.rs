@@ -464,8 +464,10 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/non-owning-reference-release::main"];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /non-owning-reference-release::main (case.trn:7:12-7:23) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /non-owning-reference-release::main (case.trn:7:21-7:22) */
+        { Site { function: 0, file: 0, line: 7, column: 21, end_line: 7, end_column: 22 } },
+        /* terrane-site-row: site 1: /non-owning-reference-release::main (case.trn:7:12-7:23) */
         { Site { function: 0, file: 0, line: 7, column: 12, end_line: 7, end_column: 23 } },
     ];
     #[cold]

@@ -1,0 +1,15 @@
+namespace parents
+
+async function first int;
+    return 11
+
+async function second int;
+    return 22
+
+class base
+    async function inherited int;
+        pending = (first;)
+        before = await pending
+        pending = (second;)
+        after = await pending
+        return before + after

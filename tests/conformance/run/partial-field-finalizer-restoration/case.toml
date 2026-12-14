@@ -1,0 +1,5 @@
+phase = "run"
+status = "accept"
+suite = "control-flow"
+test = "/partial-field-finalizer-restoration::test-scenario"
+stdout = "stdout.txt"

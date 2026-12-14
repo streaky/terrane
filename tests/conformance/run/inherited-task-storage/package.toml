@@ -1,0 +1,5 @@
+package = "inherited-task-storage"
+
+[namespaces]
+app = "src"
+parents = "parents"

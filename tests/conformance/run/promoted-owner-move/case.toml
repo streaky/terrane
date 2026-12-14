@@ -1,0 +1,5 @@
+phase = "run"
+status = "accept"
+suite = "object-protocols"
+test = "/promoted-owner-move::test-scenario"
+stdout = "stdout.txt"

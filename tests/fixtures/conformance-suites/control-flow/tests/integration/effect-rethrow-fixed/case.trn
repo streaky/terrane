@@ -1,0 +1,88 @@
+namespace effect-rethrow-fixed
+from /core/errors import arithmetic-overflow, division-by-zero, negative-shift-count
+
+function binary-overflow throws arithmetic-overflow; value int8
+    try
+        try
+            print; value + 1
+        catch arithmetic-overflow
+            print; 'binary inner'
+            throw
+        finally
+            print; 'binary cleanup'
+    catch arithmetic-overflow
+        print; 'binary outer'
+        throw
+
+function binary-division throws division-by-zero; value uint8
+    try
+        try
+            print; 1 / value
+        catch
+            print; 'divide inner'
+            throw
+    catch division-by-zero
+        print; 'divide outer'
+        throw
+
+function method-overflow; value int8
+    try
+        try
+            print; ((value.add); 1)
+        catch division-by-zero, arithmetic-overflow
+            print; 'method inner'
+            throw
+    catch
+        print; 'method outer'
+        throw
+
+function checked-division throws division-by-zero; value int8, divisor int8
+    try
+        if (value.divide.checked; divisor) == none
+            print; 'checked overflow'
+    catch
+        throw
+
+function checked-shift throws negative-shift-count; value int8, count int8
+    try
+        if (value.shift-right.checked; count) == none
+            print; 'checked width'
+    catch
+        throw
+
+function handled int8; value int8
+    try
+        return value + 1
+    catch arithmetic-overflow
+        return 0
+
+function plain int8; value int8
+    return value + 1
+
+function test-scenario;
+    try
+        binary-overflow; 127
+    catch arithmetic-overflow
+        print; 'binary caller'
+    try
+        binary-division; 0
+    catch division-by-zero
+        print; 'divide caller'
+    try
+        method-overflow; 127
+    catch arithmetic-overflow
+        print; 'method caller'
+    checked-division; -128, -1
+    try
+        checked-division; 1, 0
+    catch division-by-zero
+        print; 'checked divide caller'
+    checked-shift; 1, 8
+    try
+        checked-shift; 1, -1
+    catch negative-shift-count
+        print; 'checked shift caller'
+    local-handler function from int8 to int8 = handled
+    ordinary function from int8 to int8 = plain
+    print; (local-handler; 127)
+    print; (ordinary; 5)

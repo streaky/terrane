@@ -1,0 +1,33 @@
+namespace app
+from /core/errors import coercion-error as parse-error, division-by-zero
+from /contracts import parser, paired-parser as paired
+
+class hexadecimal implements parser of parse-error
+    function parse-value int; source string
+        return (source.radix; 16)
+
+class split-parser implements paired of (parse-error, division-by-zero)
+    function parse-first int; source string
+        return (source.radix; 16)
+    function parse-second int throws division-by-zero;
+        throw division-by-zero
+
+function main;
+    concrete = instance hexadecimal;
+    print; (concrete.parse-value; 'a')
+    single parser of coercion-error = instance hexadecimal;
+    try
+        print; (single.parse-value; 'not hex')
+    catch parse-error
+        print; 'caught single'
+
+    split paired of (coercion-error, division-by-zero) = instance split-parser;
+    print; (split.parse-first; 'b')
+    try
+        print; (split.parse-first; 'not hex')
+    catch parse-error
+        print; 'caught first'
+    try
+        print; (split.parse-second;)
+    catch division-by-zero
+        print; 'caught second'

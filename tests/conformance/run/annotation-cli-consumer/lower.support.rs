@@ -489,28 +489,44 @@ mod __terrane_trace {
         "/core/process::environment",
         "/core/process::parse-command-line",
     ];
-    pub static SITES: [Site; 11] = [
+    pub static SITES: [Site; 19] = [
         /* terrane-site-row: site 0: /annotation-cli-consumer::main (src/app/main.trn:19:9-19:29) */
         { Site { function: 0, file: 0, line: 19, column: 9, end_line: 19, end_column: 29 } },
-        /* terrane-site-row: site 1: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:18:20-18:53) */
+        /* terrane-site-row: site 1: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:18:47-18:52) */
+        { Site { function: 1, file: 1, line: 18, column: 47, end_line: 18, end_column: 52 } },
+        /* terrane-site-row: site 2: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:18:20-18:53) */
         { Site { function: 1, file: 1, line: 18, column: 20, end_line: 18, end_column: 53 } },
-        /* terrane-site-row: site 2: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:33:23-33:56) */
+        /* terrane-site-row: site 3: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:33:43-33:55) */
+        { Site { function: 1, file: 1, line: 33, column: 43, end_line: 33, end_column: 55 } },
+        /* terrane-site-row: site 4: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:33:23-33:56) */
         { Site { function: 1, file: 1, line: 33, column: 23, end_line: 33, end_column: 56 } },
-        /* terrane-site-row: site 3: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:34:24-34:58) */
+        /* terrane-site-row: site 5: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:34:45-34:57) */
+        { Site { function: 1, file: 1, line: 34, column: 45, end_line: 34, end_column: 57 } },
+        /* terrane-site-row: site 6: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:34:24-34:58) */
         { Site { function: 1, file: 1, line: 34, column: 24, end_line: 34, end_column: 58 } },
-        /* terrane-site-row: site 4: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:40:25-40:52) */
+        /* terrane-site-row: site 7: /generated/annotation-cli::run-command (.trn/generated/cli/cli-binder.trn:40:25-40:52) */
         { Site { function: 1, file: 1, line: 40, column: 25, end_line: 40, end_column: 52 } },
-        /* terrane-site-row: site 5: /core/process::current-executable (core/process.trn:42:9-42:74) */
+        /* terrane-site-row: site 8: /core/process::current-executable (core/process.trn:42:9-42:74) */
         { Site { function: 2, file: 2, line: 42, column: 9, end_line: 42, end_column: 74 } },
-        /* terrane-site-row: site 6: /core/process::arguments (core/process.trn:67:49-67:63) */
+        /* terrane-site-row: site 9: /core/process::arguments (core/process.trn:67:57-67:62) */
+        { Site { function: 3, file: 2, line: 67, column: 57, end_line: 67, end_column: 62 } },
+        /* terrane-site-row: site 10: /core/process::arguments (core/process.trn:67:49-67:63) */
         { Site { function: 3, file: 2, line: 67, column: 49, end_line: 67, end_column: 63 } },
-        /* terrane-site-row: site 7: /core/process::environment (core/process.trn:76:40-76:54) */
+        /* terrane-site-row: site 11: /core/process::environment (core/process.trn:76:48-76:53) */
+        { Site { function: 4, file: 2, line: 76, column: 48, end_line: 76, end_column: 53 } },
+        /* terrane-site-row: site 12: /core/process::environment (core/process.trn:76:40-76:54) */
         { Site { function: 4, file: 2, line: 76, column: 40, end_line: 76, end_column: 54 } },
-        /* terrane-site-row: site 8: /core/process::environment (core/process.trn:77:41-77:59) */
+        /* terrane-site-row: site 13: /core/process::environment (core/process.trn:77:49-77:58) */
+        { Site { function: 4, file: 2, line: 77, column: 49, end_line: 77, end_column: 58 } },
+        /* terrane-site-row: site 14: /core/process::environment (core/process.trn:77:41-77:59) */
         { Site { function: 4, file: 2, line: 77, column: 41, end_line: 77, end_column: 59 } },
-        /* terrane-site-row: site 9: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
+        /* terrane-site-row: site 15: /core/process::parse-command-line (core/process.trn:112:29-112:34) */
+        { Site { function: 5, file: 2, line: 112, column: 29, end_line: 112, end_column: 34 } },
+        /* terrane-site-row: site 16: /core/process::parse-command-line (core/process.trn:112:20-112:35) */
         { Site { function: 5, file: 2, line: 112, column: 20, end_line: 112, end_column: 35 } },
-        /* terrane-site-row: site 10: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
+        /* terrane-site-row: site 17: /core/process::parse-command-line (core/process.trn:127:52-127:61) */
+        { Site { function: 5, file: 2, line: 127, column: 52, end_line: 127, end_column: 61 } },
+        /* terrane-site-row: site 18: /core/process::parse-command-line (core/process.trn:127:43-127:62) */
         { Site { function: 5, file: 2, line: 127, column: 43, end_line: 127, end_column: 62 } },
     ];
     #[cold]
@@ -731,19 +747,18 @@ pub fn arguments() -> terrane_collection_support::List<NativeString> {
                 let __terrane_collection_argument_0 = NativeString::terrane_construct(
                     __terrane_raised(
                         {
-                            let __terrane_receiver = &encoded;
                             let __terrane_index = __terrane_raised(
                                 terrane_collection_support::index_from_int(&index.clone()),
-                                6 /* terrane-site: core/process.trn:67:49-67:63 */,
+                                9 /* terrane-site: core/process.trn:67:57-67:62 */,
                             );
-                            __terrane_receiver
+                            encoded
                                 .get(__terrane_index)
                                 .cloned()
                                 .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                                     __terrane_index,
                                 ))
                         },
-                        6 /* terrane-site: core/process.trn:67:49-67:63 */,
+                        10 /* terrane-site: core/process.trn:67:49-67:63 */,
                     ),
                 );
                 __terrane_list_append_0.push(__terrane_collection_argument_0);
@@ -854,16 +869,16 @@ pub fn parse_command_line(
         let __terrane_list_append_6 = option_values.make_unique();
         let __terrane_list_append_7 = positionals.make_unique();
         while index < terrane_int_support::Int::from(supplied.length()) {
-            argument = __terrane_raised(
-                supplied
-                    .get_or_error(
-                        __terrane_raised(
-                            terrane_collection_support::index_from_int(&index.clone()),
-                            9 /* terrane-site: core/process.trn:112:20-112:35 */,
-                        ),
-                    ),
-                9 /* terrane-site: core/process.trn:112:20-112:35 */,
-            );
+            argument = {
+                let __terrane_index = __terrane_raised(
+                    terrane_collection_support::index_from_int(&index.clone()),
+                    15 /* terrane-site: core/process.trn:112:29-112:34 */,
+                );
+                __terrane_raised(
+                    supplied.get_or_error(__terrane_index),
+                    16 /* terrane-site: core/process.trn:112:20-112:35 */,
+                )
+            };
             if !argument.is_text {
                 {
                     let __terrane_collection_argument_0 = index.clone();
@@ -922,18 +937,18 @@ pub fn parse_command_line(
                                 .push(__terrane_collection_argument_0);
                         };
                         {
-                            let __terrane_collection_argument_0 = __terrane_raised(
-                                supplied
-                                    .get_or_error(
-                                        __terrane_raised(
-                                            terrane_collection_support::index_from_int(
-                                                &(&index + &terrane_int_support::Int::from(1_i128)),
-                                            ),
-                                            10 /* terrane-site: core/process.trn:127:43-127:62 */,
-                                        ),
+                            let __terrane_collection_argument_0 = {
+                                let __terrane_index = __terrane_raised(
+                                    terrane_collection_support::index_from_int(
+                                        &(&index + &terrane_int_support::Int::from(1_i128)),
                                     ),
-                                10 /* terrane-site: core/process.trn:127:43-127:62 */,
-                            );
+                                    17 /* terrane-site: core/process.trn:127:52-127:61 */,
+                                );
+                                __terrane_raised(
+                                    supplied.get_or_error(__terrane_index),
+                                    18 /* terrane-site: core/process.trn:127:43-127:62 */,
+                                )
+                            };
                             __terrane_list_append_6
                                 .push(__terrane_collection_argument_0);
                         };

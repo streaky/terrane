@@ -1,0 +1,24 @@
+namespace app
+
+from /core/collections import list
+
+async function left list of ref string; a ref string, b ref string, spare ref string
+    return list; a
+
+async function right list of ref string; a ref string, b ref string, spare ref string
+    return list; b
+
+async function trial; flag bool
+    a = 'a'
+    b = 'b'
+    spare = 'spare'
+    callback = left
+    if flag
+        callback = right
+    choices = list; callback
+    result = await (choices[0]; a, b, spare)
+    moved = move b
+    print; moved, result[0]
+
+async function main;
+    await trial; true

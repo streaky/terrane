@@ -1,0 +1,20 @@
+namespace finalizer-reaching-version-live
+
+function trial; leave bool
+    first = 'first'
+    next = 'next'
+    view = ref first
+    try
+        if leave
+            view = ref next
+            return
+    finally
+        try
+            print; view
+        finally
+            print; 'cleanup'
+    taken = move first
+    print; view, taken
+
+function main;
+    trial; false

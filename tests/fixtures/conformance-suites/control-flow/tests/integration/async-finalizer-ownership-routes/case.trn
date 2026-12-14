@@ -1,0 +1,72 @@
+namespace async-finalizer-ownership-routes
+from /core/errors import coercion-error
+
+async function pause;
+    print; 'pause'
+
+async function trial int; mode int32
+    item = 'outer'
+    prev = 'prev'
+    next = 'next'
+    view = ref prev
+    print; view
+    i int32 = 0
+    for i = 0; i < 3; i = i + 1
+        try
+            await pause;
+            print; 'body ', i
+            if i == 0
+                continue
+            if mode == 1
+                break
+            if mode == 2
+                other = move item
+                print; other
+                return 20
+            if mode == 3
+                throw coercion-error
+            if mode == 4
+                return 40
+            if mode == 5
+                throw coercion-error
+        finally
+            try
+                inside = 'taken'
+                moved = move inside
+                print; moved, ' ', i
+                if i == 1 and mode == 4
+                    return 44
+                if i == 1 and mode == 5
+                    break
+            finally
+                view = ref next
+                print; 'fin ', view, ' ', i
+        print; 'normal ', i
+    print; 'end ', view
+    return 99
+
+async function finalize int; item string, take bool
+    i int32 = 0
+    while i < 2
+        try
+            await pause;
+            i = i + 1
+            continue
+        finally
+            if i == 2 and take
+                taken = move item
+                print; taken
+                return 66
+    print; 'retained ', item
+    return 0
+
+async function test-scenario;
+    mode int32 = 0
+    for mode = 0; mode < 6; mode = mode + 1
+        try
+            print; 'mode ', mode
+            print; await (trial; mode)
+        catch coercion-error
+            print; 'caught ', mode
+    print; await (finalize; 'parameter', true)
+    print; await (finalize; 'parameter', false)

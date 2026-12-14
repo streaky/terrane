@@ -280,7 +280,7 @@ fn main() {
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(terrane_collection_support::byte_at(&body,
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            10 /* terrane-site: src/main.trn:14:10-14:17 */)), 10 /* terrane-site: src/main.trn:14:10-14:17 */))
+            10 /* terrane-site: src/main.trn:14:15-14:16 */)), 11 /* terrane-site: src/main.trn:14:10-14:17 */))
         );
         __terrane_traced(
             __terrane_await({
@@ -315,12 +315,12 @@ fn main() {
                     async move {
                         __terrane_raised_err(
                             __terrane_future.await,
-                            11 /* terrane-site: src/main.trn:15:9-15:26 */,
+                            12 /* terrane-site: src/main.trn:15:9-15:26 */,
                         )
                     }
                 })
                 .await,
-            11 /* terrane-site: src/main.trn:15:9-15:26 */,
+            12 /* terrane-site: src/main.trn:15:9-15:26 */,
         );
     });
 }

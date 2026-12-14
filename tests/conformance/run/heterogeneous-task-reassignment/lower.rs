@@ -134,10 +134,7 @@ fn main() {
             await)
         );
         {
-            let _: () = __terrane_traced(
-                __terrane_await(safe_group()).await,
-                6 /* terrane-site: case.trn:42:15-42:28 */,
-            );
+            let _: () = __terrane_await(safe_group()).await;
         }
     });
 }
@@ -156,7 +153,7 @@ async fn branch(choose: bool) -> terrane_int_support::Int {
     }
     return __terrane_await(pending).await;
 }
-async fn safe_group() -> Result<(), TerraneError> {
+async fn safe_group() {
     __terrane_group_frame(async move {
             let mut pending: std::pin::Pin<
                 Box<
@@ -202,8 +199,8 @@ async fn safe_group() -> Result<(), TerraneError> {
             other = pending;
             println!(
                 "{}",
-                terrane_scalar_support::scalar_text(&__terrane_traced_err(__terrane_await(other)
-                . await, 7 /* terrane-site: case.trn:58:18-58:23 */) ?)
+                terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await(other)
+                . await, 5 /* terrane-site: case.trn:58:18-58:23 */))
             );
             {
                 let _: terrane_collection_support::List<
@@ -215,7 +212,7 @@ async fn safe_group() -> Result<(), TerraneError> {
                 let __terrane_try_1: TerraneCompletion<()> = async {
                     {
                         let _: terrane_int_support::Int = __terrane_traced_completion!(
-                            __terrane_await(pending). await, 9 /* terrane-site: case.trn:62:19-62:26 */
+                            __terrane_await(pending). await, 7 /* terrane-site: case.trn:62:19-62:26 */
                         );
                     }
                     TerraneCompletion::Normal
@@ -244,13 +241,13 @@ async fn safe_group() -> Result<(), TerraneError> {
                 .await;
             match __terrane_completion_1 {
                 TerraneCompletion::Normal => {}
-                TerraneCompletion::Return(value) => return Ok(value),
-                TerraneCompletion::Error(error) => return Err(error),
+                TerraneCompletion::Return(value) => return value,
+                TerraneCompletion::Error(error) => __terrane_uncaught(error),
                 TerraneCompletion::Break | TerraneCompletion::Continue => {
                     __terrane_generated_defect("loop control escaped a non-loop try")
                 }
             }
-            return Ok(());
+            return ();
         })
         .await
 }

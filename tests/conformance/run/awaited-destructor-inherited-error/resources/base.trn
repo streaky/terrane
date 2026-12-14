@@ -1,0 +1,7 @@
+namespace resources
+from /core/errors import coercion-error
+
+public class base
+    function destruct;
+        print; 'base'
+        throw coercion-error

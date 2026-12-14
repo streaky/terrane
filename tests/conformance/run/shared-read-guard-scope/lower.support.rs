@@ -464,10 +464,14 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/shared-read-guard-scope::inspect"];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /shared-read-guard-scope::inspect (case.trn:22:12-22:22) */
+    pub static SITES: [Site; 4] = [
+        /* terrane-site-row: site 0: /shared-read-guard-scope::inspect (case.trn:22:20-22:21) */
+        { Site { function: 0, file: 0, line: 22, column: 20, end_line: 22, end_column: 21 } },
+        /* terrane-site-row: site 1: /shared-read-guard-scope::inspect (case.trn:22:12-22:22) */
         { Site { function: 0, file: 0, line: 22, column: 12, end_line: 22, end_column: 22 } },
-        /* terrane-site-row: site 1: /shared-read-guard-scope::inspect (case.trn:22:25-22:35) */
+        /* terrane-site-row: site 2: /shared-read-guard-scope::inspect (case.trn:22:33-22:34) */
+        { Site { function: 0, file: 0, line: 22, column: 33, end_line: 22, end_column: 34 } },
+        /* terrane-site-row: site 3: /shared-read-guard-scope::inspect (case.trn:22:25-22:35) */
         { Site { function: 0, file: 0, line: 22, column: 25, end_line: 22, end_column: 35 } },
     ];
     #[cold]
@@ -502,6 +506,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

@@ -177,7 +177,10 @@ fn main() {
         );
         value = GatedAccumulator::terrane_construct();
         bound = {
-            let receiver = TerraneAsyncMutableState::new(value);
+            let receiver = (
+                TerraneAsyncInvocationGate::new(),
+                TerraneAsyncMutableState::new(value),
+            );
             TerraneMutableCallable::new(move |
                 (
                     argument_0,
@@ -189,13 +192,16 @@ fn main() {
                     TerraneChannelReceiver<terrane_int_support::Int>,
                 ),
             | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
-                let receiver = receiver.share();
+                let __terrane_gate = receiver.0.share();
+                let receiver = receiver.1.share();
                 Box::pin(async move {
-                    receiver
-                        .with_receiver(move |receiver| Box::pin(async move {
-                            receiver.add(argument_0, argument_1, argument_2).await
-                        }))
-                        .await
+                    {
+                        let _invocation = __terrane_gate.enter().await;
+                        let mut value = receiver.snapshot();
+                        let result = value.add(argument_0, argument_1, argument_2).await;
+                        *receiver.lock() = value;
+                        result
+                    }
                 })
             })
         };
@@ -339,7 +345,7 @@ fn main() {
                                 ),
                                 0 /* terrane-site: case.trn:66:25-66:44 */,
                             );
-                            guarded_capture.replace(callable_capture_value);
+                            *guarded_capture.lock() = callable_capture_value;
                         }
                     } else {
                         {
@@ -356,7 +362,7 @@ fn main() {
                                 ),
                                 2 /* terrane-site: case.trn:68:25-68:48 */,
                             );
-                            guarded_capture.replace(callable_capture_value);
+                            *guarded_capture.lock() = callable_capture_value;
                         }
                     }
                     seen = counter.snapshot();
@@ -370,7 +376,7 @@ fn main() {
                     }
                     {
                         let callable_capture_value = &seen + &delta;
-                        counter.replace(callable_capture_value);
+                        *counter.lock() = callable_capture_value;
                     }
                     return counter.snapshot();
                 })

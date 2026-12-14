@@ -1,0 +1,5 @@
+package = "aggregate-loan-async-callable-threaded"
+executor = "threaded"
+
+[namespaces]
+app = "src"

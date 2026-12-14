@@ -107,8 +107,14 @@ fn main() {
         "{}{}", terrane_scalar_support::scalar_text(&parsed.failed),
         terrane_scalar_support::scalar_text(&parsed.value.kind)
     );
-    integer = parsed.value.field(String::from("a"));
-    decimal = parsed.value.field(String::from("z"));
+    integer = {
+        let __terrane_shared_argument_0 = String::from("a");
+        parsed.value.field(__terrane_shared_argument_0)
+    };
+    decimal = {
+        let __terrane_shared_argument_0 = String::from("z");
+        parsed.value.field(__terrane_shared_argument_0)
+    };
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&integer.value.kind),
         terrane_scalar_support::scalar_text(&integer.value.scalar)
@@ -172,17 +178,29 @@ fn main() {
         options.clone(),
     );
     list_document = list_value.value.clone();
-    first = list_document.item(terrane_int_support::Int::from(0_i128));
-    second = list_document.item(terrane_int_support::Int::from(1_i128));
-    nested = second.value.field(String::from("nested"));
+    first = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
+        list_document.item(__terrane_shared_argument_0)
+    };
+    second = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
+        list_document.item(__terrane_shared_argument_0)
+    };
+    nested = {
+        let __terrane_shared_argument_0 = String::from("nested");
+        second.value.field(__terrane_shared_argument_0)
+    };
     println!(
         "{}{}{}{}", terrane_scalar_support::scalar_text(&list_document.length()),
-        terrane_scalar_support::scalar_text(&list_document
-        .key(terrane_int_support::Int::from(0_i128))),
-        terrane_scalar_support::scalar_text(&first.value.scalar),
-        terrane_scalar_support::scalar_text(&nested.value.scalar)
+        terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        terrane_int_support::Int::from(0_i128); list_document
+        .key(__terrane_shared_argument_0) }), terrane_scalar_support::scalar_text(&first
+        .value.scalar), terrane_scalar_support::scalar_text(&nested.value.scalar)
     );
-    negative_item = list_document.item(terrane_int_support::Int::from(-1_i128));
+    negative_item = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(-1_i128);
+        list_document.item(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&negative_item.failed));
     duplicate = parse_json(String::from("{\"key\":1,\"key\":2}"), options.clone());
     println!("{}", terrane_scalar_support::scalar_text(&duplicate.failed));
@@ -241,7 +259,10 @@ fn main() {
         options.clone(),
     );
     mapped = decode_document(mapped.value.clone(), mapping.clone());
-    active = mapped.value.field(String::from("active"));
+    active = {
+        let __terrane_shared_argument_0 = String::from("active");
+        mapped.value.field(__terrane_shared_argument_0)
+    };
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&mapped.failed),
         terrane_scalar_support::scalar_text(&active.value.scalar)
@@ -315,7 +336,11 @@ fn main() {
         "{}", terrane_scalar_support::scalar_text(&make_document_map(snapshot).value
         .encoded)
     );
-    entries.append(String::from("nested"), built_list.value.clone());
+    {
+        let __terrane_shared_argument_0 = String::from("nested");
+        let __terrane_shared_argument_1 = built_list.value.clone();
+        entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&make_document_map(entries).value
         .encoded)
@@ -375,8 +400,14 @@ fn main() {
         ),
         yaml_limits.clone(),
     );
-    yaml_integer = yaml_value.value.field(String::from("integer"));
-    yaml_decimal = yaml_value.value.field(String::from("decimal"));
+    yaml_integer = {
+        let __terrane_shared_argument_0 = String::from("integer");
+        yaml_value.value.field(__terrane_shared_argument_0)
+    };
+    yaml_decimal = {
+        let __terrane_shared_argument_0 = String::from("decimal");
+        yaml_value.value.field(__terrane_shared_argument_0)
+    };
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&yaml_value.failed),
         terrane_scalar_support::scalar_text(&yaml_integer.value.integer.text)

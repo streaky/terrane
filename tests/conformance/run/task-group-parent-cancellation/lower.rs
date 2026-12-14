@@ -29,7 +29,9 @@ impl WorkerError {
         return self.message.clone();
     }
 }
-async fn child(observer: std::sync::Arc<TerraneSharedCell<State>>) {
+async fn child(
+    observer: std::sync::Arc<TerraneSharedCell<State>>,
+) -> Result<(), TerraneError> {
     let mut __terrane_finally_guard_0 = __terrane_finally_guard();
     let __terrane_maybe_completion_0: Option<TerraneCompletion<()>> = __terrane_cancel_operation(
             &__terrane_finally_guard_0,
@@ -95,15 +97,17 @@ async fn child(observer: std::sync::Arc<TerraneSharedCell<State>>) {
     __terrane_finally_guard_0.finish();
     match __terrane_completion_0 {
         TerraneCompletion::Normal => {}
-        TerraneCompletion::Return(value) => return value,
-        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Return(value) => return Ok(value),
+        TerraneCompletion::Error(error) => return Err(error),
         TerraneCompletion::Break | TerraneCompletion::Continue => {
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    return ();
+    return Ok(());
 }
-async fn parent(observer: std::sync::Arc<TerraneSharedCell<State>>) {
+async fn parent(
+    observer: std::sync::Arc<TerraneSharedCell<State>>,
+) -> Result<(), TerraneError> {
     __terrane_group_frame(async move {
             let group: TerraneTaskGroup<()>;
             group = TerraneTaskGroup::<()>::new();
@@ -121,7 +125,11 @@ async fn parent(observer: std::sync::Arc<TerraneSharedCell<State>>) {
                             )
                             .await
                         {
-                            Some(value) => TerraneTaskResult::Completed(value),
+                            Some(Ok(value)) => TerraneTaskResult::Completed(value),
+                            Some(Err(error)) => {
+                                __terrane_scope.cancel();
+                                TerraneTaskResult::Failed(error)
+                            }
                             None => TerraneTaskResult::Cancelled,
                         }
                     })
@@ -138,7 +146,7 @@ async fn parent(observer: std::sync::Arc<TerraneSharedCell<State>>) {
                                         terrane_time_sleep_after(
                                             __terrane_traced_completion!(
                                                 Duration::terrane_static_seconds(terrane_int_support::Int::from(30_i128)),
-                                                1 /* terrane-site: case.trn:25:34-25:55 */
+                                                2 /* terrane-site: case.trn:25:34-25:55 */
                                             )
                                                 .total_nanoseconds
                                                 .clone(),
@@ -202,13 +210,13 @@ async fn parent(observer: std::sync::Arc<TerraneSharedCell<State>>) {
             __terrane_finally_guard_1.finish();
             match __terrane_completion_1 {
                 TerraneCompletion::Normal => {}
-                TerraneCompletion::Return(value) => return value,
-                TerraneCompletion::Error(error) => __terrane_uncaught(error),
+                TerraneCompletion::Return(value) => return Ok(value),
+                TerraneCompletion::Error(error) => return Err(error),
                 TerraneCompletion::Break | TerraneCompletion::Continue => {
                     __terrane_generated_defect("loop control escaped a non-loop try")
                 }
             }
-            return ();
+            return Ok(());
         })
         .await
 }
@@ -226,7 +234,7 @@ async fn fail() -> Result<(), TerraneError> {
             TerraneErrorKind::Custom(DescriptorId(0)),
             message,
             rendered,
-            2 /* terrane-site: case.trn:32:5-32:33 */,
+            3 /* terrane-site: case.trn:32:5-32:33 */,
         )
     });
 }
@@ -255,7 +263,8 @@ fn main() {
                     )
                     .await
                 {
-                    Some(value) => TerraneTaskResult::Completed(value),
+                    Some(Ok(value)) => TerraneTaskResult::Completed(value),
+                    Some(Err(error)) => TerraneTaskResult::Failed(error),
                     None => TerraneTaskResult::Cancelled,
                 }
             })

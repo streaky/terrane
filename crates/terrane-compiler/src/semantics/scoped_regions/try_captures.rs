@@ -23,6 +23,13 @@ fn rebinds(unit: &SemanticUnit, node: &SyntaxNode, binding: Span) -> bool {
             .any(|child| rebinds(unit, child, binding))
 }
 
+// Ordinary by-value arguments can be cloned. Explicit moves and consuming
+// receivers transfer even a reusable value.
+fn transfers_ownership(package: &SemanticPackage, unit: &SemanticUnit, ty: &ValueType) -> bool {
+    !super::super::objects::value_type_is_cloneable(package, unit, ty)
+        || application_is_resource_owning(package, ty)
+}
+
 fn validate_moved_value(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -41,11 +48,7 @@ fn validate_moved_value(
                 | ValueType::MutableReference(_)
                 | ValueType::SharedReference(_)
         )
-        // Ordinary by-value call arguments clone reusable values when possible.
-        // Consuming receivers and explicit moves still transfer ownership.
-        && (explicit
-            || !super::super::objects::value_type_is_cloneable(package, unit, &ty)
-            || application_is_resource_owning(package, &ty))
+        && (explicit || transfers_ownership(package, unit, &ty))
         && let Some(binding) = super::binding_identity_at(unit, value)
         && binding.start < statement.span.start
         && rebinds(unit, statement, binding)
@@ -212,6 +215,47 @@ fn collect(
         collect(unit, child, writes_only, bindings);
     }
 }
+
+fn completion_uses(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    statement: &SyntaxNode,
+    loop_start: Option<usize>,
+) -> (BTreeSet<Span>, BTreeSet<Span>) {
+    let mut uses = BTreeSet::new();
+    let mut carried = BTreeSet::new();
+    let repeating =
+        loop_start.filter(|_| crate::syntax::contains_await(statement, unit.source.text()));
+    visit_consumption(package, unit, statement, &mut |value, explicit| {
+        let value = named_value(value);
+        let Some(binding) = super::binding_identity_at(unit, value) else {
+            return Ok(());
+        };
+        let implicit = if explicit {
+            None
+        } else {
+            unit.inferred_value_type(value)
+        };
+        if matches!(
+            implicit,
+            Some(ValueType::Function(..) | ValueType::AsyncFunction(..))
+        ) {
+            return Ok(());
+        }
+        uses.insert(binding);
+        // A future captures the owner before choosing an exit. A move may
+        // only return, yet a different route can start another iteration.
+        if repeating.is_some_and(|start| binding.end <= start)
+            && (explicit || implicit.is_some_and(|ty| transfers_ownership(package, unit, &ty)))
+        {
+            carried.insert(binding);
+        }
+        Ok(())
+    })
+    .expect("collecting completion transfers is infallible");
+    (uses, carried)
+}
+
 pub(super) fn completion_capture_slots(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -221,6 +265,8 @@ pub(super) fn completion_capture_slots(
         unit: &SemanticUnit,
         node: &SyntaxNode,
         flow: Option<&Flow>,
+        function: Option<Span>,
+        loop_start: Option<usize>,
         slots: &mut BTreeSet<Span>,
     ) {
         if matches!(
@@ -229,34 +275,32 @@ pub(super) fn completion_capture_slots(
         ) {
             let flow = contains_try(node).then(|| Flow::new(package, unit, node));
             for child in &node.children {
-                visit(package, unit, child, flow.as_ref(), slots);
+                visit(
+                    package,
+                    unit,
+                    child,
+                    flow.as_ref(),
+                    Some(node.span),
+                    None,
+                    slots,
+                );
             }
             return;
         }
+        let loop_start = match (node.kind, node.children.as_slice()) {
+            // A C-style for initializer runs once, so its bindings also
+            // live across iterations. For-each targets are rebound each time.
+            (SyntaxKind::ForStatement, [_, _, _, body]) => Some(body.span.start),
+            (SyntaxKind::WhileStatement | SyntaxKind::ForStatement, _) => Some(node.span.start),
+            _ => loop_start,
+        };
         if node.kind == SyntaxKind::TryStatement
             && let Some(flow) = flow
         {
             let mut writes = BTreeSet::new();
-            let mut body_uses = BTreeSet::new();
+            let (body_uses, carried_transfers) = completion_uses(package, unit, node, loop_start);
             let mut uses = BTreeSet::new();
             collect(unit, node, true, &mut writes);
-            for clause in &node.children {
-                visit_consumption(package, unit, clause, &mut |value, explicit| {
-                    let value = named_value(value);
-                    if !explicit
-                        && unit.inferred_value_type(value).is_some_and(|ty| {
-                            matches!(ty, ValueType::Function(..) | ValueType::AsyncFunction(..))
-                        })
-                    {
-                        return Ok(());
-                    }
-                    if let Some(binding) = super::binding_identity_at(unit, value) {
-                        body_uses.insert(binding);
-                    }
-                    Ok(())
-                })
-                .expect("collecting completion transfers is infallible");
-            }
             if let Some(finally) = node
                 .children
                 .iter()
@@ -266,10 +310,13 @@ pub(super) fn completion_capture_slots(
             }
             for binding in unit.typed_bindings.iter().filter(|binding| {
                 binding.span.end <= node.span.start
-                    && writes.contains(&binding.span)
-                    && body_uses.contains(&binding.span)
-                    && (uses.contains(&binding.span)
-                        || flow.reads_after_without_rewrite(node, binding.span))
+                    && ((binding.scope == function
+                        && !matches!(binding.name.as_str(), "self" | "this")
+                        && carried_transfers.contains(&binding.span))
+                        || (writes.contains(&binding.span)
+                            && body_uses.contains(&binding.span)
+                            && (uses.contains(&binding.span)
+                                || flow.reads_after_without_rewrite(node, binding.span))))
             }) {
                 if !rust_value_is_copy(&binding.value_type)
                     && !package.native_value_is_copyable(&binding.value_type)
@@ -285,10 +332,10 @@ pub(super) fn completion_capture_slots(
             }
         }
         for child in &node.children {
-            visit(package, unit, child, flow, slots);
+            visit(package, unit, child, flow, function, loop_start, slots);
         }
     }
     let mut slots = BTreeSet::new();
-    visit(package, unit, &unit.tree.root, None, &mut slots);
+    visit(package, unit, &unit.tree.root, None, None, None, &mut slots);
     slots
 }

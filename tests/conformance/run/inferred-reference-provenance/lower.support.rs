@@ -464,22 +464,38 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/inferred-reference-provenance::main"];
-    pub static SITES: [Site; 8] = [
-        /* terrane-site-row: site 0: /inferred-reference-provenance::main (case.trn:29:24-29:32) */
+    pub static SITES: [Site; 16] = [
+        /* terrane-site-row: site 0: /inferred-reference-provenance::main (case.trn:29:30-29:31) */
+        { Site { function: 0, file: 0, line: 29, column: 30, end_line: 29, end_column: 31 } },
+        /* terrane-site-row: site 1: /inferred-reference-provenance::main (case.trn:29:24-29:32) */
         { Site { function: 0, file: 0, line: 29, column: 24, end_line: 29, end_column: 32 } },
-        /* terrane-site-row: site 1: /inferred-reference-provenance::main (case.trn:32:24-32:35) */
+        /* terrane-site-row: site 2: /inferred-reference-provenance::main (case.trn:32:33-32:34) */
+        { Site { function: 0, file: 0, line: 32, column: 33, end_line: 32, end_column: 34 } },
+        /* terrane-site-row: site 3: /inferred-reference-provenance::main (case.trn:32:24-32:35) */
         { Site { function: 0, file: 0, line: 32, column: 24, end_line: 32, end_column: 35 } },
-        /* terrane-site-row: site 2: /inferred-reference-provenance::main (case.trn:38:30-38:50) */
+        /* terrane-site-row: site 4: /inferred-reference-provenance::main (case.trn:38:48-38:49) */
+        { Site { function: 0, file: 0, line: 38, column: 48, end_line: 38, end_column: 49 } },
+        /* terrane-site-row: site 5: /inferred-reference-provenance::main (case.trn:38:30-38:50) */
         { Site { function: 0, file: 0, line: 38, column: 30, end_line: 38, end_column: 50 } },
-        /* terrane-site-row: site 3: /inferred-reference-provenance::main (case.trn:43:27-43:47) */
+        /* terrane-site-row: site 6: /inferred-reference-provenance::main (case.trn:43:45-43:46) */
+        { Site { function: 0, file: 0, line: 43, column: 45, end_line: 43, end_column: 46 } },
+        /* terrane-site-row: site 7: /inferred-reference-provenance::main (case.trn:43:27-43:47) */
         { Site { function: 0, file: 0, line: 43, column: 27, end_line: 43, end_column: 47 } },
-        /* terrane-site-row: site 4: /inferred-reference-provenance::main (case.trn:48:10-48:27) */
+        /* terrane-site-row: site 8: /inferred-reference-provenance::main (case.trn:48:25-48:26) */
+        { Site { function: 0, file: 0, line: 48, column: 25, end_line: 48, end_column: 26 } },
+        /* terrane-site-row: site 9: /inferred-reference-provenance::main (case.trn:48:10-48:27) */
         { Site { function: 0, file: 0, line: 48, column: 10, end_line: 48, end_column: 27 } },
-        /* terrane-site-row: site 5: /inferred-reference-provenance::main (case.trn:51:38-51:55) */
+        /* terrane-site-row: site 10: /inferred-reference-provenance::main (case.trn:51:53-51:54) */
+        { Site { function: 0, file: 0, line: 51, column: 53, end_line: 51, end_column: 54 } },
+        /* terrane-site-row: site 11: /inferred-reference-provenance::main (case.trn:51:38-51:55) */
         { Site { function: 0, file: 0, line: 51, column: 38, end_line: 51, end_column: 55 } },
-        /* terrane-site-row: site 6: /inferred-reference-provenance::main (case.trn:54:10-54:28) */
+        /* terrane-site-row: site 12: /inferred-reference-provenance::main (case.trn:54:26-54:27) */
+        { Site { function: 0, file: 0, line: 54, column: 26, end_line: 54, end_column: 27 } },
+        /* terrane-site-row: site 13: /inferred-reference-provenance::main (case.trn:54:10-54:28) */
         { Site { function: 0, file: 0, line: 54, column: 10, end_line: 54, end_column: 28 } },
-        /* terrane-site-row: site 7: /inferred-reference-provenance::main (case.trn:56:10-56:28) */
+        /* terrane-site-row: site 14: /inferred-reference-provenance::main (case.trn:56:26-56:27) */
+        { Site { function: 0, file: 0, line: 56, column: 26, end_line: 56, end_column: 27 } },
+        /* terrane-site-row: site 15: /inferred-reference-provenance::main (case.trn:56:10-56:28) */
         { Site { function: 0, file: 0, line: 56, column: 10, end_line: 56, end_column: 28 } },
     ];
     #[cold]
@@ -514,6 +530,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

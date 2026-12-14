@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0002"
+contains = "throws negative-shift-count"
+line = "10"

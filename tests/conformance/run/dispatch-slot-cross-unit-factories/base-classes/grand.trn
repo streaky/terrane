@@ -1,0 +1,77 @@
+namespace base-classes
+
+function base-label string;
+    return 'grand'
+
+class grand
+    static function make-base grand;
+        return instance grand;
+
+    static function make-self grand; other bool
+        if other
+            return instance self;
+        return (instance self;)
+
+    static function make-choice grand; derive bool
+        if derive
+            return instance self;
+        return instance grand;
+
+    function identify string;
+        return base-label;
+
+class delegating
+    static function fresh delegating;
+        return instance self;
+
+    static function forward delegating;
+        return self::fresh;
+
+    static function make delegating; derived bool
+        if derived
+            return self::forward;
+        return instance delegating;
+
+    static function via-value delegating;
+        maker = self::fresh
+        return maker;
+
+    static function mixed-sibling delegating; derived bool
+        if derived
+            return self::fresh;
+        return instance delegation-sibling;
+
+    function identify string;
+        return 'delegating'
+
+class delegation-sibling extends delegating
+    function identify string;
+        return 'sibling'
+
+class local-origin
+    static function inferred local-origin;
+        made = instance self;
+        saved = made
+        return saved
+
+    static function declared local-origin; derived bool
+        made local-origin = instance self;
+        if derived
+            return made
+        return instance local-origin;
+
+    function identify string;
+        return 'local-origin'
+
+class structured-origin
+    score int
+
+    static function decorated structured-origin;
+        return instance self; { score = 4 }
+
+    static function via-local structured-origin;
+        made = instance self; { score = 9 }
+        return made
+
+    function identify string;
+        return 'structured-origin'

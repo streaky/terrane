@@ -1,0 +1,66 @@
+namespace effect-callee-grouped-and-rebound
+from /core/errors import throwable, coercion-error
+
+function convert int; text string
+    return (text.radix; 16)
+
+function safe int; _text string
+    return 42
+
+interface parser
+    function parse-int int throws throwable; text string
+
+class grouped implements parser
+    function parse-int int; text string
+        callback = convert
+        return ((callback); text)
+
+class holder implements parser
+    callback function from string to int throws coercion-error = convert
+    function parse-int int; text string
+        return ((this.callback); text)
+
+function convert-generic of (T) int; _data T, text string
+    return (text.radix; 16)
+
+class applied implements parser
+    function parse-int int; text string
+        return ((convert-generic of int); 1, text)
+
+interface infallible-parser
+    function parse-int int; text string
+
+class overwritten implements infallible-parser
+    function parse-int int; text string
+        callback function from string to int throws throwable = convert
+        try
+            if (callback; 'a') != 10
+                return -1
+        catch coercion-error
+            return -2
+        if text == 'x'
+            callback = safe
+        else
+            callback = safe
+        return ((callback); text)
+
+function test-scenario;
+    first parser = instance grouped;
+    second parser = instance holder;
+    third infallible-parser = instance overwritten;
+    fourth parser = instance applied;
+    print; (first.parse-int; 'a')
+    try
+        print; (first.parse-int; 'x')
+    catch coercion-error
+        print; 'grouped caught'
+    try
+        print; (second.parse-int; 'x')
+    catch coercion-error
+        print; 'field caught'
+    try
+        print; (fourth.parse-int; 'x')
+    catch coercion-error
+        print; 'applied caught'
+    print; (third.parse-int; 'x')
+    print; (third.parse-int; 'y')

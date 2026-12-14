@@ -460,6 +460,15 @@ impl ObjectIdentity {
         })
     }
 
+    /// Operation slots may have been renamed to avoid a method binder.
+    pub(crate) fn native_owner_argument(&self, slot: &str) -> Option<(&String, &ValueType)> {
+        self.native_arguments.get_key_value(slot).or_else(|| {
+            let (name, suffix) = slot.strip_prefix("__TerraneOwner_")?.rsplit_once("__")?;
+            suffix.parse::<usize>().ok()?;
+            self.native_arguments.get_key_value(name)
+        })
+    }
+
     pub(crate) fn corresponding_native_argument<'a>(
         &self,
         other: &'a Self,

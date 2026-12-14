@@ -1,0 +1,8 @@
+namespace app
+
+from /core/errors import throwable
+
+class failure implements throwable uses wrong-renderer
+
+function main;
+    print; 'unreachable'

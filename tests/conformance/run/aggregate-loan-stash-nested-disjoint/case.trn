@@ -1,0 +1,69 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function keep int; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    print; 'kept'
+    stash.append; items
+    return items.length
+
+class inner
+    stash list of shared ref list of ref string = list
+    sibling list of int = list; 4, 5
+    marker int = 17
+    title string = 'sibling'
+
+class outer
+    in inner = instance inner;
+    other list of int = list; 3
+
+function trial; flag bool
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    b = instance outer;
+    print; b.other.length
+    print; (keep; bag, b.in.stash)
+    print; b.in.stash[0][0]
+    if flag
+        moved = move source
+        print; moved
+        print; b.other.length
+        print; b.in.marker
+    else
+        owned.remember; handle
+        owned = instance holder of (list of ref string);
+        owned.remember; handle
+    print; (b.in.sibling).length
+    print; owned.items.length
+
+function direct-store; flag bool
+    source = 'stored'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    if flag
+        b = instance outer;
+    else
+        return
+    b.in.stash.append; handle
+    print; b.in.stash[0][0]
+    moved = move source
+    print; moved
+    message = b.in.title
+    print; message, ' ', b.in.marker + 1
+    print; b.in.sibling.length
+
+function main;
+    trial; true
+    trial; false
+    direct-store; false
+    direct-store; true

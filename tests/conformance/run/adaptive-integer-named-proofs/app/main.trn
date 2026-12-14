@@ -1,0 +1,83 @@
+namespace app
+
+from /core/errors import division-by-zero, negative-shift-count, resource-error
+from /values import divisor as imported-divisor, fixed-count, huge
+
+constant base int = -1
+constant two int = 2
+constant zero int = two - two
+constant negative int = base - 1
+constant fixed int8 = 2
+constant limit float64 = 3.5
+
+function divide-infix int; value int
+    return value / two
+
+function divide-import int; value int
+    quotient = value.divide; imported-divisor
+    return quotient
+
+function divide-local int; value int
+    constant count int = negative - 1
+    return value / (count + 1)
+
+function remainder-constant int; value int
+    return (value.remainder; 1 + two)
+
+function shift-small int; value int
+    constant count int = ~negative
+    return value << (count + fixed-count)
+
+function shift-zero-count int; value int
+    return value << zero
+
+function shift-zero int;
+    return (zero.shift-left; huge)
+
+function shift-right-far int; value int
+    return value >> huge
+
+function remainder-fixed int; value int
+    return value % (fixed + 3)
+
+function shift-fixed int; value int
+    return value << (fixed-count + 3)
+
+function scale float64; input float64, factor int8
+    return input * (factor.coerce; float64)
+
+function apply int; operation function from int to int, value int
+    return (operation; value)
+
+function main;
+    print; (apply; divide-infix, 9)
+    print; (apply; divide-import, 9)
+    print; (apply; divide-local, 9)
+    print; (apply; remainder-constant, -10)
+    print; (apply; shift-small, 9)
+    print; (apply; shift-zero-count, 9)
+    zero-shift function to int = shift-zero
+    print; (zero-shift;)
+    print; (apply; shift-right-far, -9)
+    print; (apply; remainder-fixed, 10)
+    print; (apply; shift-fixed, 10)
+    print; (scale; limit, fixed-count)
+    value int = 9
+    try
+        print; value / zero
+    catch division-by-zero
+        print; 'named zero divisor'
+    try
+        print; zero << negative
+    catch negative-shift-count
+        print; 'zero still rejects a negative shift'
+    try
+        print; value << huge
+    catch resource-error
+        print; 'nonzero still rejects an oversized shift'
+    try
+        two int = value
+        two = 0
+        print; value / two
+    catch division-by-zero
+        print; 'mutable shadow does not borrow the global proof'

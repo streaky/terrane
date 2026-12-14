@@ -1,9 +1,10 @@
-use std::fmt::Write as _;
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use crate::{
     ScalarType,
     checked_program::{CheckedFunction, walk::find_node_by_span},
     lowering::{
+        borrowed_input_callable::AsyncLoanAbi,
         emitter::Emitter,
         helpers::{
             function_name, rust_generic_parameter_declarations, rust_name,
@@ -13,13 +14,14 @@ use crate::{
     semantics::{
         ClosureWrites, FunctionContract, InvocationMode, ParameterContract, ValueType,
         binding_requires_mutable_storage, binding_storage_is_replaced, binding_store_value_is_read,
+        class_has_concrete_field_loans,
     },
     syntax::{SyntaxKind, SyntaxNode},
 };
 
 #[path = "function_loan_signature.rs"]
 mod function_loan_signature;
-use function_loan_signature::LoanSignature;
+pub(super) use function_loan_signature::LoanSignature;
 
 fn contains_unsafe_call(node: &SyntaxNode) -> bool {
     node.kind == SyntaxKind::UnsafeRustBlock
@@ -410,6 +412,30 @@ impl Emitter<'_> {
         }
     }
 
+    fn local_loan_carrier(&self, parameter: &ParameterContract, ty: &ValueType) -> bool {
+        parameter.mutable
+            && matches!(ty, ValueType::Object(id) if class_has_concrete_field_loans(self.package, id))
+    }
+
+    fn mutable_parameter_storage(
+        &self,
+        parameter: &ParameterContract,
+        binding_type: Option<&ValueType>,
+    ) -> bool {
+        parameter.mutable
+            && !binding_type.is_some_and(|ty| self.local_loan_carrier(parameter, ty))
+            && !self.parameter_needs_shared_storage(parameter)
+            && !self.unit.completion_capture_slots.contains(&parameter.span)
+            && (!matches!(binding_type, Some(ValueType::SharedReference(_)))
+                || binding_storage_is_replaced(
+                    self.package,
+                    self.binding_storage(),
+                    parameter.span,
+                    ClosureWrites::Include,
+                    false,
+                ))
+    }
+
     fn emit_parameter_carriers(&mut self, contract: &FunctionContract) {
         for parameter in &contract.parameters {
             let shared = self.parameter_needs_shared_storage(parameter);
@@ -463,6 +489,13 @@ impl Emitter<'_> {
                 continue;
             }
             if !shared && !matches!(flow_type, Some(ValueType::Union(_))) {
+                // A by-value receiver can retain shorter local loans. Give its
+                // storage a fresh inferred lifetime before borrowing it mutably.
+                if self.local_loan_carrier(parameter, &source_type) {
+                    let name = self.parameter_source_name(&parameter.name, parameter.span);
+                    let ty = rust_value_type(self.package, source_type);
+                    self.line(&format!("let mut {name}: {ty} = {name};"));
+                }
                 continue;
             }
             let name = self.storage_name_at(&parameter.name, parameter.span);
@@ -499,18 +532,11 @@ impl Emitter<'_> {
         let contract = function.contract;
         self.fresh_empty_lists.clear();
 
-        let mut return_type = contract.return_type.clone().map(|return_type| {
-            if contract.is_static
-                && let ValueType::Object(returned) = &return_type
-                && contract.owner.as_deref() == Some(returned.name.as_str())
-                && returned.type_arguments.is_empty()
-                && let Some(effective) = &self.current_object
-            {
-                ValueType::Object(effective.clone())
-            } else {
-                return_type
-            }
-        });
+        let mut return_type = self
+            .current_object
+            .as_ref()
+            .and_then(|object| contract.effective_static_result(object))
+            .or_else(|| contract.return_type.clone());
         if matches!(
             return_type,
             Some(ValueType::InvocationScopedNative {
@@ -563,6 +589,7 @@ impl Emitter<'_> {
             .unwrap_or_default();
         let loan_signature = LoanSignature::new(
             self.package,
+            receiver.and(self.current_object.as_ref()),
             contract,
             return_type.as_ref(),
             reference_lender,
@@ -629,17 +656,7 @@ impl Emitter<'_> {
             let binding_type = parameter.binding_value_type();
             let native_mutable_reference =
                 matches!(binding_type, Some(ValueType::MutableReference(_)));
-            let mutable_storage = parameter.mutable
-                && !self.parameter_needs_shared_storage(parameter)
-                && !self.unit.completion_capture_slots.contains(&parameter.span)
-                && (!matches!(binding_type, Some(ValueType::SharedReference(_)))
-                    || binding_storage_is_replaced(
-                        self.package,
-                        self.unit,
-                        parameter.span,
-                        ClosureWrites::Include,
-                        false,
-                    ));
+            let mutable_storage = self.mutable_parameter_storage(parameter, binding_type.as_ref());
             let outer_lifetime = if reference_lender == Some(index) {
                 "'a "
             } else if scoped_lifetime == Some("'view") {
@@ -778,29 +795,7 @@ impl Emitter<'_> {
                 .collect(),
         );
         let previous_active_bindings = std::mem::take(&mut self.active_function_bindings);
-        self.active_function_bindings = self
-            .unit
-            .typed_bindings
-            .iter()
-            .filter(|binding| {
-                binding.scope == Some(contract.span)
-                    && !matches!(binding.name.as_str(), "self" | "this")
-                    && !contract
-                        .parameters
-                        .iter()
-                        .any(|parameter| parameter.span == binding.span)
-            })
-            .map(|binding| binding.span)
-            .collect();
-        for parameter in &contract.parameters {
-            if matches!(
-                self.unit.flow_binding_types.get(&parameter.span),
-                Some(ValueType::Union(_))
-            ) || self.unit.completion_capture_slots.contains(&parameter.span)
-            {
-                self.active_function_bindings.insert(parameter.span);
-            }
-        }
+        self.activate_function_bindings(contract);
         let previous_local_functions = std::mem::take(&mut self.active_local_functions);
         let local_functions = function.local_functions();
         self.active_local_functions = local_functions
@@ -863,11 +858,41 @@ impl Emitter<'_> {
         self.line("}");
     }
 
+    // Branch and protected-region planning query the same declaration for
+    // each store. Keep its typed record in the existing active-slot index.
+    fn activate_function_bindings(&mut self, contract: &FunctionContract) {
+        for binding in &self.unit.typed_bindings {
+            if binding.scope != Some(contract.span)
+                || matches!(binding.name.as_str(), "self" | "this")
+            {
+                continue;
+            }
+            if contract.parameters.iter().any(|p| p.span == binding.span)
+                && !matches!(
+                    self.unit.flow_binding_types.get(&binding.span),
+                    Some(ValueType::Union(_))
+                )
+                && !self.unit.completion_capture_slots.contains(&binding.span)
+            {
+                continue;
+            }
+            self.active_function_bindings
+                .entry(binding.span)
+                .or_insert(binding);
+        }
+    }
+
     fn emit_function_storage(&mut self, contract: &FunctionContract) {
         let unit = self.unit;
         for binding in &unit.typed_bindings {
             let key = (binding.span.file, binding.span.start, binding.span.end);
-            if !self.active_function_bindings.contains(&binding.span)
+            if !self.active_function_bindings.contains_key(&binding.span)
+                || (self.shared_async_receiver
+                    && unit
+                        .field_observations
+                        .shared_async
+                        .fields
+                        .contains_key(&binding.span))
                 || contract
                     .parameters
                     .iter()
@@ -876,10 +901,7 @@ impl Emitter<'_> {
                     .flow_binding_ids
                     .get(&key)
                     .is_some_and(|identity| *identity != binding.span)
-                || !unit
-                    .flow_binding_ids
-                    .values()
-                    .any(|identity| *identity == binding.span)
+                || !self.binding_storage().has_flow_slot(binding.span)
             {
                 continue;
             }
@@ -913,7 +935,7 @@ impl Emitter<'_> {
                 } else if self.reference_backed(binding) {
                     binding_storage_is_replaced(
                         self.package,
-                        unit,
+                        self.binding_storage(),
                         binding.span,
                         self.local_binding_closure_writes(),
                         true,
@@ -921,7 +943,7 @@ impl Emitter<'_> {
                 } else {
                     binding_requires_mutable_storage(
                         self.package,
-                        unit,
+                        self.binding_storage(),
                         binding.span,
                         false,
                         self.local_binding_closure_writes(),
@@ -932,6 +954,22 @@ impl Emitter<'_> {
                     self.line(&format!("let {mutable}{name}: {ty};"));
                 } else {
                     self.line(&format!("let {mutable}{name};"));
+                }
+            }
+            // A holder may be initialized on the only arm that reaches a
+            // later read. Give each split borrow its owner's lexical scope,
+            // but initialize it only when the owner is actually stored.
+            if let Some(fields) = unit.field_observations.borrows.get(&binding.span) {
+                let repeated = binding_storage_is_replaced(
+                    self.package,
+                    self.binding_storage(),
+                    binding.span,
+                    self.local_binding_closure_writes(),
+                    true,
+                );
+                let mutable = if repeated { "mut " } else { "" };
+                for (field, _) in fields {
+                    self.line(&format!("let {mutable}__terrane_field_{};", field.start));
                 }
             }
         }
@@ -947,6 +985,8 @@ impl Emitter<'_> {
     ) -> String {
         let node = function.syntax;
         let contract = function.contract;
+        let (mut captures, mut invocation_captures, mutable_captures) =
+            self.anonymous_function_captures(node, contract);
         let parameter_layout = contract
             .parameters
             .iter()
@@ -954,17 +994,8 @@ impl Emitter<'_> {
                 let binding_type = parameter.binding_value_type();
                 let native_mutable_reference =
                     matches!(binding_type, Some(ValueType::MutableReference(_)));
-                let mutable_storage = parameter.mutable
-                    && !self.parameter_needs_shared_storage(parameter)
-                    && !self.unit.completion_capture_slots.contains(&parameter.span)
-                    && (!matches!(binding_type, Some(ValueType::SharedReference(_)))
-                        || binding_storage_is_replaced(
-                            self.package,
-                            self.unit,
-                            parameter.span,
-                            ClosureWrites::Include,
-                            false,
-                        ));
+                let mutable_storage =
+                    self.mutable_parameter_storage(parameter, binding_type.as_ref());
                 let ty = match binding_type {
                     Some(ValueType::MutableReference(item)) if native_mutable_reference => {
                         format!("&mut {}", rust_reference_element_type(self.package, &item))
@@ -1045,41 +1076,16 @@ impl Emitter<'_> {
                 })
                 .collect(),
         );
-        let outer_async_mutable_captures = std::mem::take(&mut self.async_mutable_captures);
+        let outer_async_mutable_captures =
+            std::mem::replace(&mut self.async_mutable_captures, mutable_captures);
         let outer_fresh_empty_lists = std::mem::take(&mut self.fresh_empty_lists);
         let outer_active_bindings = std::mem::take(&mut self.active_function_bindings);
         let outer_active_local_functions = std::mem::take(&mut self.active_local_functions);
-        if contract.is_async && contract.written_invocation_mode == InvocationMode::Mutable {
-            self.async_mutable_captures
-                .extend(contract.captures.iter().cloned());
-        }
         self.closure_depth += 1;
         self.indent = outer_indent + 1;
         self.emit_select_cursors(contract.span);
         if let Some(block) = function.body {
-            self.active_function_bindings = self
-                .unit
-                .typed_bindings
-                .iter()
-                .filter(|binding| {
-                    binding.scope == Some(contract.span)
-                        && !matches!(binding.name.as_str(), "self" | "this")
-                        && !contract
-                            .parameters
-                            .iter()
-                            .any(|parameter| parameter.span == binding.span)
-                })
-                .map(|binding| binding.span)
-                .collect();
-            for parameter in &contract.parameters {
-                if matches!(
-                    self.unit.flow_binding_types.get(&parameter.span),
-                    Some(ValueType::Union(_))
-                ) || self.unit.completion_capture_slots.contains(&parameter.span)
-                {
-                    self.active_function_bindings.insert(parameter.span);
-                }
-            }
+            self.activate_function_bindings(contract);
             let local_functions = function.local_functions();
             self.active_local_functions = local_functions
                 .iter()
@@ -1113,11 +1119,9 @@ impl Emitter<'_> {
         self.fresh_empty_lists = outer_fresh_empty_lists;
         self.active_function_bindings = outer_active_bindings;
         self.active_local_functions = outer_active_local_functions;
-        let (mut captures, mut invocation_captures) =
-            self.anonymous_function_captures(node, contract);
         let invocation_guard =
             if contract.is_async && contract.written_invocation_mode == InvocationMode::Mutable {
-                self.registry.uses_async_mutable_state.set(true);
+                self.registry.uses_async_invocation_gate.set(true);
                 captures.push_str("let __terrane_invocation = TerraneAsyncInvocationGate::new(); ");
                 invocation_captures
                     .push_str("let __terrane_invocation = __terrane_invocation.share(); ");
@@ -1127,6 +1131,36 @@ impl Emitter<'_> {
             };
         let borrowed_environment =
             contract.borrows_environment(self.unit, &self.unit.typed_bindings);
+        if contract.is_async {
+            let inputs = contract
+                .parameters
+                .iter()
+                .filter_map(ParameterContract::callable_type)
+                .collect::<Vec<_>>();
+            let effects = crate::semantics::CallableEffects {
+                borrowed_environment,
+                ..crate::semantics::CallableEffects::from_contract(contract)
+            };
+            let result = crate::semantics::ElementType::new(result.clone());
+            if let Some(abi) = AsyncLoanAbi::new(self.package, &inputs, &result, &effects) {
+                let ty = abi.rust_type(
+                    self.package,
+                    &inputs,
+                    &result,
+                    contract.task_transferability,
+                    &effects,
+                );
+                let closure = abi.closure(
+                    &ty,
+                    parameter_names.into_iter(),
+                    &format!(
+                        "{invocation_captures}Box::pin(async move {{\n{invocation_guard}{body}{}}}) as _",
+                        "    ".repeat(outer_indent),
+                    ),
+                );
+                return format!("{{ {captures}{closure} }}");
+            }
+        }
         let borrowed_inputs_constructor = if contract.is_async {
             None
         } else {
@@ -1175,12 +1209,7 @@ impl Emitter<'_> {
         };
         if contract.is_async {
             let lifetime = if borrowed_environment { " + '_" } else { "" };
-            let send =
-                if contract.task_transferability == crate::semantics::TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                };
+            let send = crate::lowering::helpers::future_send_bound(contract.task_transferability);
             format!(
                 "{{ {captures}{constructor}(move |{closure_parameters}| -> std::pin::Pin<Box<dyn Future<Output = {result_type}>{send}{lifetime}>> {{ {invocation_captures}Box::pin(async move {{\n{invocation_guard}{body}{}}}) }}) }}",
                 "    ".repeat(outer_indent)
@@ -1231,9 +1260,10 @@ impl Emitter<'_> {
         &self,
         node: &SyntaxNode,
         contract: &FunctionContract,
-    ) -> (String, String) {
+    ) -> (String, String, BTreeMap<String, Option<crate::Span>>) {
         let mut captures = String::new();
         let mut invocation_captures = String::new();
+        let mut mutable_captures = BTreeMap::new();
         for capture in &contract.captures {
             let binding = self.unit.typed_bindings.iter().rev().find(|binding| {
                 binding.name == *capture && binding.is_visible_at(self.source.id(), node.span.start)
@@ -1254,6 +1284,12 @@ impl Emitter<'_> {
                 .is_some_and(|binding| Some(binding.span) == self.borrowed_interpolation_key)
             {
                 "to_owned"
+            } else if self
+                .async_mutable_captures
+                .get(capture)
+                .is_some_and(|span| *span == binding.map(|binding| binding.span))
+            {
+                "snapshot"
             } else {
                 "clone"
             };
@@ -1277,6 +1313,7 @@ impl Emitter<'_> {
                 );
             if contract.is_async && contract.written_invocation_mode == InvocationMode::Mutable {
                 self.registry.uses_async_mutable_state.set(true);
+                mutable_captures.insert(capture.clone(), binding.map(|binding| binding.span));
                 write!(
                     captures,
                     "let {name} = TerraneAsyncMutableState::new({source}.{snapshot_method}()); "
@@ -1324,7 +1361,7 @@ impl Emitter<'_> {
                 .expect("writing to a String cannot fail");
             }
         }
-        (captures, invocation_captures)
+        (captures, invocation_captures, mutable_captures)
     }
 
     pub(in crate::lowering::emitter) fn block(

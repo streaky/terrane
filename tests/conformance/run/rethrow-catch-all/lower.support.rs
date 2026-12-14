@@ -463,12 +463,30 @@ mod __terrane_trace {
         pub end_column: u32,
     }
     pub static FILES: [&str; 1] = ["case.trn"];
-    pub static FUNCTIONS: [&str; 1] = ["/rethrow-catch-all::main"];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /rethrow-catch-all::main (case.trn:6:7-6:32) */
-        { Site { function: 0, file: 0, line: 6, column: 7, end_line: 6, end_column: 32 } },
-        /* terrane-site-row: site 1: /rethrow-catch-all::main (case.trn:8:7-8:12) */
-        { Site { function: 0, file: 0, line: 8, column: 7, end_line: 8, end_column: 12 } },
+    pub static FUNCTIONS: [&str; 3] = [
+        "/rethrow-catch-all::fail",
+        "/rethrow-catch-all::forward",
+        "/rethrow-catch-all::main",
+    ];
+    pub static SITES: [Site; 9] = [
+        /* terrane-site-row: site 0: /rethrow-catch-all::fail (case.trn:6:5-6:27) */
+        { Site { function: 0, file: 0, line: 6, column: 5, end_line: 6, end_column: 27 } },
+        /* terrane-site-row: site 1: /rethrow-catch-all::fail (case.trn:7:3-7:28) */
+        { Site { function: 0, file: 0, line: 7, column: 3, end_line: 7, end_column: 28 } },
+        /* terrane-site-row: site 2: /rethrow-catch-all::forward (case.trn:11:5-11:16) */
+        { Site { function: 1, file: 0, line: 11, column: 5, end_line: 11, end_column: 16 } },
+        /* terrane-site-row: site 3: /rethrow-catch-all::forward (case.trn:16:7-16:12) */
+        { Site { function: 1, file: 0, line: 16, column: 7, end_line: 16, end_column: 12 } },
+        /* terrane-site-row: site 4: /rethrow-catch-all::forward (case.trn:18:7-18:12) */
+        { Site { function: 1, file: 0, line: 18, column: 7, end_line: 18, end_column: 12 } },
+        /* terrane-site-row: site 5: /rethrow-catch-all::main (case.trn:23:7-23:32) */
+        { Site { function: 2, file: 0, line: 23, column: 7, end_line: 23, end_column: 32 } },
+        /* terrane-site-row: site 6: /rethrow-catch-all::main (case.trn:25:7-25:12) */
+        { Site { function: 2, file: 0, line: 25, column: 7, end_line: 25, end_column: 12 } },
+        /* terrane-site-row: site 7: /rethrow-catch-all::main (case.trn:30:3-30:16) */
+        { Site { function: 2, file: 0, line: 30, column: 3, end_line: 30, end_column: 16 } },
+        /* terrane-site-row: site 8: /rethrow-catch-all::main (case.trn:32:5-32:19) */
+        { Site { function: 2, file: 0, line: 32, column: 5, end_line: 32, end_column: 19 } },
     ];
     #[cold]
     #[inline(never)]

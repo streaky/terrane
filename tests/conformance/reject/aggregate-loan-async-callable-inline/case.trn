@@ -1,0 +1,12 @@
+namespace app
+
+from /core/collections import list
+
+async function main;
+    owner = 'inline'
+    picked = await ((async function list of ref string; item ref string
+        return list; item
+    ); owner)
+    moved = move owner
+    print; moved
+    print; picked.length

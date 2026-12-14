@@ -1,0 +1,27 @@
+namespace app
+
+from /core/collections import list
+from /core/errors import coercion-error
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function fail string; _value int
+    throw coercion-error
+
+function main;
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    owned.remember; handle
+    try
+        print; (7.coerce; string, fail)
+    catch
+        moved = move source
+        print; moved
+        print; owned.items.length

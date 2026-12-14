@@ -1,0 +1,51 @@
+kept
+1
+direct
+1
+direct
+0
+0
+kept
+1
+direct
+1
+1
+0
+kept
+1
+direct
+direct
+0
+0
+kept
+1
+direct
+1
+0
+kept
+1
+direct
+replaced
+0
+0
+kept
+1
+direct
+1
+0
+kept
+1
+1
+direct
+0
+kept
+1
+1
+1
+4
+0
+before reset 1
+final 1
+4
+final 0
+writer 1

@@ -1,0 +1,5 @@
+namespace contracts
+
+class grand
+    static function describe string;
+        return 'grand'

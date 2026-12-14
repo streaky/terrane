@@ -464,12 +464,18 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/mixed-value-reference-sequence::main"];
-    pub static SITES: [Site; 3] = [
-        /* terrane-site-row: site 0: /mixed-value-reference-sequence::main (case.trn:20:10-20:26) */
+    pub static SITES: [Site; 6] = [
+        /* terrane-site-row: site 0: /mixed-value-reference-sequence::main (case.trn:20:24-20:25) */
+        { Site { function: 0, file: 0, line: 20, column: 24, end_line: 20, end_column: 25 } },
+        /* terrane-site-row: site 1: /mixed-value-reference-sequence::main (case.trn:20:10-20:26) */
         { Site { function: 0, file: 0, line: 20, column: 10, end_line: 20, end_column: 26 } },
-        /* terrane-site-row: site 1: /mixed-value-reference-sequence::main (case.trn:20:28-20:36) */
+        /* terrane-site-row: site 2: /mixed-value-reference-sequence::main (case.trn:20:34-20:35) */
+        { Site { function: 0, file: 0, line: 20, column: 34, end_line: 20, end_column: 35 } },
+        /* terrane-site-row: site 3: /mixed-value-reference-sequence::main (case.trn:20:28-20:36) */
         { Site { function: 0, file: 0, line: 20, column: 28, end_line: 20, end_column: 36 } },
-        /* terrane-site-row: site 2: /mixed-value-reference-sequence::main (case.trn:20:38-20:54) */
+        /* terrane-site-row: site 4: /mixed-value-reference-sequence::main (case.trn:20:52-20:53) */
+        { Site { function: 0, file: 0, line: 20, column: 52, end_line: 20, end_column: 53 } },
+        /* terrane-site-row: site 5: /mixed-value-reference-sequence::main (case.trn:20:38-20:54) */
         { Site { function: 0, file: 0, line: 20, column: 38, end_line: 20, end_column: 54 } },
     ];
     #[cold]
@@ -504,6 +510,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

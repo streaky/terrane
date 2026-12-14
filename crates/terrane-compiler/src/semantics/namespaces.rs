@@ -197,8 +197,7 @@ pub(super) fn validate_global_writes(package: &SemanticPackage) -> Result<(), Se
                     }
                 }
                 validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     &declaration.name,
                     expected,
                     &actual,
@@ -1037,6 +1036,36 @@ pub(super) fn function_contract_for_call<'a>(
     function_contract_for_call_with_safety(package, unit, callee, callee_is_unsafe(callee))
 }
 
+pub(super) fn instance_call_identity(
+    unit: &SemanticUnit,
+    receiver: &SyntaxNode,
+) -> Option<ObjectIdentity> {
+    // Native callable applications are prepared before every receiver has
+    // an expression-cache entry; use the shared current binding inference.
+    let receiver_type = unit.inferred_value_type(receiver).or_else(|| {
+        infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
+            .ok()
+            .flatten()
+    })?;
+    let receiver_type = match receiver_type {
+        ValueType::Reference(item)
+        | ValueType::MutableReference(item)
+        | ValueType::SharedReference(item) => item.value_type(),
+        ValueType::InvocationScopedNative { mut family, .. } => {
+            family.native_projection = None;
+            return Some(family);
+        }
+        ty => ty,
+    };
+    match receiver_type {
+        ValueType::Object(identity) => Some(identity),
+        ValueType::TypeParameter(parameter) => {
+            super::generics::type_parameter_bound_at(unit, receiver.span.start, &parameter).cloned()
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn function_contract_for_call_with_safety<'a>(
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
@@ -1064,39 +1093,7 @@ pub(super) fn function_contract_for_call_with_safety<'a>(
         let object_identity = if callee.kind == SyntaxKind::StaticMemberExpression {
             class_designator_identity(unit, receiver)?
         } else {
-            // Native callable applications are prepared before every receiver has
-            // an expression-cache entry; use the shared current binding inference.
-            let receiver_type = unit.inferred_value_type(receiver).or_else(|| {
-                infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
-                    .ok()
-                    .flatten()
-            })?;
-            match receiver_type {
-                ValueType::Object(identity) => identity,
-                ValueType::Reference(item)
-                | ValueType::MutableReference(item)
-                | ValueType::SharedReference(item) => match item.value_type() {
-                    ValueType::Object(identity) => identity,
-                    ValueType::TypeParameter(parameter) => {
-                        super::generics::type_parameter_bound_at(
-                            unit,
-                            receiver.span.start,
-                            &parameter,
-                        )?
-                        .clone()
-                    }
-                    _ => return None,
-                },
-                ValueType::TypeParameter(parameter) => {
-                    super::generics::type_parameter_bound_at(unit, receiver.span.start, &parameter)?
-                        .clone()
-                }
-                ValueType::InvocationScopedNative { mut family, .. } => {
-                    family.native_projection = None;
-                    family
-                }
-                _ => return None,
-            }
+            instance_call_identity(unit, receiver)?
         };
         return method_contract_with_safety(
             package,
@@ -1122,12 +1119,4 @@ pub(super) fn function_contract_for_call_with_safety<'a>(
             callee.span.start,
         )
     }
-}
-
-pub(super) fn function_parameters<'a>(
-    package: &'a SemanticPackage,
-    unit: &'a SemanticUnit,
-    callee: &SyntaxNode,
-) -> Option<&'a [ParameterContract]> {
-    function_contract_for_call(package, unit, callee).map(|function| function.parameters.as_slice())
 }

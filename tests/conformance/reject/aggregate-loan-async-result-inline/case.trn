@@ -1,0 +1,13 @@
+namespace app
+
+from /core/collections import list
+
+async function pick list of ref string; source ref string
+    return list; source
+
+async function main;
+    text = 'inline'
+    picked = await pick; text
+    moved = move text
+    print; moved
+    print; picked.length

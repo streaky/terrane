@@ -1,0 +1,16 @@
+namespace async-writer-mutable
+from /core/collections import list
+
+async function store; dst mutable ref list of ref string, value ref string
+    dst.append; value
+
+async function forward; dst mutable ref list of ref string, value ref string
+    pending = store; dst, value
+    await pending
+
+async function main;
+    owner = 'mutable'
+    dst list of ref string = list
+    await forward; dst, owner
+    moved = move owner
+    print; moved, dst[0]

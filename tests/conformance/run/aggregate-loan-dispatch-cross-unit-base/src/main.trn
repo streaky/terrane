@@ -1,0 +1,19 @@
+namespace app
+
+from /core/collections import list
+from /contracts import parent
+from /implementations import child
+
+function main;
+    original = 'original'
+    extra = 'extra'
+    first = ref original
+    saved list of ref string = list; first
+    receiver = instance parent;
+    receiver.keep; saved, extra
+    print; move extra
+    print; saved[0]
+    separate = instance child;
+    other list of ref string = list
+    separate.keep; other, original
+    print; other[0]

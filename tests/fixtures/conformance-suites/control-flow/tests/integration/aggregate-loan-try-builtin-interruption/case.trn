@@ -1,0 +1,49 @@
+namespace aggregate-loan-try-builtin-interruption
+
+from /core/collections import list, tuple, map
+from /core/errors import coercion-error
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function parser int; value string
+    print; value
+    throw coercion-error
+
+function interrupted-reset; operation int
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    numbers = list; 0
+    pair = tuple; 1, 2
+    counts = map; present=1
+    text = 'x'
+    number int = 3
+    try
+        owned.remember; handle
+        if operation == 0
+            print; (text.radix; 16)
+        if operation == 1
+            print; (text.parse; parser)
+        if operation == 2
+            print; (numbers.get; 9)
+        if operation == 3
+            print; (pair.get; 9)
+        if operation == 4
+            print; (counts.get; 'absent')
+        if operation == 5
+            print; (number.radix; 1)
+        owned = instance holder of (list of ref string);
+    catch
+        print; 'before reset ', owned.items.length
+    finally
+        print; 'final ', owned.items.length
+
+function test-scenario;
+    for operation = 0; operation < 7; operation = operation + 1
+        interrupted-reset; operation

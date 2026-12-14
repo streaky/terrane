@@ -1,0 +1,70 @@
+namespace finalizer-reaching-versions
+
+from /core/collections import list
+
+function transferred int; leave bool, replace bool
+    markers = list; 1, 2
+    owner = 'owned'
+    view = ref owner
+    print; view
+    try
+        if leave
+            return 11
+        print; markers.length
+    finally
+        try
+            if replace
+                return 22
+            print; markers.length
+        finally
+            taken = owner
+            print; taken
+    return 33
+
+function retargeted int; leave bool, rewrite bool
+    first = 'first'
+    next = 'next'
+    spare = 'spare'
+    view = ref first
+    try
+        if leave
+            view = ref next
+            return 44
+    finally
+        try
+            print; view
+        finally
+            if rewrite
+                view = ref spare
+            print; 'cleanup'
+    taken = move next
+    print; view, ' ', taken
+    return 55
+
+function updated int; leave bool
+    first = 'initial'
+    next = 'changed'
+    view = ref first
+    seen = false
+    try
+        if leave
+            seen = true
+            view = ref next
+            return 66
+    finally
+        try
+            print; view, ' ', seen
+        finally
+            print; 'updated'
+    print; view
+    return 77
+
+function test-scenario;
+    print; (transferred; false, false)
+    print; (transferred; true, false)
+    print; (transferred; true, true)
+    print; (retargeted; true, false)
+    print; (retargeted; false, false)
+    print; (retargeted; false, true)
+    print; (updated; true)
+    print; (updated; false)

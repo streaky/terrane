@@ -8,10 +8,13 @@ fn get<TerraneType54>(
         std::sync::Arc<TerraneSharedCell<TerraneType54>>,
     >,
 ) -> std::sync::Arc<TerraneSharedCell<TerraneType54>> {
-    return __terrane_raised(
-            values.get_or_error(&String::from("item")),
+    return {
+        let __terrane_key = &String::from("item");
+        __terrane_raised(
+            values.get_or_error(__terrane_key),
             0 /* terrane-site: src/main.trn:9:12-9:26 */,
         )
+    }
         .clone();
 }
 fn main() {

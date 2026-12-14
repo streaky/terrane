@@ -464,8 +464,10 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/grouped-collection-statement::main"];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /grouped-collection-statement::main (case.trn:7:12-7:21) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /grouped-collection-statement::main (case.trn:7:19-7:20) */
+        { Site { function: 0, file: 0, line: 7, column: 19, end_line: 7, end_column: 20 } },
+        /* terrane-site-row: site 1: /grouped-collection-statement::main (case.trn:7:12-7:21) */
         { Site { function: 0, file: 0, line: 7, column: 12, end_line: 7, end_column: 21 } },
     ];
     #[cold]

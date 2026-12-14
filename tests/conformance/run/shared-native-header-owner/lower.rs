@@ -130,39 +130,45 @@ fn main() {
             terrane_collection_support::IterationStep::End => break,
         };
         view = RequestBuilderOwner::terrane_construct(builder.clone());
-        view.set_method(String::from("POST"));
+        {
+            let __terrane_shared_argument_0 = String::from("POST");
+            view.set_method(__terrane_shared_argument_0)
+        };
         println!("{}", terrane_scalar_support::scalar_text(&view.read_method()));
     }
-    first = __terrane_raised(
-            builders
-                .get_or_error(
-                    __terrane_raised(
-                        terrane_collection_support::index_from_int(
-                            &terrane_int_support::Int::from(0_i128),
-                        ),
-                        0 /* terrane-site: src/main.trn:53:13-53:24 */,
-                    ),
-                ),
-            0 /* terrane-site: src/main.trn:53:13-53:24 */,
+    first = {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
+            ),
+            0 /* terrane-site: src/main.trn:53:22-53:23 */,
+        );
+        __terrane_raised(
+            builders.get_or_error(__terrane_index),
+            1 /* terrane-site: src/main.trn:53:13-53:24 */,
         )
+    }
         .clone();
     original = RequestBuilderOwner::terrane_construct(first.clone());
     copied = original.clone();
-    copied.set_method(String::from("PATCH"));
+    {
+        let __terrane_shared_argument_0 = String::from("PATCH");
+        copied.set_method(__terrane_shared_argument_0)
+    };
     println!("{}", terrane_scalar_support::scalar_text(&original.read_method()));
     println!("{}", terrane_scalar_support::scalar_text(&copied.read_method()));
-    second = __terrane_raised(
-            builders
-                .get_or_error(
-                    __terrane_raised(
-                        terrane_collection_support::index_from_int(
-                            &terrane_int_support::Int::from(1_i128),
-                        ),
-                        1 /* terrane-site: src/main.trn:59:14-59:25 */,
-                    ),
-                ),
-            1 /* terrane-site: src/main.trn:59:14-59:25 */,
+    second = {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(1_i128),
+            ),
+            2 /* terrane-site: src/main.trn:59:23-59:24 */,
+        );
+        __terrane_raised(
+            builders.get_or_error(__terrane_index),
+            3 /* terrane-site: src/main.trn:59:14-59:25 */,
         )
+    }
         .clone();
     other_view = RequestBuilderOwner::terrane_construct(second.clone());
     println!("{}", terrane_scalar_support::scalar_text(&other_view.read_method()));

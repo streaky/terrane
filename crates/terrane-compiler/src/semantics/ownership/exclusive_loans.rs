@@ -236,6 +236,12 @@ pub(super) fn first_owner_access_between(
             // an independent owner access after the element binding exists.
             &node.children[2..]
         }
+        SyntaxKind::Block => {
+            let children = &node.children;
+            let start = children.partition_point(|child| child.span.end <= window.start);
+            let stop = children[start..].partition_point(|child| child.span.start < end) + start;
+            &children[start..stop]
+        }
         SyntaxKind::Argument => &node.children[node.children.len().saturating_sub(1)..],
         SyntaxKind::MemberExpression => &node.children[..node.children.len().min(1)],
         _ => &node.children,
@@ -260,6 +266,12 @@ pub(super) fn iteration_loan_end(node: &SyntaxNode, observer: Span) -> Option<us
         // The iterator retains its collection borrow even if the element is
         // unused or its final read occurs before the end of the body.
         return Some(node.span.end);
+    }
+    if node.kind == SyntaxKind::Block {
+        let index = node
+            .children
+            .partition_point(|child| child.span.end < observer.end);
+        return iteration_loan_end(node.children.get(index)?, observer);
     }
     node.children
         .iter()

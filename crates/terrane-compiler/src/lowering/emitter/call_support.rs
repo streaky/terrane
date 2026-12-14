@@ -1,4 +1,5 @@
 use super::super::prelude::*;
+use crate::checked_program::expr::AdaptiveIntegerArithmetic;
 
 impl<'a> Emitter<'a> {
     pub(super) fn fallible(&self, call: impl AsRef<str>, node: &SyntaxNode) -> String {
@@ -7,12 +8,30 @@ impl<'a> Emitter<'a> {
 
     pub(super) fn fallible_at(&self, call: &str, site: &str) -> String {
         if self.try_completion {
-            format!("__terrane_raised_completion!({call}, {site})")
+            self.completion_result("raised", "fresh_error", call, site)
         } else if self.propagate_errors {
             format!("__terrane_raised_err({call}, {site})?")
         } else {
             format!("__terrane_raised({call}, {site})")
         }
+    }
+
+    pub(super) fn traced_at(&self, call: &str, site: &str) -> String {
+        if self.try_completion {
+            self.completion_result("traced", "trace_error", call, site)
+        } else if self.propagate_errors {
+            format!("__terrane_traced_err({call}, {site})?")
+        } else {
+            format!("__terrane_traced({call}, {site})")
+        }
+    }
+
+    fn completion_result(&self, macro_stem: &str, map: &str, call: &str, site: &str) -> String {
+        if self.completion_label.is_none() {
+            return format!("__terrane_{macro_stem}_completion!({call}, {site})");
+        }
+        let exit = self.completion_error(&format!("__terrane_{map}(error, {site})"));
+        format!("match {call} {{ Ok(value) => value, Err(error) => {{ {exit}; }} }}")
     }
 
     pub(super) fn error_site(&self, node: &SyntaxNode) -> String {
@@ -38,7 +57,9 @@ impl<'a> Emitter<'a> {
         source: ScalarType,
         destination: ScalarType,
     ) -> String {
-        let value = self.receiver_expression(node);
+        let value = self
+            .namespace_scalar_place(node)
+            .unwrap_or_else(|| self.receiver_expression(node));
         self.numeric_destination_value(node, &value, source, destination)
     }
 
@@ -416,6 +437,21 @@ impl<'a> Emitter<'a> {
             format!("{{ {setup}{result} }}")
         })
     }
+
+    pub(super) fn adaptive_arithmetic_result(
+        &self,
+        expression: String,
+        node: &SyntaxNode,
+        may_fail: bool,
+    ) -> String {
+        if may_fail {
+            self.fallible(expression, node)
+        } else {
+            // The semantic proof excludes a source-level completion edge.
+            format!("({expression}).expect(\"proved infallible integer arithmetic\")")
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(super) fn arithmetic_family(
         &mut self,
@@ -428,62 +464,55 @@ impl<'a> Emitter<'a> {
         let Some(ValueType::Scalar(receiver_type)) = self.receiver_value_type(receiver_node) else {
             unreachable!("validated arithmetic receiver");
         };
-        let receiver = if receiver_type == ScalarType::Int {
+        let shift = matches!(
+            family,
+            ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight
+        );
+        let receiver = if shift {
+            self.shift_operand(receiver_node, receiver_type)
+        } else if receiver_type == ScalarType::Int {
             self.expression_as(receiver_node, ValueType::Scalar(ScalarType::Int))
         } else {
             Self::unwrapped_expression(self.receiver_expression(receiver_node))
         };
-        let argument = arguments
+        let argument_node = arguments
             .children
             .first()
-            .and_then(|argument| argument.children.last())
-            .map(|argument| {
+            .and_then(|argument| argument.children.last());
+        let argument = argument_node.map(|argument| {
+            if shift {
                 if receiver_type == ScalarType::Int {
-                    self.adaptive_expression(argument)
-                } else if matches!(
-                    family,
-                    ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight
-                ) {
-                    self.expression(argument)
+                    self.shift_operand(argument, ScalarType::Int)
                 } else {
-                    self.expression_as(argument, ValueType::Scalar(receiver_type))
+                    self.fixed_shift_count_operand(argument)
                 }
-            });
+            } else {
+                self.expression_as(argument, ValueType::Scalar(receiver_type))
+            }
+        });
         if receiver_type == ScalarType::Int {
-            let expression = match family {
+            if let Some(operation) = AdaptiveIntegerArithmetic::for_family(family) {
+                let helper = operation.helper();
+                let expression = format!("({receiver}).{helper}(&({}))", argument.unwrap());
+                return if child == "checked" {
+                    format!("({expression}).ok()")
+                } else {
+                    let may_fail = crate::semantics::adaptive_integer_may_fail(
+                        self.package,
+                        self.unit,
+                        operation,
+                        receiver_node,
+                        argument_node.unwrap(),
+                    );
+                    self.adaptive_arithmetic_result(expression, call, may_fail)
+                };
+            }
+            return match family {
                 ArithmeticFamily::Add => format!("({receiver} + {})", argument.unwrap()),
                 ArithmeticFamily::Subtract => format!("({receiver} - {})", argument.unwrap()),
                 ArithmeticFamily::Multiply => format!("({receiver} * {})", argument.unwrap()),
-                ArithmeticFamily::Divide => {
-                    format!("({receiver}).euclidean_div(&({}))", argument.unwrap())
-                }
-                ArithmeticFamily::Remainder => {
-                    format!("({receiver}).modulo(&({}))", argument.unwrap())
-                }
-                ArithmeticFamily::DivRem => {
-                    format!("({receiver}).div_rem(&({}))", argument.unwrap())
-                }
                 ArithmeticFamily::Negate => format!("-({receiver})"),
-                ArithmeticFamily::ShiftLeft => {
-                    format!("({receiver}).shift_left(&({}))", argument.unwrap())
-                }
-                ArithmeticFamily::ShiftRight => {
-                    format!("({receiver}).shift_right(&({}))", argument.unwrap())
-                }
-            };
-            return if child == "checked" {
-                format!("({expression}).ok()")
-            } else if matches!(
-                family,
-                ArithmeticFamily::Divide
-                    | ArithmeticFamily::Remainder
-                    | ArithmeticFamily::DivRem
-                    | ArithmeticFamily::ShiftLeft
-                    | ArithmeticFamily::ShiftRight
-            ) {
-                self.fallible(expression, call)
-            } else {
-                expression
+                _ => unreachable!("fallible adaptive helper handled above"),
             };
         }
         let operation = match family {
@@ -504,10 +533,7 @@ impl<'a> Emitter<'a> {
         };
         let expression = if family == ArithmeticFamily::Negate {
             format!("terrane_int_support::{helper}({receiver})")
-        } else if matches!(
-            family,
-            ArithmeticFamily::ShiftLeft | ArithmeticFamily::ShiftRight
-        ) {
+        } else if shift {
             format!(
                 "terrane_int_support::{helper}({receiver}, &({}))",
                 argument.unwrap()
@@ -518,16 +544,7 @@ impl<'a> Emitter<'a> {
                 argument.unwrap()
             )
         };
-        let fallible = child == "default"
-            || matches!(
-                family,
-                ArithmeticFamily::Divide
-                    | ArithmeticFamily::Remainder
-                    | ArithmeticFamily::DivRem
-                    | ArithmeticFamily::ShiftLeft
-                    | ArithmeticFamily::ShiftRight
-            );
-        if fallible {
+        if family.fixed_helper_can_fail(child) {
             self.fallible(expression, call)
         } else {
             expression
@@ -579,13 +596,7 @@ impl<'a> Emitter<'a> {
                 return invocation;
             }
             let site = self.error_site(callee);
-            return if self.try_completion {
-                format!("__terrane_traced_completion!({invocation}, {site})")
-            } else if self.propagate_errors {
-                format!("__terrane_traced_err({invocation}, {site})?")
-            } else {
-                format!("__terrane_traced({invocation}, {site})")
-            };
+            return self.traced_at(&invocation, &site);
         }
         let policy = match method.child {
             "default" => CoercionPolicy::Default,
@@ -598,8 +609,10 @@ impl<'a> Emitter<'a> {
                 callee.span.start, callee.span.end
             );
         };
-        let receiver_is_borrowed = receiver.kind == SyntaxKind::Name
-            && self.lazy_namespace_binding_type(receiver).is_some();
+        let operand = crate::semantics::ungrouped_expression(receiver);
+        let receiver_is_borrowed = source == ScalarType::Int
+            && operand.kind == SyntaxKind::Name
+            && self.lazy_namespace_binding_type(operand).is_some();
 
         if destination.is_integer() {
             if policy == CoercionPolicy::Default && !receiver_is_borrowed {
@@ -877,6 +890,22 @@ impl<'a> Emitter<'a> {
             )
         {
             let is_static = callee.kind == SyntaxKind::StaticMemberExpression;
+            if is_static
+                && receiver
+                    .type_designator_head()
+                    .is_some_and(|head| head.kind == SyntaxKind::Name && self.text(head) == "self")
+            {
+                // `self::`'s target is specialized later; operand and callable
+                // lowering still use the checked declaration's lexical ABI.
+                let lexical = crate::semantics::class_designator_identity(self.unit, receiver)?;
+                return crate::semantics::method_contract_with_safety(
+                    self.package,
+                    &lexical,
+                    self.text(member),
+                    true,
+                    is_unsafe,
+                );
+            }
             let object = if is_static {
                 self.class_designator(receiver)
             } else {
@@ -927,6 +956,36 @@ impl<'a> Emitter<'a> {
             .iter()
             .flat_map(|unit| &unit.functions)
             .find(|contract| contract.span == span)
+    }
+
+    pub(super) fn trait_dispatch_throws(
+        &self,
+        callee: &SyntaxNode,
+        contract: &FunctionContract,
+    ) -> bool {
+        if contract.is_static || !self.unit.has_trait_slot_effects() {
+            return false;
+        }
+        let Some(callee) = callee.type_designator_head() else {
+            return false;
+        };
+        if callee.kind != SyntaxKind::MemberExpression {
+            return false;
+        }
+        let Some(receiver) = callee.children.first() else {
+            return false;
+        };
+        // A method body calls its own storage, not the virtual class carrier.
+        if receiver
+            .type_designator_head()
+            .is_some_and(|head| head.kind == SyntaxKind::Name && self.text(head) == "this")
+        {
+            return false;
+        }
+        self.receiver_value_type(receiver).is_some_and(|receiver| {
+            self.package
+                .trait_carrier_throws(self.unit, &receiver, contract)
+        })
     }
 
     pub(super) fn contract_requires_throwing_abi(

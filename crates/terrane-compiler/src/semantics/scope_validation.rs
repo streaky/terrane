@@ -488,6 +488,9 @@ pub(super) fn validate_control_flow(
                 ));
             }
         }
+        // Local functions are validated after their enclosing body. Restore
+        // source order for the executable-block lookup across all scopes.
+        unreachable.sort_unstable();
         unreachable_units.push(unreachable);
     }
     Ok(unreachable_units)
@@ -1242,15 +1245,7 @@ pub(super) fn validate_return(
                 }
                 _ => expected,
             };
-            validate_value_destination(
-                &unit.source,
-                &unit.descriptors,
-                &contract.name,
-                &expected,
-                &actual,
-                value,
-                "T0015",
-            )
+            validate_value_destination(unit, &contract.name, &expected, &actual, value, "T0015")
         }
     }
 }

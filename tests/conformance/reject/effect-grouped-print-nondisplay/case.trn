@@ -1,0 +1,9 @@
+namespace effect-grouped-print-nondisplay
+from /core/output import print as emit
+
+class opaque
+    name string = 'opaque'
+
+function main;
+    item = instance opaque;
+    (emit); item

@@ -1,0 +1,11 @@
+namespace app
+from /core/collections import list
+from /core/errors import coercion-error, division-by-zero
+
+function decode int; _text string
+    throw coercion-error
+
+function forward int throws division-by-zero;
+    callbacks = list; decode
+    callback = callbacks.get; 0
+    return callback; 'z'

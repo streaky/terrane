@@ -27,16 +27,19 @@ impl Settings {
 }
 #[derive(Clone)]
 pub struct Token {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub value: terrane_int_support::Int,
 }
 impl Token {
     pub fn terrane_construct() -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             value: terrane_int_support::Int::from(1_i128),
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct();
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -53,6 +56,9 @@ impl Token {
 }
 impl Drop for Token {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }

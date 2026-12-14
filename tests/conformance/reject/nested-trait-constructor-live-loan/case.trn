@@ -1,0 +1,19 @@
+namespace nested-trait-constructor-live-loan
+
+from /core/collections import list
+
+trait storage
+    items list of ref string = list
+
+trait inner uses storage
+trait outer uses inner
+
+class holder uses outer
+    function construct; value ref string
+        this.items.append; value
+
+function main;
+    owner = 'stored loan'
+    value = instance holder; owner
+    print; move owner
+    print; value.items[0]

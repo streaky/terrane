@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "case.trn"
+code = "T0058"
+contains = "`group` was moved and is unavailable until rebound"
+line = "13"

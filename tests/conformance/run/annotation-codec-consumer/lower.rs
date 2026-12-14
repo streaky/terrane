@@ -441,7 +441,10 @@ fn decode_account(document: DocumentValue) -> AccountDecoded {
     key_count = document.length();
     index = terrane_int_support::Int::from(0_i128);
     while index < key_count {
-        key = document.key(index.clone());
+        key = {
+            let __terrane_shared_argument_0 = index.clone();
+            document.key(__terrane_shared_argument_0)
+        };
         if key.as_str() != "accountId" && key.as_str() != "label"
             && key.as_str() != "active" && key.as_str() != "age"
             && key.as_str() != "nickname"
@@ -459,7 +462,10 @@ fn decode_account(document: DocumentValue) -> AccountDecoded {
         index = &index + &terrane_int_support::Int::from(1_i128);
     }
     value = Account::terrane_construct();
-    field_slot0 = document.field(String::from("accountId"));
+    field_slot0 = {
+        let __terrane_shared_argument_0 = String::from("accountId");
+        document.field(__terrane_shared_argument_0)
+    };
     if field_slot0.failed {
         return fail_decoded_terrane_generated_annotation_codec_codec_model_account(
             String::from("missing required field: accountId"),
@@ -551,7 +557,10 @@ fn decode_account(document: DocumentValue) -> AccountDecoded {
             }
         }
     }
-    field_slot1 = document.field(String::from("label"));
+    field_slot1 = {
+        let __terrane_shared_argument_0 = String::from("label");
+        document.field(__terrane_shared_argument_0)
+    };
     if !field_slot1.failed {
         if field_slot1.value.kind.as_str() != "string" {
             return fail_decoded_terrane_generated_annotation_codec_codec_model_account(
@@ -563,7 +572,10 @@ fn decode_account(document: DocumentValue) -> AccountDecoded {
             value.display_name = __terrane_value;
         }
     }
-    field_slot2 = document.field(String::from("active"));
+    field_slot2 = {
+        let __terrane_shared_argument_0 = String::from("active");
+        document.field(__terrane_shared_argument_0)
+    };
     if !field_slot2.failed {
         if field_slot2.value.kind.as_str() != "bool" {
             return fail_decoded_terrane_generated_annotation_codec_codec_model_account(
@@ -575,7 +587,10 @@ fn decode_account(document: DocumentValue) -> AccountDecoded {
             value.active = __terrane_value;
         }
     }
-    field_slot3 = document.field(String::from("age"));
+    field_slot3 = {
+        let __terrane_shared_argument_0 = String::from("age");
+        document.field(__terrane_shared_argument_0)
+    };
     if !field_slot3.failed {
         if field_slot3.value.kind.as_str() == "none" {
             {
@@ -656,7 +671,10 @@ fn decode_account(document: DocumentValue) -> AccountDecoded {
             }
         }
     }
-    field_slot4 = document.field(String::from("nickname"));
+    field_slot4 = {
+        let __terrane_shared_argument_0 = String::from("nickname");
+        document.field(__terrane_shared_argument_0)
+    };
     if !field_slot4.failed {
         if field_slot4.value.kind.as_str() == "none" {
             {
@@ -717,10 +735,23 @@ fn encode_account(value: Account) -> AccountEncoded {
             encoded_value0.message.clone(),
         );
     }
-    entries.append(String::from("accountId"), encoded_value0.value.clone());
-    entries
-        .append(String::from("label"), make_document_string(value.display_name.clone()));
-    entries.append(String::from("active"), make_document_bool(value.active));
+    {
+        let __terrane_shared_argument_0 = String::from("accountId");
+        let __terrane_shared_argument_1 = encoded_value0.value.clone();
+        entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
+    {
+        let __terrane_shared_argument_0 = String::from("label");
+        let __terrane_shared_argument_1 = make_document_string(
+            value.display_name.clone(),
+        );
+        entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
+    {
+        let __terrane_shared_argument_0 = String::from("active");
+        let __terrane_shared_argument_1 = make_document_bool(value.active);
+        entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     value_field3 = value.age;
     if (&value_field3).is_some() {
         encoded_value3 = make_document_integer({
@@ -740,24 +771,36 @@ fn encode_account(value: Account) -> AccountEncoded {
                 encoded_value3.message.clone(),
             );
         }
-        entries.append(String::from("age"), encoded_value3.value.clone());
+        {
+            let __terrane_shared_argument_0 = String::from("age");
+            let __terrane_shared_argument_1 = encoded_value3.value.clone();
+            entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+        };
     } else {
-        entries.append(String::from("age"), make_document_none());
+        {
+            let __terrane_shared_argument_0 = String::from("age");
+            let __terrane_shared_argument_1 = make_document_none();
+            entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+        };
     }
     value_field4 = value.nickname.clone();
     if (&value_field4).is_some() {
-        entries
-            .append(
-                String::from("nickname"),
-                make_document_string(
-                    match value_field4 {
-                        Some(value) => value,
-                        _ => unreachable!("flow-proven storage refinement"),
-                    },
-                ),
+        {
+            let __terrane_shared_argument_0 = String::from("nickname");
+            let __terrane_shared_argument_1 = make_document_string(
+                match value_field4 {
+                    Some(value) => value,
+                    _ => unreachable!("flow-proven storage refinement"),
+                },
             );
+            entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+        };
     } else {
-        entries.append(String::from("nickname"), make_document_none());
+        {
+            let __terrane_shared_argument_0 = String::from("nickname");
+            let __terrane_shared_argument_1 = make_document_none();
+            entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+        };
     }
     document = make_document_map(entries);
     if document.failed {
@@ -849,7 +892,10 @@ fn decode_profile(document: DocumentValue) -> ProfileDecoded {
     key_count = document.length();
     index = terrane_int_support::Int::from(0_i128);
     while index < key_count {
-        key = document.key(index.clone());
+        key = {
+            let __terrane_shared_argument_0 = index.clone();
+            document.key(__terrane_shared_argument_0)
+        };
         if key.as_str() != "handle" {
             return fail_decoded_terrane_generated_annotation_codec_codec_model_profile({
                 let mut __terrane_text = String::with_capacity(31);
@@ -864,7 +910,10 @@ fn decode_profile(document: DocumentValue) -> ProfileDecoded {
         index = &index + &terrane_int_support::Int::from(1_i128);
     }
     value = Profile::terrane_construct();
-    field_slot0 = document.field(String::from("handle"));
+    field_slot0 = {
+        let __terrane_shared_argument_0 = String::from("handle");
+        document.field(__terrane_shared_argument_0)
+    };
     if !field_slot0.failed {
         if field_slot0.value.kind.as_str() != "string" {
             return fail_decoded_terrane_generated_annotation_codec_codec_model_profile(
@@ -888,7 +937,11 @@ fn encode_profile(value: Profile) -> ProfileEncoded {
     let document: DocumentResult;
     let mut result: ProfileEncoded;
     entries = DocumentMapEntries::terrane_construct();
-    entries.append(String::from("handle"), make_document_string(value.handle.clone()));
+    {
+        let __terrane_shared_argument_0 = String::from("handle");
+        let __terrane_shared_argument_1 = make_document_string(value.handle.clone());
+        entries.append(__terrane_shared_argument_0, __terrane_shared_argument_1)
+    };
     document = make_document_map(entries);
     if document.failed {
         return fail_encoded_terrane_generated_annotation_codec_codec_model_profile(

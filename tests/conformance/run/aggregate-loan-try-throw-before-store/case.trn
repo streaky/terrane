@@ -1,0 +1,36 @@
+namespace app
+
+from /core/collections import list
+from /core/errors import arithmetic-overflow
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function maybe-throw; fail bool
+    if fail
+        throw arithmetic-overflow
+
+function trial; flag int
+    source = 'caught'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    try
+        if flag == 1
+            throw arithmetic-overflow
+        maybe-throw; flag == 2
+        owned.remember; handle
+    catch arithmetic-overflow
+        moved = move source
+        print; moved
+        return
+    print; owned.items.length
+
+function main;
+    trial; 1
+    trial; 2
+    trial; 0

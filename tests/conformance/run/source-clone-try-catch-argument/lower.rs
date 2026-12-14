@@ -23,6 +23,7 @@ fn main() {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             eat(p.clone());
             p = P::terrane_construct();
+            let _ = &p;
             TerraneCompletion::Normal
         })();
         match __terrane_try_0 {

@@ -53,20 +53,21 @@ fn restored(
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    return __terrane_raised(
-        value
-            .as_ref()
-            .expect("flow-proven available binding")
-            .get_or_error(
-                __terrane_raised(
-                    terrane_collection_support::index_from_int(
-                        &terrane_int_support::Int::from(0_i128),
-                    ),
-                    0 /* terrane-site: case.trn:13:12-13:20 */,
-                ),
+    return {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
             ),
-        0 /* terrane-site: case.trn:13:12-13:20 */,
-    );
+            0 /* terrane-site: case.trn:13:18-13:19 */,
+        );
+        __terrane_raised(
+            value
+                .as_ref()
+                .expect("flow-proven available binding")
+                .get_or_error(__terrane_index),
+            1 /* terrane-site: case.trn:13:12-13:20 */,
+        )
+    };
 }
 fn main() {
     println!(

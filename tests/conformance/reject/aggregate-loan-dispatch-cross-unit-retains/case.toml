@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0059"
+contains = "reference to owner `original` remains in use"
+line = "9"

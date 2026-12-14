@@ -1,0 +1,26 @@
+namespace app
+
+from /core/collections import list
+
+class base
+    function select list of ref string; left ref string, right ref string
+        return list; left
+
+class intermediate extends base
+
+class other extends intermediate
+    function select list of ref string; left ref string, right ref string
+        return list; right
+
+function trial; receiver intermediate
+    first string = 'first'
+    second string = 'second'
+    left = ref first
+    right = ref second
+    result = receiver.select; right = right, left = left
+    moved = move second
+    print; result[0]
+    print; moved
+
+function main;
+    trial; (instance other;)

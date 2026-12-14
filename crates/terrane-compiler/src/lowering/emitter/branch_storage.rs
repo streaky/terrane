@@ -7,7 +7,8 @@ use crate::{
         stmt::{CheckedBlock, StmtKind},
     },
     semantics::{
-        HelperLoanInput, binding_span_is_mutated_in, empty_collection_identity, has_explicit_loans,
+        HelperLoanInput, binding_span_is_mutated_in, binding_storage_is_written_in,
+        class_has_concrete_field_loans, empty_collection_identity, has_explicit_loans,
         ungrouped_expression,
     },
 };
@@ -50,6 +51,12 @@ pub(super) struct BranchInitializer {
     // Keep an independent prefix for earlier observers. If the only other
     // observer is a sibling, build it there instead of allocating twice.
     pub(super) observer: Observation,
+}
+
+struct DiscardedLoan<'a> {
+    reset: usize,
+    fresh: &'a SyntaxNode,
+    ty: ValueType,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -138,6 +145,12 @@ impl<'unit> Emitter<'unit> {
     /// its own borrow origin, preserving evaluation of all user expressions.
     pub(super) fn plan_branch_initializers(&mut self, block: CheckedBlock<'_>) {
         let nodes = &block.syntax().children;
+        if nodes
+            .iter()
+            .any(|node| node.kind == SyntaxKind::IfStatement)
+        {
+            self.plan_view_lengths(nodes);
+        }
         for (index, node) in nodes.iter().enumerate() {
             if index == 0 || node.kind != SyntaxKind::IfStatement {
                 continue;
@@ -163,7 +176,21 @@ impl<'unit> Emitter<'unit> {
         arm: CheckedBlock<'a>,
         block: CheckedBlock<'a>,
     ) {
-        for writer in block.statements() {
+        let nodes = &block.syntax().children;
+        let last_fork = nodes
+            .iter()
+            .rposition(|node| node.kind == SyntaxKind::IfStatement);
+        let mut discarded_through = 0;
+        // Once a writer's isolation is uncertain, a later writer in the same
+        // straight-line run could be emitted inside its discard block.
+        let mut uncertain_discard = false;
+        for (index, writer) in block.statements().enumerate() {
+            if !matches!(
+                writer.kind,
+                StmtKind::Call { .. } | StmtKind::Bind(_) | StmtKind::Assign { .. }
+            ) {
+                uncertain_discard = false;
+            }
             if let StmtKind::If(nested) = writer.kind {
                 for (condition, body) in nested.reachable_branches() {
                     self.plan_arm_writers(before, branch, arm, body);
@@ -171,13 +198,50 @@ impl<'unit> Emitter<'unit> {
                         break;
                     }
                 }
-            } else if let StmtKind::Call { arguments, .. } = writer.kind
-                && self.loan_writer(writer).is_some()
+            } else if let StmtKind::Call { callee, arguments } = writer.kind
+                && let Some((binding, only_receiver_stores)) = self.loan_writer(writer)
             {
+                let rest = &nodes[index + 1..];
+                let isolated = if index < discarded_through || uncertain_discard {
+                    false
+                } else if let Some(discard) = self.discarded_loan(writer, rest, binding) {
+                    discarded_through = index + discard.reset + 2;
+                    // A later fork in this block may plan to move an intervening
+                    // declaration or replay an append, preventing discard emission.
+                    let intervening = &rest[..discard.reset];
+                    let unplanned = last_fork.is_none_or(|fork| fork < discarded_through)
+                        || intervening.iter().all(|node| {
+                            matches!(
+                                CheckedStmt::new(node, self.unit).kind,
+                                StmtKind::Call { .. }
+                            ) && self.list_append_binding(node).is_none()
+                        });
+                    uncertain_discard = !unplanned;
+                    unplanned
+                        && only_receiver_stores
+                        && crate::semantics::binding_uses_confined(
+                            self.package,
+                            binding.span,
+                            |read| {
+                                read == callee.children[0].span
+                                    || self.discard_receiver_observation(read, writer.syntax.span)
+                            },
+                            |write| {
+                                encloses(binding.span, write)
+                                    || encloses(rest[discard.reset].span, write)
+                            },
+                        )
+                } else {
+                    uncertain_discard = true;
+                    false
+                };
                 for argument in &arguments.children {
                     let value = argument.children.last().unwrap_or(argument);
                     let base = self.branch_initializers.len();
-                    if self.plan_borrow_chain(before, branch, arm, value).is_some() {
+                    if self
+                        .plan_borrow_chain(before, branch, arm, value, isolated)
+                        .is_some()
+                    {
                         self.branch_initializers[base..].reverse();
                     } else {
                         self.branch_initializers.truncate(base);
@@ -243,7 +307,7 @@ impl<'unit> Emitter<'unit> {
                 continue;
             }
             if !matches!(binding.value_type, ValueType::Reference(_))
-                || !self.active_function_bindings.contains(&span)
+                || !self.active_function_bindings.contains_key(&span)
                 || !crate::semantics::binding_reads_confined(self.package, span, |_| true)
             {
                 return None;
@@ -252,7 +316,7 @@ impl<'unit> Emitter<'unit> {
             let (_, init) = whole_store(CheckedStmt::new(&prefix[index], self.unit))?;
             let owner =
                 self.stable_loan_origin(ungrouped_expression(init), &prefix[index + 1..], branch)?;
-            consumed |= self.initializer_consumes_binding(branch, owner);
+            consumed |= self.invalidates_loan(branch, owner);
             self.branch_initializers.push(BranchInitializer {
                 target,
                 statement: span,
@@ -260,6 +324,11 @@ impl<'unit> Emitter<'unit> {
             });
         }
         Some(consumed)
+    }
+
+    fn invalidates_loan(&self, branch: &SyntaxNode, owner: Span) -> bool {
+        binding_storage_is_written_in(self.package, self.unit, owner, branch.span)
+            || self.initializer_consumes_binding(branch, owner)
     }
 
     // Check writes only over the interval crossed by the initializer. A
@@ -320,12 +389,15 @@ impl<'unit> Emitter<'unit> {
         branch: &SyntaxNode,
         arm: CheckedBlock<'_>,
         argument: &'a SyntaxNode,
+        isolated: bool,
     ) -> Option<()> {
         let target = arm.syntax().span;
         let mut region = target;
         let prefix = before;
         let mut observer = Observation::None;
         let mut appended_owner_consumed = false;
+        let mut only_discarded_use = isolated;
+        let mut duplicates_list = false;
         let mut input = argument;
         loop {
             if input.kind != SyntaxKind::Name {
@@ -337,7 +409,7 @@ impl<'unit> Emitter<'unit> {
                 .branch_initializers
                 .iter()
                 .any(|planned| planned.statement == span)
-                || !self.active_function_bindings.contains(&span)
+                || !self.active_function_bindings.contains_key(&span)
                 || !has_explicit_loans(&carrier.value_type, &|_| false)
             {
                 return None;
@@ -346,6 +418,11 @@ impl<'unit> Emitter<'unit> {
             let (_, init) = whole_store(CheckedStmt::new(&before[index], self.unit))?;
             let mut updates = Vec::new();
             if !crate::semantics::binding_reads_confined(self.package, span, |read| {
+                if encloses(branch.span, read) && read != argument.span {
+                    // Another use in any arm can carry the original cell
+                    // past the reset, including through an arm-local alias.
+                    only_discarded_use = false;
+                }
                 if encloses(region, read) || encloses(target, read) {
                     return true;
                 }
@@ -362,7 +439,7 @@ impl<'unit> Emitter<'unit> {
                 let site = if encloses(branch.span, read) {
                     branch
                 } else {
-                    let Some(site) = prefix.iter().find(|node| encloses(node.span, read)) else {
+                    let Some(site) = super::shared_observation::prefix_site(prefix, read) else {
                         return false;
                     };
                     site
@@ -394,13 +471,19 @@ impl<'unit> Emitter<'unit> {
             input = match value.unary_operator_text(self.unit.source.text()) {
                 Some("ref") => {
                     let owner = self.stable_loan_origin(value, &prefix[index + 1..], branch)?;
+                    if only_discarded_use && duplicates_list {
+                        return None;
+                    }
                     return (matches!(observer, Observation::None)
                         || appended_owner_consumed
-                        || self.initializer_consumes_binding(branch, owner))
+                        || self.invalidates_loan(branch, owner))
                     .then_some(());
                 }
                 Some("shared ref") => value.children.last()?,
-                _ => self.singleton_list_item(value)?,
+                _ => {
+                    duplicates_list |= matches!(observer, Observation::Original);
+                    self.singleton_list_item(value)?
+                }
             };
             region = span;
             before = &before[..index];
@@ -480,7 +563,10 @@ impl<'unit> Emitter<'unit> {
             .all(|child| self.unchanged_on_entry(child, binding, start, end, repeated))
     }
 
-    fn loan_writer(&self, writer: CheckedStmt<'_>) -> Option<&'unit TypedBinding> {
+    pub(super) fn loan_writer(
+        &self,
+        writer: CheckedStmt<'_>,
+    ) -> Option<(&'unit TypedBinding, bool)> {
         let StmtKind::Call { callee, .. } = writer.kind else {
             return None;
         };
@@ -495,17 +581,13 @@ impl<'unit> Emitter<'unit> {
             receiver.span.start,
             receiver.span.end,
         ))?;
-        let binding = self
-            .unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == identity)?;
-        let ValueType::Object(_) = &binding.value_type else {
+        let &binding = self.active_function_bindings.get(&identity)?;
+        let ValueType::Object(object) = &binding.value_type else {
             return None;
         };
-        if !has_explicit_loans(&binding.value_type, &|_| false)
-            || !self.active_function_bindings.contains(&identity)
-            || self.binding_may_be_unassigned(binding)
+        if !has_explicit_loans(&binding.value_type, &|id| {
+            class_has_concrete_field_loans(self.package, id)
+        }) || self.binding_may_be_unassigned(binding)
             || self.binding_is_reference_owner(binding)
             || self.reference_backed(binding)
         {
@@ -513,46 +595,72 @@ impl<'unit> Emitter<'unit> {
         }
         let contract =
             self.contract_for_call(callee, crate::syntax::call_is_unsafe(writer.syntax))?;
+        let loans = self
+            .package
+            .aggregate_dispatch_loan_summary(object, contract.span)?;
         if contract.written_invocation_mode != InvocationMode::Mutable
-            || !self
-                .package
-                .aggregate_helper_loan_summary(contract.span)?
+            || !loans
                 .receiver_stores()?
                 .iter()
                 .any(|input| matches!(input, HelperLoanInput::Parameter(_)))
         {
             return None;
         }
-        Some(binding)
+        Some((binding, loans.parameter_stores().next().is_none()))
     }
 
-    /// The receiver starts and ends empty. Use the fresh, inert storage for
-    /// the intervening writes and keep the original empty value for the join.
-    /// This gives the discarded shared cells an independent invariant lifetime
-    /// without cloning a lender, replaying a helper or changing control flow.
-    pub(super) fn emit_discarded_loan(
-        &mut self,
+    // Prove the shape used by both the branch planner and discard emission.
+    fn discarded_loan<'a>(
+        &self,
         writer: CheckedStmt<'_>,
-        rest: &[SyntaxNode],
-    ) -> Option<usize> {
-        if rest.is_empty() {
+        following: &'a [SyntaxNode],
+        binding: &TypedBinding,
+    ) -> Option<DiscardedLoan<'a>>
+    where
+        'unit: 'a,
+    {
+        if following.is_empty() {
             return None;
         }
-        let binding = self.loan_writer(writer)?;
         let identity = binding.span;
         let ty = self.flow_binding_type(binding);
         let ValueType::Object(object) = &ty else {
             return None;
         };
-        let (index, replacement, fresh) = rest.iter().enumerate().find_map(|(index, node)| {
-            let (target, value) = whole_store(CheckedStmt::new(node, self.unit))?;
-            (target.kind == SyntaxKind::Name
-                && self.local_binding_identity(target) == Some(identity))
-            .then_some((index, node, value))
-        })?;
+        let mut reset = None;
+        for (index, node) in following.iter().enumerate() {
+            let statement = CheckedStmt::new(node, self.unit);
+            if let Some((target, value)) = whole_store(statement)
+                && target.kind == SyntaxKind::Name
+                && self.local_binding_identity(target) == Some(identity)
+            {
+                reset = Some((index, node, value));
+                break;
+            }
+            if !matches!(
+                statement.kind,
+                StmtKind::Call { .. } | StmtKind::Bind(_) | StmtKind::Assign { .. }
+            ) || self.initializer_consumes_binding(node, identity)
+            {
+                return None;
+            }
+        }
+        let (reset, replacement, fresh) = reset?;
         if !empty_construction(fresh)
             || self.value_type(fresh).as_ref() != Some(&ty)
             || !self.inert_initial_holder(object)
+        {
+            return None;
+        }
+        // A catch or finally can observe a populated receiver when the
+        // reset is skipped. Keep that write in the original slot. An async
+        // completion closure also cannot move the outer slot out and back.
+        if self.try_completion
+            && (self.completion_label.is_none()
+                || self.expression_throws_synchronously(writer.syntax)
+                || following[..reset]
+                    .iter()
+                    .any(|node| self.expression_throws_synchronously(node)))
         {
             return None;
         }
@@ -578,15 +686,76 @@ impl<'unit> Emitter<'unit> {
                 writer.original.span.end <= plan.statement.start
                     && plan.statement.end <= replacement.span.start
             })
-            || rest[..index].iter().any(|node| {
-                !matches!(
-                    CheckedStmt::new(node, self.unit).kind,
-                    StmtKind::Call { .. } | StmtKind::Bind(_) | StmtKind::Assign { .. }
-                ) || self.initializer_consumes_binding(node, identity)
-            })
         {
             return None;
         }
+        Some(DiscardedLoan { reset, fresh, ty })
+    }
+
+    // Check uses of the canonical receiver on every path, not just between
+    // the writer and reset. Even a scalar access inside another callable
+    // could capture a holder before it is populated or retain it past reset.
+    // A list length carries no loan even after the reset or on a backedge.
+    // Every other read except the writer itself could expose an alias that
+    // would not be killed by dropping the temporary receiver.
+    fn discard_receiver_observation(&self, read: Span, writer: Span) -> bool {
+        let mut site = &self.unit.tree.root;
+        loop {
+            if matches!(
+                site.kind,
+                SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+            ) && !encloses(site.span, writer)
+            {
+                return false;
+            }
+            if site.kind == SyntaxKind::MemberExpression
+                && let [field, length] = site.children.as_slice()
+                && self.text(length) == "length"
+            {
+                let field = ungrouped_expression(field);
+                if field.kind == SyntaxKind::MemberExpression
+                    && let [receiver, name] = field.children.as_slice()
+                    && ungrouped_expression(receiver).span == read
+                    && self.object_field(receiver, self.text(name))
+                    && matches!(self.value_type(field), Some(ValueType::List(_)))
+                {
+                    return true;
+                }
+            }
+            // Statement and argument containers are in source order. Other
+            // syntax nodes can include children synthesized out of order.
+            let child = if matches!(
+                site.kind,
+                SyntaxKind::CompilationUnit | SyntaxKind::Block | SyntaxKind::ArgumentList
+            ) {
+                super::shared_observation::prefix_site(&site.children, read)
+            } else {
+                site.children
+                    .iter()
+                    .find(|child| encloses(child.span, read))
+            };
+            let Some(child) = child else {
+                return false;
+            };
+            site = child;
+        }
+    }
+
+    /// The receiver starts and ends empty. Use the fresh, inert storage for
+    /// the intervening writes and keep the original empty value for the join.
+    /// This gives the discarded shared cells an independent invariant lifetime
+    /// without cloning a lender, replaying a helper or changing control flow.
+    pub(super) fn emit_discarded_loan(
+        &mut self,
+        writer: CheckedStmt<'_>,
+        rest: &[SyntaxNode],
+    ) -> Option<usize> {
+        if rest.is_empty() {
+            return None;
+        }
+        let (binding, _) = self.loan_writer(writer)?;
+        let DiscardedLoan { reset, fresh, ty } = self.discarded_loan(writer, rest, binding)?;
+        let replacement = &rest[reset];
         let name = self.binding_storage_name(binding);
         let fresh = Self::unwrapped_expression(self.expression_as(fresh, ty));
         self.line(&format!("{name} = {{"));
@@ -594,7 +763,7 @@ impl<'unit> Emitter<'unit> {
         self.line(&format!("let __terrane_empty = {name};"));
         self.line(&format!("let mut {name} = {fresh};"));
         self.statement(writer);
-        for node in &rest[..index] {
+        for node in &rest[..reset] {
             self.statement(CheckedStmt::new(node, self.unit));
         }
         self.debug_point(replacement, "user");
@@ -602,8 +771,11 @@ impl<'unit> Emitter<'unit> {
         self.line("__terrane_empty");
         self.indent -= 1;
         self.line("};");
+        if !self.emitted_store_is_read(binding.span, replacement.span) {
+            self.line(&format!("let _ = &{name};"));
+        }
         self.emit_callable_drops_after(replacement);
-        Some(index + 1)
+        Some(reset + 1)
     }
 
     // An observed destination is never reconstructed. Its intermediate
@@ -617,11 +789,13 @@ impl<'unit> Emitter<'unit> {
             .find_nominal_descriptor(identity, |descriptor| {
                 descriptor.kind == ObjectKind::Class
                     && descriptor.builtin.is_none()
-                    && descriptor.base.is_none()
                     && !descriptor.resource_owning
             })?;
         if identity.native_projection.is_some() {
             return None;
+        }
+        if let Some(base) = &class.base {
+            self.plain_holder(base)?;
         }
         let unit = self
             .package
@@ -635,14 +809,14 @@ impl<'unit> Emitter<'unit> {
     }
 
     fn inert_initial_holder(&self, identity: &ObjectIdentity) -> bool {
-        let Some((unit, class)) = self.plain_holder(identity) else {
+        let Some((_, class)) = self.plain_holder(identity) else {
             return false;
         };
-        class
-            .fields
-            .iter()
+        effective_object_fields(self.package, class)
+            .into_iter()
             .filter(|field| !field.is_static)
             .all(|field| {
+                let unit = field.unit;
                 !field.required
                     && matches!(field.value_type, ValueType::List(_))
                     && field.initializer_span.is_none_or(|span| {

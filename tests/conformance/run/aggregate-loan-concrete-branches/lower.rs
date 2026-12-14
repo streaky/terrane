@@ -24,14 +24,17 @@ fn trial(flag: bool) {
     let mut owned: Holder<'_>;
     let moved: String;
     source = String::from("direct");
-    loan = &source;
     owned = Holder::terrane_construct();
     if flag {
         owned = Holder::terrane_construct();
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
     } else {
-        owned.remember(loan);
+        loan = &source;
+        {
+            let __terrane_shared_argument_0 = loan;
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

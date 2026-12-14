@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0027"
+contains = "`arithmetic-overflow` may escape `forward` but does not satisfy its `throws division-by-zero` contract"
+line = "4"

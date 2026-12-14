@@ -1,0 +1,15 @@
+namespace app
+from /core/errors import throwable
+
+class problem implements throwable
+    message string = 'oops'
+    function construct; n int8
+        print; n
+    function render string;
+        return this.message
+
+function raise-one throws problem; text string
+    throw problem; (text.radix; 16)
+
+function main;
+    raise-one; 'x'

@@ -26,6 +26,12 @@ impl<'a> CheckedBlock<'a> {
         self.node
             .children
             .iter()
+            .filter(move |node| {
+                self.unit
+                    .unreachable_spans
+                    .binary_search(&node.span)
+                    .is_err()
+            })
             .map(move |node| CheckedStmt::new(node, self.unit))
     }
 

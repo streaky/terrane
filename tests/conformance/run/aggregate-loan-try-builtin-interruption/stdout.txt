@@ -1,0 +1,14 @@
+before reset 1
+final 1
+x
+before reset 1
+final 1
+before reset 1
+final 1
+before reset 1
+final 1
+before reset 1
+final 1
+before reset 1
+final 1
+final 0

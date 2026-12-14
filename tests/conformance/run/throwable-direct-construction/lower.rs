@@ -240,10 +240,14 @@ fn main() {
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
             return TerraneCompletion::Error({
-                let value = ConsumerError::terrane_construct(
-                    make_document_none(),
-                    String::from("named arguments"),
-                );
+                let value = {
+                    let __terrane_shared_argument_0 = String::from("named arguments");
+                    let __terrane_shared_argument_1 = make_document_none();
+                    ConsumerError::terrane_construct(
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_0,
+                    )
+                };
                 let rendered = value.render();
                 let original = &value.message;
                 let (message, rendered) = if &rendered == original {

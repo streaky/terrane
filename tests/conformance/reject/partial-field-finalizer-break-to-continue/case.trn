@@ -1,0 +1,14 @@
+namespace partial-field-finalizer-break-to-continue
+
+class record
+    value string = 'saved'
+
+function main;
+    owned = instance record;
+    for i = 0; owned.value != ''; i++
+        try
+            break
+        finally
+            taken = move owned.value
+            print; taken
+            continue

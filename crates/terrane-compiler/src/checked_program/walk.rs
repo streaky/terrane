@@ -26,6 +26,7 @@ pub(crate) struct RuntimeRequirements {
     pub(crate) process_signals: bool,
     pub(crate) simple_standard_streams: bool,
     pub(crate) structured_errors: bool,
+    pub(crate) builtin_error_types: bool,
     pub(crate) task_scope: bool,
     pub(crate) typed_documents: TypedDocumentOperations,
     pub(crate) log_error: bool,
@@ -85,7 +86,7 @@ impl RuntimeRequirements {
             };
             walk.visit(
                 &unit.tree.root,
-                false,
+                DemandPosition::Other,
                 walk.subscription_file.is_some(),
                 false,
             );
@@ -124,11 +125,18 @@ struct DemandWalk<'a> {
     async_functions: BTreeSet<Span>,
 }
 
+#[derive(Clone, Copy)]
+enum DemandPosition {
+    Other,
+    DirectCallee,
+    ValueType,
+}
+
 impl DemandWalk<'_> {
     fn visit(
         &mut self,
         node: &SyntaxNode,
-        direct_callee: bool,
+        position: DemandPosition,
         process_reference: bool,
         in_async_function: bool,
     ) {
@@ -170,15 +178,34 @@ impl DemandWalk<'_> {
                     || self.indirect_call_uses_structured_errors(node);
         }
         if node.kind == SyntaxKind::Name {
-            self.visit_name(node, direct_callee, process_reference);
+            if matches!(position, DemandPosition::ValueType)
+                && !self.requirements.builtin_error_types
+            {
+                self.requirements.builtin_error_types = crate::semantics::BUILTIN_ERROR_NAMES
+                    .contains(&self.text(node))
+                    || resolve(self.package, self.unit, node).is_some_and(|symbol| {
+                        symbol.kind == crate::semantics::SymbolKind::ErrorObject
+                    });
+            }
+            self.visit_name(
+                node,
+                matches!(position, DemandPosition::DirectCallee),
+                process_reference,
+            );
         }
         for (index, child) in node.children.iter().enumerate() {
-            self.visit(
-                child,
-                node.kind == SyntaxKind::CallExpression && index == 0,
-                process_reference,
-                in_async_function,
-            );
+            let child_position = if node.kind == SyntaxKind::CallExpression && index == 0 {
+                DemandPosition::DirectCallee
+            } else if !self.requirements.builtin_error_types
+                && node.kind != SyntaxKind::EffectClause
+                && (matches!(position, DemandPosition::ValueType)
+                    || child.kind == SyntaxKind::TypeExpression)
+            {
+                DemandPosition::ValueType
+            } else {
+                DemandPosition::Other
+            };
+            self.visit(child, child_position, process_reference, in_async_function);
         }
     }
 
@@ -472,7 +499,7 @@ fn advanced_type(value_type: &ValueType) -> bool {
 
 pub(crate) fn find_node_by_span(node: &SyntaxNode, span: Span) -> Option<&SyntaxNode> {
     (node.span == span).then_some(node).or_else(|| {
-        node.children
+        node.span_candidates(span)
             .iter()
             .find_map(|child| find_node_by_span(child, span))
     })

@@ -46,18 +46,20 @@ fn trial(flag: bool, other: bool) {
     owned = Holder::<terrane_collection_support::List<&String>>::terrane_construct();
     if flag {
         println!(
-            "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
-            let __terrane_value = bag.lock().expect("reference lock poisoned").clone();
-            __terrane_value } .length()))
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_0 = &bag;
+            let __terrane_read_guard_1 = __terrane_owner_0.lock()
+            .expect("reference lock poisoned");
+            terrane_int_support::Int::from(__terrane_read_guard_1.length()) })
         );
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
     } else if other {
         handle = bag.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from({
-            let __terrane_value = handle.lock().expect("shared reference lock poisoned")
-            .clone(); __terrane_value } .length()))
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_2 = &handle;
+            let __terrane_read_guard_3 = __terrane_owner_2.lock()
+            .expect("shared reference lock poisoned");
+            terrane_int_support::Int::from(__terrane_read_guard_3.length()) })
         );
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
@@ -77,11 +79,17 @@ fn trial(flag: bool, other: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             drop(owned);
             __terrane_empty
         };
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

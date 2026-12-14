@@ -1,0 +1,31 @@
+namespace adaptive-integer-constant-operands
+
+function literal-divisor int; value int
+  return (value.divide; 2)
+
+function computed-divisors int; value int
+  print; value / (1 + 2), ' ', value % -(1 + 2)
+  print; (value.divide; 1.0 + 2.0), ' ', (value.remainder; 1 + 2)
+  parts = value.div-rem; -(1 + 2)
+  print; parts.quotient, ' ', parts.remainder
+  return parts.quotient
+
+function computed-shifts int; value int
+  print; (value.shift-left; 1 + 1), ' ', value << (1 + 1)
+  print; value >> ~(0 - 3)
+  return (value.shift-right; 2 * 1)
+
+function zero-shifts int; count uint128
+  print; (10 - 10) << count
+  return ((4 - 4).shift-left; count)
+
+function test-scenario;
+  halve function from int to int = literal-divisor
+  calculate function from int to int = computed-divisors
+  shift function from int to int = computed-shifts
+  shift-zero function from uint128 to int = zero-shifts
+  far uint128 = 340282366920938463463374607431768211455
+  print; (halve; 9)
+  print; (calculate; -7)
+  print; (shift; -9)
+  print; (shift-zero; far)

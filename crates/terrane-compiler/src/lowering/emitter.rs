@@ -1,5 +1,6 @@
 mod enums;
 
+mod async_callables;
 mod branch_storage;
 mod call_support;
 mod calls;
@@ -20,10 +21,11 @@ mod read_access;
 mod shared_observation;
 mod statements;
 mod task_storage;
+mod view_lengths;
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
 };
 
 use num_bigint::BigInt;
@@ -31,7 +33,7 @@ use num_bigint::BigInt;
 use crate::{
     SourceFile,
     lowering::LoweringFailure,
-    semantics::{ObjectIdentity, SemanticPackage, SemanticUnit, ValueType},
+    semantics::{ObjectIdentity, SemanticPackage, SemanticUnit, TypedBinding, ValueType},
 };
 
 // Bound speculative eager allocation; larger lists continue through ordinary geometric growth.
@@ -61,6 +63,7 @@ pub(super) struct LoweringRegistry {
     pub(super) uses_float_coercion_error: Cell<bool>,
     pub(super) uses_macro_operand_errors: Cell<bool>,
     pub(super) uses_mutable_callable: Cell<bool>,
+    pub(super) uses_async_invocation_gate: Cell<bool>,
     pub(super) uses_async_mutable_state: Cell<bool>,
     pub(super) uses_consuming_callable: Cell<bool>,
     pub(super) uses_borrowed_mutable_callable: Cell<bool>,
@@ -199,6 +202,23 @@ pub(super) struct IteratorListBuilder<'a> {
     pub(super) value: &'a crate::syntax::SyntaxNode,
 }
 
+struct InlineCompletion {
+    index: usize,
+    split_routes: bool,
+    routes: Cell<u8>,
+}
+
+// An inherited body is emitted for the descendant, but its syntax and
+// reaching-flow facts belong to the declaring unit. Index each unit once.
+#[derive(Default)]
+struct UnitIndexes<'a> {
+    binding_storage: std::cell::OnceCell<crate::semantics::BindingStorage<'a>>,
+    task_writes: std::cell::OnceCell<task_storage::TaskWrites<'a>>,
+    member_moves: std::cell::OnceCell<HashMap<crate::Span, Option<&'a crate::syntax::SyntaxNode>>>,
+    inline_storage_extents: std::cell::OnceCell<HashMap<crate::Span, crate::Span>>,
+    inline_routes: std::cell::OnceCell<statements::InlineRoutes>,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "these independent lexical control contexts are saved and restored separately"
@@ -226,12 +246,16 @@ pub(super) struct Emitter<'a> {
     current_error: Option<String>,
     current_function: Option<String>,
     current_object: Option<ObjectIdentity>,
+    self_initializers: Vec<(crate::Span, ObjectIdentity)>,
     shared_async_receiver: bool,
     try_completion: bool,
+    completion_label: Option<InlineCompletion>,
+    duplicated_cleanup: bool,
+    catch_label: Option<usize>,
     in_loop: bool,
     closure_depth: usize,
     assignment_target: bool,
-    async_mutable_captures: BTreeSet<String>,
+    async_mutable_captures: BTreeMap<String, Option<crate::Span>>,
     bounded_integer_ranges: Vec<BoundedIntegerRange>,
     list_append_borrows: Vec<ListAppendBorrow>,
     borrowed_receiver_overrides: Vec<(crate::Span, String)>,
@@ -240,8 +264,12 @@ pub(super) struct Emitter<'a> {
     read_place_counter: usize,
     direct_await_operand: Option<crate::Span>,
     fresh_empty_lists: Vec<crate::Span>,
-    active_function_bindings: HashSet<crate::Span>,
+    active_function_bindings: HashMap<crate::Span, &'a TypedBinding>,
     branch_initializers: Vec<branch_storage::BranchInitializer>,
+    view_lengths: BTreeMap<crate::Span, crate::Span>,
+    writer_observations: RefCell<shared_observation::WriterObservations>,
+    indexes: UnitIndexes<'a>,
+    inactive_indexes: HashMap<u32, UnitIndexes<'a>>,
     active_local_functions: std::collections::BTreeSet<crate::Span>,
     debug_information: bool,
 }
@@ -276,12 +304,16 @@ impl<'a> Emitter<'a> {
             current_error: None,
             current_function: None,
             current_object: None,
+            self_initializers: Vec::new(),
             shared_async_receiver: false,
             try_completion: false,
+            completion_label: None,
+            duplicated_cleanup: false,
+            catch_label: None,
             in_loop: false,
             closure_depth: 0,
             assignment_target: false,
-            async_mutable_captures: BTreeSet::new(),
+            async_mutable_captures: BTreeMap::new(),
             bounded_integer_ranges: Vec::new(),
             list_append_borrows: Vec::new(),
             borrowed_receiver_overrides: Vec::new(),
@@ -290,10 +322,42 @@ impl<'a> Emitter<'a> {
             read_place_counter: 0,
             direct_await_operand: None,
             fresh_empty_lists: Vec::new(),
-            active_function_bindings: HashSet::new(),
+            active_function_bindings: HashMap::new(),
             branch_initializers: Vec::new(),
+            view_lengths: BTreeMap::new(),
+            writer_observations: RefCell::default(),
+            indexes: UnitIndexes::default(),
+            inactive_indexes: HashMap::new(),
             active_local_functions: std::collections::BTreeSet::new(),
             debug_information,
         }
+    }
+
+    fn with_source_unit<R>(
+        &mut self,
+        unit: &'a SemanticUnit,
+        emit: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if self.unit.source.id() == unit.source.id() {
+            return emit(self);
+        }
+        let previous = self.unit;
+        self.select_source_unit(unit);
+        let result = emit(self);
+        self.select_source_unit(previous);
+        result
+    }
+
+    fn select_source_unit(&mut self, unit: &'a SemanticUnit) {
+        let indexes = self
+            .inactive_indexes
+            .remove(&unit.source.id())
+            .unwrap_or_default();
+        self.inactive_indexes.insert(
+            self.unit.source.id(),
+            std::mem::replace(&mut self.indexes, indexes),
+        );
+        self.unit = unit;
+        self.source = &unit.source;
     }
 }

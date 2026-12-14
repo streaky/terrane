@@ -1,0 +1,101 @@
+namespace app
+
+from /core/collections import list
+
+function wrap list of ref string; item ref string
+    return list; item
+
+async function inspect; data list of list of ref string
+    print; data[0][0]
+
+interface observer
+    async function inspect; data list of list of ref string
+
+class concrete implements observer
+    async function inspect; data list of list of ref string
+        print; data[0][0]
+
+async function through-alias;
+    owner = 'alias owner'
+    inner = wrap; owner
+    deep = list; inner
+    copied = inspect
+    task = copied; deep
+    await task
+    print; move owner
+
+async function through-closure;
+    owner = 'closure owner'
+    inner = wrap; owner
+    deep = list; inner
+    callback = async function; data list of list of ref string
+        print; data[0][0]
+    task = callback; deep
+    await task
+    print; move owner
+
+async function through-interface;
+    owner = 'interface owner'
+    inner = wrap; owner
+    deep = list; inner
+    observer-box observer = instance concrete;
+    task = observer-box.inspect; deep
+    await task
+    print; move owner
+
+async function through-bound-method;
+    owner = 'bound owner'
+    inner = wrap; owner
+    deep = list; inner
+    observer-box observer = instance concrete;
+    copied = observer-box.inspect
+    task = copied; deep
+    await task
+    print; move owner
+
+async function pick-left list of ref string; left ref string, middle ref string, right ref string
+    return list; left
+
+async function pick-middle list of ref string; left ref string, middle ref string, right ref string
+    return list; middle
+
+async function pick-right list of ref string; left ref string, middle ref string, right ref string
+    return list; right
+
+async function through-capture; position int
+    left = 'left'
+    middle = 'middle'
+    right = 'right'
+    callback = pick-left
+    if position == 1
+        callback = pick-middle
+    if position == 2
+        callback = pick-right
+    invoke = async function;
+        result = await (callback; left, middle, right)
+        print; result[0]
+    await invoke;
+
+async function through-transferable;
+    callback = async function int; value int
+        return value
+    invoke = async function int;
+        return await (callback; 42)
+    group = task-group; int
+    group.spawn; (invoke;)
+    outcomes = await group.drain;
+    value = outcomes[0].value
+    if value != none
+        print; value
+    else
+        print; 'missing result'
+
+async function main;
+    await through-alias;
+    await through-closure;
+    await through-interface;
+    await through-bound-method;
+    await through-capture; 0
+    await through-capture; 1
+    await through-capture; 2
+    await through-transferable;

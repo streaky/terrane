@@ -1,0 +1,82 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function keep int; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    print; 'kept'
+    stash.append; items
+    return items.length
+
+function discarded; flag bool
+    source = 'discarded'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = mutable ref stash
+    print; view.length
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        print; owned.items.length
+        owned = instance holder of (list of ref string);
+    print; owned.items.length
+
+function retained; flag bool
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = mutable ref stash
+    print; view.length
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        print; owned.items.length
+        owned = instance holder of (list of ref string);
+        alias = shared ref bag
+        owned.remember; alias
+    print; owned.items.length
+
+function retained-field; flag bool
+    source = 'retained field'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    saved list of shared ref list of ref string = list
+    stash list of shared ref list of ref string = list
+    print; (keep; bag, stash)
+    view = mutable ref stash
+    print; view.length
+    if flag
+        moved = move source
+        print; moved
+    else
+        owned.remember; handle
+        saved = owned.items
+        owned = instance holder of (list of ref string);
+    print; saved.length
+
+function main;
+    discarded; true
+    discarded; false
+    retained; true
+    retained; false
+    retained-field; true
+    retained-field; false

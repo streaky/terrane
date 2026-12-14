@@ -1,0 +1,7 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0067"
+contains = "implementation may throw but the interface does not"
+source = "src/base.trn"
+line = "4"

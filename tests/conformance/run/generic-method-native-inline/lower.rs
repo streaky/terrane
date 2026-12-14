@@ -86,15 +86,13 @@ fn main() {
         u128)) } } (), 1 /* terrane-site: src/main.trn:22:13-22:28 */))
     );
     factory = Factory::terrane_construct();
-    value = unbox(
-        factory
-            .both(
-                __terrane_raised(
-                    terrane_static_trn_486f6c646572_new(),
-                    2 /* terrane-site: src/main.trn:24:36-24:48 */,
-                ),
-            ),
-    );
+    value = unbox({
+        let __terrane_shared_argument_0 = __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+            2 /* terrane-site: src/main.trn:24:36-24:48 */,
+        );
+        factory.both(__terrane_shared_argument_0)
+    });
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match

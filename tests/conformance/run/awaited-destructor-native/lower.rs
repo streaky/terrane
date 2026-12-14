@@ -18,21 +18,22 @@ impl Resource {
         value
     }
     #[allow(unused_mut)]
-    pub async fn destruct(mut self: &mut Self) {
+    pub async fn destruct(mut self: &mut Self) -> Result<(), TerraneError> {
         __terrane_await(
                 terrane_time_sleep_after(
-                    __terrane_traced(
+                    __terrane_traced_err(
                             Duration::terrane_static_milliseconds(
                                 terrane_int_support::Int::from(1_i128),
                             ),
                             0 /* terrane-site: case.trn:6:30-6:55 */,
-                        )
+                        )?
                         .total_nanoseconds
                         .clone(),
                 ),
             )
             .await;
         println!("{}", String::from("destructed"));
+        Ok(())
     }
 }
 impl Drop for Resource {
@@ -41,7 +42,9 @@ impl Drop for Resource {
             return;
         }
         __terrane_await_destructor(async {
-            self.destruct().await;
+            if let Err(error) = self.destruct().await {
+                __terrane_uncaught(error);
+            }
         });
     }
 }
@@ -87,10 +90,11 @@ fn main() {
                 outcomes = __terrane_await(std::boxed::Box::pin(group.prepare_drain()))
                     .await;
                 println!(
-                    "{}", terrane_scalar_support::scalar_text(&__terrane_raised(outcomes
-                    .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-                    1 /* terrane-site: case.trn:20:12-20:23 */)),
-                    1 /* terrane-site: case.trn:20:12-20:23 */).completed)
+                    "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+                    __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+                    1 /* terrane-site: case.trn:20:21-20:22 */);
+                    __terrane_raised(outcomes.get_or_error(__terrane_index),
+                    2 /* terrane-site: case.trn:20:12-20:23 */) } .completed)
                 );
                 println!("{}", String::from("after"));
             })

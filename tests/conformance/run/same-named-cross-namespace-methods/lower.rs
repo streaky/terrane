@@ -59,16 +59,19 @@ impl TerraneNsFirstDuplicateIdentity2F6669727374006475706C6963617465 {
 // Namespace: second
 #[derive(Clone)]
 pub struct TerraneNsSecondDuplicateIdentity2F7365636F6E64006475706C6963617465 {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub stored: terrane_int_support::Int,
 }
 impl TerraneNsSecondDuplicateIdentity2F7365636F6E64006475706C6963617465 {
     pub fn terrane_construct(value: terrane_int_support::Int) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             stored: terrane_int_support::Int::from(0_i128),
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(value);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -93,6 +96,9 @@ impl TerraneNsSecondDuplicateIdentity2F7365636F6E64006475706C6963617465 {
 }
 impl Drop for TerraneNsSecondDuplicateIdentity2F7365636F6E64006475706C6963617465 {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }

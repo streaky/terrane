@@ -152,6 +152,7 @@ fn new_unit(
         scopes: Vec::new(),
         declaration_metadata: Vec::new(),
         typed_bindings: Vec::new(),
+        binding_index: std::sync::OnceLock::new(),
         mutations: super::mutation::MutationState::default(),
         functions: Vec::new(),
         source_enums: Vec::new(),
@@ -164,6 +165,8 @@ fn new_unit(
         statement_owner_loans: BTreeMap::new(),
         reference_return_lenders: BTreeMap::new(),
         descriptors: Vec::new(),
+        class_upcasts: std::sync::OnceLock::new(),
+        trait_slot_effects: std::sync::Arc::default(),
         builtin_descriptors: builtin_descriptor_contracts(),
         comparable_foreign_objects: BTreeSet::new(),
         nonclone_foreign_objects: BTreeSet::new(),
@@ -186,11 +189,14 @@ fn new_unit(
         flow_types: BTreeMap::new(),
         rust_storage_names: std::sync::OnceLock::new(),
         shared_reference_operands: std::sync::OnceLock::new(),
+        plain_field_roots: std::sync::OnceLock::new(),
+        field_observations: super::scoped_regions::FieldObservations::default(),
         flow_binding_ids: BTreeMap::new(),
         flow_binding_types: BTreeMap::new(),
         flow_replacements: BTreeMap::new(),
         flow_availability: BTreeMap::new(),
         flow_read_bindings: BTreeMap::new(),
+        async_callable_joined_reads: BTreeMap::new(),
         completion_capture_slots: BTreeSet::new(),
         invocation_scoped_function_results: BTreeMap::new(),
         enclosing_function_spans,
@@ -1143,6 +1149,7 @@ fn analyze_parsed_with_projection(
         descriptor_constructs,
         units,
         descriptor_index: None,
+        class_dispatch: std::sync::OnceLock::new(),
         aggregate_helper_loans: std::sync::OnceLock::new(),
         projection,
         native_probe_telemetry: NativeProbeTelemetry::default(),
@@ -1184,7 +1191,8 @@ fn analyze_parsed_with_projection(
     validate_initializer_dependencies(&semantic)?;
     validate_projected_static_declines(&semantic)?;
     super::ownership::validate_reference_expression_sites(&semantic)?;
-    analyze_types(&mut semantic)?;
+    let interface_slots = analyze_types(&mut semantic)?;
+    super::mutation::record_shared_arguments(&mut semantic);
     super::written_types::validate(&semantic)?;
     validate_global_writes(&semantic)?;
     stage.finish();
@@ -1222,6 +1230,7 @@ fn analyze_parsed_with_projection(
     analyze_reference_provenance(&mut semantic)?;
     super::scoped_regions::record_native_lender_owners(&mut semantic);
     infer_throwing_effects(&mut semantic)?;
+    interface_slots.validate_effects(&semantic)?;
     stage.finish();
     record_binding_mutability(&mut semantic);
     populate_function_aliases(&mut semantic);
@@ -1268,10 +1277,18 @@ fn analyze_parsed_with_projection(
     super::bindings::validate_namespace_storage(&semantic)?;
     record_binding_events(&mut semantic);
     super::ownership::validate_return_preservation(&semantic)?;
-    infer_task_transferability(&mut semantic);
+    // Callable values and pending tasks carry the producer's execution
+    // contract. A newly local producer may change a caller on the next pass.
+    while infer_task_transferability(&mut semantic) {
+        refresh_typed_bindings_after_effect_inference(&mut semantic)?;
+        record_binding_mutability(&mut semantic);
+        record_binding_events(&mut semantic);
+    }
     validate_projected_callback_arguments(&semantic)?;
     validate_calls(&semantic)?;
     super::reference_validation::validate_reference_writes(&semantic)?;
+    // Direct loans already have provenance. Diagnose consumption of their
+    // owner before asking whether a borrow can survive suspension.
     validate_referenced_replacements(&semantic)?;
     super::generic_recursion::validate(&semantic)?;
     validate_discarded_temporary_mutations(&semantic)?;
@@ -1281,6 +1298,36 @@ fn analyze_parsed_with_projection(
     super::task_groups::validate_task_groups(&semantic)?;
     validate_task_transferability(&semantic)?;
     let unreachable_units = validate_control_flow(&semantic)?;
+    // Return checking completes the conversion inventory. Earlier native and
+    // callable flow queries can have observed only a prefix of its edges.
+    if semantic.class_dispatch.get().is_some()
+        && semantic
+            .units
+            .iter()
+            .any(|unit| unit.class_upcasts.get().is_some())
+    {
+        semantic.class_dispatch.take();
+        semantic.aggregate_helper_loans.take();
+        if let Some(index) = &mut semantic.descriptor_index {
+            index.concrete_field_loan_classes.take();
+        }
+        super::ownership::record_callable_drop_facts(&mut semantic);
+    }
+    super::objects::validate_interface_storage(&semantic)?;
+    // Async result types and aggregate loans need the same complete dispatch
+    // inventory, including argument and return upcasts.
+    if super::scoped_regions::record_async_result_lenders(&mut semantic) {
+        refresh_typed_bindings_after_effect_inference(&mut semantic)?;
+        record_binding_mutability(&mut semantic);
+        record_binding_events(&mut semantic);
+        super::scoped_regions::record_async_callable_storage(&mut semantic);
+    }
+    super::scoped_regions::record_completion_capture_slots(&mut semantic);
+    super::scoped_regions::record_field_observations(&mut semantic);
+    super::scoped_regions::record_shared_async_views(&mut semantic)?;
+    for unit in &semantic.units {
+        super::scoped_regions::validate_aggregate_loan_invalidations(&semantic, unit)?;
+    }
     for (unit, unreachable_spans) in semantic.units.iter_mut().zip(unreachable_units) {
         unit.unreachable_spans = unreachable_spans;
         unit.evaluation_steps = collect_evaluation_steps(&unit.source, &unit.tree.root);
@@ -1293,7 +1340,6 @@ fn analyze_parsed_with_projection(
     super::annotations::populate_declaration_metadata(&mut semantic)?;
     super::modifiers::resolve_declaration_modifiers(&mut semantic)?;
     super::scoped_regions::validate_scoped_regions(&semantic)?;
-    super::scoped_regions::record_completion_capture_slots(&mut semantic);
     super::statement_owners::record(&mut semantic);
     stage.finish();
     super::mutation::finalize(&mut semantic);
@@ -1510,16 +1556,19 @@ pub(super) fn populate_object_aliases(package: &mut SemanticPackage) {
         .units
         .iter()
         .flat_map(|unit| unit.descriptors.iter())
-        .map(|contract| {
-            (
-                (contract.span.file, contract.span.start, contract.span.end),
-                contract.clone(),
-            )
-        })
+        .map(|contract| (contract.span, contract))
         .collect::<BTreeMap<_, _>>();
-    let mut added = false;
-    for unit in &mut package.units {
-        let mut aliases = package
+    let mut aliases = Vec::new();
+    for (index, unit) in package.units.iter().enumerate() {
+        // Scope entries repeat a visible declaration at many use sites. Never
+        // copy its field table until we know this unit needs a new alias.
+        let declared = unit
+            .descriptors
+            .iter()
+            .map(|contract| contract.name.as_str())
+            .collect::<BTreeSet<_>>();
+        let mut seen = BTreeSet::new();
+        for (visible_name, symbol) in package
             .namespaces
             .get(&unit.namespace)
             .into_iter()
@@ -1530,34 +1579,30 @@ pub(super) fn populate_object_aliases(package: &mut SemanticPackage) {
                     .flat_map(|scope| &scope.symbols)
                     .flat_map(|(name, symbols)| symbols.iter().map(move |symbol| (name, symbol))),
             )
-            .filter_map(|(visible_name, symbol)| {
-                let span = symbol.declaration_span?;
-                matches!(
-                    symbol.kind,
-                    SymbolKind::Class
-                        | SymbolKind::Interface
-                        | SymbolKind::Trait
-                        | SymbolKind::Enum
-                )
-                .then(|| contracts.get(&(span.file, span.start, span.end)))
-                .flatten()
-                .cloned()
-                .map(|mut contract| {
-                    contract.name.clone_from(visible_name);
-                    contract
-                })
-            })
-            .collect::<Vec<_>>();
-        aliases.retain(|alias| {
-            !unit
-                .descriptors
-                .iter()
-                .any(|contract| contract.name == alias.name)
-        });
-        added |= !aliases.is_empty();
-        unit.descriptors.extend(aliases);
+        {
+            let Some(span) = symbol.declaration_span else {
+                continue;
+            };
+            if matches!(
+                symbol.kind,
+                SymbolKind::Class | SymbolKind::Interface | SymbolKind::Trait | SymbolKind::Enum
+            ) && !declared.contains(visible_name.as_str())
+                && seen.insert((visible_name, span))
+                && let Some(&contract) = contracts.get(&span)
+            {
+                let mut alias = contract.clone();
+                alias.name.clone_from(visible_name);
+                aliases.push((index, alias));
+            }
+        }
     }
-    if added && package.descriptor_index.is_some() {
+    if aliases.is_empty() {
+        return;
+    }
+    for (index, alias) in aliases {
+        package.units[index].descriptors.push(alias);
+    }
+    if package.descriptor_index.is_some() {
         package.index_descriptors();
     }
 }

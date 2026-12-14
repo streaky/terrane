@@ -1,0 +1,10 @@
+namespace inherited-error-argument
+
+class plain
+
+interface decoder of (T, E)
+    function decode T throws E; text string
+
+interface reversed of (Failure, Result) implements decoder of (Result, Failure)
+
+interface invalid implements reversed of (plain, int)

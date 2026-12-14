@@ -40,9 +40,10 @@ fn main() {
         let _ = &ignored;
         slept = Clock::terrane_static_monotonic();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&(__terrane_traced(started
-            .duration_until(&slept), 2 /* terrane-site: case.trn:11:13-11:42 */)
-            .total_nanoseconds.clone() >= short.total_nanoseconds.clone()))
+            "{}", terrane_scalar_support::scalar_text(&({ let __terrane_shared_argument_0
+            = &slept; __terrane_traced(started
+            .duration_until(__terrane_shared_argument_0), 2 /* terrane-site: case.trn:11:13-11:42 */) } .total_nanoseconds.clone() >= short
+            .total_nanoseconds.clone()))
         );
         captured = terrane_time_sleep_after(
             __terrane_traced(
@@ -73,9 +74,10 @@ fn main() {
         let _ = &captured_result;
         completed = Clock::terrane_static_monotonic();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&(__terrane_traced(resumed
-            .duration_until(&completed), 5 /* terrane-site: case.trn:18:13-18:46 */)
-            .total_nanoseconds.clone() < terrane_int_support::Int::from(25000000_i128)))
+            "{}", terrane_scalar_support::scalar_text(&({ let __terrane_shared_argument_0
+            = &completed; __terrane_traced(resumed
+            .duration_until(__terrane_shared_argument_0), 5 /* terrane-site: case.trn:18:13-18:46 */) } .total_nanoseconds.clone() <
+            terrane_int_support::Int::from(25000000_i128)))
         );
         timer = __terrane_traced(
             Clock::terrane_static_interval(
@@ -88,7 +90,7 @@ fn main() {
             ),
             7 /* terrane-site: case.trn:20:20-20:64 */,
         );
-        first = __terrane_await((&mut timer).next()).await;
+        first = __terrane_await(timer.next()).await;
         latency = __terrane_await(
                 terrane_time_sleep_after(
                     __terrane_traced(
@@ -103,7 +105,7 @@ fn main() {
             )
             .await;
         let _ = &latency;
-        second = __terrane_await((&mut timer).next()).await;
+        second = __terrane_await(timer.next()).await;
         println!(
             "{}{}", terrane_scalar_support::scalar_text(&(first.count.clone() >=
             terrane_int_support::Int::from(1_i128))),
@@ -111,8 +113,9 @@ fn main() {
             terrane_int_support::Int::from(4_i128)))
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&(__terrane_traced(first.scheduled
-            .duration_until(&second.scheduled), 9 /* terrane-site: case.trn:25:13-25:61 */).total_nanoseconds.clone() >=
+            "{}", terrane_scalar_support::scalar_text(&({ let __terrane_shared_argument_0
+            = &second.scheduled; __terrane_traced(first.scheduled
+            .duration_until(__terrane_shared_argument_0), 9 /* terrane-site: case.trn:25:13-25:61 */) } .total_nanoseconds.clone() >=
             terrane_int_support::Int::from(4000000_i128)))
         );
         timer.destruct();
@@ -229,9 +232,10 @@ fn main() {
         }
         race_ended = Clock::terrane_static_monotonic();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&(__terrane_traced(race_started
-            .duration_until(&race_ended), 10 /* terrane-site: case.trn:35:13-35:52 */)
-            .total_nanoseconds.clone() < long.total_nanoseconds.clone()))
+            "{}", terrane_scalar_support::scalar_text(&({ let __terrane_shared_argument_0
+            = &race_ended; __terrane_traced(race_started
+            .duration_until(__terrane_shared_argument_0), 10 /* terrane-site: case.trn:35:13-35:52 */) } .total_nanoseconds.clone() < long
+            .total_nanoseconds.clone()))
         );
     });
 }

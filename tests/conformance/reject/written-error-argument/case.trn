@@ -1,0 +1,7 @@
+namespace written-error-argument
+
+interface parser of (E)
+    function parse-value int throws E; text string
+
+function read int; reader ref parser of int
+    return (reader.parse-value; 'abc')

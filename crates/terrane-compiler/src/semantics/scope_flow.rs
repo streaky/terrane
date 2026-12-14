@@ -7,9 +7,7 @@ fn canonical_binding_span(unit: &SemanticUnit, name: &str, position: usize) -> O
         .copied()
         .flatten()?;
     let scope = unit
-        .typed_bindings
-        .iter()
-        .filter(|binding| binding.name == name)
+        .bindings_named(name)
         .filter_map(|binding| binding.scope)
         .filter(|scope| {
             scope.file == function_span.file
@@ -19,9 +17,8 @@ fn canonical_binding_span(unit: &SemanticUnit, name: &str, position: usize) -> O
                 && function_span.end <= scope.end
         })
         .max_by_key(|scope| scope.start)?;
-    unit.typed_bindings
-        .iter()
-        .filter(|binding| binding.name == name && binding.scope == Some(scope))
+    unit.bindings_named(name)
+        .filter(|binding| binding.scope == Some(scope))
         .min_by_key(|binding| binding.span.start)
         .map(|binding| binding.span)
 }
@@ -59,22 +56,17 @@ fn record_join_binding_ids(
         && node_text(&unit.source, target) == name
     {
         let key = (node.span.file, node.span.start, node.span.end);
-        let previous = unit.flow_binding_ids.get(&key).copied().or_else(|| {
-            unit.typed_bindings
-                .iter()
-                .find(|binding| binding.span == node.span)
-                .map(|binding| binding.span)
-        });
-        let written_type = unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == node.span)
+        let binding = unit.binding_by_span(node.span);
+        let previous = unit
+            .flow_binding_ids
+            .get(&key)
+            .copied()
+            .or_else(|| binding.map(|b| b.span));
+        let written_type = binding
             .map(|binding| &binding.value_type)
             .or_else(|| unit.flow_types.get(&key));
         let storage_type = unit.flow_binding_types.get(&identity).or_else(|| {
-            unit.typed_bindings
-                .iter()
-                .find(|binding| binding.span == identity)
+            unit.binding_by_span(identity)
                 .map(|binding| &binding.value_type)
         });
         if written_type
@@ -126,7 +118,9 @@ fn record_join_for_env(unit: &mut SemanticUnit, node: &SyntaxNode, env: &FlowEnv
                 node,
                 name,
                 identity,
-                env.dead_iteration_outputs.as_deref(),
+                env.context
+                    .as_ref()
+                    .map(|context| &context.dead_iteration_outputs),
             );
         }
     }
@@ -260,26 +254,126 @@ enum FlowExit {
     Continue,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+// Both inventories belong to the unit, not an individual reaching path.
+#[derive(Debug, Default)]
+struct FlowContext {
+    dead_iteration_outputs: BTreeSet<Span>,
+    finalizer_names: std::sync::OnceLock<FinalizerNames>,
+}
+
+#[derive(Debug, Default)]
+struct FinalizerNames {
+    names: BTreeMap<String, Vec<usize>>,
+    opaque: Vec<usize>,
+}
+
+impl FinalizerNames {
+    fn new(unit: &SemanticUnit) -> Self {
+        fn visit(unit: &SemanticUnit, node: &SyntaxNode, index: &mut FinalizerNames) {
+            match node.kind {
+                SyntaxKind::Name => index
+                    .names
+                    .entry(node_text(&unit.source, node).to_owned())
+                    .or_default()
+                    .push(node.span.start),
+                // Embedded Rust may refer to storage without a Terrane Name.
+                // Select can introduce a write stamped with an incoming carrier
+                // identity rather than the location of the write.
+                SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock | SyntaxKind::SelectCase => {
+                    index.opaque.push(node.span.start);
+                }
+                _ => {}
+            }
+            for child in &node.children {
+                visit(unit, child, index);
+            }
+        }
+        let mut index = Self::default();
+        visit(unit, &unit.tree.root, &mut index);
+        for binding in &unit.typed_bindings {
+            index
+                .names
+                .entry(binding.name.clone())
+                .or_default()
+                .push(binding.span.start);
+        }
+        for positions in index.names.values_mut() {
+            positions.sort_unstable();
+            positions.dedup();
+        }
+        index.opaque.sort_unstable();
+        index
+    }
+
+    fn intersects(positions: &[usize], region: Span) -> bool {
+        positions
+            .get(positions.partition_point(|&position| position < region.start))
+            .is_some_and(|&position| position < region.end)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 struct FlowEnv {
     types: BTreeMap<String, ValueType>,
     binding_ids: BTreeMap<String, Span>,
     carrier_types: BTreeMap<String, ValueType>,
     uncertain: BTreeSet<String>,
     origins: BTreeMap<String, BTreeSet<Span>>,
-    dead_iteration_outputs: Option<std::sync::Arc<BTreeSet<Span>>>,
+    context: Option<std::sync::Arc<FlowContext>>,
 }
 
+impl PartialEq for FlowEnv {
+    fn eq(&self, other: &Self) -> bool {
+        // Paths compared within a function share the immutable pass context.
+        self.same_storage(other) && self.origins == other.origins
+    }
+}
+
+impl Eq for FlowEnv {}
+
 impl FlowEnv {
-    fn new(types: BTreeMap<String, ValueType>) -> Self {
+    fn take_unmentioned(&mut self, index: &FinalizerNames, region: Span) -> Self {
+        let unmentioned = |name: &String| {
+            index
+                .names
+                .get(name)
+                .is_none_or(|positions| !FinalizerNames::intersects(positions, region))
+        };
         Self {
-            types,
-            binding_ids: BTreeMap::new(),
-            carrier_types: BTreeMap::new(),
-            uncertain: BTreeSet::new(),
-            origins: BTreeMap::new(),
-            dead_iteration_outputs: None,
+            types: self
+                .types
+                .extract_if(.., |name, _| unmentioned(name))
+                .collect(),
+            binding_ids: self
+                .binding_ids
+                .extract_if(.., |name, _| unmentioned(name))
+                .collect(),
+            carrier_types: self
+                .carrier_types
+                .extract_if(.., |name, _| unmentioned(name))
+                .collect(),
+            uncertain: self.uncertain.extract_if(.., unmentioned).collect(),
+            origins: self
+                .origins
+                .extract_if(.., |name, _| unmentioned(name))
+                .collect(),
+            context: None,
         }
+    }
+
+    fn restore_unmentioned(&mut self, mut other: Self) {
+        self.types.append(&mut other.types);
+        self.binding_ids.append(&mut other.binding_ids);
+        self.carrier_types.append(&mut other.carrier_types);
+        self.uncertain.append(&mut other.uncertain);
+        self.origins.append(&mut other.origins);
+    }
+
+    fn same_storage(&self, other: &Self) -> bool {
+        self.types == other.types
+            && self.binding_ids == other.binding_ids
+            && self.carrier_types == other.carrier_types
+            && self.uncertain == other.uncertain
     }
 }
 
@@ -332,9 +426,7 @@ fn joined_flow_value_type(unit: &SemanticUnit, envs: &[FlowEnv], name: &str) -> 
     }
     let physical = identity.and_then(|identity| {
         unit.flow_binding_types.get(identity).or_else(|| {
-            unit.typed_bindings
-                .iter()
-                .find(|binding| binding.span == *identity)
+            unit.binding_by_span(*identity)
                 .map(|binding| &binding.value_type)
         })
     });
@@ -390,10 +482,10 @@ fn merge_flow_states(
                         .cloned()
                 })
                 .collect::<BTreeSet<_>>();
-            let mut merged = FlowEnv::new(BTreeMap::new());
-            merged
-                .dead_iteration_outputs
-                .clone_from(&envs[0].dead_iteration_outputs);
+            let mut merged = FlowEnv {
+                context: envs[0].context.clone(),
+                ..FlowEnv::default()
+            };
             for name in names {
                 let value_type = joined_flow_value_type(unit, &envs, &name);
                 let prior_carriers = envs
@@ -775,7 +867,7 @@ fn merge_envs(unit: &mut SemanticUnit, span: Span, envs: Vec<FlowEnv>) -> FlowEn
             .map(|env| FlowStates::from([(FlowExit::Normal, env)])),
     )
     .remove(&FlowExit::Normal)
-    .unwrap_or_else(|| FlowEnv::new(BTreeMap::new()))
+    .unwrap_or_default()
 }
 
 fn collect_dead_iteration_outputs(
@@ -790,17 +882,11 @@ fn collect_dead_iteration_outputs(
             .filter(|target| target.kind == SyntaxKind::ForTarget)
     {
         for name in &target.children {
-            let Some(binding) = unit
-                .typed_bindings
-                .iter()
-                .find(|binding| binding.span == name.span)
-            else {
+            let Some(binding) = unit.binding_by_span(name.span) else {
                 continue;
             };
-            let needs_join = unit.typed_bindings.iter().any(|other| {
-                other.name == binding.name
-                    && other.scope == binding.scope
-                    && other.value_type != binding.value_type
+            let needs_join = unit.bindings_named(&binding.name).any(|other| {
+                other.scope == binding.scope && other.value_type != binding.value_type
             });
             if needs_join
                 && !unit
@@ -881,13 +967,15 @@ fn validate_unit_assignment(unit: &mut SemanticUnit) -> Result<(), SemanticFailu
     // First retain the ordinary function-owned joins and collect canonical
     // reaching origins. Only units with dead, type-changing loop outputs
     // need a second pass to omit their otherwise-unused union carriers.
-    let mut dead_iteration_outputs = std::sync::Arc::new(BTreeSet::new());
+    let mut context = std::sync::Arc::new(FlowContext::default());
     loop {
         unit.rust_storage_names.take();
+        unit.plain_field_roots.take();
         unit.flow_types.clear();
         unit.flow_binding_ids.clear();
         unit.flow_binding_types.clear();
         unit.flow_availability.clear();
+        unit.mutations.conditional_updates.clear();
         unit.flow_replacements.clear();
         unit.flow_read_bindings.clear();
         let mut functions = Vec::new();
@@ -902,8 +990,10 @@ fn validate_unit_assignment(unit: &mut SemanticUnit) -> Result<(), SemanticFailu
                 .map(|binding| binding.name.clone())
                 .collect();
             let mut assigned = BTreeSet::new();
-            let mut active = FlowEnv::new(BTreeMap::new());
-            active.dead_iteration_outputs = Some(dead_iteration_outputs.clone());
+            let mut active = FlowEnv {
+                context: Some(context.clone()),
+                ..FlowEnv::default()
+            };
             if let Some(parameters) = function
                 .children
                 .iter()
@@ -942,7 +1032,7 @@ fn validate_unit_assignment(unit: &mut SemanticUnit) -> Result<(), SemanticFailu
                 validate_assignment_block(unit, block, &mut declared, &mut assigned)?;
             }
         }
-        if !dead_iteration_outputs.is_empty() {
+        if !context.dead_iteration_outputs.is_empty() {
             break;
         }
         let mut dead = BTreeSet::new();
@@ -950,7 +1040,10 @@ fn validate_unit_assignment(unit: &mut SemanticUnit) -> Result<(), SemanticFailu
         if dead.is_empty() {
             break;
         }
-        dead_iteration_outputs = std::sync::Arc::new(dead);
+        context = std::sync::Arc::new(FlowContext {
+            dead_iteration_outputs: dead,
+            finalizer_names: std::sync::OnceLock::new(),
+        });
     }
     validate_iteration_carriers(unit, &unit.tree.root)
 }
@@ -1045,11 +1138,9 @@ fn flow_try(
             .children
             .iter()
             .find(|child| child.kind == SyntaxKind::CatchBinding)
-            && let Some(binding) = unit
-                .typed_bindings
-                .iter()
-                .find(|binding| binding.span == alias.span)
+            && let Some(index) = unit.binding_index_at(alias.span)
         {
+            let binding = &unit.typed_bindings[index];
             // Catch storage exists only on the error path, even when all reads
             // occur within that path and are proven available there.
             unit.flow_binding_ids
@@ -1089,43 +1180,194 @@ fn flow_try(
     merge_into_paths(unit, statement.span, paths, joined);
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static FINALIZER_TRANSFERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static FINALIZER_GRAPH_EDGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn transfer_finalizer(unit: &mut SemanticUnit, finally: &SyntaxNode, entry: FlowEnv) -> FlowStates {
+    #[cfg(test)]
+    FINALIZER_TRANSFERS.with(|count| count.set(count.get() + 1));
+    flow_block(unit, finally, entry)
+}
+
+struct FinalizerPath {
+    exit: FlowExit,
+    entry: FlowEnv,
+    untouched: FlowEnv,
+}
+
+impl FinalizerPath {
+    fn resume(self, states: FlowStates, finalized: &mut Vec<FlowStates>) {
+        let count = states.len();
+        let mut untouched = self.untouched;
+        for (index, (exit, mut state)) in states.into_iter().enumerate() {
+            state.restore_unmentioned(if index + 1 == count {
+                std::mem::take(&mut untouched)
+            } else {
+                untouched.clone()
+            });
+            let exit = if exit == FlowExit::Normal {
+                self.exit
+            } else {
+                exit
+            };
+            finalized.push(FlowStates::from([(exit, state)]));
+        }
+    }
+}
+
+// Origins are the reaching definitions of a *single* name. If the storage,
+// type and availability agree, the finalizer either carries those definitions
+// through, replaces them with its own writes, or takes their union. An entry
+// definition outside the finalizer cannot be regenerated by an internal write.
+// Keep exact transfer for overlapping origins (e.g. a loop backedge) and for
+// an empty vs. nonempty origin set, which can affect narrowing at a flow join.
+// In particular, joined_flow_value_type only compares origin sets for the
+// same name within one transfer. Substituting another nonempty external set
+// preserves every such equality: two sets are equal exactly when both have
+// (or both lack) the entry definitions and have the same internal writes.
+fn combine_finalizer_origins(
+    pending: &[FinalizerPath],
+    region: Span,
+) -> Option<BTreeMap<String, BTreeSet<Span>>> {
+    let first = &pending[0].entry;
+    let outside = |origin: &Span| {
+        origin.file != region.file || origin.start < region.start || region.end < origin.end
+    };
+    let mut combined = BTreeMap::<String, BTreeSet<Span>>::new();
+    for path in &pending[1..] {
+        if !first.same_storage(&path.entry) || first.origins.len() != path.entry.origins.len() {
+            return None;
+        }
+        for (name, initial) in &first.origins {
+            let other = path.entry.origins.get(name)?;
+            if initial != other {
+                if initial.is_empty()
+                    || other.is_empty()
+                    || !initial.iter().all(outside)
+                    || !other.iter().all(outside)
+                {
+                    return None;
+                }
+                combined
+                    .entry(name.clone())
+                    .or_insert_with(|| initial.clone())
+                    .extend(other);
+            }
+        }
+    }
+    Some(combined)
+}
+
+fn transfer_compatible_finalizer(
+    unit: &mut SemanticUnit,
+    finally: &SyntaxNode,
+    mut pending: Vec<FinalizerPath>,
+    origins: &BTreeMap<String, BTreeSet<Span>>,
+) -> Vec<FlowStates> {
+    let mut input = std::mem::take(&mut pending[0].entry);
+    for (name, joined) in origins {
+        let initial = input.origins.insert(name.clone(), joined.clone()).unwrap();
+        pending[0].entry.origins.insert(name.clone(), initial);
+    }
+    let mut states = transfer_finalizer(unit, finally, input);
+    let mut finalized = Vec::new();
+    let count = pending.len();
+    for (index, path) in pending.into_iter().enumerate() {
+        let mut result = if index + 1 == count {
+            std::mem::take(&mut states)
+        } else {
+            states.clone()
+        };
+        for state in result.values_mut() {
+            for (name, joined) in origins {
+                if let Some(writes) = state.origins.get_mut(name)
+                    && !writes.is_disjoint(joined)
+                {
+                    writes.retain(|origin| !joined.contains(origin));
+                    writes.extend(&path.entry.origins[name]);
+                }
+            }
+        }
+        path.resume(result, &mut finalized);
+    }
+    finalized
+}
+
 fn flow_finally(
     unit: &mut SemanticUnit,
     finally: &SyntaxNode,
     outcomes: Vec<FlowStates>,
 ) -> Vec<FlowStates> {
-    let distinct_entries = {
-        let mut entries = outcomes.iter().flat_map(BTreeMap::values);
-        entries
-            .next()
-            .is_some_and(|first| entries.any(|entry| entry != first))
+    let mut pending = outcomes
+        .into_iter()
+        .flatten()
+        .map(|(exit, entry)| FinalizerPath {
+            exit,
+            entry,
+            untouched: FlowEnv::default(),
+        })
+        .collect::<Vec<_>>();
+    let Some(first) = pending.first() else {
+        return Vec::new();
     };
-    let shared_entries = distinct_entries.then(|| {
-        outcomes
-            .iter()
-            .flat_map(BTreeMap::values)
-            .cloned()
-            .collect()
-    });
-    let mut finalized = Vec::new();
-    for outcome in outcomes {
-        for (exit, env) in outcome {
-            for (final_exit, final_env) in flow_block(unit, finally, env) {
-                let actual_exit = if final_exit == FlowExit::Normal {
-                    exit
-                } else {
-                    final_exit
-                };
-                finalized.push(FlowStates::from([(actual_exit, final_env)]));
+    // Strip pass-through storage only when actually needed. Otherwise common
+    // equal-input finalizers need neither the index nor a projected environment.
+    if pending[1..].iter().any(|path| path.entry != first.entry) {
+        let context = first.entry.context.clone().expect("active flow context");
+        let names = context
+            .finalizer_names
+            .get_or_init(|| FinalizerNames::new(unit));
+        if !FinalizerNames::intersects(&names.opaque, finally.span) {
+            for path in &mut pending {
+                path.untouched = path.entry.take_unmentioned(names, finally.span);
+            }
+            if let Some(origins) = combine_finalizer_origins(&pending, finally.span) {
+                return transfer_compatible_finalizer(unit, finally, pending, &origins);
             }
         }
     }
+    // A true distinction in the facts used by this finalizer needs its own
+    // transfer. Deduplicate exact inputs, but never deduplicate destinations.
+    let mut entries = Vec::<(FlowEnv, usize)>::new();
+    let pending = pending
+        .into_iter()
+        .map(|mut path| {
+            let entry =
+                if let Some(index) = entries.iter().position(|(entry, _)| *entry == path.entry) {
+                    entries[index].1 += 1;
+                    index
+                } else {
+                    entries.push((std::mem::take(&mut path.entry), 1));
+                    entries.len() - 1
+                };
+            (path, entry)
+        })
+        .collect::<Vec<_>>();
+    let shared_entries =
+        (entries.len() > 1).then(|| entries.iter().map(|(env, _)| env.clone()).collect());
+    let mut transfers = entries
+        .into_iter()
+        .map(|(entry, count)| (transfer_finalizer(unit, finally, entry), count))
+        .collect::<Vec<_>>();
+    let mut finalized = Vec::new();
+    for (path, entry) in pending {
+        let (states, remaining) = &mut transfers[entry];
+        *remaining -= 1;
+        let states = if *remaining == 0 {
+            std::mem::take(states)
+        } else {
+            states.clone()
+        };
+        path.resume(states, &mut finalized);
+    }
     if let Some(entries) = shared_entries {
-        // Preserve each completion's outgoing facts above, but this one
-        // emitted finalizer executes on every incoming completion. Its
-        // source-point facts must not retain only the last path's narrowing.
+        // Source-point facts must describe all entries, not the last
+        // completion's particular narrowing.
         let entry = merge_envs(unit, finally.span, entries);
-        let _ = flow_block(unit, finally, entry);
+        let _ = transfer_finalizer(unit, finally, entry);
     }
     finalized
 }
@@ -1266,11 +1508,9 @@ fn flow_case(unit: &mut SemanticUnit, case: &SyntaxNode, state: &FlowEnv) -> Opt
                 record_flow_reads(unit, value, state);
             }
             if case.kind == SyntaxKind::SelectCase
-                && let Some(binding) = unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == header.span)
+                && let Some(index) = unit.binding_index_at(header.span)
             {
+                let binding = &unit.typed_bindings[index];
                 let identity = state
                     .binding_ids
                     .get(&binding.name)
@@ -1301,11 +1541,7 @@ fn flow_case(unit: &mut SemanticUnit, case: &SyntaxNode, state: &FlowEnv) -> Opt
             .find(|child| child.kind == SyntaxKind::ParameterList)
     {
         for parameter in &parameters.children {
-            if let Some(binding) = unit
-                .typed_bindings
-                .iter()
-                .find(|binding| binding.span == parameter.span)
-            {
+            if let Some(binding) = unit.binding_by_span(parameter.span) {
                 arm.types
                     .insert(binding.name.clone(), binding.value_type.clone());
                 arm.binding_ids.insert(binding.name.clone(), binding.span);
@@ -1413,9 +1649,9 @@ fn dead_iteration_locals(
         .flat_map(|target| &target.children)
         .filter(|name| {
             state
-                .dead_iteration_outputs
+                .context
                 .as_ref()
-                .is_some_and(|dead| dead.contains(&name.span))
+                .is_some_and(|context| context.dead_iteration_outputs.contains(&name.span))
         })
         .map(|name| (node_text(&unit.source, name).to_owned(), name.span))
         .collect()
@@ -1539,9 +1775,7 @@ fn assignment_destination_type(
 ) -> Option<ValueType> {
     let identity = state.binding_ids.get(name)?;
     let declared = unit.flow_binding_types.get(identity).or_else(|| {
-        unit.typed_bindings
-            .iter()
-            .find(|binding| binding.span == *identity)
+        unit.binding_by_span(*identity)
             .map(|binding| &binding.value_type)
     })?;
     if matches!(declared, ValueType::Optional(_)) {
@@ -1556,11 +1790,7 @@ fn assignment_destination_type(
 }
 
 fn is_region_acquisition(unit: &SemanticUnit, statement: &SyntaxNode) -> bool {
-    let Some(binding) = unit
-        .typed_bindings
-        .iter()
-        .find(|binding| binding.span == statement.span)
-    else {
+    let Some(binding) = unit.binding_by_span(statement.span) else {
         return false;
     };
     binding
@@ -1592,15 +1822,22 @@ fn assignment_flow_value(
                     .iter()
                     .any(|child| child.kind == SyntaxKind::TypeExpression)));
     let value_type = value.and_then(|value| {
-        let declared_union = unit.typed_bindings.iter().find(|binding| {
-            binding.destination_arms.len() > 1
-                && binding
-                    .destination_arms
-                    .iter()
-                    .any(|arm| !super::types::is_numeric(*arm))
-                && (binding.span == statement.span
-                    || plain_assignment && state.binding_ids.get(&name) == Some(&binding.span))
-        });
+        let previous = state.binding_ids.get(&name).filter(|_| plain_assignment);
+        let declared_union = unit
+            .binding_indices_at(statement.span)
+            .iter()
+            .chain(
+                previous
+                    .into_iter()
+                    .flat_map(|&span| unit.binding_indices_at(span)),
+            )
+            .copied()
+            .filter(|&index| {
+                let arms = &unit.typed_bindings[index].destination_arms;
+                arms.len() > 1 && arms.iter().any(|arm| !super::types::is_numeric(*arm))
+            })
+            .min()
+            .map(|index| &unit.typed_bindings[index]);
         if let Some(binding) = declared_union {
             return Some(ValueType::Union(
                 binding
@@ -1615,9 +1852,7 @@ fn assignment_flow_value(
             .then(|| assignment_destination_type(unit, state, &name))
             .flatten()
             .or_else(|| {
-                unit.typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == statement.span)
+                unit.binding_by_span(statement.span)
                     .map(|binding| binding.value_type.clone())
             })
             .or_else(|| {
@@ -1747,11 +1982,9 @@ fn flow_assignment(
                         != Some(&value_type)
                 })
                 || !next.binding_ids.contains_key(&name))
-                && let Some(binding) = unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == statement.span)
+                && let Some(index) = unit.binding_index_at(statement.span)
             {
+                let binding = &unit.typed_bindings[index];
                 next.binding_ids.insert(name.clone(), binding.span);
                 next.origins
                     .insert(name.clone(), BTreeSet::from([binding.span]));
@@ -1759,9 +1992,8 @@ fn flow_assignment(
                 unit.flow_binding_types.insert(binding.span, storage);
             }
             if !next.binding_ids.contains_key(&name)
-                && let Some(binding) = unit.typed_bindings.iter().rev().find(|binding| {
-                    binding.name == name
-                        && binding.value_type == value_type
+                && let Some(binding) = unit.bindings_named(&name).rev().find(|binding| {
+                    binding.value_type == value_type
                         && binding.is_visible_at(unit.source.id(), target.span.start)
                 })
             {
@@ -1781,11 +2013,9 @@ fn flow_assignment(
             next.types.insert(name.clone(), value_type);
             next.uncertain.remove(&name);
         } else if value.is_none()
-            && let Some(binding) = unit
-                .typed_bindings
-                .iter()
-                .find(|binding| binding.span == statement.span)
+            && let Some(index) = unit.binding_index_at(statement.span)
         {
+            let binding = &unit.typed_bindings[index];
             next.binding_ids.insert(name.clone(), binding.span);
             next.origins
                 .insert(name.clone(), BTreeSet::from([binding.span]));
@@ -1807,15 +2037,12 @@ fn flow_iteration_entry(unit: &mut SemanticUnit, target: &SyntaxNode, body_entry
         if name_text == "_" {
             continue;
         }
-        if let Some(binding) = unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == name.span)
-        {
+        if let Some(index) = unit.binding_index_at(name.span) {
+            let binding = &unit.typed_bindings[index];
             let separate = body_entry
-                .dead_iteration_outputs
+                .context
                 .as_ref()
-                .is_some_and(|dead| dead.contains(&name.span));
+                .is_some_and(|context| context.dead_iteration_outputs.contains(&name.span));
             let identity = if separate {
                 binding.span
             } else {
@@ -1869,12 +2096,20 @@ fn record_assignment_origin(
     if let Some(identity) = next.binding_ids.get(name).copied() {
         if next.uncertain.contains(name)
             && let Some(previous) = unit.flow_replacements.get(&statement.span).copied()
-            && previous != identity
         {
-            unit.flow_availability.insert(
-                (previous.file, previous.start, previous.end),
-                FlowAvailability::MayBeUnassigned,
-            );
+            if previous == identity {
+                // Only a later update must find an existing shared handle.
+                // A declaration revisited via a loop backedge initializes a
+                // fresh handle and must not keep the previous payload alive.
+                if statement.span != identity {
+                    unit.mutations.conditional_updates.insert(identity);
+                }
+            } else {
+                unit.flow_availability.insert(
+                    (previous.file, previous.start, previous.end),
+                    FlowAvailability::MayBeUnassigned,
+                );
+            }
         }
         unit.flow_binding_ids.insert(
             (
@@ -1899,4 +2134,60 @@ fn record_assignment_origin(
         .or_default()
         .extend(&origins);
     next.origins.insert(name.to_owned(), origins);
+}
+
+#[cfg(test)]
+#[path = "../../tests/finalizer_growth/cases.rs"]
+mod finalizer_cases;
+
+#[cfg(test)]
+mod tests {
+    use super::finalizer_cases::{Variant, distinct_finalizers};
+    use super::{FINALIZER_GRAPH_EDGES, FINALIZER_TRANSFERS};
+    use std::fmt::Write;
+
+    #[test]
+    fn compatible_finalizer_transfers_scale() {
+        let [shallow, deep] = [3, 8].map(|depth| {
+            let mut source = String::from("namespace app\n\nfunction trial; stop bool\n");
+            for level in 1..=depth {
+                let indent = "    ".repeat(level);
+                writeln!(
+                    source,
+                    "{indent}try\n{indent}    if stop\n{indent}        return\n{indent}finally",
+                )
+                .unwrap();
+            }
+            writeln!(source, "{}print; 'cleanup'", "    ".repeat(depth + 1)).unwrap();
+            source.push_str("\nfunction main;\n    trial; false\n");
+
+            FINALIZER_TRANSFERS.set(0);
+            crate::compile("finalizer-transfers.trn", source).unwrap();
+            FINALIZER_TRANSFERS.get()
+        });
+        assert!(
+            shallow > 0 && deep > shallow && deep <= 3 * shallow,
+            "{shallow} vs {deep} transfers"
+        );
+    }
+
+    #[test]
+    fn distinct_finalizer_work_scales() {
+        for variant in Variant::ALL {
+            let [(shallow, shallow_edges), (deep, deep_edges)] = [4, 10].map(|depth| {
+                FINALIZER_TRANSFERS.set(0);
+                FINALIZER_GRAPH_EDGES.set(0);
+                crate::compile("finalizer-work.trn", distinct_finalizers(depth, variant)).unwrap();
+                (FINALIZER_TRANSFERS.get(), FINALIZER_GRAPH_EDGES.get())
+            });
+            assert!(
+                shallow > 0 && deep > shallow && deep <= 3 * shallow,
+                "{variant:?}: {shallow} vs {deep} transfers",
+            );
+            assert!(
+                shallow_edges > 0 && deep_edges > shallow_edges && deep_edges <= 4 * shallow_edges,
+                "{variant:?}: {shallow_edges} vs {deep_edges} CFG edges",
+            );
+        }
+    }
 }

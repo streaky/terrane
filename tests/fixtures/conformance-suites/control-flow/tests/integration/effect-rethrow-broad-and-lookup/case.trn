@@ -1,0 +1,90 @@
+namespace effect-rethrow-broad-and-lookup
+from /core/collections import list, map
+from /core/errors import throwable, coercion-error, division-by-zero, index-error, missing-key
+
+function fail int; text string
+    if text == 'x'
+        throw coercion-error
+    throw division-by-zero
+
+interface parser
+    function parse-int int throws throwable; text string
+
+class implementation implements parser
+    function parse-int int; text string
+        return (fail; text)
+
+function forward-method int throws coercion-error; decoder parser, text string
+    try
+        return (decoder.parse-int; text)
+    catch coercion-error
+        try
+            throw
+        catch
+            throw
+    catch
+        return 12
+
+function forward-value int throws coercion-error; callback function from string to int throws throwable, text string
+    try
+        return ((callback); text)
+    catch coercion-error
+        throw
+    catch
+        return 23
+
+function map-lookup int throws missing-key; key string
+    try
+        counts = map; item=5
+        return (counts.get; key)
+    catch missing-key
+        try
+            throw
+        catch
+            throw
+    return 0
+
+function list-lookup int throws index-error; index int
+    try
+        values = list; 2, 3
+        return (values.get; index)
+    catch index-error
+        try
+            throw
+        catch
+            throw
+    return 0
+
+function checked-lookup int|none; index int
+    try
+        values = list; 1, 2
+        return (values.get.checked; index)
+    catch index-error
+        throw
+    return none
+
+function test-scenario;
+    decoder parser = instance implementation;
+    try
+        print; (forward-method; decoder, 'x')
+    catch coercion-error
+        print; 'interface rethrow'
+    print; (forward-method; decoder, 'y')
+    try
+        print; (forward-value; fail, 'x')
+    catch coercion-error
+        print; 'parameter rethrow'
+    print; (forward-value; fail, 'y')
+    print; (map-lookup; 'item')
+    try
+        print; (map-lookup; 'absent')
+    catch missing-key
+        print; 'map rethrow'
+    print; (list-lookup; 0)
+    try
+        print; (list-lookup; 7)
+    catch index-error
+        print; 'list rethrow'
+    checked function from int to (int|none) = checked-lookup
+    if (checked; 7) == none
+        print; 'checked miss'

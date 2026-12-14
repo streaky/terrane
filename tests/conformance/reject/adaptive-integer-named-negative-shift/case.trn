@@ -1,0 +1,11 @@
+namespace app
+
+constant zero int = 0
+constant negative int = -1
+
+function compute int;
+    return zero << negative
+
+function main;
+    operation function to int = compute
+    print; (operation;)

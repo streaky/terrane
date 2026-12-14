@@ -1,5 +1,12 @@
 use super::prelude::*;
 
+pub(super) use crate::semantics::effective_object_methods;
+
+pub(super) fn object_has_destructor(package: &SemanticPackage, identity: &ObjectIdentity) -> bool {
+    crate::semantics::method_contract_with_safety(package, identity, "destruct", false, false)
+        .is_some()
+}
+
 pub(super) fn find_node(
     node: &SyntaxNode,
     kind: SyntaxKind,
@@ -133,35 +140,6 @@ pub(super) fn integer_literal(text: &str) -> Option<BigInt> {
     BigInt::parse_bytes(digits.as_bytes(), radix)
 }
 
-pub(super) fn object_descendants<'a>(
-    unit: &'a SemanticUnit,
-    object: &DescriptorContract,
-) -> Vec<&'a DescriptorContract> {
-    let mut descendants = unit
-        .descriptors
-        .iter()
-        .filter(|candidate| {
-            let mut base = candidate.base.as_ref();
-            while let Some(identity) = base {
-                if identity == &object.identity {
-                    return true;
-                }
-                base = unit
-                    .descriptors
-                    .iter()
-                    .find(|candidate| candidate.identity == *identity)
-                    .and_then(|candidate| candidate.base.as_ref());
-            }
-            false
-        })
-        .collect::<Vec<_>>();
-    // Imports may expose the same class under several names. Runtime variants
-    // represent canonical classes, not those lexical aliases.
-    descendants.sort_unstable_by(|left, right| left.identity.cmp(&right.identity));
-    descendants.dedup_by(|left, right| left.identity == right.identity);
-    descendants
-}
-
 pub(super) fn object_destructor_chain<'a>(
     unit: &'a SemanticUnit,
     object: &'a DescriptorContract,
@@ -181,52 +159,6 @@ pub(super) fn object_destructor_chain<'a>(
         destructors.push(destructor);
     }
     destructors
-}
-
-pub(super) fn effective_object_methods<'a>(
-    unit: &'a SemanticUnit,
-    object: &'a DescriptorContract,
-) -> Vec<&'a FunctionContract> {
-    fn collect<'a>(
-        unit: &'a SemanticUnit,
-        object: &'a DescriptorContract,
-        methods: &mut Vec<&'a FunctionContract>,
-    ) {
-        if let Some(base) = object.base.as_ref().and_then(|identity| {
-            unit.descriptors
-                .iter()
-                .find(|object| object.identity == *identity)
-        }) {
-            collect(unit, base, methods);
-        }
-        for reused in &object.traits {
-            if let Some(reused) = unit
-                .descriptors
-                .iter()
-                .find(|candidate| candidate.identity == *reused)
-            {
-                collect(unit, reused, methods);
-            }
-        }
-        for method in unit
-            .functions
-            .iter()
-            .filter(|method| method.owner_identity.as_ref() == Some(&object.identity))
-        {
-            if let Some(index) = methods.iter().position(|existing| {
-                existing.name == method.name
-                    && existing.is_static == method.is_static
-                    && existing.is_unsafe == method.is_unsafe
-            }) {
-                methods[index] = method;
-            } else {
-                methods.push(method);
-            }
-        }
-    }
-    let mut methods = Vec::new();
-    collect(unit, object, &mut methods);
-    methods
 }
 
 pub(super) fn union_type_name(binding: &TypedBinding) -> String {
@@ -294,6 +226,15 @@ pub(super) fn rust_empty_collection(
             rust_element_type(package, value.clone())
         )),
         _ => None,
+    }
+}
+
+// Every erased implementation, including a native callback adapter, must
+// advertise exactly the future bound of the slot it implements.
+pub(crate) const fn future_send_bound(transferability: TaskTransferability) -> &'static str {
+    match transferability {
+        TaskTransferability::Local => "",
+        TaskTransferability::Transferable | TaskTransferability::RustProven => " + Send",
     }
 }
 
@@ -524,6 +465,14 @@ fn render_rust_value_type(
             }
         }
         ValueType::AsyncFunction(parameters, result, transferability, effects) => {
+            if let Some(abi) = super::borrowed_input_callable::AsyncLoanAbi::new(
+                package,
+                &parameters,
+                &result,
+                &effects,
+            ) {
+                return abi.rust_type(package, &parameters, &result, transferability, &effects);
+            }
             let result = rust_element_type(package, result);
             let output = if effects.requires_throwing_abi() {
                 format!("Result<{result}, TerraneError>")
@@ -532,11 +481,7 @@ fn render_rust_value_type(
             };
             let future = format!(
                 "std::pin::Pin<Box<dyn Future<Output = {output}>{}{}>>",
-                if transferability == TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                },
+                future_send_bound(transferability),
                 if effects.borrowed_environment {
                     " + '_"
                 } else {
@@ -572,11 +517,7 @@ fn render_rust_value_type(
             format!(
                 "std::pin::Pin<Box<dyn Future<Output = {}>{}>>",
                 rust_element_type(package, result),
-                if transferability == TaskTransferability::Local {
-                    ""
-                } else {
-                    " + Send"
-                }
+                future_send_bound(transferability)
             )
         }
         ValueType::ScopedTask(result, _) => {
@@ -732,6 +673,7 @@ pub(super) fn rust_builtin_error_kind(identity: &str) -> Option<&'static str> {
         "division-by-zero" => Some("DivisionByZero"),
         "integer-conversion-overflow" => Some("IntegerConversionOverflow"),
         "negative-shift-count" => Some("NegativeShiftCount"),
+        "resource-error" => Some("ResourceError"),
         "coercion-error" => Some("CoercionError"),
         "decode-error" => Some("DecodeError"),
         "replace-error" => Some("ReplaceError"),
@@ -946,6 +888,14 @@ fn rust_object_type_name_with_lifetime(
     lifetime: Option<&str>,
     field_lifetime: Option<&str>,
 ) -> String {
+    if identity.namespace == "/core/errors"
+        && crate::semantics::BUILTIN_ERROR_NAMES.contains(&identity.name.as_str())
+    {
+        return format!(
+            "crate::__terrane_builtin_errors::{}",
+            rust_object_name(&identity.name)
+        );
+    }
     let base = rust_object_type_base_name(package, identity);
     if let Some(native_projection) = &identity.native_projection
         && let Some((_, arguments)) = native_projection.split_once('<')
@@ -1049,12 +999,18 @@ pub(super) fn rust_generic_parameter_declarations(
         .iter()
         .map(|parameter| {
             let name = rust_type_parameter_name(&parameter.name);
-            parameter.bound.as_ref().map_or(name.clone(), |bound| {
+            // The core throwable contract is checked in Terrane; throws uses
+            // the error envelope, not a Rust protocol bound on the payload type.
+            if let Some(bound) = &parameter.bound
+                && !(bound.namespace == "/core/errors" && bound.name == "throwable")
+            {
                 format!(
                     "{name}: {}Protocol",
                     rust_object_type_name(package, &bound.base())
                 )
-            })
+            } else {
+                name
+            }
         })
         .collect()
 }

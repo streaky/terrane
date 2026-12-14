@@ -46,5 +46,9 @@ fn main() {
     let ha: std::sync::Arc<TerraneSharedCell<Base>>;
     a = std::sync::Arc::new(TerraneSharedCell::new(Base::terrane_construct()));
     ha = a.clone();
-    println!("{}", terrane_scalar_support::scalar_text(&go(ha.clone(), ha.clone())));
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 = ha
+        .clone(); let __terrane_shared_argument_1 = ha.clone();
+        go(__terrane_shared_argument_1, __terrane_shared_argument_0) })
+    );
 }

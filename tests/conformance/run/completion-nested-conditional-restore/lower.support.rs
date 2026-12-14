@@ -480,12 +480,16 @@ mod __terrane_trace {
     pub static FUNCTIONS: [&str; 1] = [
         "/completion-nested-conditional-restore::restored",
     ];
-    pub static SITES: [Site; 3] = [
+    pub static SITES: [Site; 5] = [
         /* terrane-site-row: site 0: /completion-nested-conditional-restore::restored (case.trn:17:13-17:32) */
         { Site { function: 0, file: 0, line: 17, column: 13, end_line: 17, end_column: 32 } },
-        /* terrane-site-row: site 1: /completion-nested-conditional-restore::restored (case.trn:22:16-22:24) */
+        /* terrane-site-row: site 1: /completion-nested-conditional-restore::restored (case.trn:22:22-22:23) */
+        { Site { function: 0, file: 0, line: 22, column: 22, end_line: 22, end_column: 23 } },
+        /* terrane-site-row: site 2: /completion-nested-conditional-restore::restored (case.trn:22:16-22:24) */
         { Site { function: 0, file: 0, line: 22, column: 16, end_line: 22, end_column: 24 } },
-        /* terrane-site-row: site 2: /completion-nested-conditional-restore::restored (case.trn:23:12-23:20) */
+        /* terrane-site-row: site 3: /completion-nested-conditional-restore::restored (case.trn:23:18-23:19) */
+        { Site { function: 0, file: 0, line: 23, column: 18, end_line: 23, end_column: 19 } },
+        /* terrane-site-row: site 4: /completion-nested-conditional-restore::restored (case.trn:23:12-23:20) */
         { Site { function: 0, file: 0, line: 23, column: 12, end_line: 23, end_column: 20 } },
     ];
     #[cold]

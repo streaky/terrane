@@ -915,20 +915,22 @@ fn main() {
         }
         {
             let __terrane_value: char = __terrane_raised(
-                || -> Result<_, crate::TerraneForeignError> {
+                {
                     let __terrane_field_value: String = String::from("B");
-                    Ok(
-                        __terrane_field_value
-                            .parse::<char>()
-                            .map_err(|_| crate::TerraneForeignError(
-                                crate::TerraneError::raised_with_message(
-                                    crate::TerraneErrorKind::CoercionError,
-                                    "projected `char` requires exactly one Unicode scalar",
-                                    crate::TERRANE_NO_SITE,
-                                ),
-                            ))?,
-                    )
-                }(),
+                    || -> Result<_, crate::TerraneForeignError> {
+                        Ok(
+                            __terrane_field_value
+                                .parse::<char>()
+                                .map_err(|_| crate::TerraneForeignError(
+                                    crate::TerraneError::raised_with_message(
+                                        crate::TerraneErrorKind::CoercionError,
+                                        "projected `char` requires exactly one Unicode scalar",
+                                        crate::TERRANE_NO_SITE,
+                                    ),
+                                ))?,
+                        )
+                    }()
+                },
                 46 /* terrane-site: src/main.trn:95:9-95:19 */,
             );
             options.mark = __terrane_value;

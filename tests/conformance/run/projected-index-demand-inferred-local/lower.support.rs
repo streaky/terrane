@@ -509,12 +509,14 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 3] = [
+    pub static SITES: [Site; 4] = [
         /* terrane-site-row: site 0: /app::main (src/main.trn:7:35-7:46) */
         { Site { function: 0, file: 0, line: 7, column: 35, end_line: 7, end_column: 46 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:8:12-8:21) */
+        /* terrane-site-row: site 1: /app::main (src/main.trn:8:19-8:20) */
+        { Site { function: 0, file: 0, line: 8, column: 19, end_line: 8, end_column: 20 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:8:12-8:21) */
         { Site { function: 0, file: 0, line: 8, column: 12, end_line: 8, end_column: 21 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:9:13-9:24) */
+        /* terrane-site-row: site 3: /app::main (src/main.trn:9:13-9:24) */
         { Site { function: 0, file: 0, line: 9, column: 13, end_line: 9, end_column: 24 } },
     ];
     #[cold]

@@ -1,0 +1,22 @@
+namespace effect-grouped-print-live-loan
+from /core/collections import list
+from /core/errors import coercion-error
+
+function fill int8; writer mutable ref list of ref string, item ref string
+    writer.append; item
+    return 1
+
+class broken
+    function to-string string;
+        throw coercion-error
+
+function main;
+    source = 'retained'
+    saved list of ref string = list
+    bad = instance broken;
+    try
+        (print); (fill; saved, source), bad
+    catch coercion-error
+        moved = move source
+        print; moved
+        print; saved.length

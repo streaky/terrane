@@ -1,0 +1,10 @@
+namespace app
+
+from /core/collections import list
+
+async function main;
+    callback = mutable async function list of ref string; item ref string
+        return list; item
+    owner = 'stateful'
+    picked = await (callback; owner)
+    print; picked.length

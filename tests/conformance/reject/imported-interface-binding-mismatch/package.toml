@@ -1,0 +1,5 @@
+package = "imported-interface-binding-mismatch"
+
+[namespaces]
+app = "src"
+contracts = "contracts"

@@ -1,0 +1,182 @@
+namespace app
+
+from /core/collections import list
+
+async function pick list of ref string; value ref string
+    return list; value
+
+async function pick-second list of ref string; observed ref string, kept ref string
+    print; observed
+    return list; kept
+
+function wrap list of ref string; value ref string
+    return list; value
+
+async function keep-last list of ref string; observed list of ref string, kept ref string
+    print; observed[0]
+    return list; kept
+
+async function observe-contents; observed list of ref string
+    print; observed[0]
+
+async function trial; alternate bool
+    callback = pick-second
+    if alternate
+        callback = async function list of ref string; observed ref string, kept ref string
+            print; 'alternate'
+            return list; kept
+    snapshot = callback
+    observed = 'branch input'
+    kept = 'branch lender'
+    chosen = await (snapshot; observed, kept)
+    print; move observed
+    print; chosen[0]
+
+async function keep-left list of ref string; left ref string, right ref string, observed ref string
+    print; observed
+    return list; left
+
+async function keep-right list of ref string; left ref string, right ref string, observed ref string
+    print; observed
+    return list; right
+
+async function keep-neither list of ref string; left ref string, right ref string, observed ref string
+    print; observed
+    return list
+
+async function switching; alternate bool, early bool
+    callback = keep-left
+    if early
+        callback = keep-right
+        right = 'early lender'
+        ignored = 'ignored'
+        early-label = 'early'
+        selected = await (callback; ignored, right, early-label)
+        print; selected[0]
+        return
+    before-left = 'before lender'
+    before-right = 'before independent'
+    before-label = 'before'
+    before = await (callback; before-left, before-right, before-label)
+    print; move before-right
+    print; before[0]
+
+    if alternate
+        callback = keep-right
+    joined-left = 'joined left'
+    joined-right = 'joined right'
+    transient = 'joined'
+    joined = await (callback; joined-left, joined-right, transient)
+    print; move transient
+    print; joined[0]
+    snapshot = callback
+    snapshot-label = 'snapshot'
+    saved = await (snapshot; joined-left, joined-right, snapshot-label)
+    print; saved[0]
+
+    callback = keep-right
+    after-left = 'after independent'
+    after-right = 'after lender'
+    after-label = 'after'
+    after = await (callback; after-left, after-right, after-label)
+    print; move after-left
+    print; after[0]
+
+    if alternate
+        callback = keep-neither
+    unused = 'unused input'
+    empty-label = 'empty alternative'
+    maybe = await (callback; unused, after-right, empty-label)
+    print; maybe.length
+
+async function main;
+    callback = async function list of ref string; value ref string
+        return list; value
+    owned = 'closure'
+    pending = callback; owned
+    transferred = move pending
+    selected = await transferred
+    print; selected[0]
+    print; move owned
+
+    alias = pick
+    copy = alias
+    named = 'alias'
+    named-task = copy; named
+    named-result = await named-task
+    print; named-result[0]
+    print; move named
+
+    choose = async function list of ref string; retained ref string, transient ref string
+        print; transient
+        return list; retained
+    kept = 'lender'
+    observed = 'not retained'
+    picked = await (choose; kept, observed)
+    print; move observed
+    print; picked[0]
+    print; move kept
+
+    second = pick-second
+    first-value = 'first input'
+    second-value = 'second input'
+    second-task = second; first-value, second-value
+    second-result = await second-task
+    print; move first-value
+    print; second-result[0]
+    print; move second-value
+
+    inline-value = 'inline'
+    inline-result = await ((async function list of ref string; item ref string
+        return list; item
+    ); inline-value)
+    print; inline-result[0]
+    print; move inline-value
+
+    scalar = async function int; value int
+        return value
+    print; await (scalar; 7)
+
+    await trial; false
+    await trial; true
+    await switching; false, false
+    await switching; true, false
+    await switching; false, true
+
+    contents = 'aggregate input'
+    lender = 'aggregate lender'
+    wrapped = wrap; contents
+    aggregate-task = keep-last; wrapped, lender
+    detached = move wrapped
+    print; detached.length
+    aggregate-result = await aggregate-task
+    print; move contents
+    print; aggregate-result[0]
+
+    transient = 'owned completion input'
+    owned-task = observe-contents; (wrap; transient)
+    await owned-task
+    print; move transient
+
+    broad async function from ref string, ref string to list of ref string throws throwable = second
+    broad-closure async function from list of ref string, ref string to list of ref string throws throwable = async function list of ref string; observed list of ref string, kept ref string
+        print; observed.length
+        return list; kept
+    alias-observed = 'widened alias input'
+    alias-kept = 'widened alias lender'
+    closure-observed = 'widened closure input'
+    closure-kept = 'widened closure lender'
+    try
+        alias-result = await (broad; alias-observed, alias-kept)
+        print; move alias-observed
+        print; alias-result[0]
+
+        closure-result = await (broad-closure; (wrap; closure-observed), closure-kept)
+        print; move closure-observed
+        print; closure-result[0]
+
+        original-input = 'original alias'
+        original = await (second; original-input, alias-kept)
+        print; original[0]
+    catch
+        print; 'unexpected error'

@@ -1,0 +1,20 @@
+namespace app
+
+from /core/collections import list
+
+function wrap list of ref string; item ref string
+    return list; item
+
+async function inspect; data list of list of ref string
+    rust
+        let _ = 1;
+    print; data[0][0]
+
+async function main;
+    owner = 'owner'
+    inner = wrap; owner
+    deep = list; inner
+    task = inspect; deep
+    moved = move owner
+    print; moved
+    await task

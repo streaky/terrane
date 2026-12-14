@@ -467,14 +467,20 @@ mod __terrane_trace {
         "/shared-statement-owner::replace",
         "/shared-statement-owner::main",
     ];
-    pub static SITES: [Site; 4] = [
+    pub static SITES: [Site; 7] = [
         /* terrane-site-row: site 0: /shared-statement-owner::replace (case.trn:16:5-16:21) */
         { Site { function: 0, file: 0, line: 16, column: 5, end_line: 16, end_column: 21 } },
-        /* terrane-site-row: site 1: /shared-statement-owner::main (case.trn:41:5-41:14) */
+        /* terrane-site-row: site 1: /shared-statement-owner::main (case.trn:41:12-41:13) */
+        { Site { function: 1, file: 0, line: 41, column: 12, end_line: 41, end_column: 13 } },
+        /* terrane-site-row: site 2: /shared-statement-owner::main (case.trn:41:5-41:14) */
         { Site { function: 1, file: 0, line: 41, column: 5, end_line: 41, end_column: 14 } },
-        /* terrane-site-row: site 2: /shared-statement-owner::main (case.trn:42:30-42:39) */
+        /* terrane-site-row: site 3: /shared-statement-owner::main (case.trn:42:37-42:38) */
+        { Site { function: 1, file: 0, line: 42, column: 37, end_line: 42, end_column: 38 } },
+        /* terrane-site-row: site 4: /shared-statement-owner::main (case.trn:42:30-42:39) */
         { Site { function: 1, file: 0, line: 42, column: 30, end_line: 42, end_column: 39 } },
-        /* terrane-site-row: site 3: /shared-statement-owner::main (case.trn:43:16-43:25) */
+        /* terrane-site-row: site 5: /shared-statement-owner::main (case.trn:43:23-43:24) */
+        { Site { function: 1, file: 0, line: 43, column: 23, end_line: 43, end_column: 24 } },
+        /* terrane-site-row: site 6: /shared-statement-owner::main (case.trn:43:16-43:25) */
         { Site { function: 1, file: 0, line: 43, column: 16, end_line: 43, end_column: 25 } },
     ];
     #[cold]
@@ -509,6 +515,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

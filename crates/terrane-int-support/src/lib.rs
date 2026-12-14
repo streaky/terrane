@@ -282,7 +282,9 @@ impl Int {
     }
 }
 
-const MAX_MATERIALIZED_SHIFT_BITS: usize = 1 << 20;
+/// Largest left-shift count materialized for a nonzero adaptive integer.
+/// Constant evaluation and runtime operations enforce the same resource budget.
+pub const MAX_MATERIALIZED_SHIFT_BITS: usize = 1 << 20;
 
 fn shift_count_sign(count: &Int) -> Result<BigInt, ArithmeticError> {
     let count = count.as_big();

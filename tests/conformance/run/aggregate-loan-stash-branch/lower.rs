@@ -39,16 +39,13 @@ fn keep<'loan_arg0: 'loan_arg1, 'loan_arg1: 'loan_arg0>(
         let __terrane_collection_argument_0 = items.clone();
         stash.append(__terrane_collection_argument_0);
     };
-    return terrane_int_support::Int::from(
-        {
-            let __terrane_value = items
-                .lock()
-                .expect("shared reference lock poisoned")
-                .clone();
-            __terrane_value
-        }
-            .length(),
-    );
+    return {
+        let __terrane_owner_0 = &items;
+        let __terrane_read_guard_1 = __terrane_owner_0
+            .lock()
+            .expect("shared reference lock poisoned");
+        terrane_int_support::Int::from(__terrane_read_guard_1.length())
+    };
 }
 fn trial(flag: bool) {
     let source: String;
@@ -94,11 +91,17 @@ fn trial(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             drop(owned);
             __terrane_empty
         };
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

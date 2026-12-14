@@ -1180,6 +1180,26 @@ fn untyped_assignment_preserves_the_existing_lexical_binding_type() {
 }
 
 #[test]
+fn plain_assignment_preserves_a_conditional_object_type() {
+    let source = "namespace app
+class first
+    caption string = 'first'
+class second
+    caption string = 'second'
+function test; initialize bool
+    if initialize
+        item = instance first;
+    item = instance second;
+    print; item.caption
+";
+    for source in [source, &source.replace("item =", "((item)) =")] {
+        let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
+        assert_eq!(failure.diagnostics[0].code, "T0002");
+        assert!(failure.diagnostics[0].message.contains("`item` requires"));
+    }
+}
+
+#[test]
 fn integer_literals_may_assign_only_when_representable() {
     analyze(&package(
         true,

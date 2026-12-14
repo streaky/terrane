@@ -6,6 +6,17 @@ function keep int; items shared ref list of ref string, stash mutable ref list o
     stash.append; items
     return items.length
 
+function repeated;
+    for i = 0; i < 2; i = i + 1
+        source = 'iteration'
+        loan = ref source
+        bag = list; loan
+        handle = shared ref bag
+        stash = list; handle
+        print; stash[0][0]
+        moved = source
+        print; moved, ':', i
+
 function main;
     source = 'direct'
     loan = ref source
@@ -14,3 +25,4 @@ function main;
     stash list of shared ref list of ref string = list
     print; (keep; bag, stash)
     print; stash.length
+    repeated;

@@ -1,0 +1,25 @@
+namespace app
+
+from /core/collections import list
+
+class base
+    function replace-items; target mutable ref list of ref string, replacement ref string
+        target = list; replacement
+
+class keep-old extends base
+    function replace-items; target mutable ref list of ref string, replacement ref string
+        return
+
+function trial; receiver base
+    original string = 'original'
+    replacement string = 'replacement'
+    old = ref original
+    fresh = ref replacement
+    target = list; old
+    receiver.replace-items; target, fresh
+    moved = move original
+    print; target[0]
+    print; moved
+
+function main;
+    trial; (instance keep-old;)

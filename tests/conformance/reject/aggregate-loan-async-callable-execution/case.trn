@@ -1,0 +1,15 @@
+namespace app
+
+from /core/collections import list
+
+async function main;
+    callback = async function list of ref string; retained ref string, observed ref string
+        print; observed
+        return list; retained
+    kept = 'retained'
+    owner = 'only while pending'
+    task = callback; kept, owner
+    transferred = move task
+    print; move owner
+    result = await transferred
+    print; result[0]

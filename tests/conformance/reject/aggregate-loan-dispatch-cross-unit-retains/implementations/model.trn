@@ -1,0 +1,7 @@
+namespace implementations
+
+from /contracts import parent
+
+class child extends parent
+    mutable function keep; value ref string
+        this.items.append; value

@@ -1,0 +1,24 @@
+namespace app
+
+from /core/collections import list
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function main;
+    source = 'retained'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    numbers = list; 0
+    owned.remember; handle
+    try
+        print; (numbers.remove; 3)
+    catch
+        moved = move source
+        print; moved
+        print; owned.items.length

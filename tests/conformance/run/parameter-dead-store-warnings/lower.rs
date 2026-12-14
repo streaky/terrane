@@ -13,9 +13,10 @@ fn take(mut v: terrane_collection_support::List<terrane_int_support::Int>) {
         ],
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(v
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        0 /* terrane-site: case.trn:5:10-5:14 */)), 0 /* terrane-site: case.trn:5:10-5:14 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+        0 /* terrane-site: case.trn:5:12-5:13 */); __terrane_raised(v
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:5:10-5:14 */) })
     );
 }
 fn scalar(mut v: terrane_int_support::Int) {

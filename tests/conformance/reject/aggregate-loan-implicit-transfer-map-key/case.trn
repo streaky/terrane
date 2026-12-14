@@ -1,0 +1,12 @@
+namespace app
+
+from /core/collections import list, unordered-map
+
+function main;
+    source = 'stored'
+    loan = ref source
+    bag = list; loan
+    values unordered-map of string, int = unordered-map
+    values.set; source, 42
+    print; values.length
+    print; bag[0]

@@ -1,0 +1,89 @@
+namespace async-receiver
+from /core/collections import list
+
+async function pause;
+    print; 'pause'
+
+class bag
+    storage list of ref string = list
+    count int = 1
+
+    async function inspect;
+        print; this.storage[0]
+
+    async function count-live;
+        print; this.count
+
+class generic-bag of (T)
+    storage list of T = list
+
+    async function inspect;
+        view = ref this.storage
+        print; view.length
+        constant readonly = ref this.storage
+        print; readonly.length
+
+    async function inspect-across-await;
+        constant view = ref this.storage
+        await pause;
+        print; view.length
+
+trait length-view
+    storage list of int = list
+
+    async function inspect;
+        constant view = ref this.storage
+        print; view.length
+
+class base uses length-view
+
+class child extends base
+
+async function main;
+    first = 'retarget'
+    old = instance bag;
+    bag-item = instance bag;
+    first-loan = ref first
+    bag-item.storage.append; first-loan
+    view = ref old
+    view = ref bag-item
+    pending = view.inspect;
+    old = instance bag;
+    await pending
+    print; move first
+    print; old.count
+
+    second = 'element'
+    element = instance bag;
+    second-loan = ref second
+    element.storage.append; second-loan
+    rack = list; element
+    rack-view = ref rack[0]
+    element-job = rack-view.inspect;
+    await element-job
+    inline-job = (ref rack[0]).inspect;
+    await inline-job
+    direct-job = rack[0].inspect;
+    await direct-job
+    print; move second
+
+    temporary = (instance bag;).count-live;
+    await temporary
+
+    third = 'generic'
+    ordinary = instance generic-bag of (ref string);
+    third-loan = ref third
+    ordinary.storage.append; third-loan
+    ordinary-job = ordinary.inspect;
+    await ordinary-job
+    await ordinary.inspect-across-await;
+    print; move third
+
+    shared = shared ref (instance generic-bag of (int);)
+    shared.storage.append; 10
+    shared.storage.append; 20
+    await shared.inspect;
+
+    inherited = shared ref (instance child;)
+    inherited.storage.append; 30
+    await inherited.inspect;

@@ -97,8 +97,10 @@ fn main() {
             let mut __terrane_select_guard_368 = __terrane_finally_guard();
             let __terrane_select_control_368_0 = __terrane_select_control();
             let mut __terrane_select_future_368_0 = std::pin::pin!(
-                __terrane_select_operation(__terrane_select_control_368_0.clone(), (&mut
-                acc).add(terrane_int_support::Int::from(1_i128)))
+                __terrane_select_operation(__terrane_select_control_368_0.clone(), { let
+                __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128); let
+                __terrane_shared_argument_1 = __terrane_shared_argument_0; acc
+                .add(__terrane_shared_argument_1) })
             );
             let mut __terrane_select_result_368_0 = None;
             let __terrane_select_control_368_1 = __terrane_select_control();
@@ -216,8 +218,10 @@ fn main() {
             let mut __terrane_select_guard_562 = __terrane_finally_guard();
             let __terrane_select_control_562_0 = __terrane_select_control();
             let mut __terrane_select_future_562_0 = std::pin::pin!(
-                __terrane_select_operation(__terrane_select_control_562_0.clone(), (&r)
-                .peek(terrane_int_support::Int::from(1_i128)))
+                __terrane_select_operation(__terrane_select_control_562_0.clone(), { let
+                __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128); let
+                __terrane_shared_argument_1 = __terrane_shared_argument_0; r
+                .peek(__terrane_shared_argument_1) })
             );
             let mut __terrane_select_result_562_0 = None;
             let __terrane_select_control_562_1 = __terrane_select_control();

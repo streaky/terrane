@@ -33,7 +33,10 @@ fn main() {
         Duration::terrane_static_nanoseconds(terrane_int_support::Int::from(1_i128)),
         3 /* terrane-site: case.trn:9:15-9:39 */,
     );
-    sum = one.add(quarter.clone());
+    sum = {
+        let __terrane_shared_argument_0 = quarter.clone();
+        one.add(__terrane_shared_argument_0)
+    };
     huge = __terrane_traced(
         Duration::terrane_static_nanoseconds(
             terrane_int_support::Int::from_decimal(
@@ -42,15 +45,24 @@ fn main() {
         ),
         4 /* terrane-site: case.trn:11:12-11:76 */,
     );
-    huge_scaled = __terrane_traced(
-        huge.multiply(terrane_int_support::Int::from(3_i128)),
-        5 /* terrane-site: case.trn:12:19-12:35 */,
-    );
-    reduced = sum.subtract.checked(quarter.clone());
-    scaled = __terrane_traced(
-        precise.multiply(terrane_int_support::Int::from(4_i128)),
-        6 /* terrane-site: case.trn:14:14-14:33 */,
-    );
+    huge_scaled = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
+        __terrane_traced(
+            huge.multiply(__terrane_shared_argument_0),
+            5 /* terrane-site: case.trn:12:19-12:35 */,
+        )
+    };
+    reduced = {
+        let __terrane_shared_argument_0 = quarter.clone();
+        sum.subtract.checked(__terrane_shared_argument_0)
+    };
+    scaled = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(4_i128);
+        __terrane_traced(
+            precise.multiply(__terrane_shared_argument_0),
+            6 /* terrane-site: case.trn:14:14-14:33 */,
+        )
+    };
     wall = Clock::terrane_static_wall();
     before = Clock::terrane_static_monotonic();
     timeout = Clock::terrane_static_deadline(quarter.clone());
@@ -85,14 +97,15 @@ fn main() {
         terrane_scalar_support::scalar_text(&{ let __terrane_comparison_left = &before;
         let __terrane_comparison_right = &after; < MonotonicInstant as
         std::cmp::PartialOrd > ::le(__terrane_comparison_left,
-        __terrane_comparison_right) }),
-        terrane_scalar_support::scalar_text(&(__terrane_traced(before
-        .duration_until(&after), 7 /* terrane-site: case.trn:24:84-24:112 */)
-        .total_nanoseconds.clone() >= terrane_int_support::Int::from(0_i128)))
+        __terrane_comparison_right) }), terrane_scalar_support::scalar_text(&({ let
+        __terrane_shared_argument_0 = &after; __terrane_traced(before
+        .duration_until(__terrane_shared_argument_0), 7 /* terrane-site: case.trn:24:84-24:112 */) } .total_nanoseconds.clone() >=
+        terrane_int_support::Int::from(0_i128)))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_traced(timeout.expires_at
-        .duration_until(&timeout.expires_at), 8 /* terrane-site: case.trn:25:13-25:66 */).total_nanoseconds)
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        &timeout.expires_at; __terrane_traced(timeout.expires_at
+        .duration_until(__terrane_shared_argument_0), 8 /* terrane-site: case.trn:25:13-25:66 */) } .total_nanoseconds)
     );
     println!("{}", terrane_scalar_support::scalar_text(&timeout.expired()));
     let __terrane_completion_0: TerraneCompletion<()> = (|| {

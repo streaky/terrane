@@ -232,6 +232,7 @@ construction: ordinary class construction is `instance class; arguments`; `throw
 member_kind: semantic, never inferred from arity; property selection yields receiver state/classification, method selection yields a callable object and requires ';' even with zero parameters
 adjacency: 'receiver object' invalid; NEVER invocation
 arguments: comma-separated in inline, grouped, and layout calls; active-block newlines/indentation are whitespace, and a nested call-argument/chain dedent can implicitly end its containing argument
+argument_order: evaluate receiver, then supplied arguments with their conversions in written order (including named arguments), then defaults in parameter order; a failure skips later operands
 argument_layout: deeper call-marker continuation activates a block; commas belong to that block and cannot be followed by dedent, ')', endstatement, or EOF (S1122 at comma); trailing commas are banned for every call form, not parameter lists; missing separator => S1122
 argument_calls: ordinary inline nested calls remain S1016; a nested inline call at argument-line root owns same-line arguments and deeper continuation lines, but is sealed before a following substantive line whose indentation is <= its call line. Its end-of-call-line comma belongs to the outer list if that line is not deeper. Thus `wrap;\n    opt; 'a',\n    'b'` means `wrap(opt('a'), 'b')`; same-line or deeper `b` stays inside `opt`. Outer parentheses around an active layout call preserve that ownership; only parentheses opened within it, around a nested call/list or operand, suppress sealing for their contents. A dangling binary operator cannot take a same-column or shallower operand after an inline nested call: one S1122, with help to indent more deeply or parenthesize, no separator cascade. Structural argument-block commas cannot cross dedent; remove a comma before deeper inline continuation dedents because dedent already ends the list.
 call_extent: within a parenthesized call, an argument continues until ',' or the matching ')'; ordinary unparenthesized calls end at the statement/layout boundary. Nested inline calls inside argument layout are additionally sealed by the column boundary above. Outer grouping around active layout preserves its ownership; internal grouping suppresses that column rule only within its contents.
@@ -424,6 +425,7 @@ capability: target without arbitrary promotion must prove bounds or reject; neve
 bitwise_int: infinite two's-complement
 right_shift: arithmetic/flooring
 left_shift: exact
+left_shift_resource_limit: 1048576  # inclusive count for one nonzero int shift; larger throws resource-error
 negative_shift: throws negative-shift-count
 ```
 
@@ -441,12 +443,12 @@ negative_shift: throws negative-shift-count
 ```yaml
 policy_children: checked | wrap | saturate | overflowing
 policy_receiver: wrap/saturate/overflowing attach to fixed-integer ONLY; int has no bounds to wrap or clamp
-int_children: throwing default always; checked only where genuinely fallible (divide, remainder, div-rem by zero)
+int_children: default on every family; checked variants only for divide, remainder, div-rem (zero divisor)
 overflowing: returns 'overflow-result of T' with value T and overflowed bool
 div_rem: returns 'div-rem-result of T' with quotient T and remainder T; default and checked only, never wrap/saturate
 div_rem_reason: a wrapped quotient breaks the quotient/remainder identity the result object exists to guarantee
 shift_fixed: default and checked reject counts outside the width; wrap reduces count modulo width; saturate absent
-shift_int: shift-left unbounded and total; shift-right arithmetic; no count-policy children
+shift_int: exact left shift with no integer width bound, but a per-operation count limit for nonzero values (resource-error); zero is exempt for nonnegative counts; right shift is arithmetic with no count limit; both reject negative counts and have no count-policy children
 postfix: '++' and '--' are STATEMENTS, never expressions; they produce no value
 postfix_rationale: expression-valued increment is the source of C read-modify-write sequencing problems and buys nothing; write the two operations
 postfix_policy: they select the default add/subtract child only; other policies need explicit assignment
@@ -727,13 +729,14 @@ function load string throws config-error; path string
   Descriptor identity, never message text, drives matching.
 - The envelope preserves the source class's `message` separately from its `render` result, captured once at the throw. Envelope `render` produces a full diagnostic using that display text plus descriptor, cause, and source context; rethrows preserve both texts. Catch bindings remain envelope-only: arbitrary source-instance fields and methods are not retained or exposed.
 - Generic throwable applications use the canonical base class descriptor for conformance, inferred escaping sets, throwable bounds, and runtime catch matching. `catch boxed-error` handles a thrown `boxed-error of int`; ordinary generic constructor type checks still apply. Import aliases retain the same identity. Executable coverage: `tests/conformance/run/generic-throwable/`.
-- `/core/errors` defines `throwable` and EXACTLY these language-mandated implementing classes:
+- `/core/errors` implements `throwable` for the following numeric and conversion errors (see [the full surface](surface-today.md) for other built-ins):
 
 ```text
 arithmetic-overflow          checked fixed-width result outside receiver range, incl. signed MIN / -1
 division-by-zero             zero divisor for / % div-rem, every integer type and mode
 integer-conversion-overflow  exact-or-throw numeric arrival cannot preserve the source value: integer out of range, fractional/NaN/infinite float into an integer, or an integer not exactly representable by a float. Name is broader than 'integer'/'overflow'; see OPEN
-negative-shift-count         negative shift count on unbounded int << >>
+negative-shift-count         negative count in a named or infix integer shift
+resource-error               left shift of nonzero int by more than 1,048,576 bits
 coercion-error               coercion has no compatible result outside the overflow case above
 ```
 

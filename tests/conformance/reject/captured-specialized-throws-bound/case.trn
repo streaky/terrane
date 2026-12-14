@@ -1,0 +1,9 @@
+namespace app
+from /core/errors import coercion-error, division-by-zero
+
+interface decoder of (E)
+    function decode int throws E; text string
+
+function forward int throws division-by-zero; source decoder of coercion-error
+    callback = source.decode
+    return callback; 'z'

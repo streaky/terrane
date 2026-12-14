@@ -39,16 +39,13 @@ fn keep<'loan_arg0: 'loan_arg1, 'loan_arg1: 'loan_arg0>(
         let __terrane_collection_argument_0 = items.clone();
         stash.append(__terrane_collection_argument_0);
     };
-    return terrane_int_support::Int::from(
-        {
-            let __terrane_value = items
-                .lock()
-                .expect("shared reference lock poisoned")
-                .clone();
-            __terrane_value
-        }
-            .length(),
-    );
+    return {
+        let __terrane_owner_0 = &items;
+        let __terrane_read_guard_1 = __terrane_owner_0
+            .lock()
+            .expect("shared reference lock poisoned");
+        terrane_int_support::Int::from(__terrane_read_guard_1.length())
+    };
 }
 fn forward<'loan_arg0: 'loan_arg1, 'loan_arg1: 'loan_arg0>(
     stash: &mut terrane_collection_support::List<
@@ -89,10 +86,14 @@ fn read_on_move(flag: bool) {
         std::sync::Arc<TerraneSharedCell<terrane_collection_support::List<&String>>>,
     >::new(Vec::new());
     println!(
-        "{}", terrane_scalar_support::scalar_text(&forward(&mut stash, handle.clone()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        handle.clone(); let __terrane_shared_argument_1 = &mut stash;
+        forward(__terrane_shared_argument_1, __terrane_shared_argument_0) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&forward(&mut stash, handle.clone()))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        handle.clone(); let __terrane_shared_argument_1 = &mut stash;
+        forward(__terrane_shared_argument_1, __terrane_shared_argument_0) })
     );
     if flag {
         let loan;
@@ -110,20 +111,29 @@ fn read_on_move(flag: bool) {
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             drop(owned);
             __terrane_empty
         };
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
     } else {
         println!(
-            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_0 =
-            __terrane_raised(stash
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            0 /* terrane-site: case.trn:32:16-32:24 */)), 0 /* terrane-site: case.trn:32:16-32:24 */); __terrane_raised(__terrane_owner_0.lock()
-            .expect("shared reference lock poisoned")
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            1 /* terrane-site: case.trn:32:16-32:27 */)), 1 /* terrane-site: case.trn:32:16-32:27 */) })
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 = { let
+            __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+            0 /* terrane-site: case.trn:32:22-32:23 */); __terrane_raised(stash
+            .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:32:16-32:24 */) }; { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            2 /* terrane-site: case.trn:32:25-32:26 */);
+            __terrane_raised(__terrane_owner_2.lock()
+            .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+            3 /* terrane-site: case.trn:32:16-32:27 */) } })
         );
         moved = source;
         println!("{}", terrane_scalar_support::scalar_text(&moved));
@@ -173,32 +183,44 @@ fn read_on_store(flag: bool) {
         );
         handle = bag.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_1 =
-            __terrane_raised(stash
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            2 /* terrane-site: case.trn:49:16-49:24 */)), 2 /* terrane-site: case.trn:49:16-49:24 */); __terrane_raised(__terrane_owner_1.lock()
-            .expect("shared reference lock poisoned")
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            3 /* terrane-site: case.trn:49:16-49:27 */)), 3 /* terrane-site: case.trn:49:16-49:27 */) })
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_3 = { let
+            __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            4 /* terrane-site: case.trn:49:22-49:23 */); __terrane_raised(stash
+            .get_or_error(__terrane_index), 5 /* terrane-site: case.trn:49:16-49:24 */) }; { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            6 /* terrane-site: case.trn:49:25-49:26 */);
+            __terrane_raised(__terrane_owner_3.lock()
+            .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+            7 /* terrane-site: case.trn:49:16-49:27 */) } })
         );
         owned = {
             let __terrane_empty = owned;
             let mut owned = Holder::<
                 terrane_collection_support::List<&String>,
             >::terrane_construct();
-            owned.remember(handle.clone());
+            {
+                let __terrane_shared_argument_0 = handle.clone();
+                owned.remember(__terrane_shared_argument_0)
+            };
             drop(owned);
             __terrane_empty
         };
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_2 =
-            __terrane_raised(owned.items
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            4 /* terrane-site: case.trn:53:16-53:30 */)), 4 /* terrane-site: case.trn:53:16-53:30 */); __terrane_raised(__terrane_owner_2.lock()
-            .expect("shared reference lock poisoned")
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            5 /* terrane-site: case.trn:53:16-53:33 */)), 5 /* terrane-site: case.trn:53:16-53:33 */) })
+            "{}", terrane_scalar_support::scalar_text(&* { let __terrane_owner_4 = { let
+            __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            8 /* terrane-site: case.trn:53:28-53:29 */); __terrane_raised(owned.items
+            .get_or_error(__terrane_index), 9 /* terrane-site: case.trn:53:16-53:30 */) }; { let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            10 /* terrane-site: case.trn:53:31-53:32 */);
+            __terrane_raised(__terrane_owner_4.lock()
+            .expect("shared reference lock poisoned").get_or_error(__terrane_index),
+            11 /* terrane-site: case.trn:53:16-53:33 */) } })
         );
     }
     println!(

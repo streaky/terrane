@@ -1,0 +1,25 @@
+namespace app
+
+from /core/collections import list
+
+async function pick-first list of ref string; first ref string, second ref string
+    print; second
+    return list; first
+
+async function trial; alternate bool
+    callback = pick-first
+    if alternate
+        callback = async function list of ref string; first ref string, second ref string
+            print; first
+            return list; second
+    snapshot = callback
+    first = 'first lender'
+    second = 'second lender'
+    task = snapshot; first, second
+    picked = await task
+    moved = move second
+    print; moved
+    print; picked[0]
+
+async function main;
+    await trial; true

@@ -1,7 +1,7 @@
 use super::model::RequiredInitProof;
 use super::prelude::*;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Eq, PartialEq)]
 struct FieldState {
     definite: BTreeSet<String>,
     possible: BTreeSet<String>,
@@ -341,24 +341,42 @@ impl ConstructorAnalysis<'_> {
                     ];
                     let mut completed = Flow::default();
                     let mut normal = Vec::new();
+                    let mut routes: Vec<(FieldState, Vec<usize>)> = Vec::new();
                     for (kind, states) in departures.into_iter().enumerate() {
                         for state in states {
-                            let mut finished = self.block(finally, state)?;
-                            if let Some(state) = finished.normal.take() {
-                                match kind {
-                                    0 => normal.push(state),
-                                    1 => completed.breaks.push(state),
-                                    2 => completed.continues.push(state),
-                                    3 => completed.failures.push(state),
-                                    4 => completed.returns.push(state),
-                                    _ => unreachable!("five constructor control-flow exits"),
+                            if let Some((_, kinds)) =
+                                routes.iter_mut().find(|(entry, _)| *entry == state)
+                            {
+                                if !kinds.contains(&kind) {
+                                    kinds.push(kind);
                                 }
+                            } else {
+                                routes.push((state, vec![kind]));
                             }
-                            completed.breaks.append(&mut finished.breaks);
-                            completed.continues.append(&mut finished.continues);
-                            completed.failures.append(&mut finished.failures);
-                            completed.returns.append(&mut finished.returns);
                         }
+                    }
+                    for (state, kinds) in routes {
+                        let mut finished = self.block(finally, state)?;
+                        if let Some(state) = finished.normal.take() {
+                            let destinations = [
+                                &mut normal,
+                                &mut completed.breaks,
+                                &mut completed.continues,
+                                &mut completed.failures,
+                                &mut completed.returns,
+                            ];
+                            let (first, rest) = kinds
+                                .split_first()
+                                .expect("a finalizer entry has a continuation");
+                            for &kind in rest {
+                                destinations[kind].push(state.clone());
+                            }
+                            destinations[*first].push(state);
+                        }
+                        completed.breaks.append(&mut finished.breaks);
+                        completed.continues.append(&mut finished.continues);
+                        completed.failures.append(&mut finished.failures);
+                        completed.returns.append(&mut finished.returns);
                     }
                     completed.normal = merge(normal);
                     output = completed;

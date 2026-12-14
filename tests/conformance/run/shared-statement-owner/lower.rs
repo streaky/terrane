@@ -141,18 +141,18 @@ fn main() {
             std::sync::Arc<TerraneSharedCell<Counter>>,
         >::new(vec![selected.clone()]);
         {
-            let __terrane_owner_4 = __terrane_raised(
-                    owners
-                        .get_or_error(
-                            __terrane_raised(
-                                terrane_collection_support::index_from_int(
-                                    &terrane_int_support::Int::from(0_i128),
-                                ),
-                                1 /* terrane-site: case.trn:41:5-41:14 */,
-                            ),
-                        ),
-                    1 /* terrane-site: case.trn:41:5-41:14 */,
+            let __terrane_owner_4 = {
+                let __terrane_index = __terrane_raised(
+                    terrane_collection_support::index_from_int(
+                        &terrane_int_support::Int::from(0_i128),
+                    ),
+                    1 /* terrane-site: case.trn:41:12-41:13 */,
+                );
+                __terrane_raised(
+                    owners.get_or_error(__terrane_index),
+                    2 /* terrane-site: case.trn:41:5-41:14 */,
                 )
+            }
                 .clone();
             let __terrane_value: terrane_int_support::Int = replace(
                 &mut owners,
@@ -164,24 +164,25 @@ fn main() {
             "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot =
             first.lock().expect("shared reference lock poisoned").value.clone();
             __terrane_snapshot }), String::from(" "),
-            terrane_scalar_support::scalar_text(&{ let __terrane_snapshot =
-            __terrane_raised(owners
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            2 /* terrane-site: case.trn:42:30-42:39 */)), 2 /* terrane-site: case.trn:42:30-42:39 */).lock().expect("shared reference lock poisoned")
+            terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = { let
+            __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            3 /* terrane-site: case.trn:42:37-42:38 */); __terrane_raised(owners
+            .get_or_error(__terrane_index), 4 /* terrane-site: case.trn:42:30-42:39 */) } .lock().expect("shared reference lock poisoned")
             .value.clone(); __terrane_snapshot })
         );
-        selected = __terrane_raised(
-                owners
-                    .get_or_error(
-                        __terrane_raised(
-                            terrane_collection_support::index_from_int(
-                                &terrane_int_support::Int::from(0_i128),
-                            ),
-                            3 /* terrane-site: case.trn:43:16-43:25 */,
-                        ),
-                    ),
-                3 /* terrane-site: case.trn:43:16-43:25 */,
+        selected = {
+            let __terrane_index = __terrane_raised(
+                terrane_collection_support::index_from_int(
+                    &terrane_int_support::Int::from(0_i128),
+                ),
+                5 /* terrane-site: case.trn:43:23-43:24 */,
+            );
+            __terrane_raised(
+                owners.get_or_error(__terrane_index),
+                6 /* terrane-site: case.trn:43:16-43:25 */,
             )
+        }
             .clone();
         {
             let __terrane_owner_5 = selected.clone();

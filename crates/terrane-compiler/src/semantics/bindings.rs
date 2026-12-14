@@ -2,10 +2,10 @@ mod async_tasks;
 mod callbacks;
 mod capture_lifetimes;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::{
-    InvocationMode, SourceFile, Span,
+    InvocationMode, Span,
     syntax::{SyntaxKind, SyntaxNode},
 };
 
@@ -94,18 +94,6 @@ pub(super) fn validate_constant_reassignment(
 }
 
 pub(super) fn declaration_is_constant_in_unit(unit: &SemanticUnit, span: Span) -> bool {
-    fn find(node: &SyntaxNode, span: Span, source: &SourceFile) -> Option<bool> {
-        if node.span == span {
-            return Some(node.children.iter().any(|child| {
-                child.kind == SyntaxKind::DeclarationQualifier
-                    && node_text(source, child) == "constant"
-            }));
-        }
-        node.children
-            .iter()
-            .find_map(|child| find(child, span, source))
-    }
-
     if span.file != unit.source.id() {
         return false;
     }
@@ -119,7 +107,12 @@ pub(super) fn declaration_is_constant_in_unit(unit: &SemanticUnit, span: Span) -
                 .any(|field| field.span == span && field.is_static)
         });
     }
-    find(&unit.tree.root, span, &unit.source).unwrap_or(false)
+    super::ownership::find_node_by_span(&unit.tree.root, span).is_some_and(|node| {
+        node.children.iter().any(|child| {
+            child.kind == SyntaxKind::DeclarationQualifier
+                && node_text(&unit.source, child) == "constant"
+        })
+    })
 }
 
 pub(super) fn declaration_is_constant(package: &SemanticPackage, span: Span) -> bool {
@@ -589,9 +582,10 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ControlRegion {
-    pub(super) statement: Span,
-    pub(super) arm: Option<usize>,
+pub(super) enum ControlRegion {
+    Conditional(Span),
+    Arm(Span, usize),
+    Protected { attempt: Span, last: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -618,7 +612,18 @@ pub(super) fn span_key(span: Span) -> (u32, usize, usize) {
 pub(crate) fn binding_reads_confined(
     package: &SemanticPackage,
     declaration: Span,
-    mut accepts: impl FnMut(Span) -> bool,
+    accepts: impl FnMut(Span) -> bool,
+) -> bool {
+    binding_uses_confined(package, declaration, accepts, |span| span == declaration)
+}
+
+/// Check the indexed uses of a storage identity with an explicit policy for
+/// the whole-slot writes that can separate its reaching values.
+pub(crate) fn binding_uses_confined(
+    package: &SemanticPackage,
+    declaration: Span,
+    mut accepts_read: impl FnMut(Span) -> bool,
+    mut accepts_write: impl FnMut(Span) -> bool,
 ) -> bool {
     let Some(events) = package.binding_events.get(&span_key(declaration)) else {
         return false;
@@ -627,12 +632,12 @@ pub(crate) fn binding_reads_confined(
     for event in events {
         match event {
             BindingEvent::Read { span, .. } => {
-                if !accepts(*span) {
+                if !accepts_read(*span) {
                     return false;
                 }
                 read = true;
             }
-            BindingEvent::Write { span, .. } if *span != declaration => return false,
+            BindingEvent::Write { span, .. } if !accepts_write(*span) => return false,
             BindingEvent::Write { .. } => {}
         }
     }
@@ -672,50 +677,39 @@ pub(super) fn binding_event_child_region(
     child: &SyntaxNode,
     index: usize,
 ) -> Option<ControlRegion> {
-    if node.kind == SyntaxKind::ForStatement && child.kind == SyntaxKind::ForTarget {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: None,
-        });
-    }
-    if node.kind == SyntaxKind::IfStatement
-        && matches!(child.kind, SyntaxKind::Block | SyntaxKind::ElseClause)
+    if (node.kind == SyntaxKind::ForStatement && child.kind == SyntaxKind::ForTarget)
+        || node.kind == SyntaxKind::WithRegion
     {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: Some(index),
-        });
+        return Some(ControlRegion::Conditional(node.span));
     }
-    if (node.kind == SyntaxKind::SelectStatement && child.kind == SyntaxKind::SelectCase)
+    if node.kind == SyntaxKind::TryStatement {
+        return match child.kind {
+            SyntaxKind::Block => child.children.last().map(|last| ControlRegion::Protected {
+                attempt: node.span,
+                last: last.span.start,
+            }),
+            SyntaxKind::CatchClause => Some(ControlRegion::Arm(node.span, index)),
+            _ => None,
+        };
+    }
+    if (node.kind == SyntaxKind::IfStatement
+        && matches!(child.kind, SyntaxKind::Block | SyntaxKind::ElseClause))
+        || (node.kind == SyntaxKind::SelectStatement && child.kind == SyntaxKind::SelectCase)
         || (node.kind == SyntaxKind::MatchStatement
             && matches!(child.kind, SyntaxKind::MatchCase | SyntaxKind::ElseClause))
         || (node.kind == SyntaxKind::SwitchStatement && child.kind == SyntaxKind::SwitchCase)
     {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: Some(index),
-        });
-    }
-    if node.kind == SyntaxKind::WithRegion {
-        return Some(ControlRegion {
-            statement: node.span,
-            arm: None,
-        });
+        return Some(ControlRegion::Arm(node.span, index));
     }
     if child.kind != SyntaxKind::Block {
         return None;
     }
     let statement = match node.kind {
         SyntaxKind::WhileStatement | SyntaxKind::ForStatement => node.span,
-        SyntaxKind::TryStatement | SyntaxKind::CatchClause | SyntaxKind::FinallyClause => {
-            child.span
-        }
+        SyntaxKind::FinallyClause => child.span,
         _ => return None,
     };
-    Some(ControlRegion {
-        statement,
-        arm: None,
-    })
+    Some(ControlRegion::Conditional(statement))
 }
 
 pub(super) fn node_may_declare_typed_binding(node: &SyntaxNode) -> bool {
@@ -729,17 +723,97 @@ pub(super) fn node_may_declare_typed_binding(node: &SyntaxNode) -> bool {
     )
 }
 
+/// Index positions, not types or reaching facts. The original order breaks
+/// ties for repeated names and for declarations sharing a source span.
+#[derive(Clone, Debug)]
+pub(super) struct BindingIndex {
+    by_span: Vec<usize>,
+    by_name: Vec<usize>,
+}
+
+impl SemanticUnit {
+    fn binding_index(&self) -> &BindingIndex {
+        self.binding_index.get_or_init(|| {
+            let bindings = &self.typed_bindings;
+            let mut by_span: Vec<_> = (0..bindings.len()).collect();
+            let mut by_name = by_span.clone();
+            by_span.sort_unstable_by_key(|&i| (bindings[i].span, i));
+            by_name.sort_unstable_by_key(|&i| (&bindings[i].name, i));
+            BindingIndex { by_span, by_name }
+        })
+    }
+
+    pub(super) fn binding_indices_at(&self, span: Span) -> &[usize] {
+        let indices = &self.binding_index().by_span;
+        let start = indices.partition_point(|&i| self.typed_bindings[i].span < span);
+        let rest = &indices[start..];
+        &rest[..rest.partition_point(|&i| self.typed_bindings[i].span == span)]
+    }
+
+    pub(super) fn binding_index_at(&self, span: Span) -> Option<usize> {
+        self.binding_indices_at(span).first().copied()
+    }
+
+    pub(super) fn binding_by_span(&self, span: Span) -> Option<&TypedBinding> {
+        self.binding_index_at(span).map(|i| &self.typed_bindings[i])
+    }
+
+    pub(super) fn binding_indices_named(&self, name: &str) -> &[usize] {
+        let indices = &self.binding_index().by_name;
+        let start = indices.partition_point(|&i| self.typed_bindings[i].name.as_str() < name);
+        let rest = &indices[start..];
+        &rest[..rest.partition_point(|&i| self.typed_bindings[i].name == name)]
+    }
+
+    pub(super) fn bindings_named(
+        &self,
+        name: &str,
+    ) -> impl DoubleEndedIterator<Item = &TypedBinding> {
+        self.binding_indices_named(name)
+            .iter()
+            .map(|&i| &self.typed_bindings[i])
+    }
+
+    pub(super) fn visible_binding_in<'a>(
+        &self,
+        bindings: &'a [TypedBinding],
+        name: &str,
+        position: usize,
+    ) -> Option<&'a TypedBinding> {
+        let visible = |binding: &&TypedBinding| binding.is_visible_at(self.source.id(), position);
+        // Provisional and nested inference slices have their own ordering.
+        if std::ptr::eq(bindings, self.typed_bindings.as_slice()) {
+            self.binding_indices_named(name)
+                .iter()
+                .map(|&i| &bindings[i])
+                .filter(visible)
+                .max_by_key(|binding| binding.visible_from)
+        } else {
+            bindings
+                .iter()
+                .filter(|binding| binding.name == name && visible(binding))
+                .max_by_key(|binding| binding.visible_from)
+        }
+    }
+}
+
 pub(super) fn declared_bindings_at_node<'a>(
     unit: &'a SemanticUnit,
     node: &SyntaxNode,
 ) -> impl Iterator<Item = &'a TypedBinding> {
-    unit.typed_bindings.iter().filter(move |binding| {
-        if node.kind == SyntaxKind::ForTarget {
-            node.children.iter().any(|name| binding.span == name.span)
-        } else {
-            binding.span == node.span
-        }
-    })
+    let iteration = node.kind == SyntaxKind::ForTarget;
+    let indices = if iteration {
+        &[][..]
+    } else {
+        unit.binding_indices_at(node.span)
+    };
+    indices.iter().map(|&i| &unit.typed_bindings[i]).chain(
+        iteration
+            .then_some(&unit.typed_bindings)
+            .into_iter()
+            .flatten()
+            .filter(move |binding| node.children.iter().any(|name| binding.span == name.span)),
+    )
 }
 
 pub(super) fn initial_store_span(node: &SyntaxNode, binding: &TypedBinding) -> Span {
@@ -994,41 +1068,135 @@ pub(super) fn record_binding_events(package: &mut SemanticPackage) {
 pub(super) fn regions_conflict(left: &[ControlRegion], right: &[ControlRegion]) -> bool {
     left.iter().any(|left| {
         right.iter().any(|right| {
-            left.statement == right.statement
-                && left.arm.is_some()
-                && right.arm.is_some()
-                && left.arm != right.arm
+            matches!((left, right), (ControlRegion::Arm(a, i), ControlRegion::Arm(b, j))
+                if a == b && i != j)
         })
     })
 }
+
+/// Immutable, per-source index for the final lowering snapshot. A flow slot
+/// usually has just its own declaration; store only the additional aliases.
+pub(crate) struct BindingStorage<'a> {
+    unit: &'a SemanticUnit,
+    flow_slots: HashSet<Span>,
+    aliases: HashMap<Span, Vec<&'a TypedBinding>>,
+    exclusive_owners: HashSet<Span>,
+    replacements: HashSet<Span>,
+    uncertain_reads: HashSet<Span>,
+}
+
+impl<'a> BindingStorage<'a> {
+    pub(crate) fn new(unit: &'a SemanticUnit) -> Self {
+        let canonical = |span| {
+            unit.flow_binding_ids
+                .get(&span_key(span))
+                .copied()
+                .unwrap_or(span)
+        };
+        let mut aliases = HashMap::<_, Vec<_>>::new();
+        let mut exclusive_owners = HashSet::new();
+        for binding in &unit.typed_bindings {
+            let span = binding.span;
+            let slot = canonical(span);
+            if slot != span {
+                aliases.entry(slot).or_default().push(binding);
+            }
+            if matches!(binding.value_type, ValueType::MutableReference(_))
+                && let Some(loan) = unit.reference_provenance.get(&(span.start, span.end))
+                && loan.authority == super::model::ReferenceAuthority::Exclusive
+            {
+                exclusive_owners.insert(loan.owner);
+            }
+        }
+        // A target or a join can also supply the canonical storage identity.
+        let flow_slots = unit.flow_binding_ids.values().copied().collect();
+        let replacements = unit
+            .flow_replacements
+            .iter()
+            .filter_map(|(&statement, &previous)| {
+                let slot = canonical(statement);
+                (slot == canonical(previous)).then_some(slot)
+            })
+            .collect();
+        let uncertain_reads = unit
+            .flow_availability
+            .iter()
+            .filter_map(|(key, availability)| {
+                if *availability != super::model::FlowAvailability::MayBeUnassigned {
+                    return None;
+                }
+                let &slot = unit.flow_binding_ids.get(key)?;
+                ((key.1, key.2) != (slot.start, slot.end)).then_some(slot)
+            })
+            .collect();
+        Self {
+            unit,
+            flow_slots,
+            aliases,
+            exclusive_owners,
+            replacements,
+            uncertain_reads,
+        }
+    }
+
+    pub(crate) fn binding(&self, span: Span) -> Option<&'a TypedBinding> {
+        self.unit.binding_by_span(span)
+    }
+
+    pub(crate) fn has_flow_slot(&self, span: Span) -> bool {
+        self.flow_slots.contains(&span)
+    }
+
+    fn declarations(&self, slot: Span) -> impl Iterator<Item = &'a TypedBinding> {
+        let own = self.binding(slot).filter(|_| {
+            self.unit
+                .flow_binding_ids
+                .get(&span_key(slot))
+                .is_none_or(|&id| id == slot)
+        });
+        own.into_iter()
+            .chain(self.aliases.get(&slot).into_iter().flatten().copied())
+    }
+
+    pub(crate) fn has_conditional_update(&self, slot: Span) -> bool {
+        self.unit.mutations.conditional_updates.contains(&slot)
+    }
+
+    pub(crate) fn may_be_unassigned(&self, slot: Span, hoisted: bool) -> bool {
+        // An inline declaration initializes its slot before it can be captured.
+        self.uncertain_reads.contains(&slot)
+            || (hoisted
+                && self.unit.flow_availability.get(&span_key(slot))
+                    == Some(&super::model::FlowAvailability::MayBeUnassigned)
+                && self.unit.flow_binding_ids.get(&span_key(slot)) == Some(&slot))
+    }
+}
+
 pub(crate) fn binding_requires_mutable_storage(
     package: &SemanticPackage,
-    unit: &SemanticUnit,
+    storage: &BindingStorage<'_>,
     declaration_span: Span,
     initially_assigned: bool,
     closure_writes: ClosureWrites,
 ) -> bool {
-    if unit.typed_bindings.iter().any(|binding| {
-        binding.span == declaration_span
-            && matches!(
-                binding.value_type,
-                ValueType::Reference(_)
-                    | ValueType::MutableReference(_)
-                    | ValueType::SharedReference(_)
-            )
+    let unit = storage.unit;
+    if storage.binding(declaration_span).is_some_and(|binding| {
+        matches!(
+            binding.value_type,
+            ValueType::Reference(_)
+                | ValueType::MutableReference(_)
+                | ValueType::SharedReference(_)
+        )
     }) {
-        return binding_storage_is_replaced(package, unit, declaration_span, closure_writes, false);
+        return binding_storage_is_replaced(
+            package,
+            storage,
+            declaration_span,
+            closure_writes,
+            false,
+        );
     }
-    if unit.typed_bindings.iter().any(|binding| {
-        matches!(binding.value_type, ValueType::MutableReference(_))
-            && unit
-                .reference_provenance
-                .get(&(binding.span.start, binding.span.end))
-                .is_some_and(|loan| {
-                    loan.owner == declaration_span
-                        && loan.authority == super::model::ReferenceAuthority::Exclusive
-                })
-    }) {
+    if storage.exclusive_owners.contains(&declaration_span) {
         return true;
     }
     if initially_assigned {
@@ -1036,23 +1204,17 @@ pub(crate) fn binding_requires_mutable_storage(
     }
     // Interior mutation needs a mutable place even when reaching paths only
     // initialize the carrier once.
-    if unit.typed_bindings.iter().any(|binding| {
-        unit.flow_binding_ids
-            .get(&span_key(binding.span))
-            .copied()
-            .unwrap_or(binding.span)
-            == declaration_span
-            && !matches!(
-                binding.value_type,
-                ValueType::Reference(_)
-                    | ValueType::MutableReference(_)
-                    | ValueType::SharedReference(_)
-            )
-            && binding_span_has_interior_mutation(package, unit, binding.span, closure_writes)
+    if storage.declarations(declaration_span).any(|binding| {
+        !matches!(
+            binding.value_type,
+            ValueType::Reference(_)
+                | ValueType::MutableReference(_)
+                | ValueType::SharedReference(_)
+        ) && binding_span_has_interior_mutation(package, unit, binding.span, closure_writes)
     }) {
         return true;
     }
-    binding_storage_is_replaced(package, unit, declaration_span, closure_writes, false)
+    binding_storage_is_replaced(package, storage, declaration_span, closure_writes, false)
 }
 
 /// Whether a scope replaces the handle/value itself, rather than its referent.
@@ -1080,26 +1242,19 @@ pub(crate) fn binding_storage_is_written_in(
 
 pub(crate) fn binding_storage_is_replaced(
     package: &SemanticPackage,
-    unit: &SemanticUnit,
+    storage: &BindingStorage<'_>,
     declaration_span: Span,
     closure_writes: ClosureWrites,
     declarations_only: bool,
 ) -> bool {
+    let unit = storage.unit;
     let declaration_function = unit
         .enclosing_function_spans
         .get(&declaration_span.start)
         .copied()
         .flatten();
-    let writes = unit
-        .typed_bindings
-        .iter()
-        .filter(|binding| {
-            unit.flow_binding_ids
-                .get(&span_key(binding.span))
-                .copied()
-                .unwrap_or(binding.span)
-                == declaration_span
-        })
+    let writes = storage
+        .declarations(declaration_span)
         .filter_map(|binding| package.binding_events.get(&span_key(binding.span)))
         .flatten()
         .filter_map(|event| match event {
@@ -1123,24 +1278,13 @@ pub(crate) fn binding_storage_is_replaced(
         })
         .collect::<Vec<_>>();
     writes.iter().any(|(loops, _)| !loops.is_empty())
-        || (unit.flow_replacements.iter().any(|(statement, previous)| {
-            unit.flow_binding_ids
-                .get(&span_key(*statement))
-                .copied()
-                .unwrap_or(*statement)
-                == declaration_span
-                && unit
-                    .flow_binding_ids
-                    .get(&span_key(*previous))
-                    .copied()
-                    .unwrap_or(*previous)
-                    == declaration_span
-        }) && writes.iter().enumerate().any(|(index, (_, left))| {
-            writes
-                .iter()
-                .skip(index + 1)
-                .any(|(_, right)| !regions_conflict(left, right))
-        }))
+        || (storage.replacements.contains(&declaration_span)
+            && writes.iter().enumerate().any(|(index, (_, left))| {
+                writes
+                    .iter()
+                    .skip(index + 1)
+                    .any(|(_, right)| !regions_conflict(left, right))
+            }))
 }
 
 pub(super) fn later_store_replaces(earlier: &[ControlRegion], later: &[ControlRegion]) -> bool {
@@ -1570,6 +1714,17 @@ pub(crate) fn binding_stores_are_independent(
         .is_some_and(|stores| stores > 1)
 }
 
+// The last store in a protected body commits only on its normal exit. Its
+// operands can throw, but a handler then observes the old value. Earlier
+// stores can reach handlers, and a finalizer can see either outcome.
+fn skips_store(store: Span, written: &[ControlRegion], read: &[ControlRegion]) -> bool {
+    written.iter().any(|region| {
+        matches!(region, ControlRegion::Protected { attempt, last }
+            if *last == store.start
+                && read.iter().any(|r| matches!(r, ControlRegion::Arm(owner, _) if owner == attempt)))
+    })
+}
+
 pub(crate) fn binding_store_value_is_read(
     package: &SemanticPackage,
     declaration_span: Span,
@@ -1610,6 +1765,7 @@ pub(crate) fn binding_store_value_is_read(
         match event {
             BindingEvent::Read { regions, .. }
                 if !regions_conflict(store_regions, regions)
+                    && !skips_store(store_span, store_regions, regions)
                     && !intervening_stores
                         .iter()
                         .any(|intervening| later_store_replaces(regions, intervening)) =>

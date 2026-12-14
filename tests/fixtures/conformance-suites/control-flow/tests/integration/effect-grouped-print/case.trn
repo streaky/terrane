@@ -1,0 +1,48 @@
+namespace effect-grouped-print
+from /core/collections import list
+from /core/errors import coercion-error
+from /core/output import print as emit
+
+class broken
+    caption string = 'shadow callable'
+
+    function to-string string;
+        throw coercion-error
+
+class printable
+    function to-string string;
+        return 'displayed'
+
+function local-print; item broken
+    emit; item.caption
+
+function forward-shadow;
+    print = local-print
+    (print); (instance broken;)
+
+function forward;
+    bad = instance broken;
+    (print); bad
+
+function fill int8; writer mutable ref list of ref string, item ref string
+    print; 'fill'
+    writer.append; item
+    return 1
+
+function test-scenario;
+    try
+        forward;
+    catch coercion-error
+        print; 'caught caller'
+    ok = instance printable;
+    (print); ok
+    forward-shadow;
+    source = 'retained'
+    saved list of ref string = list
+    bad = instance broken;
+    try
+        ((print)); bad, (fill; saved, source)
+    catch coercion-error
+        moved = move source
+        print; moved
+        print; saved.length

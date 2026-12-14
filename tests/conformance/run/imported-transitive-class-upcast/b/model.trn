@@ -1,0 +1,7 @@
+namespace b
+
+from /a import base
+
+class middle extends base
+    function name string;
+        return 'middle'

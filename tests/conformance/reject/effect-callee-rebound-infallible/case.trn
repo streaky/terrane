@@ -1,0 +1,22 @@
+namespace app
+from /core/errors import throwable
+
+function convert int; text string
+    return (text.radix; 16)
+
+function safe int; _text string
+    return 42
+
+interface parser
+    function parse-int int; text string
+
+class implementation implements parser
+    function parse-int int; text string
+        callback function from string to int throws throwable = safe
+        if text == 'x'
+            callback = convert
+        return (callback; text)
+
+function main;
+    decoder parser = instance implementation;
+    print; (decoder.parse-int; 'x')

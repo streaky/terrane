@@ -1,0 +1,22 @@
+namespace app
+
+from /core/collections import list, map, tuple
+
+async function left list of ref string; a ref string, b ref string, spare ref string
+    return list; a
+
+async function right list of ref string; a ref string, b ref string, spare ref string
+    return list; b
+
+class rack
+    current async function from ref string, ref string, ref string to list of ref string = left
+
+async function main;
+    a = 'left'
+    b = 'right'
+    spare = 'spare'
+    box = instance rack;
+    box.current = right
+    result = await (box.current; a, b, spare)
+    moved = move b
+    print; moved, result[0]

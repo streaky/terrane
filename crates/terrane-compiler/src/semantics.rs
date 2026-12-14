@@ -25,7 +25,8 @@ mod task_groups;
 pub(crate) use ownership::argument_for_parameter;
 pub(crate) use scope_flow::constant_boolean;
 pub(crate) use scoped_regions::{
-    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, retains_shared_loan,
+    HelperLoanInput, ReachingViewReads, class_has_concrete_field_loans, has_explicit_loans,
+    has_invariant_loans, retains_shared_loan,
 };
 // Type contracts and expression-family inference.
 mod calls;
@@ -63,6 +64,10 @@ mod mutation;
 mod objects;
 pub(crate) use objects::collection_uses_unique_storage;
 mod ownership;
+pub(crate) use ownership::implicit_transfers::{
+    borrowed_text_parameter, destination_read_transfers, object_requires_separation,
+    reusable_capture_read,
+};
 mod receiver_bounds;
 mod reference_validation;
 mod selection;
@@ -121,16 +126,18 @@ pub(crate) use analysis::{
     analyze_retaining_projection,
 };
 pub(crate) use bindings::{
-    binding_read_value_is_reused, binding_reads_confined, binding_requires_mutable_storage,
-    binding_storage_is_replaced, binding_storage_is_written_in, binding_store_value_is_read,
-    binding_stores_are_independent, callback_contract, descriptor_binding_is_materialized,
+    BindingStorage, binding_read_value_is_reused, binding_reads_confined,
+    binding_requires_mutable_storage, binding_storage_is_replaced, binding_storage_is_written_in,
+    binding_store_value_is_read, binding_stores_are_independent, binding_uses_confined,
+    callback_contract, descriptor_binding_is_materialized,
 };
+pub(crate) use bootstrap::BUILTIN_ERROR_NAMES;
 pub(crate) use calls::selected_callable_contract;
 pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
 pub(crate) use collections::{collection_member_call, empty_collection_identity};
 pub(crate) use contracts::{
-    descriptor_expression_category, descriptor_expression_type, task_expression_throwables,
-    task_transfer_source,
+    adaptive_integer_may_fail, descriptor_expression_category, descriptor_expression_type,
+    operation_may_fail_before_commit, task_expression_throwables, task_transfer_source,
 };
 pub(crate) use descriptors::{
     descriptor_conforms_to, descriptor_contract_by_identity, materialized_descriptor,
@@ -165,8 +172,9 @@ pub(crate) use objects::application_is_resource_owning;
 pub(crate) use objects::projected_type_is_cloneable;
 pub(crate) use objects::{
     EffectiveObjectField, bind_projected_requirement, canonicalize_native_value_type,
-    destination_projected_type, effective_object_fields, effective_object_interfaces,
-    native_alias_storage_type, projected_stored_field_type,
+    close_written_native_nominal, destination_projected_type, effective_object_fields,
+    effective_object_interfaces, effective_object_methods, native_alias_storage_type,
+    projected_stored_field_type, self_construction_designator,
 };
 pub(crate) use objects::{value_type_is_cloneable, value_type_is_cloneable_assuming_parameters};
 pub(crate) use scope_validation::statement_may_continue;

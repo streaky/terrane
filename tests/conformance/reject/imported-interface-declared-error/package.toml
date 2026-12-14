@@ -1,0 +1,5 @@
+package = "imported-interface-declared-error"
+
+[namespaces]
+app = "src"
+contracts = "contracts"

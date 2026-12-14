@@ -556,6 +556,9 @@ impl<T> TerraneSharedCell<T> {
             value: std::sync::Mutex::new(value),
         }
     }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///
     /// # Panics
@@ -2677,20 +2680,18 @@ pub trait AsyncByteReaderProtocol: Send + Sync {
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>>;
     fn read_exact_async(
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>>;
     fn read_into_async(
         &self,
         buffer: OwnedReadBuffer,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = BufferedReadResult> + Send + '_>,
-    >;
+    ) -> std::pin::Pin<Box<dyn Future<Output = BufferedReadResult> + Send + '_>>;
     fn close(self: Box<Self>) -> StreamOperationResult;
 }
 pub struct AsyncByteReader(Box<dyn AsyncByteReaderProtocol>);
@@ -2726,12 +2727,12 @@ pub trait AsyncByteWriterProtocol: Send + Sync {
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>>;
     fn write_all_async(
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>>;
     fn close(self: Box<Self>) -> StreamOperationResult;
 }
 pub struct AsyncByteWriter(Box<dyn AsyncByteWriterProtocol>);
@@ -2973,14 +2974,31 @@ impl ByteReader {
         let mut data: Vec<u8>;
         let mut part: ReadResult;
         if count < terrane_int_support::Int::from(0_i128) {
-            return __terrane_await(self.read_async(count.clone(), options)).await;
+            return __terrane_await({
+                    let __terrane_shared_argument_0 = count.clone();
+                    let __terrane_shared_argument_1 = options;
+                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                    self.read_async(
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+                })
+                .await;
         }
         progress = ExactReadProgress::terrane_construct(count.clone());
         data = Vec::<u8>::from([]);
         while progress.pending() {
-            part = __terrane_await(
-                    self.read_async(progress.remaining(), options.clone()),
-                )
+            part = __terrane_await({
+                    let __terrane_shared_argument_0 = progress.remaining();
+                    let __terrane_shared_argument_1 = options.clone();
+                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                    self.read_async(
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+                })
                 .await;
             data = {
                 let mut bytes = data;
@@ -2998,16 +3016,26 @@ impl ByteReader {
                 bytes.extend(part_0);
                 bytes
             };
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.end,
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.end;
+                let __terrane_shared_argument_2 = part.failed;
+                let __terrane_shared_argument_3 = part.deadline_exceeded;
+                let __terrane_shared_argument_4 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_4,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_read_exact_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -3064,16 +3092,26 @@ impl ByteReader {
                 bytes.extend(part_0);
                 bytes
             };
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.end,
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.end;
+                let __terrane_shared_argument_2 = part.failed;
+                let __terrane_shared_argument_3 = part.deadline_exceeded;
+                let __terrane_shared_argument_4 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_4,
+                    )
+            };
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn read_into_async(
         &self,
@@ -3192,14 +3230,14 @@ impl AsyncByteReaderProtocol for ByteReader {
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>> {
         Box::pin(async move { ByteReader::read_async(&*self, count, options).await })
     }
     fn read_exact_async(
         &self,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReadResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = ReadResult> + Send + '_>> {
         Box::pin(async move {
             ByteReader::read_exact_async(&*self, count, options).await
         })
@@ -3209,9 +3247,7 @@ impl AsyncByteReaderProtocol for ByteReader {
         buffer: OwnedReadBuffer,
         count: terrane_int_support::Int,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = BufferedReadResult> + Send + '_>,
-    > {
+    ) -> std::pin::Pin<Box<dyn Future<Output = BufferedReadResult> + Send + '_>> {
         Box::pin(async move {
             ByteReader::read_into_async(&*self, buffer, count, options).await
         })
@@ -3397,7 +3433,12 @@ impl ByteWriter {
         let mut operation_token: Option<TerranePlatformCapability>;
         let mut part: TerranePlatformWriteResult;
         progress = WriteProgress::terrane_construct();
-        while progress.pending(terrane_int_support::Int::from(data.len() as i128)) {
+        while {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                data.len() as i128,
+            );
+            progress.pending(__terrane_shared_argument_0)
+        } {
             operation_timeout = operation_deadline(options.clone());
             operation_token = operation_cancellation(options.clone());
             part = __terrane_await(
@@ -3410,16 +3451,25 @@ impl ByteWriter {
                     ),
                 )
                 .await;
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.failed;
+                let __terrane_shared_argument_2 = part.deadline_exceeded;
+                let __terrane_shared_argument_3 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            };
             data = part.data.clone();
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_write_all_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -3431,7 +3481,12 @@ impl ByteWriter {
         let mut operation_token: Option<TerranePlatformCapability>;
         let mut part: TerranePlatformWriteResult;
         progress = WriteProgress::terrane_construct();
-        while progress.pending(terrane_int_support::Int::from(data.len() as i128)) {
+        while {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                data.len() as i128,
+            );
+            progress.pending(__terrane_shared_argument_0)
+        } {
             operation_timeout = operation_deadline(options.clone());
             operation_token = operation_cancellation(options.clone());
             part = __terrane_await(
@@ -3453,16 +3508,25 @@ impl ByteWriter {
                     ),
                 )
                 .await;
-            progress
-                .advance(
-                    part.completed.clone(),
-                    part.failed,
-                    part.deadline_exceeded,
-                    part.message.clone(),
-                );
+            {
+                let __terrane_shared_argument_0 = part.completed.clone();
+                let __terrane_shared_argument_1 = part.failed;
+                let __terrane_shared_argument_2 = part.deadline_exceeded;
+                let __terrane_shared_argument_3 = part.message.clone();
+                progress
+                    .advance(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            };
             data = part.data.clone();
         }
-        return progress.result(data);
+        return {
+            let __terrane_shared_argument_0 = data;
+            progress.result(__terrane_shared_argument_0)
+        };
     }
     pub fn text(&self, codec: terrane_string_support::Encoding) -> TextWriter {
         return TextWriter::terrane_construct(
@@ -3525,14 +3589,14 @@ impl AsyncByteWriterProtocol for ByteWriter {
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>> {
         Box::pin(async move { ByteWriter::write_async(&*self, data, options).await })
     }
     fn write_all_async(
         &self,
         data: Vec<u8>,
         options: Option<IoOperationOptions>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WriteResult> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = WriteResult> + Send + '_>> {
         Box::pin(async move { ByteWriter::write_all_async(&*self, data, options).await })
     }
     fn close(self: Box<Self>) -> StreamOperationResult {
@@ -3964,8 +4028,8 @@ impl TextWriter {
         );
     }
     pub fn line(&self, text: String) -> WriteResult {
-        return self
-            .write_all({
+        return {
+            let __terrane_shared_argument_0 = {
                 let mut __terrane_text = String::with_capacity(1);
                 terrane_scalar_support::ScalarDisplay::write_scalar(
                     &text,
@@ -3973,10 +4037,15 @@ impl TextWriter {
                 );
                 __terrane_text.push_str("\n");
                 __terrane_text
-            });
+            };
+            self.write_all(__terrane_shared_argument_0)
+        };
     }
     pub async fn write_async(&self, text: String) -> WriteResult {
-        return self.write(text);
+        return {
+            let __terrane_shared_argument_0 = text;
+            self.write(__terrane_shared_argument_0)
+        };
     }
     pub async fn __terrane_shared_async_write_async(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -4531,6 +4600,7 @@ impl Tick {
 }
 #[derive(Clone)]
 pub struct Ticker {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub anchor: MonotonicInstant,
     pub period: Duration,
@@ -4539,6 +4609,7 @@ pub struct Ticker {
 impl Ticker {
     pub fn terrane_construct(interval: Duration) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             anchor: MonotonicInstant::terrane_construct(
                 terrane_int_support::Int::from(0_i128),
                 terrane_int_support::Int::from(0_i128),
@@ -4551,6 +4622,7 @@ impl Ticker {
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(interval);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -4725,6 +4797,9 @@ impl Ticker {
 }
 impl Drop for Ticker {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }

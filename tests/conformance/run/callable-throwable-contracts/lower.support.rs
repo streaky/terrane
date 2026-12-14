@@ -487,7 +487,7 @@ mod __terrane_trace {
         "/callable-throwable-contracts::invoke-async",
         "/callable-throwable-contracts::main",
     ];
-    pub static SITES: [Site; 22] = [
+    pub static SITES: [Site; 23] = [
         /* terrane-site-row: site 0: /callable-throwable-contracts::render (case.trn:16:7-16:27) */
         { Site { function: 0, file: 0, line: 16, column: 7, end_line: 16, end_column: 27 } },
         /* terrane-site-row: site 1: /callable-throwable-contracts::invoke (case.trn:20:12-20:28) */
@@ -532,6 +532,8 @@ mod __terrane_trace {
         { Site { function: 7, file: 0, line: 116, column: 11, end_line: 116, end_column: 30 } },
         /* terrane-site-row: site 21: /callable-throwable-contracts::main (case.trn:121:13-121:31) */
         { Site { function: 7, file: 0, line: 121, column: 13, end_line: 121, end_column: 31 } },
+        /* terrane-site-row: site 22: /callable-throwable-contracts::main (case.trn:124:11-124:31) */
+        { Site { function: 7, file: 0, line: 124, column: 11, end_line: 124, end_column: 31 } },
     ];
     #[cold]
     #[inline(never)]

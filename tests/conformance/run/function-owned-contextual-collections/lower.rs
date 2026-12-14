@@ -49,12 +49,13 @@ fn main() {
                 .append(__terrane_collection_argument_0);
         };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(match state
-            .as_ref().expect("flow-proven available binding") {
-            TerraneUnionF0S135::Arm0(value) => value, _ =>
-            unreachable!("flow-proven storage refinement") }
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&(&index
-            - &terrane_int_support::Int::from(1_i128))), 0 /* terrane-site: case.trn:9:16-9:32 */)), 0 /* terrane-site: case.trn:9:16-9:32 */))
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&(&index -
+            &terrane_int_support::Int::from(1_i128))), 0 /* terrane-site: case.trn:9:22-9:31 */); __terrane_raised(match state.as_ref()
+            .expect("flow-proven available binding") { TerraneUnionF0S135::Arm0(value) =>
+            value, _ => unreachable!("flow-proven storage refinement") }
+            .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:9:16-9:32 */)
+            })
         );
     }
     let __terrane_iterable_1 = terrane_collection_support::List::<

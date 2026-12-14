@@ -29,6 +29,12 @@ impl<T> TerraneSharedCell<T> {
         }
     }
 
+    pub fn into_inner(self) -> T {
+        self.value
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///
     /// # Panics

@@ -5,18 +5,18 @@ include!("lower.support.rs");
 fn eat(
     k: terrane_collection_support::List<terrane_int_support::Int>,
 ) -> terrane_int_support::Int {
-    return __terrane_raised(
-        k
-            .get_or_error(
-                __terrane_raised(
-                    terrane_collection_support::index_from_int(
-                        &terrane_int_support::Int::from(0_i128),
-                    ),
-                    0 /* terrane-site: case.trn:5:12-5:16 */,
-                ),
+    return {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
             ),
-        0 /* terrane-site: case.trn:5:12-5:16 */,
-    );
+            0 /* terrane-site: case.trn:5:14-5:15 */,
+        );
+        __terrane_raised(
+            k.get_or_error(__terrane_index),
+            1 /* terrane-site: case.trn:5:12-5:16 */,
+        )
+    };
 }
 fn main() {
     let mut o: Option<terrane_collection_support::List<terrane_int_support::Int>> = None;
@@ -51,7 +51,7 @@ fn main() {
     let __terrane_finally_0: TerraneCompletion<()> = (|| {
         println!(
             "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(o
-            .as_ref().expect("flow-proven available binding").clone().length()))
+            .as_ref().expect("flow-proven available binding").length()))
         );
         let _ = o
             .insert(

@@ -164,28 +164,38 @@ fn main() {
         Some(std::sync::Arc::new(validate_number)),
         terrane_int_support::Int::from(0_i128),
     );
-    __terrane_traced(
-        checked.update(terrane_int_support::Int::from(3_i128)),
-        2 /* terrane-site: case.trn:43:5-43:22 */,
-    );
+    {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
+        __terrane_traced(
+            checked.update(__terrane_shared_argument_0),
+            2 /* terrane-site: case.trn:43:5-43:22 */,
+        )
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&checked.value.as_ref()
         .expect("required field initialized"))
     );
-    __terrane_traced(
-        checked.update(terrane_int_support::Int::from(6_i128)),
-        3 /* terrane-site: case.trn:45:5-45:22 */,
-    );
+    {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(6_i128);
+        __terrane_traced(
+            checked.update(__terrane_shared_argument_0),
+            3 /* terrane-site: case.trn:45:5-45:22 */,
+        )
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&checked.value.as_ref()
         .expect("required field initialized"))
     );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
-            __terrane_traced_completion!(
-                checked.update(terrane_int_support::Int::from(- 1_i128)),
-                4 /* terrane-site: case.trn:48:9-48:27 */
-            );
+            {
+                let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                    -1_i128,
+                );
+                __terrane_traced_completion!(
+                    checked.update(__terrane_shared_argument_0), 4 /* terrane-site: case.trn:48:9-48:27 */
+                )
+            };
             TerraneCompletion::Normal
         })();
         match __terrane_try_0 {
@@ -235,10 +245,13 @@ fn main() {
         None,
         terrane_int_support::Int::from(0_i128),
     );
-    __terrane_traced(
-        unchecked.update(terrane_int_support::Int::from(6_i128)),
-        5 /* terrane-site: case.trn:53:5-53:24 */,
-    );
+    {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(6_i128);
+        __terrane_traced(
+            unchecked.update(__terrane_shared_argument_0),
+            5 /* terrane-site: case.trn:53:5-53:24 */,
+        )
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&unchecked.value.as_ref()
         .expect("required field initialized"))

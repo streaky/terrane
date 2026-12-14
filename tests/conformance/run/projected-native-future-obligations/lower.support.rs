@@ -572,6 +572,9 @@ impl<T> TerraneSharedCell<T> {
             value: std::sync::Mutex::new(value),
         }
     }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///
     /// # Panics
@@ -1455,9 +1458,7 @@ pub trait ServiceProtocol: Send {
     fn separate_box(&self) -> Box<dyn ServiceProtocol>;
     fn service_number(
         &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = terrane_int_support::Int> + Send + '_>,
-    >;
+    ) -> std::pin::Pin<Box<dyn Future<Output = terrane_int_support::Int> + Send + '_>>;
     fn service_label(&self) -> String;
 }
 impl Clone for Box<dyn ServiceProtocol> {

@@ -7,18 +7,18 @@ fn first<TerraneType54>(
         std::sync::Arc<TerraneSharedCell<TerraneType54>>,
     >,
 ) -> std::sync::Arc<TerraneSharedCell<TerraneType54>> {
-    return __terrane_raised(
-            values
-                .get_or_error(
-                    __terrane_raised(
-                        terrane_collection_support::index_from_int(
-                            &terrane_int_support::Int::from(0_i128),
-                        ),
-                        0 /* terrane-site: src/main.trn:7:12-7:21 */,
-                    ),
-                ),
-            0 /* terrane-site: src/main.trn:7:12-7:21 */,
+    return {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
+            ),
+            0 /* terrane-site: src/main.trn:7:19-7:20 */,
+        );
+        __terrane_raised(
+            values.get_or_error(__terrane_index),
+            1 /* terrane-site: src/main.trn:7:12-7:21 */,
         )
+    }
         .clone();
 }
 fn main() {
@@ -31,7 +31,7 @@ fn main() {
     >::new(
         vec![
             std::sync::Arc::new(TerraneSharedCell::new(__terrane_raised(terrane_static_trn_486f6c646572_new(),
-            1 /* terrane-site: src/main.trn:10:58-10:70 */)))
+            2 /* terrane-site: src/main.trn:10:58-10:70 */)))
         ],
     );
     value = first(values).clone();
@@ -45,7 +45,7 @@ fn main() {
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
         _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 2 /* terrane-site: src/main.trn:12:13-12:29 */);
+        u128)) } } (), 3 /* terrane-site: src/main.trn:12:13-12:29 */);
         __terrane_call_result })
     );
 }

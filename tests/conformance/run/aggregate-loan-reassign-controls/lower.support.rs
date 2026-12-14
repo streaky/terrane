@@ -468,14 +468,22 @@ mod __terrane_trace {
         "/app::fresh-storage",
         "/app::disjoint-branches",
     ];
-    pub static SITES: [Site; 4] = [
-        /* terrane-site-row: site 0: /app::dead-loan (case.trn:9:12-9:18) */
+    pub static SITES: [Site; 8] = [
+        /* terrane-site-row: site 0: /app::dead-loan (case.trn:9:16-9:17) */
+        { Site { function: 0, file: 0, line: 9, column: 16, end_line: 9, end_column: 17 } },
+        /* terrane-site-row: site 1: /app::dead-loan (case.trn:9:12-9:18) */
         { Site { function: 0, file: 0, line: 9, column: 12, end_line: 9, end_column: 18 } },
-        /* terrane-site-row: site 1: /app::fresh-storage (case.trn:17:12-17:18) */
+        /* terrane-site-row: site 2: /app::fresh-storage (case.trn:17:16-17:17) */
+        { Site { function: 1, file: 0, line: 17, column: 16, end_line: 17, end_column: 17 } },
+        /* terrane-site-row: site 3: /app::fresh-storage (case.trn:17:12-17:18) */
         { Site { function: 1, file: 0, line: 17, column: 12, end_line: 17, end_column: 18 } },
-        /* terrane-site-row: site 2: /app::fresh-storage (case.trn:21:12-21:18) */
+        /* terrane-site-row: site 4: /app::fresh-storage (case.trn:21:16-21:17) */
+        { Site { function: 1, file: 0, line: 21, column: 16, end_line: 21, end_column: 17 } },
+        /* terrane-site-row: site 5: /app::fresh-storage (case.trn:21:12-21:18) */
         { Site { function: 1, file: 0, line: 21, column: 12, end_line: 21, end_column: 18 } },
-        /* terrane-site-row: site 3: /app::disjoint-branches (case.trn:31:16-31:22) */
+        /* terrane-site-row: site 6: /app::disjoint-branches (case.trn:31:20-31:21) */
+        { Site { function: 2, file: 0, line: 31, column: 20, end_line: 31, end_column: 21 } },
+        /* terrane-site-row: site 7: /app::disjoint-branches (case.trn:31:16-31:22) */
         { Site { function: 2, file: 0, line: 31, column: 16, end_line: 31, end_column: 22 } },
     ];
     #[cold]

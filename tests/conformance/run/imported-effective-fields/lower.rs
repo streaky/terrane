@@ -45,6 +45,7 @@ impl Parent {
 fn main() {
     let mut value: TerraneNsAppMountedApiIdentity2F6170702F6D6F756E74656400617069;
     let request: Option<String>;
+    let widened: Parent;
     value = TerraneNsAppMountedApiIdentity2F6170702F6D6F756E74656400617069::terrane_construct();
     {
         let __terrane_value: Option<String> = Some(String::from("GET"));
@@ -65,6 +66,13 @@ fn main() {
     }
     println!("{}", terrane_scalar_support::scalar_text(&value.response));
     println!("{}", terrane_scalar_support::scalar_text(&value.origin));
+    widened = Parent::TerraneNsAppMountedApiIdentity2F6170702F6D6F756E74656400617069(
+        value,
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&widened.terrane_field_origin()
+        .clone())
+    );
 }
 // Source: src/mounted/main.trn
 // Namespace: app/mounted

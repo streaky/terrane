@@ -3,8 +3,8 @@ use crate::{
     checked_program::CheckedFunction,
     rust_interop::projection::ProjectedFunction,
     semantics::{
-        self, FunctionContract, ProjectedCallSpecialization, SemanticPackage, SemanticUnit,
-        ValueType,
+        self, ArithmeticFamily, ContextualConstant, FunctionContract, ProjectedCallSpecialization,
+        SemanticPackage, SemanticUnit, ValueType, contextual_constant,
         pipelines::{PipelinePlan, pipeline_plan},
     },
     syntax::{SyntaxKind, SyntaxNode},
@@ -15,7 +15,7 @@ use crate::{
 pub(crate) enum CheckedExpr<'a, 'facts> {
     Pipeline {
         node: &'a SyntaxNode,
-        plan: PipelinePlan,
+        plan: Box<PipelinePlan>,
     },
     Initialize {
         storage: &'a SyntaxNode,
@@ -34,10 +34,7 @@ pub(crate) enum CheckedExpr<'a, 'facts> {
         unsafe_boundary: bool,
     },
     SelfDescriptor,
-    Read {
-        node: &'a SyntaxNode,
-        name: &'a str,
-    },
+    Read(&'a SyntaxNode),
     Group(&'a SyntaxNode),
     Unary(UnaryExpr<'a>),
     Binary(BinaryExpr<'a>),
@@ -73,9 +70,11 @@ impl<'a, 'facts: 'a> CheckedExpr<'a, 'facts> {
         match node.kind {
             K::PipelineExpression => Self::Pipeline {
                 node,
-                plan: pipeline_plan(unit, node, &unit.typed_bindings)
-                    .expect("validated pipeline contracts")
-                    .expect("pipeline types are resolved before lowering"),
+                plan: Box::new(
+                    pipeline_plan(unit, node, &unit.typed_bindings)
+                        .expect("validated pipeline contracts")
+                        .expect("pipeline types are resolved before lowering"),
+                ),
             },
             K::InitializationExpression => {
                 let [binding, block, _] = node.children.as_slice() else {
@@ -100,7 +99,7 @@ impl<'a, 'facts: 'a> CheckedExpr<'a, 'facts> {
             },
             K::Name => match text(unit, node) {
                 "self" => Self::SelfDescriptor,
-                name => Self::Read { node, name },
+                _ => Self::Read(node),
             },
             K::GroupExpression => Self::Group(first(node)),
             K::UnaryExpression => Self::Unary(UnaryExpr::new(node, unit)),
@@ -263,23 +262,15 @@ impl<'a, 'facts> CheckedCall<'a, 'facts> {
         {
             application = inner;
         }
-        let source_method_application = (!projected
-            && application.kind == K::AppliedType
-            && application
-                .children
-                .first()
-                .is_some_and(|base| base.kind == K::MemberExpression))
-        .then_some(application);
-        let mut target = self.source_callee;
-        if projected || source_method_application.is_some() {
-            while matches!(
-                target.kind,
-                K::GroupExpression | K::TypeExpression | K::AppliedType
-            ) && let Some(inner) = target.children.first()
-            {
-                target = inner;
-            }
-        }
+        let head = application.type_designator_head().unwrap_or(application);
+        let source_method_application =
+            (!projected && application.kind == K::AppliedType && head.kind == K::MemberExpression)
+                .then_some(application);
+        let target = if projected || source_method_application.is_some() {
+            head
+        } else {
+            application
+        };
         let symbol = (target.kind == K::Name)
             .then(|| package.resolve_name_at(unit, target.span.start, text(unit, target)))
             .flatten();
@@ -528,6 +519,11 @@ pub(crate) enum BinaryOperator {
     Remainder,
 }
 
+pub(crate) enum FixedIntegerArithmetic {
+    Checked(&'static str),
+    PositiveRemainder,
+}
+
 impl<'a> BinaryExpr<'a> {
     pub(crate) fn new(node: &'a SyntaxNode, unit: &SemanticUnit) -> Self {
         let (left, right) = pair(node);
@@ -550,16 +546,90 @@ impl<'a> BinaryExpr<'a> {
     /// Binary nodes have no backend-contextual type fallback (unlike names,
     /// and calls to `instance self` in inherited bodies).
     pub(crate) fn scalar_type(self, unit: &SemanticUnit) -> Option<ScalarType> {
-        let span = self.node.span;
-        if let Some(value_type) = unit.flow_types.get(&(span.file, span.start, span.end)) {
-            return match value_type {
-                ValueType::Scalar(scalar) => Some(*scalar),
-                _ => None,
-            };
+        scalar_type_at(unit, self.node)
+    }
+
+    pub(crate) fn fixed_integer_arithmetic(
+        self,
+        unit: &SemanticUnit,
+        scalar: ScalarType,
+    ) -> Option<FixedIntegerArithmetic> {
+        use BinaryOperator as Op;
+        use FixedIntegerArithmetic as Fixed;
+        if !scalar.conforms_to(TypeCategory::FixedInteger) {
+            return None;
         }
-        match unit.inferred_value_type(self.node)? {
-            ValueType::Scalar(scalar) => Some(scalar),
+        Some(Fixed::Checked(match self.operator {
+            Op::Add => "addition",
+            Op::Subtract => "subtraction",
+            Op::Multiply => "multiplication",
+            Op::Divide => "division",
+            Op::Remainder => {
+                if matches!(
+                    contextual_constant(&unit.source, self.right, scalar),
+                    Some(Ok(ContextualConstant::Integer(value)))
+                        if value.sign() == num_bigint::Sign::Plus
+                ) {
+                    return Some(Fixed::PositiveRemainder);
+                }
+                "remainder"
+            }
+            operator => operator.shift_helper()?,
+        }))
+    }
+}
+
+pub(crate) fn scalar_type_at(unit: &SemanticUnit, node: &SyntaxNode) -> Option<ScalarType> {
+    let span = node.span;
+    if let Some(value_type) = unit.flow_types.get(&(span.file, span.start, span.end)) {
+        return match value_type {
+            ValueType::Scalar(scalar) => Some(*scalar),
             _ => None,
+        };
+    }
+    match unit.inferred_value_type(node)? {
+        ValueType::Scalar(scalar) => Some(scalar),
+        _ => None,
+    }
+}
+
+/// The adaptive helpers that return a Result. A named `checked` child
+/// consumes that Result locally instead of propagating the error.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AdaptiveIntegerArithmetic {
+    Divide,
+    Remainder,
+    DivRem,
+    ShiftLeft,
+    ShiftRight,
+}
+
+impl AdaptiveIntegerArithmetic {
+    pub(crate) fn for_family(family: ArithmeticFamily) -> Option<Self> {
+        match family {
+            ArithmeticFamily::Divide => Some(Self::Divide),
+            ArithmeticFamily::Remainder => Some(Self::Remainder),
+            ArithmeticFamily::DivRem => Some(Self::DivRem),
+            ArithmeticFamily::ShiftLeft => Some(Self::ShiftLeft),
+            ArithmeticFamily::ShiftRight => Some(Self::ShiftRight),
+            ArithmeticFamily::Add
+            | ArithmeticFamily::Subtract
+            | ArithmeticFamily::Multiply
+            | ArithmeticFamily::Negate => None,
+        }
+    }
+
+    pub(crate) fn is_shift(self) -> bool {
+        matches!(self, Self::ShiftLeft | Self::ShiftRight)
+    }
+
+    pub(crate) fn helper(self) -> &'static str {
+        match self {
+            Self::Divide => "euclidean_div",
+            Self::Remainder => "modulo",
+            Self::DivRem => "div_rem",
+            Self::ShiftLeft => "shift_left",
+            Self::ShiftRight => "shift_right",
         }
     }
 }
@@ -588,6 +658,24 @@ impl BinaryOperator {
             "%" => Self::Remainder,
             _ => return None,
         })
+    }
+
+    pub(crate) fn adaptive_arithmetic(self) -> Option<AdaptiveIntegerArithmetic> {
+        match self {
+            Self::Divide => Some(AdaptiveIntegerArithmetic::Divide),
+            Self::Remainder => Some(AdaptiveIntegerArithmetic::Remainder),
+            Self::ShiftLeft => Some(AdaptiveIntegerArithmetic::ShiftLeft),
+            Self::ShiftRight => Some(AdaptiveIntegerArithmetic::ShiftRight),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn shift_helper(self) -> Option<&'static str> {
+        match self {
+            Self::ShiftLeft => Some("shift_left"),
+            Self::ShiftRight => Some("shift_right"),
+            _ => None,
+        }
     }
 
     pub(crate) fn is_comparison(self) -> bool {

@@ -389,6 +389,18 @@ impl SyntaxNode {
         })
     }
 
+    /// Statements in a block have disjoint, ordered source ranges. Elsewhere
+    /// retain the normal search order (wrappers can share their child's span).
+    pub(crate) fn span_candidates(&self, span: Span) -> &[Self] {
+        if self.kind != SyntaxKind::Block || span.start == span.end {
+            return &self.children;
+        }
+        let index = self
+            .children
+            .partition_point(|child| child.span.end <= span.start);
+        self.children.get(index..=index).unwrap_or_default()
+    }
+
     pub fn annotations(&self) -> impl Iterator<Item = &SyntaxNode> {
         self.annotation_applications.iter()
     }

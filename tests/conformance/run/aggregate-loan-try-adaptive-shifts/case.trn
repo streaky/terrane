@@ -1,0 +1,95 @@
+namespace app
+
+from /core/collections import list
+from /core/errors import negative-shift-count
+
+constant adaptive-count int = 2
+constant fixed-count int8 = 1
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+function trial; count int8
+    source = 'before store'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    result int = 9
+    try
+        result = 3 * ((1 << count) + 2)
+        owned.remember; handle
+    catch negative-shift-count
+        print; result
+        moved = move source
+        print; moved
+        return
+    print; result, ' ', owned.items.length
+
+function shift int; value int, count uint8
+    return value << count
+
+function apply int; operation function from int, uint8 to int, value int, count uint8
+    return operation; value, count
+
+function observed-int int; label string, value int
+    print; label
+    return value
+
+function observed-count int8; label string, value int8
+    print; label
+    return value
+
+function reset-count int8; value mutable ref int
+    value = 8
+    return 1
+
+function main;
+    trial; -1
+    trial; 2
+    count uint8 = 130
+    exact = apply; shift, 1, count
+    print; exact
+    previous uint8 = 129
+    print; (exact >> previous) + 1
+    odd int = -9
+    far uint128 = 340282366920938463463374607431768211455
+    print; odd >> far
+    print; (odd.shift-right; previous)
+    tiny int8 = -9
+    step int = 2
+    print; tiny >> step
+    signed int16 = 1
+    print; tiny << signed
+    print; exact >> ((tiny << signed) + 19)
+    try
+        print; tiny >> count
+    catch as failure
+        print; 'fixed count out of range ', failure.message
+    try
+        print; odd << far
+    catch as failure
+        print; 'adaptive result too large ', failure.message
+    borrowed = ref signed
+    print; odd >> borrowed
+    print; adaptive-count << fixed-count
+    print; (tiny.shift-right.wrap; adaptive-count)
+    changing int = 3
+    print; changing << (reset-count; changing)
+    print; changing
+    try
+        print; odd >> (observed-count; 'negative adaptive count', -1)
+    catch negative-shift-count
+        print; 'adaptive right caught'
+    try
+        print; tiny << (observed-int; 'negative fixed count', -1)
+    catch negative-shift-count
+        print; 'fixed left caught'
+    print; (observed-int; 'left', 3) << (observed-count; 'right', 2)
+    try
+        print; ((observed-int; 'first', 3) << (observed-count; 'second', -1)) + (observed-int; 'too late', 1)
+    catch negative-shift-count
+        print; 'nested shift caught'

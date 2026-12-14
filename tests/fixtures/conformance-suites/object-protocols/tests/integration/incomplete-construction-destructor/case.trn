@@ -1,0 +1,47 @@
+namespace incomplete-construction-destructor
+from /core/errors import coercion-error
+from /core/time import clock, duration
+
+class empty
+    function construct;
+        throw coercion-error
+
+    function destruct;
+        print; 'unexpected empty destructor'
+
+class field-lifetime
+    function destruct;
+        print; 'field cleanup'
+
+class resource
+    name string = 'complete'
+    field field-lifetime = instance field-lifetime;
+
+    function construct; fail bool
+        if fail
+            throw coercion-error
+
+    function destruct;
+        await clock::sleep; (duration::milliseconds; 1)
+        print; this.name
+
+class child extends resource
+
+function succeed;
+    value = instance child; false
+    _ = shared ref value
+    print; 'constructed'
+
+async function test-scenario;
+    try
+        value = instance empty;
+        _ = shared ref value
+    catch coercion-error
+        print; 'caught empty'
+    try
+        derived = instance child; true
+        _ = shared ref derived
+    catch coercion-error
+        print; 'caught child'
+    succeed;
+    print; 'end'

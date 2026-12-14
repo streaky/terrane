@@ -314,6 +314,16 @@ impl Emitter<'_> {
                 self.receiver_value_type(receiver),
                 Some(ValueType::TaskGroup(_))
             );
+            if is_group && self.text(member) == "drain" {
+                // Draining consumes the group, including through a hoisted
+                // Option slot. Spawning and cancellation only borrow it.
+                let group = if receiver.kind == SyntaxKind::Name {
+                    self.owned_storage_value(receiver)
+                } else {
+                    self.expression(receiver)
+                };
+                return format!("std::boxed::Box::pin(({group}).prepare_drain())");
+            }
             let receiver = self.expression(receiver);
             let scope = if is_group {
                 format!("({receiver}).scope()")
@@ -385,7 +395,6 @@ impl Emitter<'_> {
                         spawn
                     }
                 }),
-                "drain" if is_group => format!("std::boxed::Box::pin(({receiver}).prepare_drain())"),
                 "join" => arguments.children.first().map_or_else(String::new, |argument| {
                     let task = argument.children.last().unwrap_or(argument);
                     format!("({receiver}).join({})", self.expression(task))
@@ -442,64 +451,63 @@ impl Emitter<'_> {
                 let remove = member == "remove.checked";
                 let checked = member != "get";
                 let argument = argument.children.last().unwrap_or(argument);
-                let (setup, receiver_value) = if remove {
-                    self.live_receiver_parts(receiver)
-                } else {
-                    (String::new(), self.receiver_expression(receiver))
-                };
+                let super::members::StagedReceiver {
+                    setup,
+                    place: receiver_value,
+                    ..
+                } = self.stage_receiver(receiver, remove);
                 let unique =
                     crate::semantics::collection_uses_unique_storage(self.package, &receiver_type);
                 let call = match receiver_type {
                     ValueType::List(_) | ValueType::Tuple(_, _) => {
                         let index =
                             self.expression_as(argument, ValueType::Scalar(ScalarType::Int));
+                        let converted =
+                            format!("terrane_collection_support::index_from_int(&({index}))");
                         if checked {
                             format!(
-                                "terrane_collection_support::index_from_int(&({index})).ok().and_then(|index| ({receiver_value}).get(index).cloned())"
+                                "match {converted}.ok() {{ Some(index) => ({receiver_value}).get(index).cloned(), None => None }}"
                             )
                         } else {
-                            self.fallible(
-                                format!("terrane_collection_support::index_from_int(&({index})).and_then(|index| ({receiver_value}).get_or_error(index))"),
+                            let index = self.fallible(converted, node);
+                            let lookup = self.fallible(
+                                format!("({receiver_value}).get_or_error(__terrane_index)"),
                                 node,
-                            )
+                            );
+                            format!("{{ let __terrane_index = {index}; {lookup} }}")
                         }
                     }
                     ValueType::Map(key, _) | ValueType::UnorderedMap(key, _) => {
                         let key = self.expression_as(argument, key.value_type());
-                        if remove {
+                        let lookup = if remove {
                             let method = if unique {
                                 "remove_checked_unique"
                             } else {
                                 "remove_checked"
                             };
-                            format!(
-                                "{{ let __terrane_key = {key}; ({receiver_value}).{method}(&__terrane_key) }}"
-                            )
+                            format!("({receiver_value}).{method}(__terrane_key)")
                         } else if checked {
-                            format!("({receiver_value}).get(&({key})).cloned()")
+                            format!("({receiver_value}).get(__terrane_key).cloned()")
                         } else {
                             self.fallible(
-                                format!("({receiver_value}).get_or_error(&({key}))"),
+                                format!("({receiver_value}).get_or_error(__terrane_key)"),
                                 node,
                             )
-                        }
+                        };
+                        format!("{{ let __terrane_key = &({key}); {lookup} }}")
                     }
                     _ => String::new(),
                 };
-                return if remove {
-                    format!("{{ {setup} let __terrane_result = {call}; __terrane_result }}")
-                } else {
-                    call
-                };
+                return format!("{{ {setup} let __terrane_result = {call}; __terrane_result }}");
             }
             if member == "sort.descending"
                 && let ValueType::List(item) = receiver_type
             {
-                let (setup, receiver_value) = if self.receiver_needs_live_guard(receiver) {
-                    self.live_receiver_parts(receiver)
-                } else {
-                    (String::new(), self.receiver_expression(receiver))
-                };
+                let super::members::StagedReceiver {
+                    setup,
+                    place: receiver_value,
+                    ..
+                } = self.stage_receiver(receiver, true);
                 let comparator = list_sort_comparator(&item, true);
                 let call = format!(
                     "({{ let collection = &mut ({receiver_value}); collection.sort_by({comparator}); collection.clone() }})"
@@ -528,14 +536,28 @@ impl Emitter<'_> {
             && let Some(receiver_type) = self.receiver_value_type(receiver)
         {
             let member_name = self.text(member).to_owned();
-            let remove_from_collection = member_name == "remove"
-                && matches!(
-                    receiver_type,
-                    ValueType::List(_) | ValueType::Map(_, _) | ValueType::UnorderedMap(_, _)
-                );
-            let (setup, receiver_value) = if remove_from_collection
-                || !matches!(receiver_type, ValueType::Scalar(_))
-                    && self.receiver_needs_live_guard(receiver)
+            let collection_mutator = matches!(
+                (&receiver_type, member_name.as_str()),
+                (
+                    ValueType::List(_),
+                    "append" | "set" | "clear" | "sort" | "remove"
+                ) | (
+                    ValueType::Map(..) | ValueType::UnorderedMap(..),
+                    "set" | "remove"
+                ) | (
+                    ValueType::Set(_) | ValueType::UnorderedSet(_),
+                    "add" | "remove"
+                )
+            );
+            let (setup, receiver_value) = if collection_mutator
+                || matches!(
+                    (&receiver_type, member_name.as_str()),
+                    (ValueType::Set(_) | ValueType::UnorderedSet(_), "contains")
+                ) {
+                let staged = self.stage_receiver(receiver, collection_mutator);
+                (staged.setup, staged.place)
+            } else if !matches!(receiver_type, ValueType::Scalar(_))
+                && self.receiver_needs_live_guard(receiver)
             {
                 self.live_receiver_parts(receiver)
             } else {
@@ -632,21 +654,18 @@ impl Emitter<'_> {
                     let key = self.expression_as(values[0], key.value_type());
                     let method = if unique { "remove_unique" } else { "remove" };
                     let mutation =
-                        self.fallible(format!("({receiver_value}).{method}(&__terrane_key)"), node);
-                    Some(format!("{{ let __terrane_key = {key}; {mutation} }}"))
+                        self.fallible(format!("({receiver_value}).{method}(__terrane_key)"), node);
+                    Some(format!("{{ let __terrane_key = &({key}); {mutation} }}"))
                 }
-                (ValueType::Set(item) | ValueType::UnorderedSet(item), "contains") => {
+                (ValueType::Set(item) | ValueType::UnorderedSet(item), "contains" | "remove") => {
+                    // Lookup observes the key; only insertion transfers ownership.
                     Some(format!(
-                        "({{ let __terrane_value = {}; ({receiver_value}).contains(&__terrane_value) }})",
+                        "({{ let __terrane_value = &({}); ({receiver_value}).{member_name}(__terrane_value) }})",
                         self.expression_as(values[0], item.value_type())
                     ))
                 }
                 (ValueType::Set(item) | ValueType::UnorderedSet(item), "add") => Some(format!(
                     "({{ let __terrane_value = {}; let collection = &mut ({receiver_value}); collection.add(__terrane_value); collection.clone() }})",
-                    self.expression_as(values[0], item.value_type())
-                )),
-                (ValueType::Set(item) | ValueType::UnorderedSet(item), "remove") => Some(format!(
-                    "({{ let __terrane_value = {}; ({receiver_value}).remove(&__terrane_value) }})",
                     self.expression_as(values[0], item.value_type())
                 )),
                 (
@@ -668,15 +687,6 @@ impl Emitter<'_> {
         {
             let receiver_node = find_node_by_span(&self.unit.tree.root, method.receiver)
                 .expect("validated bound method receiver");
-            let receiver = if method.family == MemberFamily::Parse {
-                self.expression_as(
-                    receiver_node,
-                    self.receiver_value_type(receiver_node)
-                        .expect("validated scalar parser input"),
-                )
-            } else {
-                self.expression(receiver_node)
-            };
             if method.family == MemberFamily::Coerce {
                 return self.numeric_coercion(&method, receiver_node, callee, arguments);
             }
@@ -689,32 +699,45 @@ impl Emitter<'_> {
                     node,
                 );
             }
-            let argument = arguments
+            let operand = arguments.children[0]
                 .children
-                .first()
-                .and_then(|argument| argument.children.last())
-                .map_or_default(|value| self.expression(value));
-            let callback_throws = method.family == MemberFamily::Parse
-                && arguments
-                    .children
-                    .first()
-                    .and_then(|argument| argument.children.last())
-                    .and_then(|callback| self.contract_for_call(callback, false))
-                    .is_some_and(|contract| contract.throws);
-            let call = match method.family {
-                MemberFamily::Parse => format!("{argument}({receiver})"),
-                MemberFamily::Radix
-                    if self.value_type(receiver_node)
-                        == Some(ValueType::Scalar(ScalarType::String)) =>
-                {
-                    format!("terrane_int_support::parse_radix(&({receiver}), &({argument}))")
-                }
-                MemberFamily::Radix => {
-                    format!("terrane_int_support::format_radix(&({receiver}), &({argument}))")
-                }
-                MemberFamily::Coerce | MemberFamily::Arithmetic(_) => unreachable!(),
-            };
-            return if method.family == MemberFamily::Parse && !callback_throws {
+                .last()
+                .expect("validated parse or radix argument");
+            let receiver_type = self
+                .receiver_value_type(receiver_node)
+                .expect("validated scalar receiver");
+            if method.family == MemberFamily::Radix {
+                let helper = if receiver_type == ValueType::Scalar(ScalarType::String) {
+                    "parse_radix"
+                } else {
+                    "format_radix"
+                };
+                // Both operations observe the pointee. End a competing guard
+                // before evaluating the base, but lend stable storage directly.
+                let (setup, receiver) = if self.read_index_needs_snapshot(receiver_node, operand) {
+                    (
+                        String::new(),
+                        format!("&({})", self.read_snapshot(receiver_node)),
+                    )
+                } else {
+                    self.operand_reference_parts(receiver_node, false)
+                };
+                let radix = self.expression(operand);
+                let call = format!("terrane_int_support::{helper}({receiver}, &({radix}))");
+                let call = self.fallible(call, node);
+                return if setup.is_empty() {
+                    call
+                } else {
+                    format!("{{ {setup}{call} }}")
+                };
+            }
+            let receiver = self.expression_as(receiver_node, receiver_type);
+            let argument = self.expression(operand);
+            let callback_throws = self
+                .contract_for_call(operand, false)
+                .is_some_and(|contract| contract.throws);
+            let call = format!("{argument}({receiver})");
+            return if !callback_throws {
                 if method.child == "checked" {
                     format!("Some({call})")
                 } else {
@@ -723,7 +746,7 @@ impl Emitter<'_> {
             } else if method.child == "checked" {
                 format!("({call}).ok()")
             } else {
-                self.fallible(call, node)
+                self.traced_at(&call, &self.error_site(node))
             };
         }
         if callee.kind == SyntaxKind::MemberExpression

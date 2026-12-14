@@ -1,0 +1,17 @@
+namespace async-shared-view
+from /core/collections import list
+
+async function pause;
+    print; 'pause'
+
+class bag
+    storage list of int = list
+
+    async function inspect;
+        view = ref this.storage
+        await pause;
+        print; view.length
+
+async function main;
+    item = shared ref (instance bag;)
+    await item.inspect;

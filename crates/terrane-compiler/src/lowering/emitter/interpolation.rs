@@ -11,22 +11,7 @@ impl Emitter<'_> {
     // owner-proven place and rejects literals and temporaries (T0064). Borrow
     // in the native ABI without imposing those source-level loan semantics.
     pub(super) fn borrows_text_parameter(&self, contract: &FunctionContract, index: usize) -> bool {
-        index == 0
-            && (interpolatable::borrows_key(self.unit, contract)
-                || match contract.owner_identity.as_ref() {
-                    Some(owner) if owner.namespace == "/core/regex" => matches!(
-                        (owner.name.as_str(), contract.name.as_str()),
-                        ("regex-pattern", "matches" | "match" | "captures")
-                            | ("regex-captures", "named-group")
-                    ),
-                    None if contract.name == "compile" => self
-                        .package
-                        .namespaces
-                        .get("/core/regex")
-                        .and_then(|namespace| namespace.symbols.get("compile"))
-                        .is_some_and(|symbol| symbol.declaration_span == Some(contract.span)),
-                    _ => false,
-                })
+        crate::semantics::borrowed_text_parameter(self.package, self.unit, contract, index)
     }
 
     pub(super) fn borrowed_key_name(&self, mut node: &SyntaxNode) -> Option<&str> {
@@ -110,7 +95,9 @@ impl Emitter<'_> {
             _ => {
                 let method = interpolatable::method(self.unit, ty, node.span.start)
                     .expect("validated interpolation protocol");
-                let throws = method.throws;
+                let throws = method.throws
+                    || self.text(node) != "this"
+                        && self.package.trait_carrier_throws(self.unit, ty, method);
                 if matches!(ty, ValueType::TypeParameter(_))
                     || matches!(ty, ValueType::Object(owner) if interpolatable::is_protocol(owner))
                 {

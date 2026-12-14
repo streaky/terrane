@@ -1,0 +1,8 @@
+namespace app
+
+class calculator
+    function quotient int; value int, divisor int
+        return (divide; value, divisor)
+
+function divide int; value int, divisor int
+    return (value.divide; divisor)

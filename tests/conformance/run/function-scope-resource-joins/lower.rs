@@ -43,16 +43,19 @@ impl terrane_scalar_support::ScalarDisplay for TerraneUnionF0S1151 {
 }
 #[derive(Clone)]
 pub struct Marker {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub name: String,
 }
 impl Marker {
     pub fn terrane_construct(name: String) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             name: String::new(),
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(name);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -78,6 +81,9 @@ impl Marker {
 }
 impl Drop for Marker {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }

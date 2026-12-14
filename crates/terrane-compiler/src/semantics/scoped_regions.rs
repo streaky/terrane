@@ -7,15 +7,27 @@ pub(super) use aggregate_loans::{
     contains_loan, validate as validate_aggregate_loan_invalidations,
 };
 
+#[path = "scoped_regions/field_observations.rs"]
+mod field_observations;
+pub(crate) use field_observations::FieldObservations;
+pub(super) use field_observations::record as record_field_observations;
+
+#[path = "scoped_regions/shared_async_views.rs"]
+mod shared_async_views;
+pub(super) use shared_async_views::record as record_shared_async_views;
+
 #[path = "scoped_regions/helper_loans.rs"]
 mod helper_loans;
 pub(super) use helper_loans::HelperLoanSummaries;
 pub(crate) use helper_loans::{
-    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, retains_shared_loan,
+    HelperLoanInput, class_has_concrete_field_loans, has_explicit_loans, has_invariant_loans,
+    retains_shared_loan,
 };
+pub(super) use helper_loans::{record_async_callable_storage, record_async_result_lenders};
 
 #[path = "scoped_regions/liveness.rs"]
 mod liveness;
+pub(crate) use liveness::ReachingViewReads;
 #[path = "scoped_regions/native_loans.rs"]
 mod native_loans;
 #[path = "scoped_regions/try_captures.rs"]
@@ -516,12 +528,7 @@ fn binding_identity_at(unit: &SemanticUnit, name: &SyntaxNode) -> Option<Span> {
         .copied()
         .or_else(|| {
             let text = node_text(&unit.source, name);
-            unit.typed_bindings
-                .iter()
-                .filter(|binding| {
-                    binding.name == text && binding.is_visible_at(unit.source.id(), name.span.start)
-                })
-                .max_by_key(|binding| binding.visible_from)
+            unit.visible_binding_in(&unit.typed_bindings, text, name.span.start)
                 .map(|binding| binding.span)
         })
 }
@@ -1392,13 +1399,7 @@ fn validate_lender_binding_destination(
             .filter(|target| target.kind == SyntaxKind::Name)
             .and_then(|target| {
                 let name = node_text(&unit.source, target);
-                unit.typed_bindings
-                    .iter()
-                    .filter(|binding| {
-                        binding.name == name
-                            && binding.is_visible_at(unit.source.id(), target.span.start)
-                    })
-                    .max_by_key(|binding| binding.visible_from)
+                unit.visible_binding_in(&unit.typed_bindings, name, target.span.start)
             })
     });
     let Some(destination) = destination else {

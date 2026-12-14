@@ -287,7 +287,9 @@ impl Worker {
                                 }
                                 TerraneCompletion::Break => return TerraneCompletion::Break,
                                 TerraneCompletion::Continue => {
-                                    return TerraneCompletion::Continue;
+                                    __terrane_generated_defect(
+                                        "non-continuing try produced continue",
+                                    )
                                 }
                             }
                             if index == terrane_int_support::Int::from(1_i128) {
@@ -624,7 +626,9 @@ impl Worker {
                                 }
                                 TerraneCompletion::Break => return TerraneCompletion::Break,
                                 TerraneCompletion::Continue => {
-                                    return TerraneCompletion::Continue;
+                                    __terrane_generated_defect(
+                                        "non-continuing try produced continue",
+                                    )
                                 }
                             }
                             if index == terrane_int_support::Int::from(1_i128) {
@@ -1138,14 +1142,14 @@ fn main() {
     __terrane_run(async move {
         let item: Worker;
         item = Worker::terrane_construct();
-        __terrane_await((&item).run()).await;
+        __terrane_await(item.run()).await;
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await((&item).caught()).
+            "{}", terrane_scalar_support::scalar_text(&__terrane_await(item.caught()).
             await)
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await((&item)
-            .returning()). await)
+            "{}", terrane_scalar_support::scalar_text(&__terrane_await(item.returning()).
+            await)
         );
     });
 }

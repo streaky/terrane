@@ -464,10 +464,14 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/for-target-owned-move::main"];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /for-target-owned-move::main (case.trn:10:12-10:26) */
+    pub static SITES: [Site; 4] = [
+        /* terrane-site-row: site 0: /for-target-owned-move::main (case.trn:10:24-10:25) */
+        { Site { function: 0, file: 0, line: 10, column: 24, end_line: 10, end_column: 25 } },
+        /* terrane-site-row: site 1: /for-target-owned-move::main (case.trn:10:12-10:26) */
         { Site { function: 0, file: 0, line: 10, column: 12, end_line: 10, end_column: 26 } },
-        /* terrane-site-row: site 1: /for-target-owned-move::main (case.trn:11:10-11:16) */
+        /* terrane-site-row: site 2: /for-target-owned-move::main (case.trn:11:14-11:15) */
+        { Site { function: 0, file: 0, line: 11, column: 14, end_line: 11, end_column: 15 } },
+        /* terrane-site-row: site 3: /for-target-owned-move::main (case.trn:11:10-11:16) */
         { Site { function: 0, file: 0, line: 11, column: 10, end_line: 11, end_column: 16 } },
     ];
     #[cold]

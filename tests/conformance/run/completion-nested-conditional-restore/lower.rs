@@ -95,7 +95,9 @@ fn restored(
                 }
                 TerraneCompletion::Error(error) => return TerraneCompletion::Error(error),
                 TerraneCompletion::Break => return TerraneCompletion::Break,
-                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Continue => {
+                    __terrane_generated_defect("non-continuing try produced continue")
+                }
             }
         })();
         match __terrane_try_0 {
@@ -108,12 +110,13 @@ fn restored(
                 if !__terrane_handled_0 {
                     __terrane_handled_0 = true;
                     println!(
-                        "{}",
-                        terrane_scalar_support::scalar_text(&__terrane_raised_completion!(value
-                        .as_ref().expect("flow-proven available binding")
-                        .get_or_error(__terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-                        1 /* terrane-site: case.trn:22:16-22:24 */)),
-                        1 /* terrane-site: case.trn:22:16-22:24 */))
+                        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index
+                        =
+                        __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+                        1 /* terrane-site: case.trn:22:22-22:23 */);
+                        __terrane_raised_completion!(value.as_ref()
+                        .expect("flow-proven available binding")
+                        .get_or_error(__terrane_index), 2 /* terrane-site: case.trn:22:16-22:24 */) })
                     );
                 }
                 if !__terrane_handled_0 {
@@ -131,20 +134,21 @@ fn restored(
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    return __terrane_raised(
-        value
-            .as_ref()
-            .expect("flow-proven available binding")
-            .get_or_error(
-                __terrane_raised(
-                    terrane_collection_support::index_from_int(
-                        &terrane_int_support::Int::from(0_i128),
-                    ),
-                    2 /* terrane-site: case.trn:23:12-23:20 */,
-                ),
+    return {
+        let __terrane_index = __terrane_raised(
+            terrane_collection_support::index_from_int(
+                &terrane_int_support::Int::from(0_i128),
             ),
-        2 /* terrane-site: case.trn:23:12-23:20 */,
-    );
+            3 /* terrane-site: case.trn:23:18-23:19 */,
+        );
+        __terrane_raised(
+            value
+                .as_ref()
+                .expect("flow-proven available binding")
+                .get_or_error(__terrane_index),
+            4 /* terrane-site: case.trn:23:12-23:20 */,
+        )
+    };
 }
 fn main() {
     println!(

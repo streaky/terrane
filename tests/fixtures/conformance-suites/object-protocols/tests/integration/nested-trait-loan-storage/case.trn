@@ -1,0 +1,68 @@
+namespace nested-trait-loan-storage
+
+from /core/collections import list
+
+trait storage
+    items list of ref string = list
+
+trait writer uses storage
+    mutable function remember; value ref string
+        this.items.append; value
+
+trait deeper uses writer
+class keeper uses deeper
+
+class initialized-list uses deeper
+    function construct; value ref string, note ref string
+        this.items.append; value
+        print; note
+
+trait optional-storage
+    item ref string|none = none
+    function show-item;
+        if this.item != none
+            print; this.item
+
+trait optional-inner uses optional-storage
+trait optional-outer uses optional-inner
+class initialized-optional uses optional-outer
+    function construct; value ref string
+        this.item = (value)
+
+interface named
+    function label string;
+
+trait shadowed-storage uses storage
+    items string = 'trait override'
+
+class trait-shadow uses shadowed-storage implements named
+    function label string;
+        return this.items
+
+trait untouched-storage uses storage
+
+class class-shadow uses untouched-storage implements named
+    items string = 'class override'
+    function label string;
+        return this.items
+
+function show; value named
+    print; (value.label;)
+
+function test-scenario;
+    owner = 'nested loan'
+    value = instance keeper;
+    value.remember; owner
+    print; value.items[0]
+    show; (instance trait-shadow;)
+    show; (instance class-shadow;)
+    list-owner = 'stored list loan'
+    note = 'constructor observation'
+    initialized = instance initialized-list; note=note, value=list-owner
+    print; move note
+    print; initialized.items[0]
+    print; move list-owner
+    optional-owner = 'stored optional loan'
+    optional = instance initialized-optional; optional-owner
+    optional.show-item;
+    print; move optional-owner

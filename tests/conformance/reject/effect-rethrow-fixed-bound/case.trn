@@ -1,0 +1,14 @@
+namespace effect-rethrow-fixed-bound
+from /core/errors import arithmetic-overflow, division-by-zero
+
+function forward throws division-by-zero; value int8
+    try
+        (value.add); 1
+    catch arithmetic-overflow
+        try
+            throw
+        catch
+            throw
+
+function main;
+    forward; 127

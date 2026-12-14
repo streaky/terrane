@@ -20,13 +20,14 @@ fn main() {
         cancelled = CancellationToken::terrane_construct();
         cancel_operation(cancelled.clone());
         cancelled_options = IoOperationOptions::terrane_construct(None, Some(cancelled));
-        cancelled_read = __terrane_await(
-                (&reader)
-                    .read_async(
-                        terrane_int_support::Int::from(1_i128),
-                        Some(cancelled_options),
-                    ),
-            )
+        cancelled_read = __terrane_await({
+                let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
+                let __terrane_shared_argument_1 = Some(cancelled_options);
+                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                reader
+                    .read_async(__terrane_shared_argument_2, __terrane_shared_argument_3)
+            })
             .await;
         println!("{}", terrane_scalar_support::scalar_text(&cancelled_read.failed));
         expired = Clock::terrane_static_deadline(
@@ -38,13 +39,14 @@ fn main() {
             ),
         );
         expired_options = IoOperationOptions::terrane_construct(Some(expired), None);
-        expired_read = __terrane_await(
-                (&reader)
-                    .read_async(
-                        terrane_int_support::Int::from(1_i128),
-                        Some(expired_options),
-                    ),
-            )
+        expired_read = __terrane_await({
+                let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
+                let __terrane_shared_argument_1 = Some(expired_options);
+                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                reader
+                    .read_async(__terrane_shared_argument_2, __terrane_shared_argument_3)
+            })
             .await;
         println!(
             "{}", terrane_scalar_support::scalar_text(&(expired_read.failed
@@ -63,26 +65,33 @@ fn main() {
             ),
             Some(CancellationToken::terrane_construct()),
         );
-        live_read = __terrane_await(
-                (&reader)
-                    .read_async(
-                        terrane_int_support::Int::from(1_i128),
-                        Some(live_options.clone()),
-                    ),
-            )
+        live_read = __terrane_await({
+                let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
+                let __terrane_shared_argument_1 = Some(live_options.clone());
+                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                reader
+                    .read_async(__terrane_shared_argument_2, __terrane_shared_argument_3)
+            })
             .await;
         println!(
             "{}", terrane_scalar_support::scalar_text(&(! live_read.failed &&live_read
             .completed.clone() == terrane_int_support::Int::from(1_i128) &&live_read.data
             == Vec:: < u8 > ::from([122])))
         );
-        output = __terrane_await(
-                (&writer)
+        output = __terrane_await({
+                let __terrane_shared_argument_0 = Vec::<
+                    u8,
+                >::from([97, 99, 99, 101, 112, 116, 101, 100, 10]);
+                let __terrane_shared_argument_1 = Some(live_options);
+                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
+                writer
                     .write_all_async(
-                        Vec::<u8>::from([97, 99, 99, 101, 112, 116, 101, 100, 10]),
-                        Some(live_options),
-                    ),
-            )
+                        __terrane_shared_argument_2,
+                        __terrane_shared_argument_3,
+                    )
+            })
             .await;
         println!(
             "{}", terrane_scalar_support::scalar_text(&(! output.failed &&output

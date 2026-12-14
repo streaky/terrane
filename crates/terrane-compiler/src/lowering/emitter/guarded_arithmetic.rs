@@ -136,7 +136,7 @@ impl Emitter<'_> {
         if binding.span != else_binding.span
             || self.global_storage(then_target).is_some()
             || self.reference_backed(binding)
-            || self.async_mutable_captures.contains(self.text(then_target))
+            || self.is_async_mutable_capture(then_target)
         {
             return None;
         }
@@ -344,7 +344,7 @@ impl Emitter<'_> {
             };
             if self.global_storage(node).is_some()
                 || self.reference_backed(binding)
-                || self.async_mutable_captures.contains(self.text(node))
+                || self.is_async_mutable_capture(node)
             {
                 return false;
             }

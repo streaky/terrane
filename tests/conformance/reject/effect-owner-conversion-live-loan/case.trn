@@ -1,0 +1,23 @@
+namespace effect-owner-conversion-live-loan
+from /core/collections import list
+from /core/errors import integer-conversion-overflow
+
+function fill int8; writer mutable ref list of ref string, item ref string
+    writer.append; item
+    return 1
+
+class sink of (T)
+    function accept int; first T, second T
+        return 3
+
+function main;
+    source = 'retained'
+    saved list of ref string = list
+    wide int16 = 300
+    receiver = instance sink of int8;
+    try
+        print; (receiver.accept; first=(fill; saved, source), second=wide)
+    catch integer-conversion-overflow
+        moved = move source
+        print; moved
+        print; saved.length

@@ -93,6 +93,14 @@ fn shifts_are_exact_and_reject_negative_counts() {
 
 #[test]
 fn shifts_bound_materialization_and_collapse_oversized_right_counts() {
+    let limit = Int::from(1_048_576_i64);
+    let value = Int::from(-3_i64);
+    let shifted = value.shift_left(&limit).unwrap();
+    assert_eq!(shifted.shift_right(&limit), Ok(value.clone()));
+    assert_eq!(
+        value.shift_left(&Int::from(1_048_577_i64)),
+        Err(ArithmeticError::ShiftCountTooLarge)
+    );
     let huge = Int::from_decimal("100000000000000000000000000000000000");
     assert_eq!(
         Int::from(1_i64).shift_left(&huge),

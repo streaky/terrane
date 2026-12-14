@@ -1,2 +1,4 @@
 caught
 finally
+handled first
+rethrown to caller

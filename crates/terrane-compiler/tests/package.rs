@@ -139,6 +139,63 @@ fn threaded_task_transfer_uses_the_declaring_source() {
     );
     let rejected = analyze(&Package::load(&fixture.0).unwrap()).unwrap_err();
     assert!(format!("{rejected:?}").contains("T0104"), "{rejected:?}");
+    // A concrete helper can borrow from its caller's owned future, including
+    // through a second helper. Spawning that same borrow directly is different.
+    fixture.write(
+        "src/wrapper.trn",
+        "namespace example\nasync function wrapper int;\n  value = 42\n  return await forward; value\nasync function forward int; value ref int\n  return await borrow; value\n",
+    );
+    fixture.write(
+        "src/main.trn",
+        "namespace example\nasync function main;\n  scope = task-scope;\n  child = scope.spawn; (wrapper;)\n  result = await scope.join; child\n  print; result.completed\n",
+    );
+    analyze(&Package::load(&fixture.0).unwrap()).expect("the wrapper owns the lender");
+    fixture.write(
+        "src/borrow.trn",
+        "namespace example\nasync function read int; value ref int\n  return value\nasync function borrow int; value ref int\n  callback = read\n  return await (callback; value)\n",
+    );
+    let local = analyze(&Package::load(&fixture.0).unwrap()).unwrap_err();
+    assert!(format!("{local:?}").contains("T0104"), "{local:?}");
+}
+
+#[test]
+fn threaded_channel_await_is_not_a_spawn_proof() {
+    let fixture = TempPackage::new();
+    fixture.write(
+        "package.toml",
+        "package = \"example.channels\"\nexecutor = \"threaded\"\n[namespaces]\nexample = \"src\"\n",
+    );
+    let source = "namespace example
+from /core/concurrency import channel, channel-block
+async function exchange;
+  pair = channel; int, 1, channel-block
+  tx = pair.sender
+  rx = pair.receiver
+  sent = await (tx.send; 42)
+  received = await rx.receive;
+  print; sent.accepted, received.available
+async function main;
+  pair = channel; int, 1, channel-block
+  tx = pair.sender
+  rx = pair.receiver
+  scope = task-scope;
+";
+    for operation in ["exchange;", "tx.send; 42", "rx.receive;"] {
+        fixture.write(
+            "src/main.trn",
+            &format!("{source}  child = scope.spawn; ({operation})\n  await scope.join; child\n"),
+        );
+        let result = analyze(&Package::load(&fixture.0).unwrap());
+        if operation == "exchange;" {
+            result.expect("the worker owns both concrete channel futures");
+        } else {
+            let error = result.unwrap_err();
+            assert!(
+                format!("{error:?}").contains("T0104"),
+                "{operation}: {error:?}"
+            );
+        }
+    }
 }
 
 #[test]

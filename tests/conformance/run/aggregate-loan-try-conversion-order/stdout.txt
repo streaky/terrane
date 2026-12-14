@@ -1,0 +1,27 @@
+retained
+0
+retained
+0
+retained
+0
+retained
+0
+retained
+0
+retained
+0
+retained
+0
+receiver
+2
+1
+129
+receiver
+4
+6
+5
+456
+8
+7
+789
+receiver failed

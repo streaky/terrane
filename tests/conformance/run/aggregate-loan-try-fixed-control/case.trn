@@ -1,0 +1,80 @@
+namespace app
+
+from /core/collections import list, map, tuple
+from /core/errors import coercion-error
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+class local-methods
+    function get int; key int
+        return key
+
+    function radix int; base int
+        return base
+
+    function parse int; input int
+        return input
+
+function failing-parser int; text string
+    print; text
+    throw coercion-error
+
+function add-one int8; value int8
+    return value + 1
+
+function trial; operation int
+    source = 'caught'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    value int8 = 127
+    other int8 = 0
+    adaptive int = 4
+    numbers = list; 1
+    pair = tuple; 1, 2
+    counts = map; present=1
+    text = 'checked'
+    local = instance local-methods;
+    try
+        if operation == 1
+            value++
+            print; value
+        if operation == 2
+            print; value + 1
+        if operation == 3
+            print; value / other
+        owned.remember; handle
+        print; value % 2
+        print; value & 3
+        checked = value.add.checked; 1
+        print; checked == none
+        adaptive++
+        print; adaptive
+        print; adaptive - 1
+        print; (adaptive.divide.checked; 0) == none
+        print; (adaptive.remainder.checked; 0) == none
+        print; adaptive << 2
+        print; (numbers.get.checked; 4) == none
+        print; (pair.get.checked; -1) == none
+        print; (counts.get.checked; 'missing') == none
+        print; (text.parse.checked; failing-parser) == none
+        print; (local.get; 5), (local.radix; 6), (local.parse; 7)
+    catch
+        moved = move source
+        print; moved
+        return
+    print; owned.items.length
+
+function main;
+    trial; 1
+    trial; 2
+    trial; 3
+    trial; 0
+    increment function from int8 to int8 = add-one
+    tiny int8 = 2
+    print; (increment; tiny)

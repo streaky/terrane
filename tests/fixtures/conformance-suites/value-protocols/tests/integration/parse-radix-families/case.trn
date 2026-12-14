@@ -5,6 +5,11 @@ function from-hex int; source string
 function fail int; source string
   print; source
   throw coercion-error
+class digits
+  text string = 'ff'
+function replace-text int; owner shared ref digits
+  owner.text = '10'
+  return 16
 function test-scenario;
   text string = >ff
   parsed int = text.parse; from-hex
@@ -13,3 +18,18 @@ function test-scenario;
   print; (value.radix; 16)
   bad string = >x
   bad.parse.checked; fail
+  reader = ref text
+  print; (reader.radix; 16)
+  number = ref value
+  print; (number.radix; 2)
+  original = '11'
+  shared = shared ref original
+  print; (shared.radix; 16)
+  owner = shared ref (instance digits;)
+  print; (owner.text.radix; (replace-text; owner))
+  print; (owner.text.radix; 16)
+  invalid = shared ref bad
+  try
+    print; (invalid.radix; 16)
+  catch coercion-error
+    print; 'invalid digits'

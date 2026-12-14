@@ -1,0 +1,7 @@
+shared
+shared
+ordinary
+ordinary
+ordinary
+opaque
+opaque

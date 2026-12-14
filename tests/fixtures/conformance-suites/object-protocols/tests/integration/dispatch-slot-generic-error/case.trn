@@ -1,0 +1,55 @@
+namespace dispatch-slot-generic-error
+from /core/errors import coercion-error, division-by-zero as zero-divisor, throwable
+
+interface parser of (E)
+    function parse-value int throws E; source string
+
+interface specialized-parser of (F) implements parser of F
+
+class radix-parser implements specialized-parser of coercion-error
+    function parse-value int; source string
+        return (source.radix; 16)
+
+class inherited-parser extends radix-parser
+
+class length-parser implements parser of coercion-error, parser of zero-divisor
+    function parse-value int; source string
+        return source.length
+
+class parse-failure of (T) implements throwable
+    message string = ''
+    rejected T
+    function construct; message string, rejected T
+        this.message = message
+        this.rejected = rejected
+    function render string;
+        return this.message
+
+class rejecting-parser implements specialized-parser of (parse-failure of string)
+    function parse-value int throws parse-failure of string; source string
+        throw parse-failure of string; 'typed source error caught', source
+
+function parse-direct int throws coercion-error; value parser of coercion-error, source string
+    return (value.parse-value; source)
+
+function parse-inherited int throws coercion-error; value ref specialized-parser of coercion-error, source string
+    return (value.parse-value; source)
+
+function test-scenario;
+    direct parser of coercion-error = instance radix-parser;
+    inherited specialized-parser of coercion-error = instance inherited-parser;
+    print; (parse-direct; direct, 'a'), (parse-inherited; inherited, 'b')
+    try
+        print; (parse-inherited; inherited, 'not hex')
+    catch coercion-error
+        print; 'typed coercion caught'
+
+    radix-length parser of coercion-error = instance length-parser;
+    division-length parser of zero-divisor = instance length-parser;
+    print; (radix-length.parse-value; 'ab'), (division-length.parse-value; 'abcdefghi')
+
+    rejected specialized-parser of (parse-failure of string) = instance rejecting-parser;
+    try
+        print; (rejected.parse-value; 'invalid')
+    catch parse-failure as failure
+        print; failure.message

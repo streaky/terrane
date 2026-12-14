@@ -1,0 +1,33 @@
+namespace adaptive-integer-interrupted-reset
+
+from /core/collections import list
+
+class holder of (T)
+  items list of shared ref T = list
+
+  mutable function remember; value shared ref T
+    this.items.append; value
+
+function test-scenario;
+  source = 'retained'
+  loan = ref source
+  bag = list; loan
+  handle = shared ref bag
+  owned = instance holder of (list of ref string);
+  value int = 9
+  try
+    owned.remember; handle
+    count uint8 = 3
+    print; 1 << count
+    print; (value.shift-left; count)
+    far uint128 = 340282366920938463463374607431768211455
+    print; value >> far
+    print; (value.shift-right; far)
+    print; value << -(1 - 2)
+    print; value / (4 - 2)
+    print; (value.remainder; -(4 - 2))
+    owned = instance holder of (list of ref string);
+  catch
+    print; 'before reset ', owned.items.length
+  finally
+    print; 'final ', owned.items.length

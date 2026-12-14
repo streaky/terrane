@@ -244,13 +244,8 @@ fn constant_duration_factory_value(
         node = node.children.first()?;
     }
     if node.kind == SyntaxKind::Name {
-        let binding = bindings
-            .iter()
-            .filter(|binding| {
-                binding.name == node_text(&unit.source, node)
-                    && binding.is_visible_at(unit.source.id(), node.span.start)
-            })
-            .max_by_key(|binding| binding.visible_from)?;
+        let binding =
+            unit.visible_binding_in(bindings, node_text(&unit.source, node), node.span.start)?;
         if !visited.insert((binding.span.file, binding.span.start, binding.span.end)) {
             return None;
         }
@@ -355,7 +350,7 @@ fn infer_value_type_uncached(
 ) -> Result<Option<ValueType>, SemanticFailure> {
     if node.kind == SyntaxKind::PipelineExpression {
         return super::pipelines::pipeline_plan(unit, node, bindings)
-            .map(|plan| plan.map(|plan| plan.result_type));
+            .map(|plan| plan.map(|plan| ValueType::List(plan.output_item)));
     }
     if matches!(node.kind, SyntaxKind::Name | SyntaxKind::CallExpression)
         && collection_constructor_identity(unit, node, bindings).is_some()
@@ -436,6 +431,8 @@ fn infer_nonbinary_value_type(
                 .unwrap_or(ValueType::Scalar(ScalarType::None)),
         );
         let effects = CallableEffects {
+            // The carrier owns its captures; invocation-input loans are
+            // carried separately in `async_result_lenders`.
             borrowed_environment: contract.borrows_environment(unit, bindings),
             ..CallableEffects::from_contract(contract)
         };
@@ -447,6 +444,21 @@ fn infer_nonbinary_value_type(
                 &unit.source,
                 "T0150",
                 "repeatable async callables cannot retain borrowed environments; use a consuming async function or explicit reference parameters",
+                node.span,
+            ));
+        }
+        if contract.is_async
+            && effects
+                .async_result_lenders
+                .as_ref()
+                .is_some_and(|lenders| !lenders.is_empty())
+            && (contract.written_invocation_mode != InvocationMode::Shared
+                || effects.borrowed_environment)
+        {
+            return Err(failure(
+                &unit.source,
+                "T0150",
+                "async callable values that return a parameter loan require shared invocation and an owned environment",
                 node.span,
             ));
         }
@@ -597,9 +609,8 @@ fn infer_nonbinary_value_type(
             return Ok(Some(ValueType::ChannelOverflowPolicy));
         }
         if let Some(scalar) = ScalarType::from_source_name(name).or_else(|| {
-            visible_descriptor_aliases(&unit.descriptor_aliases, unit.source.id(), node.span.start)
-                .get(name)
-                .copied()
+            let history = unit.descriptor_aliases.get(name)?;
+            visible_scalar_alias(history, unit.source.id(), node.span.start)
         }) {
             return Ok(Some(ValueType::Descriptor(scalar.source_name().to_owned())));
         }
@@ -618,13 +629,7 @@ fn infer_nonbinary_value_type(
                 narrowed_value_type(unit, node, bindings).unwrap_or_else(|| value_type.clone()),
             ));
         }
-        if let Some(binding) = bindings
-            .iter()
-            .filter(|binding| {
-                binding.name == name && binding.is_visible_at(unit.source.id(), node.span.start)
-            })
-            .max_by_key(|binding| binding.visible_from)
-        {
+        if let Some(binding) = unit.visible_binding_in(bindings, name, node.span.start) {
             return Ok(Some(
                 narrowed_value_type(unit, node, bindings).unwrap_or(binding.value_type.clone()),
             ));
@@ -1243,30 +1248,7 @@ fn infer_nonbinary_value_type(
                     object_member_type(unit, &identity, node_text(&unit.source, member), true)
                         .ok_or_else(|| missing_static_member_failure(unit, &identity, member))?;
                 return match member_type {
-                    ValueType::Function(_, result, _) => {
-                        let result = result.value_type();
-                        let result = object_method_contract(
-                            unit,
-                            &identity,
-                            node_text(&unit.source, member),
-                            true,
-                        )
-                        .filter(|method| {
-                            matches!(
-                                &result,
-                                ValueType::Object(returned)
-                                    if method.owner.as_deref() == Some(returned.name.as_str())
-                            )
-                        })
-                        .map_or(result, |_| {
-                            ValueType::Object(
-                                super::member_inference::selected_descriptor_identity(
-                                    unit, &identity,
-                                ),
-                            )
-                        });
-                        Ok(Some(result))
-                    }
+                    ValueType::Function(_, result, _) => Ok(Some(result.value_type())),
                     ValueType::AsyncFunction(_, result, transferability, _) => {
                         Ok(Some(ValueType::Task(result, transferability)))
                     }
@@ -1849,8 +1831,7 @@ fn infer_nonbinary_value_type(
                             )
                         })?;
                         validate_value_destination(
-                            &unit.source,
-                            &unit.descriptors,
+                            unit,
                             "channel-sender.send",
                             &item.value_type(),
                             &actual,
@@ -2227,14 +2208,7 @@ fn infer_nonbinary_value_type(
                     result.value_type()
                 }));
             }
-            if let Some(binding) = bindings
-                .iter()
-                .filter(|binding| {
-                    binding.name == name
-                        && binding.is_visible_at(unit.source.id(), callee.span.start)
-                })
-                .max_by_key(|binding| binding.visible_from)
-            {
+            if let Some(binding) = unit.visible_binding_in(bindings, name, callee.span.start) {
                 let value_type = infer_value_type(unit, callee, bindings)?
                     .unwrap_or_else(|| binding.value_type.clone());
                 return match &value_type {

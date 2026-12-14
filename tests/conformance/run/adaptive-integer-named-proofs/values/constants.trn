@@ -1,0 +1,6 @@
+namespace values
+
+constant base int = 2
+public constant divisor int = base + 1
+public constant fixed-count int8 = 2
+public constant huge uint128 = 340282366920938463463374607431768211455

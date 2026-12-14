@@ -81,7 +81,7 @@ impl SnapshotOuter {
     pub async fn run(&self) -> terrane_int_support::Int {
         let snapshot: Holder;
         snapshot = self.inner.as_ref().expect("required field initialized").clone();
-        return __terrane_await((&snapshot).read()).await;
+        return __terrane_await(snapshot.read()).await;
     }
     pub async fn __terrane_shared_async_run(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
@@ -97,7 +97,7 @@ impl SnapshotOuter {
                 .clone();
             __terrane_snapshot
         };
-        return __terrane_await((&snapshot).read()).await;
+        return __terrane_await(snapshot.read()).await;
     }
 }
 #[derive(Clone)]
@@ -219,7 +219,7 @@ fn main() {
             Holder::__terrane_shared_async_read(__terrane_shared_call_handle) }). await)
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await((&copied).run()).
+            "{}", terrane_scalar_support::scalar_text(&__terrane_await(copied.run()).
             await)
         );
     });

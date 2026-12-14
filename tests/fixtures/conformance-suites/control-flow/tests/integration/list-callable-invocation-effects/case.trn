@@ -1,0 +1,54 @@
+namespace list-callable-invocation-effects
+from /core/collections import list
+from /core/errors import coercion-error
+
+function read-value int; text string
+    return text.radix; 16
+
+function read-other int; _text string
+    throw coercion-error
+
+function indexed int throws coercion-error;
+    callbacks = list; read-value, read-other
+    copy = callbacks
+    try
+        return ((copy[0]); 'z')
+    catch coercion-error
+        print; 'indexed inner'
+        throw
+
+function retrieved int throws coercion-error;
+    callbacks = list; read-other
+    callback = callbacks.get; 0
+    return callback; 'z'
+
+function constant int; _text string
+    return 17
+
+function run-safe int;
+    callbacks = list; constant
+    callback = callbacks.get; 0
+    return callback; 'z'
+
+async function read-later int; _text string
+    throw coercion-error
+
+async function forward-later int throws coercion-error;
+    callbacks = list; read-later
+    task = (callbacks[0]; 'z')
+    return await task
+
+async function test-scenario;
+    try
+        print; (indexed;)
+    catch coercion-error
+        print; 'indexed outer'
+    try
+        print; (retrieved;)
+    catch coercion-error
+        print; 'get caught'
+    print; (run-safe;)
+    try
+        print; await (forward-later;)
+    catch coercion-error
+        print; 'async caught'

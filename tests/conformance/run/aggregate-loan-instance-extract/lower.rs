@@ -46,12 +46,13 @@ fn main() {
     bag = terrane_collection_support::List::<&String>::new(vec![loan]);
     holder_value = Holder::<&String>::terrane_construct(bag);
     observer = &mut holder_value;
-    result = observer.take();
+    result = (*observer).take();
     moved = holder_value;
     println!(
         "{}{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(moved
-        .items.length())), terrane_scalar_support::scalar_text(&* __terrane_raised(result
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:26:32-26:41 */)), 0 /* terrane-site: case.trn:26:32-26:41 */))
+        .items.length())), terrane_scalar_support::scalar_text(&* { let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        0 /* terrane-site: case.trn:26:39-26:40 */); __terrane_raised(result
+        .get_or_error(__terrane_index), 1 /* terrane-site: case.trn:26:32-26:41 */) })
     );
 }

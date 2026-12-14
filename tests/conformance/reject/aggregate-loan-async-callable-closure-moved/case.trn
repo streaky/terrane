@@ -1,0 +1,14 @@
+namespace app
+
+from /core/collections import list
+
+async function main;
+    callback = async function list of ref string; item ref string
+        return list; item
+    owner = 'retained'
+    pending = callback; owner
+    transferred = move pending
+    picked = await transferred
+    moved = move owner
+    print; moved
+    print; picked.length

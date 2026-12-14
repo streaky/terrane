@@ -464,12 +464,16 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/optional-value-narrowing::mutate-counter"];
-    pub static SITES: [Site; 3] = [
+    pub static SITES: [Site; 5] = [
         /* terrane-site-row: site 0: /optional-value-narrowing::mutate-counter (case.trn:24:9-24:56) */
         { Site { function: 0, file: 0, line: 24, column: 9, end_line: 24, end_column: 56 } },
-        /* terrane-site-row: site 1: /optional-value-narrowing::mutate-counter (case.trn:25:34-25:48) */
+        /* terrane-site-row: site 1: /optional-value-narrowing::mutate-counter (case.trn:25:46-25:47) */
+        { Site { function: 0, file: 0, line: 25, column: 46, end_line: 25, end_column: 47 } },
+        /* terrane-site-row: site 2: /optional-value-narrowing::mutate-counter (case.trn:25:34-25:48) */
         { Site { function: 0, file: 0, line: 25, column: 34, end_line: 25, end_column: 48 } },
-        /* terrane-site-row: site 2: /optional-value-narrowing::mutate-counter (case.trn:25:55-25:69) */
+        /* terrane-site-row: site 3: /optional-value-narrowing::mutate-counter (case.trn:25:67-25:68) */
+        { Site { function: 0, file: 0, line: 25, column: 67, end_line: 25, end_column: 68 } },
+        /* terrane-site-row: site 4: /optional-value-narrowing::mutate-counter (case.trn:25:55-25:69) */
         { Site { function: 0, file: 0, line: 25, column: 55, end_line: 25, end_column: 69 } },
     ];
     #[cold]
@@ -504,6 +508,9 @@ impl<T> TerraneSharedCell<T> {
             owner: std::sync::atomic::AtomicU64::new(0),
             value: std::sync::Mutex::new(value),
         }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     /// Acquires exclusive shared-storage access, waiting for other threads.
     ///

@@ -157,12 +157,25 @@ fn join(branches: impl IntoIterator<Item = Moves>) -> Moves {
     branches.into_iter().flatten().collect()
 }
 
-#[derive(Default)]
+// An absent route is distinct from a reachable route with no moved fields.
+type Exit = Option<Moves>;
+
+fn merge_exit(destination: &mut Exit, source: Exit) {
+    if let Some(source) = source {
+        if let Some(destination) = destination {
+            destination.extend(source);
+        } else {
+            *destination = Some(source);
+        }
+    }
+}
+
+#[derive(Clone, Default)]
 struct FieldFlow {
     normal: bool,
-    breaks: Moves,
-    continues: Moves,
-    terminated: Moves,
+    breaks: Exit,
+    continues: Exit,
+    terminated: Exit,
 }
 
 impl FieldFlow {
@@ -174,9 +187,9 @@ impl FieldFlow {
     }
 
     fn merge_exits(&mut self, other: Self) {
-        self.breaks.extend(other.breaks);
-        self.continues.extend(other.continues);
-        self.terminated.extend(other.terminated);
+        merge_exit(&mut self.breaks, other.breaks);
+        merge_exit(&mut self.continues, other.continues);
+        merge_exit(&mut self.terminated, other.terminated);
     }
 }
 
@@ -236,64 +249,57 @@ fn visit_loop(
     node: &SyntaxNode,
     moved: &mut Moves,
 ) -> Result<FieldFlow, SemanticFailure> {
-    let body = node
-        .children
-        .iter()
-        .find(|child| child.kind == SyntaxKind::Block);
-    for child in &node.children {
-        if Some(child) != body {
-            visit(package, unit, child, moved)?;
+    let (body, condition, update, targets) = match (node.kind, node.children.as_slice()) {
+        (SyntaxKind::WhileStatement, [condition, body]) => (body, Some(condition), None, None),
+        (SyntaxKind::ForStatement, [initial, condition, update, body]) => {
+            visit(package, unit, initial, moved)?;
+            (body, Some(condition), Some(update), None)
         }
-    }
-    let mut exits = moved.clone(); // A loop may execute zero times.
-    let Some(body) = body else {
-        return Ok(FieldFlow::normal());
+        (SyntaxKind::ForStatement, [targets, collection, body]) => {
+            visit(package, unit, collection, moved)?;
+            (body, None, None, Some(targets))
+        }
+        _ => return visit_children(package, unit, node, moved),
     };
-    let mut after = moved.clone();
-    let mut flow = visit(package, unit, body, &mut after)?;
-    exits.extend(flow.breaks.iter().cloned());
-    exits.extend(flow.continues.iter().cloned());
-    if flow.normal {
-        exits.extend(after.iter().cloned());
+    if let Some(condition) = condition {
+        visit(package, unit, condition, moved)?;
     }
-    if flow.normal || !flow.continues.is_empty() {
-        let mut next = std::mem::take(&mut flow.continues);
-        if flow.normal {
-            next.extend(after);
-        }
-        if node.kind == SyntaxKind::ForStatement {
-            if let Some(targets) = node
-                .children
-                .iter()
-                .find(|child| child.kind == SyntaxKind::ForTarget)
-            {
-                for name in &targets.children {
-                    if let Some(path) = path_at(unit, name) {
-                        next.retain(|old| old.root != path.root);
-                    }
+    let mut head = std::mem::take(moved);
+    let mut breaks = Moves::new();
+    let mut terminated = None;
+    loop {
+        let mut after = head.clone();
+        if let Some(targets) = targets {
+            for name in &targets.children {
+                if let Some(path) = path_at(unit, name) {
+                    after.retain(|old| old.root != path.root);
                 }
             }
-        } else {
-            for condition in node
-                .children
-                .iter()
-                .filter(|child| child.kind != SyntaxKind::Block)
-            {
-                visit(package, unit, condition, &mut next)?;
-            }
         }
-        let second = visit(package, unit, body, &mut next)?;
-        exits.extend(second.breaks);
-        exits.extend(second.continues);
-        if second.normal {
-            exits.extend(next);
+        let flow = visit(package, unit, body, &mut after)?;
+        breaks.extend(flow.breaks.into_iter().flatten());
+        merge_exit(&mut terminated, flow.terminated);
+        let mut backedge = flow.continues;
+        if flow.normal {
+            merge_exit(&mut backedge, Some(after));
         }
-        flow.terminated.extend(second.terminated);
+        let Some(mut next) = backedge else { break };
+        // A real continue runs the counted update before testing the condition.
+        // Neither an overridden continue nor a break executes this header.
+        for header in update.into_iter().chain(condition) {
+            visit(package, unit, header, &mut next)?;
+        }
+        if next.is_subset(&head) {
+            break;
+        }
+        // The initial head and real backedges may exit at the condition.
+        head.extend(next);
     }
-    *moved = exits;
+    head.extend(breaks);
+    *moved = head;
     Ok(FieldFlow {
         normal: true,
-        terminated: flow.terminated,
+        terminated,
         ..FieldFlow::default()
     })
 }
@@ -378,7 +384,11 @@ fn visit_try(
             .iter()
             .find(|child| child.kind == SyntaxKind::Block)
         {
-            let mut branch = join([moved.clone(), tried.clone(), flow.terminated.clone()]);
+            let mut branch = join(
+                [moved.clone(), tried.clone()]
+                    .into_iter()
+                    .chain(flow.terminated.iter().cloned()),
+            );
             let outcome = visit(package, unit, body, &mut branch)?;
             if outcome.normal {
                 branches.push(branch);
@@ -392,21 +402,54 @@ fn visit_try(
         .find(|child| child.kind == SyntaxKind::FinallyClause)
         .and_then(|clause| clause.children.first())
     {
+        // This cache lives only as long as this attempt. Keep the whole
+        // transfer, since a normal path needs both the updated move set and
+        // the finalizer's own exits, while a pending exit needs the move set.
+        let mut transfers = BTreeMap::<Moves, (Moves, FieldFlow)>::new();
+        let mut apply_finally = |state: &mut Moves| -> Result<FieldFlow, SemanticFailure> {
+            use std::collections::btree_map::Entry;
+            match transfers.entry(state.clone()) {
+                Entry::Occupied(entry) => {
+                    let (next, outcome) = entry.get();
+                    if *state != *next {
+                        state.clone_from(next);
+                    }
+                    Ok(outcome.clone())
+                }
+                Entry::Vacant(entry) => {
+                    let outcome = visit(package, unit, finally, state)?;
+                    entry.insert((state.clone(), outcome.clone()));
+                    Ok(outcome)
+                }
+            }
+        };
         let mut normal = Vec::new();
+        let pending = std::mem::take(&mut flow);
         for mut branch in branches {
-            let outcome = visit(package, unit, finally, &mut branch)?;
+            let outcome = apply_finally(&mut branch)?;
             if outcome.normal {
                 normal.push(branch);
             }
             flow.merge_exits(outcome);
         }
         branches = normal;
-        // Finally also runs on return, throw, break and continue paths.
-        for paths in [&mut flow.breaks, &mut flow.continues, &mut flow.terminated] {
-            if !paths.is_empty() {
-                visit(package, unit, finally, paths)?;
+        // A finalizer's abrupt completion replaces the pending route.
+        // Only its normal completion can forward the original exit.
+        let mut forwarded = FieldFlow::default();
+        for (path, destination) in [
+            (pending.breaks, &mut forwarded.breaks),
+            (pending.continues, &mut forwarded.continues),
+            (pending.terminated, &mut forwarded.terminated),
+        ] {
+            if let Some(mut state) = path {
+                let outcome = apply_finally(&mut state)?;
+                if outcome.normal {
+                    *destination = Some(state);
+                }
+                flow.merge_exits(outcome);
             }
         }
+        flow.merge_exits(forwarded);
     }
     flow.normal = !branches.is_empty();
     *moved = join(branches);
@@ -499,7 +542,7 @@ fn visit(
         let mut nested = moved.clone();
         let outcome = visit_children(package, unit, node, &mut nested)?;
         if node.kind == SyntaxKind::AnonymousFunction {
-            nested.extend(outcome.terminated);
+            nested.extend(outcome.terminated.into_iter().flatten());
             moved.extend(nested.into_iter().filter(|path| match path.root {
                 Root::Binding(span) => {
                     !(span.file == node.span.file
@@ -537,20 +580,20 @@ fn visit(
         SyntaxKind::TryStatement => return visit_try(package, unit, node, moved),
         SyntaxKind::BreakStatement => {
             return Ok(FieldFlow {
-                breaks: moved.clone(),
+                breaks: Some(moved.clone()),
                 ..FieldFlow::default()
             });
         }
         SyntaxKind::ContinueStatement => {
             return Ok(FieldFlow {
-                continues: moved.clone(),
+                continues: Some(moved.clone()),
                 ..FieldFlow::default()
             });
         }
         SyntaxKind::ReturnStatement | SyntaxKind::ThrowStatement => {
             visit_children(package, unit, node, moved)?;
             return Ok(FieldFlow {
-                terminated: moved.clone(),
+                terminated: Some(moved.clone()),
                 ..FieldFlow::default()
             });
         }

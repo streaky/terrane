@@ -814,12 +814,26 @@ pub(super) fn constant_nonnegative_u64(
 }
 
 pub(super) fn find_binding_initializer(node: &SyntaxNode, name_span: Span) -> Option<&SyntaxNode> {
+    find_binding_declaration(node, name_span).and_then(|binding| binding.children.last())
+}
+
+pub(super) fn find_binding_declaration(node: &SyntaxNode, name_span: Span) -> Option<&SyntaxNode> {
     if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment) && node.span == name_span {
-        return node.children.last();
+        return Some(node);
+    }
+    // Reaching producers are looked up once per alias hop. Skip unrelated
+    // declarations and statements rather than rescanning the unit at each hop.
+    if matches!(node.kind, SyntaxKind::CompilationUnit | SyntaxKind::Block) {
+        let index = node
+            .children
+            .partition_point(|child| child.span.end <= name_span.start);
+        let child = node.children.get(index)?;
+        return find_binding_declaration(child, name_span);
     }
     node.children
         .iter()
-        .find_map(|child| find_binding_initializer(child, name_span))
+        .filter(|child| child.span.start <= name_span.start && name_span.end <= child.span.end)
+        .find_map(|child| find_binding_declaration(child, name_span))
 }
 
 pub(super) fn bootstrap_prelude() -> BTreeMap<String, Symbol> {

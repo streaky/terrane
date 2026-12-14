@@ -464,12 +464,18 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 3] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:12:16-12:25) */
+    pub static SITES: [Site; 6] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:12:23-12:24) */
+        { Site { function: 0, file: 0, line: 12, column: 23, end_line: 12, end_column: 24 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:12:16-12:25) */
         { Site { function: 0, file: 0, line: 12, column: 16, end_line: 12, end_column: 25 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:14:16-14:41) */
+        /* terrane-site-row: site 2: /app::main (src/main.trn:14:23-14:40) */
+        { Site { function: 0, file: 0, line: 14, column: 23, end_line: 14, end_column: 40 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:14:16-14:41) */
         { Site { function: 0, file: 0, line: 14, column: 16, end_line: 14, end_column: 41 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:16:20-16:31) */
+        /* terrane-site-row: site 4: /app::main (src/main.trn:16:28-16:30) */
+        { Site { function: 0, file: 0, line: 16, column: 28, end_line: 16, end_column: 30 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:16:20-16:31) */
         { Site { function: 0, file: 0, line: 16, column: 20, end_line: 16, end_column: 31 } },
     ];
     #[cold]

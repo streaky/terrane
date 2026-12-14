@@ -170,9 +170,11 @@ fn main() {
     concrete = Calculator::terrane_construct();
     __trn_6162737472616374 = <Summer>::from(concrete.clone());
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__trn_6162737472616374
-        .sum(terrane_collection_support::List::new(vec![terrane_int_support::Int::from(6_i128),
-        terrane_int_support::Int::from(7_i128)])))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0 =
+        terrane_int_support::Int::from(6_i128); let __terrane_shared_argument_1 =
+        terrane_int_support::Int::from(7_i128); __trn_6162737472616374
+        .sum(terrane_collection_support::List::new(vec![__terrane_shared_argument_0,
+        __terrane_shared_argument_1])) })
     );
     bound = {
         let receiver = concrete;

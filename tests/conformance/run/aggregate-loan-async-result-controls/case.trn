@@ -1,0 +1,44 @@
+namespace app
+
+from /core/collections import list
+
+async function pick list of ref string; source ref string
+    return list; source
+
+async function forward list of ref string; source ref string
+    pending = pick; source
+    return await pending
+
+class parent
+    async function pick list of ref string; source ref string, ignored ref string
+        return list
+
+    async function empty list of ref string; source ref string
+        print; source
+        return list
+
+class child extends parent
+    async function pick list of ref string; source ref string, ignored ref string
+        return list; source, source
+
+async function trial; receiver parent
+    source = 'kept'
+    ignored = 'not retained'
+    pending = receiver.pick; source, ignored
+    picked = await pending
+    print; move ignored
+    print; picked.length
+    print; move source
+
+    observed = 'observed while polling'
+    empty-task = receiver.empty; observed
+    empty = await empty-task
+    print; move observed
+    print; empty.length
+
+async function main;
+    source = 'forwarded'
+    picked = await forward; source
+    print; picked[0]
+    print; move source
+    await trial; (instance child;)

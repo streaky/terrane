@@ -464,8 +464,10 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/example::main"];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /example::main (src/main.trn:7:12-7:27) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /example::main (src/main.trn:7:25-7:26) */
+        { Site { function: 0, file: 0, line: 7, column: 25, end_line: 7, end_column: 26 } },
+        /* terrane-site-row: site 1: /example::main (src/main.trn:7:12-7:27) */
         { Site { function: 0, file: 0, line: 7, column: 12, end_line: 7, end_column: 27 } },
     ];
     #[cold]

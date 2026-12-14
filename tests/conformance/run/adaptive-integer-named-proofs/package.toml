@@ -1,0 +1,6 @@
+package = "adaptive-integer-named-proofs"
+prelude = true
+
+[namespaces]
+app = "app"
+values = "values"

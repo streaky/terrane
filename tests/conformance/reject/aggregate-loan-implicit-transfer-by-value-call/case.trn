@@ -1,0 +1,10 @@
+namespace app
+
+function consume; value string
+    print; value
+
+function main;
+    source = 'held'
+    observer = ref source
+    consume; source
+    print; observer

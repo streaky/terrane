@@ -1,0 +1,74 @@
+namespace app
+
+from /core/collections import list
+
+async function pick-first list of ref string; first ref string, second ref string, spare ref string
+    return list; first
+
+async function pick-second list of ref string; first ref string, second ref string, spare ref string
+    return list; second
+
+async function homogeneous;
+    first = 'one'
+    second = 'two'
+    spare = 'spare'
+    choices = list; pick-second, pick-second
+    pending = choices[0]; first, second, spare
+    result = await pending
+    independent = move first
+    print; independent
+    print; result[0]
+    released = move second
+    print; released
+
+async function mixed; flag bool
+    first = 'one'
+    second = 'two'
+    spare = 'spare'
+    choices = list; pick-second
+    alias = choices
+    direct-first = pick-first
+    indexed-first = alias[0]
+    if flag
+        direct-first = alias[0]
+        indexed-first = pick-first
+    out-a = await (direct-first; first, second, spare)
+    out-b = await (indexed-first; first, second, spare)
+    independent = move spare
+    print; independent
+    print; out-a[0], ' ', out-b[0]
+
+async function collection; index int
+    first = 'one'
+    second = 'two'
+    spare = 'spare'
+    choices = list; pick-first, pick-second
+    result = await (choices[index]; first, second, spare)
+    independent = move spare
+    print; independent
+    print; result[0]
+
+async function stored-join; flag bool
+    first = 'one'
+    second = 'two'
+    spare = 'spare'
+    callback = pick-first
+    if flag
+        callback = pick-second
+    choices = list; callback
+    alias = choices
+    copy = alias[0]
+    callback = pick-first
+    result = await (copy; first, second, spare)
+    independent = move spare
+    print; independent
+    print; result[0]
+
+async function main;
+    await homogeneous;
+    await mixed; false
+    await mixed; true
+    await collection; 0
+    await collection; 1
+    await stored-join; false
+    await stored-join; true

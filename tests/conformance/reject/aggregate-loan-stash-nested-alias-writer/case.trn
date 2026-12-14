@@ -1,0 +1,25 @@
+namespace app
+
+from /core/collections import list
+
+class inner
+    stash list of shared ref list of ref string = list
+
+class outer
+    in inner = instance inner;
+    other list of int = list; 3
+
+function keep; items shared ref list of ref string, stash mutable ref list of shared ref list of ref string
+    stash.append; items
+
+function main;
+    source = 'direct'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    b = instance outer;
+    alias = mutable ref b.in.stash
+    keep; handle, alias
+    moved = move source
+    print; moved
+    print; b.other.length

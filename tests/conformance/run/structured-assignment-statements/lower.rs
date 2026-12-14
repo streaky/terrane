@@ -3,16 +3,19 @@
 // Namespace: structured-assignment-statements
 #[derive(Clone)]
 pub struct Item {
+    __terrane_constructed: bool,
     __terrane_lifetime: std::sync::Arc<()>,
     pub x: terrane_int_support::Int,
 }
 impl Item {
     pub fn terrane_construct(x: terrane_int_support::Int) -> Self {
         let mut __terrane_constructed_value = Self {
+            __terrane_constructed: false,
             x: terrane_int_support::Int::from(0_i128),
             __terrane_lifetime: std::sync::Arc::new(()),
         };
         __terrane_constructed_value.construct(x);
+        __terrane_constructed_value.__terrane_constructed = true;
         __terrane_constructed_value
     }
     pub fn terrane_separate(&self) -> Self {
@@ -33,6 +36,9 @@ impl Item {
 }
 impl Drop for Item {
     fn drop(&mut self) {
+        if !self.__terrane_constructed {
+            return;
+        }
         if std::sync::Arc::strong_count(&self.__terrane_lifetime) != 1 {
             return;
         }

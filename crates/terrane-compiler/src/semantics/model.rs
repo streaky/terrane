@@ -122,6 +122,7 @@ pub struct SemanticPackage {
     pub units: Vec<SemanticUnit>,
     // Keep the late-built indexes off the stack when moving semantic packages.
     pub(super) descriptor_index: Option<Box<DescriptorIndex>>,
+    pub(super) class_dispatch: std::sync::OnceLock<std::sync::Arc<super::objects::ClassDispatch>>,
     pub(super) aggregate_helper_loans:
         std::sync::OnceLock<std::sync::Arc<super::scoped_regions::HelperLoanSummaries>>,
     pub(super) binding_events: BTreeMap<(u32, usize, usize), Vec<BindingEvent>>,
@@ -642,6 +643,13 @@ pub struct CallableEffects {
     pub escaping: BTreeSet<String>,
     /// This callable's environment contains a lexically borrowed reference.
     pub borrowed_environment: bool,
+    /// Source analysis only. An absent summary must not change the serialized
+    /// native projection (including the hash of already cached projections).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) async_result_lenders: Option<Vec<usize>>,
+    /// (Writer, lender) input pairs retained in the callable's Rust ABI.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) async_writer_lenders: Vec<(usize, usize)>,
 }
 
 impl CallableEffects {
@@ -651,15 +659,44 @@ impl CallableEffects {
             upper_bound: None,
             escaping: BTreeSet::new(),
             borrowed_environment: false,
+            async_result_lenders: None,
+            async_writer_lenders: Vec::new(),
         }
     }
     pub(crate) fn requires_throwing_abi(&self) -> bool {
         self.upper_bound.is_some() || !self.escaping.is_empty()
     }
 
+    /// A signature without a producer summary may lend from any loan-bearing
+    /// input. This is also the ABI of an explicitly written callable type.
+    pub(crate) fn invocation_result_lenders<'a>(
+        &'a self,
+        parameters: &[CallableParameterType],
+        result: &ValueType,
+        has_loans: impl Fn(&ValueType) -> bool,
+    ) -> std::borrow::Cow<'a, [usize]> {
+        if let Some(lenders) = &self.async_result_lenders {
+            std::borrow::Cow::Borrowed(lenders)
+        } else if has_loans(result) {
+            std::borrow::Cow::Owned(
+                parameters
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, parameter)| has_loans(parameter.value_type_ref()))
+                    .map(|(index, _)| index)
+                    .collect(),
+            )
+        } else {
+            std::borrow::Cow::Borrowed(&[])
+        }
+    }
+
     pub(crate) fn possible_throwables(&self) -> BTreeSet<String> {
         match self.upper_bound.as_deref() {
             Some(ValueType::Object(identity)) => BTreeSet::from([identity.qualified_base()]),
+            Some(ValueType::TypeParameter(_)) => {
+                BTreeSet::from(["/core/errors::throwable".to_owned()])
+            }
             Some(_) => unreachable!("callable throwable upper bound must be an object"),
             None => self.escaping.clone(),
         }
@@ -676,6 +713,8 @@ impl CallableEffects {
             upper_bound,
             escaping: contract.escaping_throwables.clone(),
             borrowed_environment: false,
+            async_result_lenders: contract.async_result_lenders.clone(),
+            async_writer_lenders: contract.async_writer_lenders.clone(),
         }
     }
 }
@@ -864,6 +903,12 @@ pub(crate) enum CanonicalDefault {
     EmptySet,
     EmptyUnorderedMap,
     EmptyUnorderedSet,
+}
+
+impl ValueType {
+    pub(crate) fn is_ordinary_reference(&self) -> bool {
+        matches!(self, Self::Reference(_) | Self::MutableReference(_))
+    }
 }
 
 pub(crate) fn canonical_default(value_type: &ValueType) -> Option<CanonicalDefault> {
@@ -1202,6 +1247,14 @@ impl ArithmeticFamily {
             Self::ShiftLeft => "shift-left",
             Self::ShiftRight => "shift-right",
         }
+    }
+
+    pub(crate) fn fixed_helper_can_fail(self, policy: &str) -> bool {
+        policy == "default"
+            || matches!(
+                self,
+                Self::Divide | Self::Remainder | Self::DivRem | Self::ShiftLeft | Self::ShiftRight
+            )
     }
 
     pub(super) fn from_source_name(name: &str) -> Option<Self> {
@@ -1636,6 +1689,14 @@ pub struct DescriptorContract {
     pub associated_types: Vec<AssociatedTypeContract>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum StaticClassResult {
+    #[default]
+    Declared,
+    Effective,
+    Mixed,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "callable contracts retain independent semantic properties"
@@ -1661,7 +1722,14 @@ pub struct FunctionContract {
     /// Calling this operation accepts invariants outside Terrane's static model.
     pub is_unsafe: bool,
     pub task_transferability: TaskTransferability,
+    /// Exact parameter lenders of a source async result, when its body was analyzed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) async_result_lenders: Option<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) async_writer_lenders: Vec<(usize, usize)>,
     pub is_static: bool,
+    #[serde(skip)]
+    pub(super) static_class_result: StaticClassResult,
     pub written_invocation_mode: InvocationMode,
     pub exact_invocation_mode: InvocationMode,
     pub(crate) execution_requirements: crate::execution::ExecutionRequirements,
@@ -2052,17 +2120,24 @@ pub struct SemanticUnit {
 
     pub scopes: Vec<LexicalScope>,
     pub typed_bindings: Vec<TypedBinding>,
+    pub(super) binding_index: std::sync::OnceLock<super::bindings::BindingIndex>,
     pub(super) mutations: super::mutation::MutationState,
     /// Lazily rendered backend identifiers; invalidated when flow storage is rebuilt.
     pub(crate) rust_storage_names: std::sync::OnceLock<crate::lowering::StorageNames>,
     pub(super) shared_reference_operands: std::sync::OnceLock<Vec<Span>>,
+    pub(super) plain_field_roots: std::sync::OnceLock<BTreeSet<Span>>,
+    pub(crate) field_observations: super::scoped_regions::FieldObservations,
+    pub(super) class_upcasts: std::sync::OnceLock<std::sync::Arc<super::objects::ClassUpcasts>>,
+    pub(super) trait_slot_effects: std::sync::Arc<super::objects::TraitSlotEffects>,
     pub flow_types: BTreeMap<(u32, usize, usize), ValueType>,
     pub flow_binding_ids: BTreeMap<(u32, usize, usize), Span>,
     pub flow_binding_types: BTreeMap<Span, ValueType>,
     pub(crate) flow_replacements: BTreeMap<Span, Span>,
     pub flow_availability: BTreeMap<(u32, usize, usize), FlowAvailability>,
     pub(crate) flow_read_bindings: BTreeMap<(u32, usize, usize), BTreeSet<Span>>,
-    /// Values rebound across completion closures need address-stable take/insert storage.
+    /// Reachable arms of a physically heterogeneous async callable at a joined read.
+    pub(crate) async_callable_joined_reads: BTreeMap<Span, BTreeSet<usize>>,
+    /// Owned values whose completion closures must transfer the payload without moving its storage.
     pub(crate) completion_capture_slots: BTreeSet<Span>,
     /// Owner bindings used by declaration-directed implicit source-reference arguments.
     pub reference_owner_spans: BTreeSet<(usize, usize)>,
@@ -2262,6 +2337,20 @@ impl DescriptorAlias {
     }
 }
 
+pub(super) fn visible_scalar_alias(
+    history: &[DescriptorAlias],
+    file: u32,
+    position: usize,
+) -> Option<ScalarType> {
+    history
+        .iter()
+        .rev()
+        .find(|alias| alias.is_visible_at(file, position))?
+        .identity
+        .strip_prefix("/core/types::")
+        .and_then(ScalarType::from_source_name)
+}
+
 pub(super) fn visible_descriptor_aliases(
     aliases: &BTreeMap<String, Vec<DescriptorAlias>>,
     file: u32,
@@ -2270,14 +2359,7 @@ pub(super) fn visible_descriptor_aliases(
     aliases
         .iter()
         .filter_map(|(name, history)| {
-            let alias = history
-                .iter()
-                .rev()
-                .find(|alias| alias.is_visible_at(file, position))?;
-            let scalar = alias
-                .identity
-                .strip_prefix("/core/types::")
-                .and_then(ScalarType::from_source_name)?;
+            let scalar = visible_scalar_alias(history, file, position)?;
             Some((name.clone(), scalar))
         })
         .collect()

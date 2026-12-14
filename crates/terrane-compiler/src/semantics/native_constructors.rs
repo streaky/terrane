@@ -100,7 +100,10 @@ pub(super) fn implicit_record_constructor(
         is_async: false,
         is_unsafe: false,
         task_transferability: TaskTransferability::Transferable,
+        async_result_lenders: None,
+        async_writer_lenders: Vec::new(),
         is_static: true,
+        static_class_result: super::model::StaticClassResult::Declared,
         written_invocation_mode: InvocationMode::Shared,
         exact_invocation_mode: InvocationMode::Shared,
         execution_requirements: crate::execution::ExecutionRequirements::default(),
@@ -456,13 +459,34 @@ pub(super) fn normalize_contracts(
         }
         let mut nodes = Vec::new();
         annotations(&unit.tree.root, None, &mut nodes);
+        // A class header is outside every function scope. Unlike source types,
+        // compiler-owned errors have no declaration span for populate_object_aliases
+        // to materialize, so keep their namespace aliases when rereading the type.
+        let error_aliases = package
+            .namespaces
+            .get(&unit.namespace)
+            .into_iter()
+            .flat_map(|namespace| &namespace.symbols)
+            .filter(|(name, symbol)| symbol.namespace == "/core/errors" && **name != symbol.name)
+            .map(|(name, symbol)| {
+                (
+                    name.clone(),
+                    ObjectIdentity::new(&symbol.namespace, &symbol.name),
+                )
+            })
+            .collect();
         for (node, initializer) in nodes {
             let aliases = super::prelude::visible_descriptor_aliases(
                 &unit.descriptor_aliases,
                 unit.source.id(),
                 node.span.start,
             );
-            let value_type = super::types::declared_value_type(unit, node, &aliases)?;
+            let value_type = super::types::declared_value_type_with_visible_objects(
+                unit,
+                node,
+                &aliases,
+                &error_aliases,
+            )?;
             // A bare constructor-family destination leaves representation selection
             // to the payload; explicitly applied destinations are validated here.
             if let ValueType::Object(identity) = &value_type

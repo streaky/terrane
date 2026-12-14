@@ -74,9 +74,10 @@ fn main() {
         .length()))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(source.right
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: case.trn:25:12-25:27 */)), 1 /* terrane-site: case.trn:25:12-25:27 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        1 /* terrane-site: case.trn:25:25-25:26 */); __terrane_raised(source.right
+        .get_or_error(__terrane_index), 2 /* terrane-site: case.trn:25:12-25:27 */) })
     );
     branches(true);
     branches(false);

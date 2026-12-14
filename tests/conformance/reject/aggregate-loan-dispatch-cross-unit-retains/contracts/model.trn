@@ -1,0 +1,9 @@
+namespace contracts
+
+from /core/collections import list
+
+class parent
+    items list of ref string = list
+
+    mutable function keep; value ref string
+        return

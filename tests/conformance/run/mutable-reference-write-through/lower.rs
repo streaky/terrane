@@ -133,9 +133,10 @@ fn main() {
         )
     });
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(values
-        .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        1 /* terrane-site: src/main.trn:46:10-46:19 */)), 1 /* terrane-site: src/main.trn:46:10-46:19 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+        1 /* terrane-site: src/main.trn:46:17-46:18 */); __terrane_raised(values
+        .get_or_error(__terrane_index), 2 /* terrane-site: src/main.trn:46:10-46:19 */) })
     );
     replacement = Point::terrane_construct();
     replace(&mut owner, replacement.clone());

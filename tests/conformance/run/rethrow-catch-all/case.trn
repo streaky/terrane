@@ -1,5 +1,22 @@
 namespace rethrow-catch-all
-from /core/errors import arithmetic-overflow
+from /core/errors import arithmetic-overflow, coercion-error, division-by-zero
+
+function fail; first bool
+  if first
+    throw division-by-zero
+  throw arithmetic-overflow
+
+function forward throws arithmetic-overflow; first bool
+  try
+    fail; first
+  catch division-by-zero
+    print; 'handled first'
+  catch
+    try
+      throw
+    catch coercion-error, arithmetic-overflow
+      throw
+
 function main;
   try
     try
@@ -10,3 +27,8 @@ function main;
     print; >caught
   finally
     print; >finally
+  forward; true
+  try
+    forward; false
+  catch arithmetic-overflow
+    print; 'rethrown to caller'

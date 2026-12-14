@@ -1,9 +1,221 @@
 use super::super::prelude::*;
+use super::InlineCompletion;
 use crate::checked_program::CheckedStmt;
 use crate::checked_program::stmt::{
-    CheckedBinding, CheckedBlock, CheckedForClauses, CheckedIf, CheckedIterationTarget,
-    CheckedPlace, CheckedRegion, CheckedSelect, CheckedSwitch, CheckedTry, StmtKind,
+    CheckedBinding, CheckedBlock, CheckedCatch, CheckedForClauses, CheckedIf,
+    CheckedIterationTarget, CheckedPlace, CheckedRegion, CheckedSelect, CheckedSwitch, CheckedTry,
+    StmtKind,
 };
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy)]
+enum CompletionRoute {
+    Return = 1,
+    Error = 2,
+    Break = 4,
+    Continue = 8,
+}
+
+impl CompletionRoute {
+    const INSIDE_OUT: [Self; 4] = [Self::Error, Self::Return, Self::Break, Self::Continue];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Return => "return",
+            Self::Break => "break",
+            Self::Continue => "continue",
+        }
+    }
+
+    fn payload(self) -> &'static str {
+        match self {
+            Self::Error => "(__terrane_pending_error)",
+            Self::Return => "(__terrane_pending_value)",
+            Self::Break | Self::Continue => "",
+        }
+    }
+
+    fn variant(self) -> &'static str {
+        match self {
+            Self::Return => "Return",
+            Self::Error => "Error",
+            Self::Break => "Break",
+            Self::Continue => "Continue",
+        }
+    }
+}
+
+pub(super) struct InlineRoutes {
+    initialized: HashSet<crate::Span>,
+    stable_reference_stores: HashSet<crate::Span>,
+}
+
+#[derive(Default)]
+struct InlineStores {
+    initialized: HashSet<crate::Span>,
+    shared_reads: HashSet<crate::Span>,
+    opaque_reads: HashSet<crate::Span>,
+    references: HashMap<crate::Span, Vec<(crate::Span, crate::Span)>>,
+}
+
+impl InlineStores {
+    fn collect(&mut self, emitter: &Emitter<'_>, node: &SyntaxNode, function_body: bool) {
+        fn shared_ref_operand<'a>(
+            emitter: &Emitter<'_>,
+            value: &'a SyntaxNode,
+        ) -> Option<&'a SyntaxNode> {
+            let value = crate::semantics::ungrouped_expression(value);
+            if value.kind != SyntaxKind::UnaryExpression
+                || emitter.unary_operator(value).as_deref() != Some("ref")
+            {
+                return None;
+            }
+            value
+                .children
+                .last()
+                .map(crate::semantics::ungrouped_expression)
+                .filter(|operand| operand.kind == SyntaxKind::Name)
+        }
+        if node.kind == SyntaxKind::UnaryExpression
+            && let Some(operand) = shared_ref_operand(emitter, node)
+        {
+            self.shared_reads.insert(operand.span);
+        }
+        if matches!(
+            node.kind,
+            SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
+        ) {
+            self.opaque_reads.insert(node.span);
+        }
+        if function_body {
+            for statement in &node.children {
+                if matches!(statement.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+                    && let Some(target) = statement.assignment_target()
+                    && emitter.unit.flow_binding_ids.get(&(
+                        statement.span.file,
+                        statement.span.start,
+                        statement.span.end,
+                    )) == Some(&statement.span)
+                    && statement.children.last().is_some_and(|value| {
+                        value.span != target.span && value.kind != SyntaxKind::TypeExpression
+                    })
+                {
+                    self.initialized.insert(statement.span);
+                }
+            }
+        }
+        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+            && let Some(target) = node.assignment_target()
+            && target.kind == SyntaxKind::Name
+            && let Some(value) = node.children.last()
+            && let Some(operand) = shared_ref_operand(emitter, value)
+            && let Some(owner) = emitter.local_binding_identity(operand)
+            && let Some(&binding) =
+                emitter
+                    .unit
+                    .flow_binding_ids
+                    .get(&(node.span.file, node.span.start, node.span.end))
+        {
+            self.references
+                .entry(binding)
+                .or_default()
+                .push((node.span, owner));
+        }
+        for child in &node.children {
+            self.collect(
+                emitter,
+                child,
+                child.kind == SyntaxKind::Block
+                    && matches!(
+                        node.kind,
+                        SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
+                    ),
+            );
+        }
+    }
+}
+
+impl InlineRoutes {
+    fn new(emitter: &Emitter<'_>) -> Self {
+        let mut stores = InlineStores::default();
+        stores.collect(emitter, &emitter.unit.tree.root, false);
+        let function_at = |span: crate::Span| {
+            emitter
+                .unit
+                .enclosing_function_spans
+                .get(&span.start)
+                .copied()
+                .flatten()
+        };
+        let mut facts = Self {
+            initialized: stores.initialized,
+            stable_reference_stores: HashSet::new(),
+        };
+        let mut stable_lenders = HashMap::new();
+        let bindings = emitter
+            .unit
+            .typed_bindings
+            .iter()
+            .map(|binding| (binding.span, binding))
+            .collect::<HashMap<_, _>>();
+        for (identity, writes) in stores.references {
+            let Some(binding) = bindings.get(&identity) else {
+                continue;
+            };
+            if !facts.initialized.contains(&identity)
+                || !matches!(emitter.flow_binding_type(binding), ValueType::Reference(_))
+                || emitter.reference_backed(binding)
+                || emitter.is_reference_owner_span(identity)
+            {
+                continue;
+            }
+            let stable = writes
+                .into_iter()
+                .filter_map(|(store, owner)| {
+                    let owner_binding = bindings.get(&owner)?;
+                    if owner.end > store.start
+                        || binding.scope != owner_binding.scope
+                        || function_at(store) != binding.scope
+                    {
+                        return None;
+                    }
+                    (*stable_lenders.entry(owner).or_insert_with(|| {
+                        facts.initialized.contains(&owner)
+                            && matches!(
+                                emitter.flow_binding_type(owner_binding),
+                                ValueType::Scalar(_)
+                            )
+                            && !emitter.reference_backed(owner_binding)
+                            && crate::semantics::binding_reads_confined(
+                                emitter.package,
+                                owner,
+                                |read| {
+                                    stores.shared_reads.contains(&read)
+                                        && function_at(read) == owner_binding.scope
+                                },
+                            )
+                    }))
+                    .then_some(store)
+                })
+                .collect::<HashSet<_>>();
+            // Widening the shared loans from these stores across a completion
+            // join is harmless: every version lends from initialized storage
+            // that is only borrowed immutably and is never moved or written.
+            if stable.contains(&identity)
+                && crate::semantics::binding_uses_confined(
+                    emitter.package,
+                    identity,
+                    |read| !stores.opaque_reads.contains(&read),
+                    |write| stable.contains(&write),
+                )
+            {
+                facts.stable_reference_stores.extend(stable);
+            }
+        }
+        facts
+    }
+}
 
 impl Emitter<'_> {
     fn awaited_statement(&mut self, node: &SyntaxNode, discarded_call: Option<crate::Span>) {
@@ -24,8 +236,21 @@ impl Emitter<'_> {
             .retain(|binding| !referenced.contains(binding));
     }
 
+    fn inlines_shared_view(&self, node: &SyntaxNode) -> bool {
+        self.shared_async_receiver
+            && self
+                .unit
+                .field_observations
+                .shared_async
+                .stores
+                .contains(&node.span)
+    }
+
     pub(super) fn statement(&mut self, statement: CheckedStmt<'_>) {
         let node = statement.syntax;
+        if self.inlines_shared_view(node) {
+            return;
+        }
         if let StmtKind::LocalFunction(function) = statement.kind {
             if !self.active_local_functions.contains(&node.span) {
                 self.local_function(function);
@@ -89,34 +314,59 @@ impl Emitter<'_> {
             StmtKind::Select(checked) => self.select_statement(node.span, checked),
             StmtKind::Return(value) => self.return_statement(value),
             StmtKind::Throw(value) => self.throw_statement(node, value),
-            StmtKind::Try(checked) => self.try_statement(checked),
-            StmtKind::Break if self.try_completion && !self.in_loop => {
-                self.line("return TerraneCompletion::Break;");
-            }
+            StmtKind::Try(checked) => self.try_statement(node, checked),
             StmtKind::Break => {
-                if let Some(label) = &self.break_label {
-                    self.line(&format!("break '{label};"));
-                } else {
-                    self.line("break;");
-                }
-            }
-            StmtKind::Continue if self.try_completion && !self.in_loop => {
-                self.line("return TerraneCompletion::Continue;");
+                let exit = self.break_exit();
+                self.line(&format!("{exit};"));
             }
             StmtKind::Continue => {
-                if let Some(label) = &self.continue_label {
-                    self.line(&format!("break '{label};"));
-                } else {
-                    self.line("continue;");
-                }
+                let exit = self.continue_exit();
+                self.line(&format!("{exit};"));
             }
             StmtKind::Discard { .. } | StmtKind::Declaration => {}
             StmtKind::LocalFunction(_) => {
                 unreachable!("local functions are handled before executable statements")
             }
         }
+        self.emit_field_borrows(node);
+        if let Some(&view) = self.view_lengths.get(&node.span) {
+            let name = self.storage_name_at(
+                self.text(node.assignment_target().expect("view store")),
+                view,
+            );
+            let declare = if node.span == view { "let mut " } else { "" };
+            self.line(&format!(
+                "{declare}__terrane_length_{} = {name}.length();",
+                view.start
+            ));
+        }
         self.emit_callable_drops_after(statement.original);
         self.invalidate_fresh_lists(&referenced_fresh_lists);
+    }
+
+    fn emit_field_borrows(&mut self, node: &SyntaxNode) {
+        if let Some(fields) = self.unit.field_observations.borrows.get(&node.span) {
+            let name = self.storage_name_at(
+                self.text(node.assignment_target().expect("observed field owner")),
+                node.span,
+            );
+            let declare = if self.active_function_bindings.contains_key(&node.span) {
+                ""
+            } else {
+                "let "
+            };
+            for (field, path) in fields {
+                let mut place = name.clone();
+                for member in path {
+                    place.push('.');
+                    place.push_str(&rust_name(member));
+                }
+                self.line(&format!(
+                    "{declare}__terrane_field_{} = &{place};",
+                    field.start
+                ));
+            }
+        }
     }
 
     fn return_statement(&mut self, operand: Option<&SyntaxNode>) {
@@ -131,15 +381,8 @@ impl Emitter<'_> {
                 Self::unwrapped_expression(value)
             },
         );
-        if self.try_completion {
-            self.line(&format!("return TerraneCompletion::Return({value});"));
-        } else if self.function_errors {
-            self.line(&format!("return Ok({value});"));
-        } else if self.propagate_errors {
-            self.line(&format!("return Ok(Some({value}));"));
-        } else {
-            self.line(&format!("return {value};"));
-        }
+        let exit = self.return_exit(&value);
+        self.line(&format!("{exit};"));
     }
 
     fn with_region_statement(&mut self, region: CheckedRegion<'_>) {
@@ -307,6 +550,17 @@ impl Emitter<'_> {
             .flatten()
     }
 
+    fn binding_write_type(&self, binding: &TypedBinding, storage: &TypedBinding) -> ValueType {
+        // Keep the declared destination for unrelated kinds of flow refinement.
+        if matches!(binding.value_type, ValueType::AsyncFunction(..))
+            || binding.value_type.async_callable_item().is_some()
+        {
+            self.flow_binding_type(storage)
+        } else {
+            binding.value_type.clone()
+        }
+    }
+
     pub(super) fn assign_static_field(&mut self, left: &SyntaxNode, value: &str) -> bool {
         let [receiver, member] = left.children.as_slice() else {
             return false;
@@ -393,7 +647,7 @@ impl Emitter<'_> {
             .cloned();
         let value_type = assigned_binding
             .as_ref()
-            .map(|binding| binding.value_type.clone())
+            .map(|binding| self.binding_write_type(binding, binding))
             .or_else(|| self.value_type(left));
         let native_field_type = self.native_field_type(left);
         let field_value_type = match left.children.as_slice() {
@@ -440,8 +694,10 @@ impl Emitter<'_> {
             let annotation = source_field_type
                 .as_ref()
                 .map_or(String::new(), |ty| format!(": {ty}"));
+            // The source can exit the enclosing try. Only native conversion
+            // belongs inside the foreign Result / `?` boundary.
             self.fallible(
-                format!("(|| -> Result<_, crate::TerraneForeignError> {{ let __terrane_field_value{annotation} = {value}; Ok({converted}) }})()"),
+                format!("{{ let __terrane_field_value{annotation} = {value}; (|| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }})() }}"),
                 node,
             )
         } else {
@@ -477,16 +733,36 @@ impl Emitter<'_> {
             ));
             return;
         }
-        if left.kind == SyntaxKind::Name && self.async_mutable_captures.contains(self.text(left)) {
+        if self.is_async_mutable_capture(left) {
             let target = self.local_storage_name(left);
+            if self.reference_backed_name(left).is_some() {
+                self.line(&format!(
+                    "{{ let callable_capture_value = {value}; *{target}.snapshot().lock().expect(\"reference lock poisoned\") = callable_capture_value; }}"
+                ));
+                return;
+            }
             self.line(&format!(
-                "{{ let callable_capture_value = {value}; {target}.replace(callable_capture_value); }}"
+                "{{ let callable_capture_value = {value}; *{target}.lock() = callable_capture_value; }}"
             ));
             return;
         }
         let reference_backed = assigned_binding
             .as_ref()
             .is_some_and(|binding| self.reference_backed(binding));
+        let conditional = assigned_binding
+            .as_ref()
+            .is_some_and(|binding| self.binding_may_be_unassigned(binding));
+        if reference_backed && conditional {
+            // Availability wraps the handle, not the payload. Evaluate the
+            // RHS before inspecting the slot, and keep existing aliases live.
+            let slot = self.local_storage_name(left);
+            self.line(&format!(
+                "{{ let __terrane_next = {value}; if let Some(__terrane_cell) = &{slot} {{ \
+                 *__terrane_cell.lock().expect(\"reference lock poisoned\") = __terrane_next; \
+                 }} else {{ let _ = {slot}.insert(std::sync::Arc::new(TerraneSharedCell::new(__terrane_next))); }} }}"
+            ));
+            return;
+        }
         let previous_assignment_target = self.assignment_target;
         self.assignment_target = true;
         let target = if reference_backed {
@@ -505,10 +781,7 @@ impl Emitter<'_> {
             self.expression(left)
         };
         self.assignment_target = previous_assignment_target;
-        if assigned_binding
-            .as_ref()
-            .is_some_and(|binding| self.binding_may_be_unassigned(binding))
-        {
+        if conditional {
             self.line(&format!("let _ = {target}.insert({value});"));
         } else if assigned_binding.as_ref().is_some_and(|binding| {
             crate::semantics::binding_stores_are_independent(self.package, self.unit, binding)
@@ -519,10 +792,16 @@ impl Emitter<'_> {
         }
         if let Some(binding) = &assigned_binding
             && !reference_backed
-            && !binding_store_value_is_read(self.package, binding.span, node.span)
+            && !self.emitted_store_is_read(binding.span, node.span)
         {
             self.line(&format!("let _ = &{target};"));
         }
+    }
+
+    // A read in the source can belong to only one continuation of a cloned
+    // cleanup. Keep the ordinary dead-store observation on each emitted copy.
+    pub(super) fn emitted_store_is_read(&self, binding: crate::Span, store: crate::Span) -> bool {
+        !self.duplicated_cleanup && binding_store_value_is_read(self.package, binding, store)
     }
 
     fn rust_error_kind(&self, identity: &str, name: &str) -> String {
@@ -578,7 +857,8 @@ impl Emitter<'_> {
         ));
         self.indent += 1;
         if self.try_completion {
-            self.line("return TerraneCompletion::Error(__terrane_select_cleanup_error);");
+            let exit = self.completion_error("__terrane_select_cleanup_error");
+            self.line(&format!("{exit};"));
         } else if self.propagate_errors {
             self.line("return Err(__terrane_select_cleanup_error);");
         } else {
@@ -812,7 +1092,7 @@ impl Emitter<'_> {
                     && !binding_store_value_is_read(self.package, span, span)
                 {
                     self.line(&format!("let _ = {output};"));
-                } else if self.active_function_bindings.contains(&storage.span) {
+                } else if self.active_function_bindings.contains_key(&storage.span) {
                     if self.binding_may_be_unassigned(storage) {
                         self.line(&format!("let _ = {name}.insert({output});"));
                     } else {
@@ -848,7 +1128,8 @@ impl Emitter<'_> {
             let frame = self.error_site(node);
             let error = format!("{current_error}.clone().at({frame})");
             if self.try_completion {
-                self.line(&format!("return TerraneCompletion::Error({error});"));
+                let exit = self.completion_error(&error);
+                self.line(&format!("{exit};"));
             } else if self.propagate_errors {
                 self.line(&format!("return Err({error});"));
             } else {
@@ -900,7 +1181,8 @@ impl Emitter<'_> {
             error = format!("{error}.with_cause({current_error}.clone())");
         }
         if self.try_completion {
-            self.line(&format!("return TerraneCompletion::Error({error});"));
+            let exit = self.completion_error(&error);
+            self.line(&format!("{exit};"));
         } else if self.propagate_errors {
             self.line(&format!("return Err({error});"));
         } else {
@@ -912,11 +1194,583 @@ impl Emitter<'_> {
         crate::syntax::contains_await(node, self.unit.source.text())
     }
 
+    fn completion_exit(&self, route: CompletionRoute, value: Option<&str>) -> String {
+        let (open, value, close) = value.map_or(("", "", ""), |value| ("(", value, ")"));
+        let variant = route.variant();
+        if let Some(label) = &self.completion_label {
+            label.routes.set(label.routes.get() | route as u8);
+            let index = label.index;
+            if label.split_routes {
+                let route = route.label();
+                let payload = if open.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {value}")
+                };
+                return format!("break '__terrane_pending_{route}_{index}{payload}");
+            }
+            format!(
+                "break '__terrane_completion_{index} TerraneCompletion::{variant}{open}{value}{close}"
+            )
+        } else {
+            format!("return TerraneCompletion::{variant}{open}{value}{close}")
+        }
+    }
+
+    fn return_exit(&self, value: &str) -> String {
+        if self.try_completion {
+            self.completion_exit(CompletionRoute::Return, Some(value))
+        } else if self.function_errors {
+            format!("return Ok({value})")
+        } else if self.propagate_errors {
+            format!("return Ok(Some({value}))")
+        } else {
+            format!("return {value}")
+        }
+    }
+
+    fn break_exit(&self) -> String {
+        if self.try_completion && !self.in_loop {
+            self.completion_exit(CompletionRoute::Break, None)
+        } else if let Some(label) = &self.break_label {
+            format!("break '{label}")
+        } else {
+            "break".to_owned()
+        }
+    }
+
+    fn continue_exit(&self) -> String {
+        if self.try_completion && !self.in_loop {
+            self.completion_exit(CompletionRoute::Continue, None)
+        } else if let Some(label) = &self.continue_label {
+            format!("break '{label}")
+        } else if let Some(label) = &self.break_label {
+            format!("continue '{label}")
+        } else {
+            "continue".to_owned()
+        }
+    }
+
+    pub(super) fn completion_error(&self, error: &str) -> String {
+        if let Some(index) = self.catch_label {
+            format!("break '__terrane_catch_{index} {error}")
+        } else {
+            self.completion_exit(CompletionRoute::Error, Some(error))
+        }
+    }
+
+    fn catch_condition(&self, index: usize, descriptors: &[SyntaxNode]) -> Option<String> {
+        if descriptors.is_empty()
+            || descriptors
+                .iter()
+                .any(|descriptor| self.is_builtin(descriptor, "/core/errors::throwable"))
+        {
+            return None;
+        }
+        Some(
+            descriptors
+                .iter()
+                .map(|descriptor| {
+                    let symbol = self
+                        .package
+                        .resolve_name_at(self.unit, descriptor.span.start, self.text(descriptor))
+                        .expect("semantic catch must have a resolved descriptor");
+                    format!(
+                        "__terrane_error_{index}.kind == TerraneErrorKind::{}",
+                        self.rust_error_kind(&symbol.identity, &symbol.name)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" || "),
+        )
+    }
+
+    fn catch_body(&mut self, index: usize, clause: &CheckedCatch<'_>) {
+        if let Some(alias) = clause.alias {
+            let binding = self
+                .unit
+                .typed_bindings
+                .iter()
+                .find(|binding| binding.span == alias.span);
+            let name = binding.map_or_else(
+                || rust_name(self.text(alias)),
+                |binding| self.binding_storage_name(binding).to_owned(),
+            );
+            // Keep the handler's reassignable/function-owned binding independent:
+            // replacement throws must still attach the original envelope as cause.
+            let value = format!("__terrane_error_{index}.clone()");
+            if binding
+                .is_some_and(|binding| self.active_function_bindings.contains_key(&binding.span))
+            {
+                if binding.is_some_and(|binding| self.binding_may_be_unassigned(binding)) {
+                    self.line(&format!("let _ = {name}.insert({value});"));
+                } else {
+                    self.line(&format!("{name} = {value};"));
+                }
+            } else {
+                self.line(&format!("let {name} = {value};"));
+            }
+        }
+        let outer_error = self
+            .current_error
+            .replace(format!("__terrane_error_{index}"));
+        self.block(clause.body);
+        self.current_error = outer_error;
+    }
+
+    fn try_needs_inline_borrows(&self, node: &SyntaxNode) -> bool {
+        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+            && let Some(target) = node.assignment_target()
+            && let Some(value) = node
+                .children
+                .last()
+                .map(crate::semantics::ungrouped_expression)
+            && let Some(binding) = self.local_typed_binding(value)
+            && self.is_reference_owner_span(binding.span)
+            && let Some(actual) = self.value_type(value)
+            && let Some(destination) = self
+                .active_function_bindings
+                .get(&node.span)
+                .map(|binding| binding.value_type.clone())
+                .or_else(|| self.value_type(target))
+            && crate::semantics::destination_read_transfers(
+                self.package,
+                self.unit,
+                value,
+                binding,
+                &actual,
+                &destination,
+                self.binding_may_be_unassigned(binding),
+            )
+        {
+            return true;
+        }
+        let operand = match node.kind {
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => return false,
+            // A closure would take the field on entry even if the moving
+            // branch is only reached on the loop's last iteration.
+            SyntaxKind::MemberExpression if self.moves_member(node) => return true,
+            // A closure ties a retargeted reference to its previous lifetime
+            // and captures a writer alongside the owner's handler reads.
+            SyntaxKind::Assignment | SyntaxKind::Argument => {
+                let value = if node.kind == SyntaxKind::Assignment {
+                    node.assignment_target()
+                } else {
+                    node.children
+                        .last()
+                        .map(crate::semantics::ungrouped_expression)
+                };
+                if let Some(value) = value
+                    && value.kind == SyntaxKind::Name
+                    && matches!(
+                        self.unit.inferred_value_type(value),
+                        Some(ValueType::Reference(_) | ValueType::MutableReference(_))
+                    )
+                {
+                    return true;
+                }
+                None
+            }
+            SyntaxKind::UnaryExpression if self.unary_operator(node).as_deref() == Some("move") => {
+                node.children.last()
+            }
+            // Isolating a discarded receiver moves its empty storage out
+            // and restores it at reset. Do not capture it by value in a
+            // completion closure when the caller still needs the receiver.
+            SyntaxKind::CallExpression
+                if self
+                    .loan_writer(CheckedStmt::new(node, self.unit))
+                    .is_some() =>
+            {
+                return true;
+            }
+            SyntaxKind::CallExpression => node.children.first().and_then(|callee| {
+                (callee.kind == SyntaxKind::MemberExpression)
+                    .then(|| callee.children.first())
+                    .flatten()
+            }),
+            _ => None,
+        };
+        if let Some(mut operand) = operand {
+            while operand.kind == SyntaxKind::GroupExpression
+                && let [inner] = operand.children.as_slice()
+            {
+                operand = inner;
+            }
+            if operand.kind == SyntaxKind::Name
+                && let Some(owner) = self.local_binding_identity(operand)
+                && self.is_reference_owner_span(owner)
+                && self.initializer_consumes_binding(node, owner)
+            {
+                return true;
+            }
+        }
+        node.children
+            .iter()
+            .any(|child| self.try_needs_inline_borrows(child))
+    }
+
+    fn loop_needs_completion_label(&self, node: &SyntaxNode) -> bool {
+        match node.kind {
+            SyntaxKind::FunctionDeclaration
+            | SyntaxKind::AnonymousFunction
+            | SyntaxKind::WhileStatement
+            | SyntaxKind::ForStatement => false,
+            SyntaxKind::TryStatement => {
+                !self.contains_await(node)
+                    && ((self.try_completion && self.completion_label.is_some())
+                        || self.try_needs_inline_borrows(node))
+            }
+            _ => node
+                .children
+                .iter()
+                .any(|child| self.loop_needs_completion_label(child)),
+        }
+    }
+
+    // A local whose whole storage lifetime is inside the protected region
+    // cannot distinguish the continuation edges, even if it is moved there.
+    fn inline_storage_confined(&self, binding: crate::Span, region: crate::Span) -> bool {
+        if binding.start < region.start || binding.end > region.end {
+            return false;
+        }
+        let extents = self.indexes.inline_storage_extents.get_or_init(|| {
+            let mut extents = std::collections::HashMap::new();
+            for (&(file, start, end), &binding) in &self.unit.flow_binding_ids {
+                let extent = extents.entry(binding).or_insert(binding);
+                debug_assert_eq!(extent.file, file);
+                extent.start = extent.start.min(start);
+                extent.end = extent.end.max(end);
+            }
+            for (&(file, start, end), drops) in &self.unit.callable_drops_after {
+                for &binding in drops {
+                    let extent = extents.entry(binding).or_insert(binding);
+                    debug_assert_eq!(extent.file, file);
+                    extent.start = extent.start.min(start);
+                    extent.end = extent.end.max(end);
+                }
+            }
+            extents
+        });
+        extents
+            .get(&binding)
+            .is_some_and(|span| region.start <= span.start && span.end <= region.end)
+    }
+
+    fn inline_route_facts(&self) -> &InlineRoutes {
+        self.indexes
+            .inline_routes
+            .get_or_init(|| InlineRoutes::new(self))
+    }
+
+    fn preserves_inline_storage(&self, node: &SyntaxNode, region: crate::Span) -> bool {
+        let key = (node.span.file, node.span.start, node.span.end);
+        if self
+            .unit
+            .callable_drops_after
+            .get(&key)
+            .is_some_and(|drops| {
+                drops
+                    .iter()
+                    .any(|&binding| !self.inline_storage_confined(binding, region))
+            })
+        {
+            return false;
+        }
+        match node.kind {
+            SyntaxKind::FunctionDeclaration => return true,
+            // Opaque effects or hoisted bindings without ordinary assignment nodes.
+            SyntaxKind::AnonymousFunction
+            | SyntaxKind::RustBlock
+            | SyntaxKind::UnsafeRustBlock
+            | SyntaxKind::ForTarget
+            | SyntaxKind::MatchStatement
+            | SyntaxKind::SelectStatement => return false,
+            // A pending return can itself carry a Rust loan across the finalizer.
+            SyntaxKind::ReturnStatement
+                if !node.children.is_empty()
+                    && self
+                        .return_type
+                        .as_ref()
+                        .is_some_and(|ty| !matches!(ty, ValueType::Scalar(_))) =>
+            {
+                return false;
+            }
+            SyntaxKind::Binding | SyntaxKind::Assignment => {
+                return self.inline_write_preserves_storage(node, region);
+            }
+            SyntaxKind::Name => {
+                return !matches!(self.text(node), "this" | "self")
+                    && self.local_typed_binding(node).is_none_or(|binding| {
+                        rust_value_is_copy(&self.flow_binding_type(binding))
+                            && !self.reference_backed(binding)
+                            || self.inline_storage_confined(binding.span, region)
+                    });
+            }
+            SyntaxKind::MemberExpression => {
+                if let [receiver, member] = node.children.as_slice()
+                    && self.text(member) == "length"
+                    && crate::semantics::ungrouped_expression(receiver).kind == SyntaxKind::Name
+                    && self
+                        .receiver_value_type(receiver)
+                        .as_ref()
+                        .is_some_and(Self::length_yields_int)
+                    && !matches!(
+                        self.value_type(node),
+                        Some(ValueType::Function(..) | ValueType::AsyncFunction(..))
+                    )
+                {
+                    // This builtin only observes a named collection, and its
+                    // owned result cannot carry out a borrow of the receiver.
+                    return true;
+                }
+            }
+            SyntaxKind::CallExpression => {
+                if let [callee, args] = node.children.as_slice()
+                    && self.is_builtin(callee, "/core/output::print")
+                {
+                    // Direct scalar display observes the place, even for
+                    // non-Copy string/adaptive-int storage. Still inspect
+                    // compound operands, which can contain consuming calls.
+                    return args.children.iter().all(|argument| {
+                        let value = crate::semantics::ungrouped_expression(
+                            argument.children.last().unwrap_or(argument),
+                        );
+                        value.kind == SyntaxKind::Name
+                            && !matches!(self.text(value), "this" | "self")
+                            && matches!(self.value_type(value), Some(ValueType::Scalar(_)))
+                            || self.preserves_inline_storage(value, region)
+                    });
+                }
+            }
+            _ => {}
+        }
+        node.children
+            .iter()
+            .all(|child| self.preserves_inline_storage(child, region))
+    }
+
+    fn inline_write_preserves_storage(&self, node: &SyntaxNode, region: crate::Span) -> bool {
+        let key = (node.span.file, node.span.start, node.span.end);
+        if let Some(target) = node.assignment_target() {
+            if target.kind != SyntaxKind::Name {
+                return false;
+            }
+            let identity = self
+                .unit
+                .flow_binding_ids
+                .get(&key)
+                .copied()
+                .unwrap_or(node.span);
+            let binding = self
+                .active_function_bindings
+                .get(&identity)
+                .copied()
+                .or_else(|| self.local_typed_binding(target));
+            let target_key = (target.span.file, target.span.start, target.span.end);
+            if let Some(binding) = binding
+                && !self.inline_storage_confined(binding.span, region)
+            {
+                let facts = self.inline_route_facts();
+                let initialized =
+                    binding.span.end <= region.start && facts.initialized.contains(&binding.span);
+                if initialized && facts.stable_reference_stores.contains(&node.span) {
+                    return true;
+                }
+                if !(rust_value_is_copy(&self.flow_binding_type(binding))
+                    && (self.binding_may_be_unassigned(binding)
+                        || initialized
+                        || self.unit.flow_availability.get(&target_key)
+                            == Some(&crate::semantics::FlowAvailability::DefinitelyAssigned)))
+                {
+                    return false;
+                }
+                // The write to the initialized slot preserves its Rust
+                // initialization; the operands can still move storage.
+                return node
+                    .children
+                    .iter()
+                    .filter(|child| child.span != target.span)
+                    .all(|child| self.preserves_inline_storage(child, region));
+            }
+        }
+        node.children
+            .iter()
+            .all(|child| self.preserves_inline_storage(child, region))
+    }
+
+    // Only join exits when the protected code cannot leave different Rust
+    // initialization, move or loan states for a continuation. Do not inspect
+    // the finalizer here: it executes after the join and can change that state.
+    fn inline_routes_can_join(&self, attempt: CheckedTry<'_>) -> bool {
+        let body = attempt.body.syntax();
+        let mut region = body.span;
+        if let Some(last) = attempt.catches().last() {
+            region.end = last.body.syntax().span.end;
+        }
+        self.preserves_inline_storage(body, region)
+            && attempt.catches().all(|catch| {
+                catch
+                    .alias
+                    .is_none_or(|alias| self.inline_storage_confined(alias.span, region))
+                    && self.preserves_inline_storage(catch.body.syntax(), region)
+            })
+    }
+
+    fn inline_try(&mut self, attempt: CheckedTry<'_>, index: usize, result: &str) {
+        let catches = attempt.catches().next().is_some();
+        let body_normal = attempt.body.may_fall_through();
+        let normal = body_normal || attempt.catches().any(|catch| catch.body.may_fall_through());
+        let finally_falls_through = attempt.finally.is_none_or(CheckedBlock::may_fall_through);
+        let split_routes = finally_falls_through && !self.inline_routes_can_join(attempt);
+        self.line("#[allow(unused_labels, unreachable_code)]");
+        self.line(&format!("'__terrane_after_{index}: {{"));
+        self.indent += 1;
+        if split_routes {
+            // Keep separate Rust edges for a move followed by return, a
+            // thrown error that reaches a handler, and loop exits. A tag
+            // alone cannot prove which values survive each of these edges.
+            for route in CompletionRoute::INSIDE_OUT.into_iter().rev() {
+                let label = route.label();
+                let binding = match route {
+                    CompletionRoute::Return => format!("let __terrane_pending_value: {result} = "),
+                    CompletionRoute::Error => {
+                        "let __terrane_pending_error: TerraneError = ".to_owned()
+                    }
+                    CompletionRoute::Break | CompletionRoute::Continue => String::new(),
+                };
+                self.line(&format!("{binding}'__terrane_pending_{label}_{index}: {{"));
+                self.indent += 1;
+            }
+        } else {
+            self.line(&format!(
+                "let __terrane_completion_{index}: TerraneCompletion<{result}> = '__terrane_completion_{index}: {{"
+            ));
+            self.indent += 1;
+        }
+        if catches {
+            self.line(&format!("'__terrane_normal_{index}: {{"));
+            self.indent += 1;
+            self.line(&format!(
+                "let __terrane_error_{index}: TerraneError = '__terrane_catch_{index}: {{"
+            ));
+            self.indent += 1;
+        }
+        let outer_loop = std::mem::replace(&mut self.in_loop, false);
+        let outer_break = self.break_label.take();
+        let outer_continue = self.continue_label.take();
+        let outer_completion = std::mem::replace(&mut self.try_completion, true);
+        let outer_propagation = std::mem::replace(&mut self.propagate_errors, true);
+        let outer_function_errors = std::mem::replace(&mut self.function_errors, false);
+        let outer_label = self.completion_label.replace(InlineCompletion {
+            index,
+            split_routes,
+            routes: std::cell::Cell::new(0),
+        });
+        let outer_catch = std::mem::replace(&mut self.catch_label, catches.then_some(index));
+        self.inline_try_body(attempt, index, catches, body_normal);
+        self.in_loop = outer_loop;
+        self.break_label = outer_break;
+        self.continue_label = outer_continue;
+        self.try_completion = outer_completion;
+        self.propagate_errors = outer_propagation;
+        self.function_errors = outer_function_errors;
+        let routes = std::mem::replace(&mut self.completion_label, outer_label)
+            .expect("inline try owns the current completion")
+            .routes
+            .get();
+        self.catch_label = outer_catch;
+        if split_routes {
+            let outer_cleanup = self.duplicated_cleanup;
+            self.duplicated_cleanup |= routes.count_ones() + u32::from(normal) > 1;
+            if normal {
+                if let Some(finally) = attempt.finally {
+                    self.block(finally);
+                }
+                self.line(&format!("break '__terrane_after_{index};"));
+            }
+            for route in CompletionRoute::INSIDE_OUT {
+                self.indent -= 1;
+                self.line("};");
+                if routes & route as u8 != 0 {
+                    if let Some(finally) = attempt.finally {
+                        self.block(finally);
+                    }
+                    let exit = self.dispatch_inline_route(route);
+                    self.line(&format!("{exit};"));
+                }
+            }
+            self.duplicated_cleanup = outer_cleanup;
+        } else {
+            if normal {
+                self.line("TerraneCompletion::Normal");
+            }
+            self.indent -= 1;
+            self.line("};");
+            if normal || routes != 0 {
+                if let Some(finally) = attempt.finally {
+                    self.block(finally);
+                }
+                if finally_falls_through {
+                    self.dispatch_inline_completion(index, routes, normal);
+                }
+            }
+        }
+        self.indent -= 1;
+        self.line("}");
+    }
+
+    fn inline_try_body(
+        &mut self,
+        attempt: CheckedTry<'_>,
+        index: usize,
+        catches: bool,
+        body_normal: bool,
+    ) {
+        self.block(attempt.body);
+        self.catch_label = None;
+        if !catches {
+            return;
+        }
+        if body_normal {
+            self.line(&format!("break '__terrane_normal_{index};"));
+        }
+        self.indent -= 1;
+        self.line("};");
+        let mut exhaustive = false;
+        for clause in attempt.catches() {
+            let condition = self.catch_condition(index, clause.descriptors);
+            if let Some(condition) = condition {
+                self.line(&format!("if {condition} {{"));
+            } else {
+                self.line("{");
+                exhaustive = true;
+            }
+            self.indent += 1;
+            let falls_through = clause.body.may_fall_through();
+            self.catch_body(index, &clause);
+            if falls_through {
+                self.line(&format!("break '__terrane_normal_{index};"));
+            }
+            self.indent -= 1;
+            self.line("}");
+            if exhaustive {
+                break;
+            }
+        }
+        if !exhaustive {
+            let exit = self.completion_error(&format!("__terrane_error_{index}"));
+            self.line(&format!("{exit};"));
+        }
+        self.indent -= 1;
+        self.line("}");
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the emitted try/catch/finally control flow is clearer as one auditable state machine"
     )]
-    fn try_statement(&mut self, attempt: CheckedTry<'_>) {
+    fn try_statement(&mut self, node: &SyntaxNode, attempt: CheckedTry<'_>) {
         let block = attempt.body;
         let asynchronous = attempt.asynchronous();
         let has_finally = attempt.finally.is_some();
@@ -929,6 +1783,19 @@ impl Emitter<'_> {
             || "()".to_owned(),
             |value_type| rust_value_type(self.package, value_type),
         );
+        if !asynchronous
+            && ((self.try_completion && self.completion_label.is_some())
+                || self.try_needs_inline_borrows(node))
+        {
+            let referenced = self.fresh_lists_referenced_by(node);
+            self.invalidate_fresh_lists(&referenced);
+            self.inline_try(attempt, index, &result);
+            return;
+        }
+        // A nested closure owns its own returns. Capturing an outer block
+        // label would be illegal (and would skip the nested finalizer).
+        let outer_label = self.completion_label.take();
+        let outer_catch = self.catch_label.take();
         let mutable = if has_finally { "mut " } else { "" };
         if cancellation_aware {
             self.line(&format!(
@@ -973,71 +1840,19 @@ impl Emitter<'_> {
         self.indent += 1;
         self.line(&format!("let mut __terrane_handled_{index} = false;"));
         for clause in attempt.catches() {
-            let descriptors = clause.descriptors;
-            let condition = if descriptors.is_empty()
-                || descriptors
-                    .iter()
-                    .any(|descriptor| self.is_builtin(descriptor, "/core/errors::throwable"))
-            {
-                format!("!__terrane_handled_{index}")
-            } else {
-                let comparisons = descriptors
-                    .iter()
-                    .map(|descriptor| {
-                        let symbol = self
-                            .package
-                            .resolve_name_at(
-                                self.unit,
-                                descriptor.span.start,
-                                self.text(descriptor),
-                            )
-                            .expect("semantic catch must have a resolved descriptor");
-                        format!(
-                            "__terrane_error_{index}.kind == TerraneErrorKind::{}",
-                            self.rust_error_kind(&symbol.identity, &symbol.name)
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" || ");
-                if descriptors.len() == 1 {
+            let condition = match self.catch_condition(index, clause.descriptors) {
+                None => format!("!__terrane_handled_{index}"),
+                Some(comparisons) if clause.descriptors.len() == 1 => {
                     format!("!__terrane_handled_{index} && {comparisons}")
-                } else {
+                }
+                Some(comparisons) => {
                     format!("!__terrane_handled_{index} && ({comparisons})")
                 }
             };
             self.line(&format!("if {condition} {{"));
             self.indent += 1;
             self.line(&format!("__terrane_handled_{index} = true;"));
-            if let Some(alias) = clause.alias {
-                let binding = self
-                    .unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == alias.span);
-                let name = binding.map_or_else(
-                    || rust_name(self.text(alias)),
-                    |binding| self.binding_storage_name(binding).to_owned(),
-                );
-                // Keep the handler's reassignable/function-owned binding independent:
-                // replacement throws must still attach the original envelope as cause.
-                let value = format!("__terrane_error_{index}.clone()");
-                if binding
-                    .is_some_and(|binding| self.active_function_bindings.contains(&binding.span))
-                {
-                    if binding.is_some_and(|binding| self.binding_may_be_unassigned(binding)) {
-                        self.line(&format!("let _ = {name}.insert({value});"));
-                    } else {
-                        self.line(&format!("{name} = {value};"));
-                    }
-                } else {
-                    self.line(&format!("let {name} = {value};"));
-                }
-            }
-            let outer_error = self
-                .current_error
-                .replace(format!("__terrane_error_{index}"));
-            self.block(clause.body);
-            self.current_error = outer_error;
+            self.catch_body(index, &clause);
             self.indent -= 1;
             self.line("}");
         }
@@ -1112,18 +1927,59 @@ impl Emitter<'_> {
             ));
             self.line(&format!("__terrane_finally_guard_{index}.finish();"));
         }
+        self.completion_label = outer_label;
+        self.catch_label = outer_catch;
+        self.dispatch_completion(attempt, index, attempt.may_fall_through());
+    }
+
+    fn dispatch_inline_route(&self, route: CompletionRoute) -> String {
+        match route {
+            CompletionRoute::Return => self.return_exit("__terrane_pending_value"),
+            CompletionRoute::Error if self.try_completion => {
+                self.completion_error("__terrane_pending_error")
+            }
+            CompletionRoute::Error if self.function_errors || self.propagate_errors => {
+                "return Err(__terrane_pending_error)".to_owned()
+            }
+            CompletionRoute::Error => "__terrane_uncaught(__terrane_pending_error)".to_owned(),
+            CompletionRoute::Break => self.break_exit(),
+            CompletionRoute::Continue => self.continue_exit(),
+        }
+    }
+
+    fn dispatch_inline_completion(&mut self, index: usize, routes: u8, normal: bool) {
         self.line(&format!("match __terrane_completion_{index} {{"));
         self.indent += 1;
-        if attempt.may_fall_through() {
+        if normal {
+            self.line("TerraneCompletion::Normal => {},");
+        }
+        for route in CompletionRoute::INSIDE_OUT {
+            if routes & route as u8 == 0 {
+                continue;
+            }
+            let exit = self.dispatch_inline_route(route);
+            let payload = route.payload();
+            let variant = route.variant();
+            self.line(&format!("TerraneCompletion::{variant}{payload} => {exit},"));
+        }
+        self.line("_ => __terrane_generated_defect(\"unexpected inline try completion\"),");
+        self.indent -= 1;
+        self.line("}");
+    }
+
+    fn dispatch_completion(&mut self, attempt: CheckedTry<'_>, index: usize, normal: bool) {
+        self.line(&format!("match __terrane_completion_{index} {{"));
+        self.indent += 1;
+        if normal {
             self.line("TerraneCompletion::Normal => {}");
         } else {
             self.line("TerraneCompletion::Normal => __terrane_generated_defect(\"non-fallthrough try completed normally\"),");
         }
         if self.try_completion {
-            self.line(
-                "TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),",
-            );
-            self.line("TerraneCompletion::Error(error) => return TerraneCompletion::Error(error),");
+            let returned = self.return_exit("value");
+            let thrown = self.completion_error("error");
+            self.line(&format!("TerraneCompletion::Return(value) => {returned},"));
+            self.line(&format!("TerraneCompletion::Error(error) => {thrown},"));
         } else if self.function_errors {
             self.line("TerraneCompletion::Return(value) => return Ok(value),");
             self.line("TerraneCompletion::Error(error) => return Err(error),");
@@ -1134,22 +1990,15 @@ impl Emitter<'_> {
             self.line("TerraneCompletion::Return(value) => return value,");
             self.line("TerraneCompletion::Error(error) => __terrane_uncaught(error),");
         }
-        if self.in_loop {
-            if let Some(label) = &self.break_label {
-                self.line(&format!("TerraneCompletion::Break => break '{label},"));
+        if self.in_loop || self.try_completion {
+            let broken = self.break_exit();
+            self.line(&format!("TerraneCompletion::Break => {broken},"));
+            if attempt.may_continue() {
+                let continued = self.continue_exit();
+                self.line(&format!("TerraneCompletion::Continue => {continued},"));
             } else {
-                self.line("TerraneCompletion::Break => break,");
-            }
-            if !attempt.may_continue() {
                 self.line("TerraneCompletion::Continue => __terrane_generated_defect(\"non-continuing try produced continue\"),");
-            } else if let Some(label) = &self.continue_label {
-                self.line(&format!("TerraneCompletion::Continue => break '{label},"));
-            } else {
-                self.line("TerraneCompletion::Continue => continue,");
             }
-        } else if self.try_completion {
-            self.line("TerraneCompletion::Break => return TerraneCompletion::Break,");
-            self.line("TerraneCompletion::Continue => return TerraneCompletion::Continue,");
         } else {
             self.line("TerraneCompletion::Break | TerraneCompletion::Continue => __terrane_generated_defect(\"loop control escaped a non-loop try\"),");
         }
@@ -1178,22 +2027,16 @@ impl Emitter<'_> {
         } = checked;
         let source_name = self.text(name_node);
         let binding = self
-            .unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == node.span || binding.span == name_node.span);
+            .binding_storage()
+            .binding(node.span)
+            .or_else(|| self.binding_storage().binding(name_node.span));
         let canonical_span = self
             .unit
             .flow_binding_ids
             .get(&(node.span.file, node.span.start, node.span.end))
             .copied();
         let storage_binding = canonical_span
-            .and_then(|span| {
-                self.unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == span)
-            })
+            .and_then(|span| self.binding_storage().binding(span))
             .or(binding);
         let discard = source_name == "_";
         let name = if discard {
@@ -1264,21 +2107,24 @@ impl Emitter<'_> {
             "analyzed initialized value binding must have a selected initializer"
         );
         let closure_writes = self.local_binding_closure_writes();
-        let mutable = !reference_backed
-            && binding.is_some_and(|binding| {
-                binding_requires_mutable_storage(
-                    self.package,
-                    self.unit,
-                    node.span,
-                    initializer.is_some(),
-                    closure_writes,
-                ) && !matches!(
-                    binding.value_type,
-                    ValueType::Reference(_) | ValueType::SharedReference(_)
-                )
-            });
+        let completion_slot = storage_binding
+            .is_some_and(|binding| self.unit.completion_capture_slots.contains(&binding.span));
+        let mutable = completion_slot
+            || !reference_backed
+                && binding.is_some_and(|binding| {
+                    binding_requires_mutable_storage(
+                        self.package,
+                        self.binding_storage(),
+                        node.span,
+                        initializer.is_some(),
+                        closure_writes,
+                    ) && !matches!(
+                        binding.value_type,
+                        ValueType::Reference(_) | ValueType::SharedReference(_)
+                    )
+                });
         let deferred = storage_binding
-            .is_some_and(|binding| self.active_function_bindings.contains(&binding.span));
+            .is_some_and(|binding| self.active_function_bindings.contains_key(&binding.span));
         let mut release_previous = None;
         if let Some(previous_identity) = self.unit.flow_replacements.get(&node.span).copied()
             && storage_binding.is_none_or(|binding| binding.span != previous_identity)
@@ -1316,7 +2162,8 @@ impl Emitter<'_> {
             } else if let Some(storage_type) = storage_type {
                 self.expression_as(initializer, ValueType::Scalar(storage_type))
             } else if let Some(binding) = binding {
-                self.expression_as(initializer, binding.value_type.clone())
+                let expected = self.binding_write_type(binding, storage_binding.unwrap_or(binding));
+                self.expression_as(initializer, expected)
             } else {
                 self.expression(initializer)
             };
@@ -1397,11 +2244,8 @@ impl Emitter<'_> {
         }
         if !discard
             && initializer.is_some()
-            && !binding_store_value_is_read(
-                self.package,
-                binding.map_or(node.span, |binding| binding.span),
-                node.span,
-            )
+            && !self
+                .emitted_store_is_read(binding.map_or(node.span, |binding| binding.span), node.span)
         {
             let borrow = if mutable && !deferred { "&mut " } else { "&" };
             self.line(&format!("let _ = {borrow}{name};"));
@@ -1438,7 +2282,7 @@ impl Emitter<'_> {
         {
             format!("&mut {}", rust_element_type(self.package, item.clone()))
         } else if !binding.destination_arms.is_empty() || matches!(flow_type, ValueType::Union(_)) {
-            union_type_name(binding)
+            self.union_storage_type(binding, &flow_type)
         } else if let Some(storage_type) = storage_type {
             rust_type(storage_type).to_owned()
         } else {
@@ -1904,10 +2748,20 @@ impl Emitter<'_> {
         } else {
             format!("while {condition} {{")
         };
-        self.line(&header);
+        let break_label = if self.loop_needs_completion_label(block.syntax()) {
+            let index = self.loop_counter;
+            self.loop_counter += 1;
+            let label = format!("__terrane_break_{index}");
+            self.line("#[allow(unused_labels)]");
+            self.line(&format!("'{label}: {header}"));
+            Some(label)
+        } else {
+            self.line(&header);
+            None
+        };
         self.indent += 1;
         let outer_continue = self.continue_label.take();
-        let outer_break = self.break_label.take();
+        let outer_break = std::mem::replace(&mut self.break_label, break_label);
         let outer_loop = std::mem::replace(&mut self.in_loop, true);
         if let Some(range) = bounded_range {
             self.bounded_integer_ranges.push(range);
@@ -1975,11 +2829,19 @@ impl Emitter<'_> {
         );
         self.line(&format!("let mut {iterator} = {constructor};"));
         let prior_borrow_count = self.begin_list_append_region(append_bindings, None);
-        self.line("loop {");
+        let break_label = if self.loop_needs_completion_label(block.syntax()) {
+            let label = format!("__terrane_break_{loop_index}");
+            self.line("#[allow(unused_labels)]");
+            self.line(&format!("'{label}: loop {{"));
+            Some(label)
+        } else {
+            self.line("loop {");
+            None
+        };
         self.indent += 1;
         self.iteration_target_bindings(target, &iterator, loop_index, native_iterator);
         let outer_continue = self.continue_label.take();
-        let outer_break = self.break_label.take();
+        let outer_break = std::mem::replace(&mut self.break_label, break_label);
         let outer_loop = std::mem::replace(&mut self.in_loop, true);
         self.block(block);
         self.in_loop = outer_loop;
@@ -2080,7 +2942,7 @@ impl Emitter<'_> {
                         |binding| self.binding_storage_name(binding).to_owned(),
                     );
                     let active = storage.is_some_and(|binding| {
-                        self.active_function_bindings.contains(&binding.span)
+                        self.active_function_bindings.contains_key(&binding.span)
                     });
                     let mut assigned = format!("{item}.{field}");
                     if let (Some(storage), Some(binding)) = (storage, binding)
@@ -2168,8 +3030,8 @@ impl Emitter<'_> {
             || rust_name(self.text(name)),
             |binding| self.binding_storage_name(binding).to_owned(),
         );
-        let active =
-            storage.is_some_and(|binding| self.active_function_bindings.contains(&binding.span));
+        let active = storage
+            .is_some_and(|binding| self.active_function_bindings.contains_key(&binding.span));
         let next = if native_iterator {
             format!("match {iterator}.next() {{ Some(item) => item, None => break }}")
         } else {

@@ -1,0 +1,9 @@
+namespace app
+from /contracts import decoder
+
+class invalid implements decoder
+    function decode int;
+        return 7
+
+function main;
+    return

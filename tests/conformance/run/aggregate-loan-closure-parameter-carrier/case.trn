@@ -1,0 +1,15 @@
+namespace app
+
+from /core/collections import list
+
+class holder
+    items list of ref string = list
+    count int = 0
+
+function main;
+    original = instance holder;
+    bump = function int; receiver holder
+        receiver.count = receiver.count + 1
+        return receiver.count
+    print; (bump; original)
+    print; original.count

@@ -1,0 +1,14 @@
+namespace app
+
+from /contracts import parent
+from /implementations import child
+
+function trial; receiver parent
+    original = 'original'
+    receiver.keep; original
+    moved = move original
+    print; receiver.items[0]
+    print; moved
+
+function main;
+    trial; (instance child;)

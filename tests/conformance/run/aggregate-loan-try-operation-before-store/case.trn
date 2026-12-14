@@ -1,0 +1,85 @@
+namespace app
+
+from /core/collections import list, map
+from /core/errors import coercion-error
+from /core/modifiers import pipeline-sequential
+
+class holder of (T)
+    items list of shared ref T = list
+
+    mutable function remember; value shared ref T
+        this.items.append; value
+
+class broken
+    function to-string string;
+        throw coercion-error
+
+function fail-string string; _value int
+    throw coercion-error
+
+function fail-int int; _value int
+    throw coercion-error
+
+function tiny int8; _value int16
+    return 7
+
+function increment int; value int
+    return value + 1
+
+function trial; operation int
+    source = 'caught'
+    loan = ref source
+    bag = list; loan
+    handle = shared ref bag
+    owned = instance holder of (list of ref string);
+    numbers = list; 0
+    lookup = map; first=1
+    wide int16 = 1024
+    try
+        if operation == 1
+            numbers.set; 3, 1
+        if operation == 2
+            (numbers[3]) = 1
+        if operation == 3
+            print; (wide.coerce; int8)
+        if operation == 4
+            print; (7.coerce; string, fail-string)
+        if operation == 5
+            with pipeline-sequential result = numbers
+                .map; fail-int
+                .collect;
+            print; result.length
+        if operation == 6
+            object = instance broken;
+            print; object
+        if operation == 7
+            narrow int8 = wide
+            print; narrow
+        owned.remember; handle
+        lookup['second'] = 2
+        widened int32 = wide
+        print; widened
+        print; (wide.coerce; int8, tiny)
+        checked = wide.coerce.checked; int8
+        print; checked == none
+        with pipeline-sequential result = numbers
+            .map; increment
+            .collect;
+        print; result.length
+    catch
+        print; operation
+        moved = move source
+        print; moved
+        return
+    print; owned.items.length
+    print; lookup['second']
+
+function main;
+    trial; 1
+    trial; 2
+    trial; 3
+    trial; 4
+    trial; 5
+    trial; 6
+    trial; 7
+    trial; 0

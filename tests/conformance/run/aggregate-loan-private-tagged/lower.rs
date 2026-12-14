@@ -55,7 +55,10 @@ fn trial(flag: bool) {
             ),
         );
         handle = bag.clone();
-        owned.remember(handle.clone());
+        {
+            let __terrane_shared_argument_0 = handle.clone();
+            owned.remember(__terrane_shared_argument_0)
+        };
         println!(
             "{}{}",
             terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(owned

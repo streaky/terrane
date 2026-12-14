@@ -22,8 +22,9 @@ fn empty() {
     );
     observer = &callbacks;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        observer).length()))
+        "{}",
+        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(observer
+        .length()))
     );
     drop(callbacks);
 }
@@ -47,8 +48,9 @@ fn empty_mutable() {
     );
     observer = &mut callbacks;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        observer).length()))
+        "{}",
+        terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(observer
+        .length()))
     );
     drop(callbacks);
 }
@@ -86,13 +88,13 @@ fn main() {
     observer = &callbacks;
     alias = observer;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        alias).length()))
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(alias
+        .length()))
     );
     writer = &mut callbacks;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from((*
-        writer).length()))
+        "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(writer
+        .length()))
     );
     drop(callbacks);
     moved = source;

@@ -270,17 +270,17 @@ fn ordinary_guard() -> terrane_int_support::Int {
         9 /* terrane-site: src/main.trn:20:12-20:24 */,
     );
 }
-async fn suspended_view() -> terrane_int_support::Int {
+async fn suspended_view() -> Result<terrane_int_support::Int, TerraneError> {
     let owner: RecordHandle;
     let view: receiver_api::RecordView<'_>;
     owner = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(41_i128);
-        __terrane_raised(
+        __terrane_raised_err(
             wrapped(__terrane_conversion_input_0),
             10 /* terrane-site: src/main.trn:23:13-23:24 */,
-        )
+        )?
     };
-    view = __terrane_raised(
+    view = __terrane_raised_err(
         || -> Result<_, crate::TerraneForeignError> {
             {
                 let value = match std::panic::catch_unwind(
@@ -304,47 +304,49 @@ async fn suspended_view() -> terrane_int_support::Int {
             }
         }(),
         11 /* terrane-site: src/main.trn:24:12-24:23 */,
-    );
+    )?;
     __terrane_await(
             terrane_time_sleep_after(
-                __terrane_traced(
+                __terrane_traced_err(
                         Duration::terrane_static_milliseconds(
                             terrane_int_support::Int::from(1_i128),
                         ),
                         12 /* terrane-site: src/main.trn:25:26-25:51 */,
-                    )
+                    )?
                     .total_nanoseconds
                     .clone(),
             ),
         )
         .await;
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
+    return Ok(
+        __terrane_raised_err(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let value = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > { Ok((&view).value()) }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "receiver-api",
+                                    "receiver_api::RecordView::value",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok((&view).value()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "receiver-api",
-                                "receiver_api::RecordView::value",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from(i128::from(value)))
-            }
-        }(),
-        13 /* terrane-site: src/main.trn:26:12-26:23 */,
+                    >(terrane_int_support::Int::from(i128::from(value)))
+                }
+            }(),
+            13 /* terrane-site: src/main.trn:26:12-26:23 */,
+        )?,
     );
 }
 fn named_view() -> terrane_int_support::Int {
@@ -365,31 +367,42 @@ fn named_view() -> terrane_int_support::Int {
             15 /* terrane-site: src/main.trn:30:13-30:24 */,
         )
     };
-    view = __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok(receiver_api::view_from(&ignored, &owner)) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "receiver-api",
-                                "receiver_api::view_from",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
-            }
-        }(),
-        16 /* terrane-site: src/main.trn:31:12-31:55 */,
-    );
+    view = {
+        let __terrane_shared_argument_0 = &owner;
+        let __terrane_shared_argument_1 = &ignored;
+        __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let value = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > {
+                            Ok(
+                                receiver_api::view_from(
+                                    __terrane_shared_argument_1,
+                                    __terrane_shared_argument_0,
+                                ),
+                            )
+                        }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "receiver-api",
+                                    "receiver_api::view_from",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(value)
+                }
+            }(),
+            16 /* terrane-site: src/main.trn:31:12-31:55 */,
+        )
+    };
     {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(52_i128);
         __terrane_raised(
@@ -1161,8 +1174,9 @@ fn main() {
     __terrane_run(async move {
         pointers_and_guards();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await(suspended_view()).
-            await)
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await(suspended_view())
+            . await, 63 /* terrane-site: src/main.trn:88:18-88:35 */))
         );
         println!("{}", terrane_scalar_support::scalar_text(&named_view()));
     });

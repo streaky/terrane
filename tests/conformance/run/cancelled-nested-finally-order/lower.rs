@@ -92,7 +92,11 @@ async fn blocked() -> String {
                             return TerraneCompletion::Error(error);
                         }
                         TerraneCompletion::Break => return TerraneCompletion::Break,
-                        TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                        TerraneCompletion::Continue => {
+                            __terrane_generated_defect(
+                                "non-continuing try produced continue",
+                            )
+                        }
                     }
                 }
                     .await;

@@ -1,0 +1,16 @@
+namespace finalizer-task-group-drained
+
+async function trial; stop bool
+    group = task-group; int
+    try
+        if stop
+            _ = await group.drain;
+            return
+    finally
+        try
+            print; 'cleanup'
+        finally
+            _ = await group.drain;
+
+async function main;
+    await (trial; true)

@@ -385,10 +385,11 @@ fn main() {
         println!(
             "{}{}",
             terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(closed_values
-            .length())),
-            terrane_scalar_support::scalar_text(&__terrane_raised(closed_values
-            .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            0 /* terrane-site: src/main.trn:104:32-104:48 */)), 0 /* terrane-site: src/main.trn:104:32-104:48 */))
+            .length())), terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            0 /* terrane-site: src/main.trn:104:46-104:47 */);
+            __terrane_raised(closed_values.get_or_error(__terrane_index),
+            1 /* terrane-site: src/main.trn:104:32-104:48 */) })
         );
         if (&closed_result).is_some() {
             println!(
@@ -565,12 +566,12 @@ fn main() {
                 terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(match
                 &batch_value { Some(value) => value, _ =>
                 unreachable!("flow-proven storage refinement") } .values.length())),
-                terrane_scalar_support::scalar_text(&__terrane_raised(match &batch_value
-                { Some(value) => value, _ =>
+                terrane_scalar_support::scalar_text(&{ let __terrane_index =
+                __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+                2 /* terrane-site: src/main.trn:173:79-173:80 */);
+                __terrane_raised(match &batch_value { Some(value) => value, _ =>
                 unreachable!("flow-proven storage refinement") } .values
-                .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-                1 /* terrane-site: src/main.trn:173:60-173:81 */)),
-                1 /* terrane-site: src/main.trn:173:60-173:81 */))
+                .get_or_error(__terrane_index), 3 /* terrane-site: src/main.trn:173:60-173:81 */) })
             );
         }
         resource_pair = TerraneChannelPair::new(
@@ -588,7 +589,7 @@ fn main() {
                         .send(
                             __terrane_raised(
                                 remotely_closed_sink(),
-                                2 /* terrane-site: src/main.trn:178:44-178:65 */,
+                                4 /* terrane-site: src/main.trn:178:44-178:65 */,
                             ),
                         ),
                 ),

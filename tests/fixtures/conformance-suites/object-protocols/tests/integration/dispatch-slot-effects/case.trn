@@ -1,0 +1,50 @@
+namespace dispatch-slot-effects
+from /core/errors import division-by-zero, throwable
+
+interface calculation
+    function divide-value int throws throwable; divisor int
+
+class dynamic-parent implements calculation
+    function divide-value int; divisor int
+        return (20.divide; divisor)
+
+    async function divide-later int; divisor int
+        return (20.divide; divisor)
+
+class constant-child extends dynamic-parent
+    function divide-value int; divisor int
+        return (20.divide; 2)
+
+    async function divide-later int; divisor int
+        return (20.divide; 2)
+
+class constant-parent implements calculation
+    function divide-value int; divisor int
+        return (20.divide; 4)
+
+class dynamic-child extends constant-parent
+    function divide-value int; divisor int
+        return (20.divide; divisor)
+
+function invoke int; value constant-parent, divisor int
+    return (value.divide-value; divisor)
+
+async function test-scenario;
+    through-dynamic dynamic-parent = instance constant-child;
+    through-constant constant-parent = instance dynamic-child;
+    own-constant constant-parent = instance constant-parent;
+    direct constant-child = instance constant-child;
+    through-interface calculation = instance dynamic-child;
+    print; (through-dynamic.divide-value; 0), (invoke; through-constant, 5), (invoke; own-constant, 0), (direct.divide-value; 0), (through-interface.divide-value; 10)
+    try
+        print; (invoke; through-constant, 0)
+    catch division-by-zero
+        print; 'dispatch caught'
+    owned-dynamic dynamic-parent = instance dynamic-parent;
+    held-constant = shared ref through-dynamic
+    held-dynamic = shared ref owned-dynamic
+    print; (await held-constant.divide-later; 0)
+    try
+        print; (await held-dynamic.divide-later; 0)
+    catch division-by-zero
+        print; 'shared async dispatch caught'

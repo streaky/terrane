@@ -1,0 +1,12 @@
+namespace app
+
+interface divider
+    function quotient int; value int, divisor int
+
+interface derived-divider implements divider
+
+class adapted extends calculator implements derived-divider
+
+function main;
+    d derived-divider = instance adapted;
+    print; (d.quotient; 7, 2)

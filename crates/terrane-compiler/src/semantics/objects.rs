@@ -1,9 +1,232 @@
 use super::prelude::*;
 use crate::rust_interop::projection::{ChainRole, instantiate_projected_container};
 
+mod class_dispatch;
 mod native_associated;
 mod native_factories;
 mod native_scoped_await;
+pub(super) use class_dispatch::{
+    ClassDispatch, ClassUpcasts, TraitSlotEffects, override_effect_edges, record_class_upcast,
+    trait_slot,
+};
+
+impl FunctionContract {
+    pub(crate) fn substitute_source_signature(
+        &mut self,
+        substitutions: &BTreeMap<String, ValueType>,
+    ) {
+        if substitutions.is_empty() {
+            return;
+        }
+        for value_type in self
+            .parameters
+            .iter_mut()
+            .filter_map(|parameter| parameter.value_type.as_mut())
+            .chain(self.return_type.iter_mut())
+            .chain(self.thrown_types.iter_mut())
+        {
+            *value_type = substitute_value_type(value_type, substitutions);
+        }
+    }
+
+    pub(crate) fn effective_static_result(&self, receiver: &ObjectIdentity) -> Option<ValueType> {
+        (self.static_class_result == StaticClassResult::Effective)
+            .then(|| ValueType::Object(receiver.clone()))
+    }
+}
+
+pub(crate) fn self_construction_designator<'a>(
+    unit: &SemanticUnit,
+    value: &'a SyntaxNode,
+) -> Option<&'a SyntaxNode> {
+    let value = super::types::ungrouped_expression(value);
+    let value = if value.kind == SyntaxKind::InitializationExpression {
+        value.children.first()?.children.last()?
+    } else {
+        value
+    };
+    let callee = value.children.first()?;
+    if value.kind != SyntaxKind::CallExpression || callee.kind != SyntaxKind::ConstructionExpression
+    {
+        return None;
+    }
+    let designator = callee.children.first()?;
+    let head = designator.type_designator_head()?;
+    (head.kind == SyntaxKind::Name && node_text(&unit.source, head) == "self").then_some(designator)
+}
+
+pub(super) fn class_factory_result(
+    unit: &SemanticUnit,
+    function: &SyntaxNode,
+) -> StaticClassResult {
+    fn visit(unit: &SemanticUnit, node: &SyntaxNode, has_self: &mut bool, has_other: &mut bool) {
+        match node.kind {
+            SyntaxKind::ReturnStatement => {
+                let constructs_self = node
+                    .children
+                    .first()
+                    .is_some_and(|value| self_construction_designator(unit, value).is_some());
+                if constructs_self {
+                    *has_self = true;
+                } else {
+                    *has_other = true;
+                }
+            }
+            SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction => {}
+            _ => {
+                for child in &node.children {
+                    visit(unit, child, has_self, has_other);
+                    if *has_self && *has_other {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut has_self = false;
+    let mut has_other = false;
+    if let Some(body) = function
+        .children
+        .iter()
+        .find(|child| child.kind == SyntaxKind::Block)
+    {
+        visit(unit, body, &mut has_self, &mut has_other);
+    }
+    match (has_self, has_other) {
+        (true, true) => StaticClassResult::Mixed,
+        (true, false) => StaticClassResult::Effective,
+        (false, _) => StaticClassResult::Declared,
+    }
+}
+
+/// Inherited bodies keep their lexical destination types. Conversions from
+/// effective `self` into these destinations are not visible in lexical checking.
+fn static_factory_carriers(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    method: &FunctionContract,
+    body: &SyntaxNode,
+) -> BTreeSet<ObjectIdentity> {
+    fn visit(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        method: &FunctionContract,
+        node: &SyntaxNode,
+        direct_result: bool,
+        carriers: &mut BTreeSet<ObjectIdentity>,
+    ) {
+        if node.kind == SyntaxKind::FunctionDeclaration {
+            return;
+        }
+        if node.kind == SyntaxKind::StaticMemberExpression
+            && let [receiver, member] = node.children.as_slice()
+            && receiver.type_designator_head().is_some_and(|head| {
+                head.kind == SyntaxKind::Name && node_text(&unit.source, head) == "self"
+            })
+            && let Some(owner) = &method.owner_identity
+            && let Some(factory) = super::namespaces::method_contract_with_safety(
+                package,
+                owner,
+                node_text(&unit.source, member),
+                true,
+                crate::syntax::call_is_unsafe(node),
+            )
+            && let Some(ValueType::Object(result)) = &factory.return_type
+            && factory.owner_identity.as_ref() == Some(result)
+        {
+            let carrier = if factory.static_class_result == StaticClassResult::Effective {
+                owner
+            } else {
+                result
+            };
+            carriers.insert(carrier.clone());
+        }
+        if matches!(
+            node.kind,
+            SyntaxKind::CallExpression | SyntaxKind::InitializationExpression
+        ) && self_construction_designator(unit, node).is_some()
+        {
+            if !direct_result && let Some(owner) = &method.owner_identity {
+                carriers.insert(owner.clone());
+            }
+            if node.kind == SyntaxKind::InitializationExpression
+                && let [binding, block, _] = node.children.as_slice()
+            {
+                if let Some(construction) = binding.children.last() {
+                    visit(package, unit, method, construction, true, carriers);
+                }
+                visit(package, unit, method, block, false, carriers);
+                return;
+            }
+        }
+        for child in &node.children {
+            let direct_result = match node.kind {
+                SyntaxKind::ReturnStatement => {
+                    method.static_class_result == StaticClassResult::Effective
+                }
+                SyntaxKind::GroupExpression => direct_result,
+                _ => false,
+            };
+            visit(package, unit, method, child, direct_result, carriers);
+        }
+    }
+
+    let mut carriers = BTreeSet::new();
+    visit(package, unit, method, body, false, &mut carriers);
+    carriers
+}
+
+pub(crate) fn effective_object_methods<'a>(
+    unit: &'a SemanticUnit,
+    object: &DescriptorContract,
+) -> Vec<&'a FunctionContract> {
+    fn collect<'a>(
+        unit: &'a SemanticUnit,
+        object: &DescriptorContract,
+        visited: &mut BTreeSet<ObjectIdentity>,
+        methods: &mut Vec<&'a FunctionContract>,
+        positions: &mut BTreeMap<(&'a str, bool, bool), usize>,
+    ) {
+        // Selection is last-wins, so revisit a shared ancestor in each trait's
+        // own resolution when necessary, but never follow a cycle.
+        if !visited.insert(object.identity.clone()) {
+            return;
+        }
+        for parent in object.base.iter().chain(&object.traits) {
+            if let Some(parent) = unit
+                .descriptors
+                .iter()
+                .find(|object| object.identity == *parent)
+            {
+                collect(unit, parent, visited, methods, positions);
+            }
+        }
+        for method in unit
+            .functions
+            .iter()
+            .filter(|method| method.owner_identity.as_ref() == Some(&object.identity))
+        {
+            let key = (method.name.as_str(), method.is_static, method.is_unsafe);
+            let index = *positions.entry(key).or_insert(methods.len());
+            if index == methods.len() {
+                methods.push(method);
+            } else {
+                methods[index] = method;
+            }
+        }
+        visited.remove(&object.identity);
+    }
+    let mut methods = Vec::new();
+    collect(
+        unit,
+        object,
+        &mut BTreeSet::new(),
+        &mut methods,
+        &mut BTreeMap::new(),
+    );
+    methods
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct EffectiveObjectField<'a> {
@@ -192,18 +415,47 @@ fn validate_inheritance_cycles(package: &SemanticPackage) -> Result<(), Semantic
     Ok(())
 }
 
-fn validate_implemented_interface_bounds(package: &SemanticPackage) -> Result<(), SemanticFailure> {
+fn validate_implemented_interfaces(package: &SemanticPackage) -> Result<(), SemanticFailure> {
+    let interfaces = package
+        .units
+        .iter()
+        .flat_map(|unit| &unit.descriptors)
+        .filter(|descriptor| descriptor.kind == ObjectKind::Interface)
+        .map(|descriptor| (descriptor.identity.nominal_key(), descriptor))
+        .collect::<BTreeMap<_, _>>();
     for unit in &package.units {
-        for implementor in &unit.descriptors {
+        for implementor in unit
+            .descriptors
+            .iter()
+            .filter(|d| d.span.file == unit.source.id())
+        {
             for relation in &implementor.interfaces {
-                let Some(interface) = package
-                    .units
-                    .iter()
-                    .flat_map(|candidate| &candidate.descriptors)
-                    .find(|candidate| candidate.identity.base() == relation.base())
-                else {
+                let Some(interface) = interfaces.get(&relation.nominal_key()) else {
                     continue;
                 };
+                let argument_count =
+                    relation.type_arguments.len() + usize::from(relation.application.is_some());
+                // Source associated slots are closed separately, using the class's named
+                // bindings. Projected interfaces likewise have their own application rules.
+                if interface.associated_types.is_empty()
+                    && package
+                        .projection
+                        .item(&relation.namespace, &relation.name)
+                        .is_none()
+                    && argument_count != interface.generic_parameters.len()
+                {
+                    return Err(failure(
+                        &unit.source,
+                        "T0001",
+                        format!(
+                            "`{}` requires {} type arguments, found {}",
+                            interface.name,
+                            interface.generic_parameters.len(),
+                            argument_count,
+                        ),
+                        implementor.span,
+                    ));
+                }
                 let substitutions = interface
                     .generic_parameters
                     .iter()
@@ -343,6 +595,7 @@ pub(super) fn analyze_descriptor_contracts(
     unit: &SemanticUnit,
     aliases: &BTreeMap<String, Vec<DescriptorAlias>>,
     visible_objects: &BTreeMap<String, ObjectIdentity>,
+    source_interfaces: &BTreeMap<ObjectIdentity, usize>,
 ) -> Result<Vec<DescriptorContract>, SemanticFailure> {
     let visible = visible_descriptor_aliases(aliases, unit.source.id(), 0);
     let mut descriptors = Vec::new();
@@ -396,12 +649,14 @@ pub(super) fn analyze_descriptor_contracts(
                         type_node = &type_node.children[0];
                     }
                     if type_node.kind == SyntaxKind::AppliedType {
-                        let ValueType::Object(identity) = declared_value_type_with_visible_objects(
-                            unit,
-                            type_node,
-                            &visible,
-                            visible_objects,
-                        )?
+                        let ValueType::Object(identity) =
+                            super::types::declared_value_type_with_source_interfaces(
+                                unit,
+                                type_node,
+                                &visible,
+                                visible_objects,
+                                source_interfaces,
+                            )?
                         else {
                             return Err(failure(
                                 &unit.source,
@@ -470,11 +725,12 @@ pub(super) fn analyze_descriptor_contracts(
                     .find(|child| child.kind == SyntaxKind::TypeExpression)
                 {
                     super::types::validate_scalar_union_declaration(unit, type_node, &visible)?;
-                    declared_value_type_with_visible_objects(
+                    super::types::declared_value_type_with_source_interfaces(
                         unit,
                         type_node,
                         &visible,
                         visible_objects,
+                        source_interfaces,
                     )?
                 } else if let Some(initializer) = initializer {
                     infer_value_type(unit, initializer, &[])?.ok_or_else(|| {
@@ -1618,13 +1874,155 @@ fn validate_effective_field_method_collisions(
     Ok(())
 }
 
+pub(super) fn validate_interface_storage(package: &SemanticPackage) -> Result<(), SemanticFailure> {
+    for unit in &package.units {
+        for object in unit.descriptors.iter().filter(|object| {
+            object.kind == ObjectKind::Class
+                && object.span.file == unit.source.id()
+                && (!object.interfaces.is_empty() || object.base.is_some())
+        }) {
+            let interfaces = effective_object_interfaces(package, object);
+            if interfaces.is_empty()
+                || !super::scoped_regions::class_has_concrete_field_loans(package, &object.identity)
+            {
+                continue;
+            }
+            // Throwable and owning native Rust implementations do not create
+            // an erased Terrane interface box. Other protocols erase Self
+            // behind a 'static trait object.
+            if let Some(interface) = interfaces.iter().find(|interface| {
+                !(interface.namespace == "/core/errors" && interface.name == "throwable"
+                    || object.resource_owning
+                        && package
+                            .projection
+                            .item(&interface.namespace, &interface.name)
+                            .is_some_and(|item| {
+                                matches!(
+                                    item.kind,
+                                    crate::rust_interop::projection::ProjectedKind::Interface(_)
+                                )
+                            }))
+            }) {
+                return Err(failure(
+                    &unit.source,
+                    "T0122",
+                    format!(
+                        "class `{}` cannot implement `{}` because its storage has field loans that cannot be erased into an owned interface",
+                        object.name, interface.name
+                    ),
+                    object.span,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn interface_implementation_failure(
+    package: &SemanticPackage,
+    span: Span,
+    message: String,
+) -> SemanticFailure {
+    let unit = package
+        .units
+        .iter()
+        .find(|unit| unit.source.id() == span.file)
+        .expect("interface implementation source must belong to the semantic package");
+    failure(&unit.source, "T0067", message, span)
+}
+
+// Ordinary methods share declaration effects. A trait implementation can have
+// additional effects only in particular class slots implementing the bound.
+type InterfaceBounds = BTreeMap<(Option<Span>, Option<String>), (String, String)>;
+
+#[derive(Default)]
+pub(super) struct InterfaceEffectSlots(BTreeMap<Span, InterfaceBounds>);
+
+impl InterfaceEffectSlots {
+    fn record(
+        &mut self,
+        actual: &FunctionContract,
+        required: &FunctionContract,
+        object: &DescriptorContract,
+        unit: &SemanticUnit,
+        interface: &str,
+    ) {
+        let bound = match required.thrown_types.first() {
+            Some(ValueType::Object(bound)) => {
+                let identity = bound.qualified_base();
+                if identity == "/core/errors::throwable" {
+                    return;
+                }
+                Some(identity)
+            }
+            _ if !required.throws => None,
+            _ => return,
+        };
+        let trait_slot = actual
+            .owner_identity
+            .as_ref()
+            .and_then(|owner| super::member_inference::descriptor_contract(unit, owner))
+            .filter(|owner| owner.kind == ObjectKind::Trait && !actual.is_static)
+            .map(|_| object.span);
+        self.0
+            .entry(actual.span)
+            .or_default()
+            .entry((trait_slot, bound))
+            .or_insert_with(|| (object.name.clone(), interface.to_owned()));
+    }
+
+    pub(super) fn validate_effects(self, package: &SemanticPackage) -> Result<(), SemanticFailure> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        for unit in &package.units {
+            for actual in unit.local_functions() {
+                let Some(bounds) = self.0.get(&actual.span) else {
+                    continue;
+                };
+                for ((class, bound), (object, interface)) in bounds {
+                    let slot_errors =
+                        class.and_then(|class| unit.trait_slot_effects.get(&(class, actual.span)));
+                    if !actual.throws && slot_errors.is_none() {
+                        continue;
+                    }
+                    let mismatch = if let Some(bound) = bound {
+                        let Some(error) = actual
+                            .escaping_throwables
+                            .iter()
+                            .chain(slot_errors.into_iter().flatten())
+                            .find(|error| !throwable_fits_bound(package, error, bound))
+                        else {
+                            continue;
+                        };
+                        format!("`{error}` does not satisfy `throws {bound}`")
+                    } else {
+                        "implementation may throw but the interface does not".to_owned()
+                    };
+                    return Err(failure(
+                        &unit.source,
+                        "T0067",
+                        format!(
+                            "class `{object}` implements `{interface}.{}` with an incompatible signature: {mismatch}",
+                            actual.name
+                        ),
+                        actual.span,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+// Resolve members once, then check their inferred effects after the fixed point.
 #[expect(
     clippy::too_many_lines,
     reason = "object conformance checks inheritance, interfaces, and trait conflicts together"
 )]
-pub(super) fn validate_object_conformance(
+fn validate_object_conformance(
     package: &SemanticPackage,
-) -> Result<(), SemanticFailure> {
+) -> Result<InterfaceEffectSlots, SemanticFailure> {
     fn canonical_type(
         package: &SemanticPackage,
         value_type: Option<&ValueType>,
@@ -1711,31 +2109,6 @@ pub(super) fn validate_object_conformance(
         None
     }
 
-    fn effective_method<'a>(
-        unit: &'a SemanticUnit,
-        object: &'a DescriptorContract,
-        name: &str,
-        is_unsafe: bool,
-    ) -> Option<&'a FunctionContract> {
-        unit.functions
-            .iter()
-            .find(|method| {
-                method.owner_identity.as_ref() == Some(&object.identity)
-                    && method.name == name
-                    && method.is_unsafe == is_unsafe
-            })
-            .or_else(|| {
-                object
-                    .base
-                    .as_ref()
-                    .and_then(|base| {
-                        unit.descriptors
-                            .iter()
-                            .find(|candidate| candidate.identity == *base)
-                    })
-                    .and_then(|base| effective_method(unit, base, name, is_unsafe))
-            })
-    }
     for unit in &package.units {
         let mut generic_methods = BTreeMap::new();
         for method in &unit.functions {
@@ -1764,6 +2137,7 @@ pub(super) fn validate_object_conformance(
         }
     }
 
+    let mut interface_slots = InterfaceEffectSlots::default();
     let mut checked_classes = BTreeSet::new();
     for unit in &package.units {
         for object in unit
@@ -1786,7 +2160,17 @@ pub(super) fn validate_object_conformance(
                 .iter()
                 .find(|candidate| candidate.identity == object.identity)
                 .expect("object identity must resolve in its declaration unit");
+            let mut methods = None;
             for interface_identity in &effective_object_interfaces(package, object) {
+                let methods = methods
+                    .get_or_insert_with(|| effective_object_methods(declaration_unit, object));
+                let implementation = |name: &str, is_static, is_unsafe| {
+                    methods.iter().copied().find(|method| {
+                        method.name == name
+                            && method.is_static == is_static
+                            && method.is_unsafe == is_unsafe
+                    })
+                };
                 let lookup_name = if interface_identity.is_unsafe {
                     format!("unsafe::{}", interface_identity.name)
                 } else {
@@ -2027,7 +2411,7 @@ pub(super) fn validate_object_conformance(
                         _ => None,
                     })
                     == Some(true)
-                    && effective_method(declaration_unit, object, "destruct", false).is_none()
+                    && implementation("destruct", false, false).is_none()
                 {
                     return Err(failure(
                         &declaration_unit.source,
@@ -2112,8 +2496,7 @@ pub(super) fn validate_object_conformance(
                             object.span,
                         ));
                     }
-                    let Some(render) = effective_method(declaration_unit, object, "render", false)
-                    else {
+                    let Some(render) = implementation("render", false, false) else {
                         return Err(failure(
                             &declaration_unit.source,
                             "T0062",
@@ -2135,11 +2518,14 @@ pub(super) fn validate_object_conformance(
                         captures: Vec::new(),
                         parameters: Vec::new(),
                         is_static: false,
+                        static_class_result: StaticClassResult::Declared,
                         return_type: Some(ValueType::Scalar(ScalarType::String)),
                         exported: true,
                         thrown_types: Vec::new(),
                         escaping_throwables: BTreeSet::new(),
                         task_transferability: TaskTransferability::Transferable,
+                        async_result_lenders: None,
+                        async_writer_lenders: Vec::new(),
                         execution_requirements: crate::execution::ExecutionRequirements::default(),
                         throws: false,
                         is_async: false,
@@ -2150,16 +2536,22 @@ pub(super) fn validate_object_conformance(
                     if let Some(mismatch) =
                         implementation_mismatch(package, &required_render, render)
                     {
-                        return Err(failure(
-                            &declaration_unit.source,
-                            "T0067",
+                        return Err(interface_implementation_failure(
+                            package,
+                            render.span,
                             format!(
                                 "class `{}` implements `throwable.render` with an incompatible signature: {mismatch}",
                                 object.name
                             ),
-                            render.span,
                         ));
                     }
+                    interface_slots.record(
+                        render,
+                        &required_render,
+                        object,
+                        declaration_unit,
+                        "throwable",
+                    );
                     continue;
                 }
                 let interface_unit = package
@@ -2213,16 +2605,7 @@ pub(super) fn validate_object_conformance(
                     {
                         let mut requirement =
                             bind_projected_requirement(method, identity.application.as_deref());
-                        for parameter in &mut requirement.parameters {
-                            parameter.value_type =
-                                parameter.value_type.as_ref().map(|value_type| {
-                                    substitute_value_type(value_type, &substitutions)
-                                });
-                        }
-                        requirement.return_type = requirement
-                            .return_type
-                            .as_ref()
-                            .map(|value_type| substitute_value_type(value_type, &substitutions));
+                        requirement.substitute_source_signature(&substitutions);
                         requirements.push(requirement);
                     }
                     pending.extend(owner.interfaces.iter().map(|inherited| {
@@ -2234,19 +2617,11 @@ pub(super) fn validate_object_conformance(
                     }));
                 }
                 for required in &requirements {
-                    let Some(actual) = effective_method(
-                        declaration_unit,
-                        object,
-                        &required.name,
-                        required.is_unsafe,
-                    ) else {
-                        if effective_method(
-                            declaration_unit,
-                            object,
-                            &required.name,
-                            !required.is_unsafe,
-                        )
-                        .is_some()
+                    let Some(actual) =
+                        implementation(&required.name, required.is_static, required.is_unsafe)
+                    else {
+                        if implementation(&required.name, required.is_static, !required.is_unsafe)
+                            .is_some()
                         {
                             return Err(failure(
                                 &declaration_unit.source,
@@ -2303,27 +2678,32 @@ pub(super) fn validate_object_conformance(
                             }
                         })
                     {
-                        return Err(failure(
-                            &declaration_unit.source,
-                            "T0067",
+                        return Err(interface_implementation_failure(
+                            package,
+                            actual.span,
                             format!(
                                 "provided member `{}.{}` cannot be overridden: {reason}",
                                 interface.name, required.name
                             ),
-                            actual.span,
                         ));
                     }
                     if let Some(mismatch) = implementation_mismatch(package, required, actual) {
-                        return Err(failure(
-                            &declaration_unit.source,
-                            "T0067",
+                        return Err(interface_implementation_failure(
+                            package,
+                            actual.span,
                             format!(
                                 "class `{}` implements `{}.{}` with an incompatible signature: {mismatch}",
                                 object.name, interface.name, required.name
                             ),
-                            actual.span,
                         ));
                     }
+                    interface_slots.record(
+                        actual,
+                        required,
+                        object,
+                        declaration_unit,
+                        &interface.name,
+                    );
                 }
             }
 
@@ -2383,7 +2763,7 @@ pub(super) fn validate_object_conformance(
             }
         }
     }
-    Ok(())
+    Ok(interface_slots)
 }
 
 fn validate_none_field_default(
@@ -2450,8 +2830,7 @@ fn validate_field_default(
         return Ok(());
     }
     validate_value_destination(
-        &unit.source,
-        &unit.descriptors,
+        unit,
         &context,
         &field.value_type,
         &actual,
@@ -3458,6 +3837,7 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
                     .base
                     .iter()
                     .chain(&descriptor.interfaces)
+                    .chain(&descriptor.traits)
                     .cloned()
             })
             .collect::<Vec<_>>();
@@ -3478,7 +3858,14 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
             else {
                 continue;
             };
-            pending.extend(parent.base.iter().chain(&parent.interfaces).cloned());
+            pending.extend(
+                parent
+                    .base
+                    .iter()
+                    .chain(&parent.interfaces)
+                    .chain(&parent.traits)
+                    .cloned(),
+            );
             ancestors.push(parent.clone());
         }
         let ancestor_ids = ancestors
@@ -3501,9 +3888,78 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
     }
 }
 
+fn visible_descriptor_names(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+) -> BTreeMap<String, ObjectIdentity> {
+    package
+        .namespaces
+        .get(&unit.namespace)
+        .into_iter()
+        .flat_map(|namespace| &namespace.symbols)
+        .filter(|(_, symbol)| {
+            matches!(
+                symbol.kind,
+                SymbolKind::Class
+                    | SymbolKind::Enum
+                    | SymbolKind::Interface
+                    | SymbolKind::Trait
+                    | SymbolKind::ErrorObject
+            )
+        })
+        .map(|(name, symbol)| {
+            (
+                name.clone(),
+                ObjectIdentity::new(&symbol.namespace, &symbol.name)
+                    .with_safety(name.starts_with("unsafe::")),
+            )
+        })
+        .collect()
+}
+
+fn source_interface_arities(package: &SemanticPackage) -> BTreeMap<ObjectIdentity, usize> {
+    // Imports are resolved, but a relation can precede the declaration it names
+    // in package order. Index the written binders before constructing descriptors.
+    package
+        .units
+        .iter()
+        .filter(|unit| !unit.bundled || !unit.namespace.starts_with("/deps/"))
+        .flat_map(|unit| {
+            unit.tree.root.children.iter().filter_map(|node| {
+                if node.kind != SyntaxKind::InterfaceDeclaration {
+                    return None;
+                }
+                let parameters = node
+                    .children
+                    .iter()
+                    .find(|child| child.kind == SyntaxKind::TypeParameterList)?;
+                if node.children.iter().any(|child| {
+                    child.kind == SyntaxKind::Block
+                        && child
+                            .children
+                            .iter()
+                            .any(|member| member.kind == SyntaxKind::AssociatedTypeDeclaration)
+                }) {
+                    return None;
+                }
+                let name = declaration_name(node, &unit.source)?;
+                let is_unsafe = node.children.iter().any(|child| {
+                    child.kind == SyntaxKind::DeclarationQualifier
+                        && node_text(&unit.source, child) == "unsafe"
+                });
+                Some((
+                    ObjectIdentity::new(&unit.namespace, name).with_safety(is_unsafe),
+                    parameters.children.len(),
+                ))
+            })
+        })
+        .collect()
+}
+
 pub(super) fn prepare_type_declarations(
     package: &mut SemanticPackage,
 ) -> Result<(), SemanticFailure> {
+    let source_interfaces = source_interface_arities(package);
     for index in 0..package.units.len() {
         let descriptors = {
             let unit = &package.units[index];
@@ -3511,34 +3967,17 @@ pub(super) fn prepare_type_declarations(
                 continue;
             }
             let alias_history = descriptor_construct_alias_history(package, unit);
-            let visible_objects = package
-                .namespaces
-                .get(&unit.namespace)
-                .into_iter()
-                .flat_map(|namespace| &namespace.symbols)
-                .filter(|(_, symbol)| {
-                    matches!(
-                        symbol.kind,
-                        SymbolKind::Class
-                            | SymbolKind::Enum
-                            | SymbolKind::Interface
-                            | SymbolKind::Trait
-                    )
-                })
-                .map(|(visible_name, symbol)| {
-                    (
-                        visible_name.clone(),
-                        ObjectIdentity::new(&symbol.namespace, &symbol.name)
-                            .with_safety(visible_name.starts_with("unsafe::")),
-                    )
-                })
-                .collect::<BTreeMap<_, _>>();
-            analyze_descriptor_contracts(unit, &alias_history, &visible_objects)?
+            let visible_objects = visible_descriptor_names(package, unit);
+            analyze_descriptor_contracts(
+                unit,
+                &alias_history,
+                &visible_objects,
+                &source_interfaces,
+            )?
         };
         package.units[index].descriptors = descriptors;
     }
     validate_inheritance_cycles(package)?;
-    validate_implemented_interface_bounds(package)?;
     super::source_associated::close_class_interfaces(package)?;
     prepare_source_enums(package)?;
     populate_object_aliases(package);
@@ -3583,6 +4022,8 @@ pub(super) fn prepare_type_declarations(
         package.units[index].descriptor_aliases = alias_history;
         package.units[index].functions = functions;
     }
+    super::generics::infer_error_bounds(package)?;
+    validate_implemented_interfaces(package)?;
     materialize_imported_ancestor_contracts(package);
     validate_effective_field_method_collisions(package)?;
     for unit in &mut package.units {
@@ -3606,7 +4047,9 @@ pub(super) fn prepare_type_declarations(
     Ok(())
 }
 
-pub(super) fn analyze_types(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
+pub(super) fn analyze_types(
+    package: &mut SemanticPackage,
+) -> Result<InterfaceEffectSlots, SemanticFailure> {
     let target = crate::compilation_progress::owned_target(package.root.display());
     let stage = crate::compilation_progress::start("preparing type declarations", &target);
     validate_closed_projected_types(package)?;
@@ -3621,6 +4064,7 @@ pub(super) fn analyze_types(package: &mut SemanticPackage) -> Result<(), Semanti
         }
     }
     let bindings = crate::compilation_progress::start("inferring initial bindings", &target);
+    link_imported_constants(package)?;
     collect_initial_typed_bindings(package)?;
     bindings.finish();
     let projected = crate::compilation_progress::start("inferring projected call results", &target);
@@ -3652,10 +4096,10 @@ pub(super) fn analyze_types(package: &mut SemanticPackage) -> Result<(), Semanti
     infer_receiver_consumption(package);
     populate_closure_captures(package);
     infer_and_validate_invocation_modes(package)?;
-    validate_object_conformance(package)?;
+    let interface_slots = validate_object_conformance(package)?;
     validation.finish();
     stage.finish();
-    Ok(())
+    Ok(interface_slots)
 }
 pub(super) fn collect_initial_typed_bindings(
     package: &mut SemanticPackage,
@@ -3699,6 +4143,7 @@ fn rebuild_typed_bindings(package: &mut SemanticPackage) -> Result<(), SemanticF
             let bindings = result?;
             if bindings != package.units[index].typed_bindings {
                 package.units[index].rust_storage_names.take();
+                package.units[index].binding_index.take();
                 package.units[index].typed_bindings = bindings;
                 changed = true;
             }
@@ -3713,6 +4158,121 @@ fn rebuild_typed_bindings(package: &mut SemanticPackage) -> Result<(), SemanticF
         super::scope_flow::validate_definite_assignment(package)?;
         first_pass = false;
     }
+}
+
+fn external_constant_reads(package: &SemanticPackage) -> BTreeMap<Span, Vec<Span>> {
+    fn reads(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        node: &SyntaxNode,
+        imports: &mut BTreeMap<Span, Vec<Span>>,
+    ) {
+        if matches!(
+            node.kind,
+            SyntaxKind::NamespaceDeclaration
+                | SyntaxKind::ImportDeclaration
+                | SyntaxKind::TypeExpression
+        ) {
+            return;
+        }
+        if node.kind == SyntaxKind::Name
+            && let Some(symbol) =
+                package.resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
+            && symbol.kind == SymbolKind::Binding
+            && symbol.constant
+            && !symbol.global
+            && let Some(span) = symbol.declaration_span
+            && span.file != unit.source.id()
+        {
+            imports.entry(span).or_default().push(node.span);
+        }
+        for (index, child) in node.children.iter().enumerate() {
+            // Binding names and initializers may both be bare Name nodes.
+            if node.kind == SyntaxKind::Binding && index + 1 == node.children.len()
+                || !matches!(node.kind.child_field(index, child.kind), "name" | "member")
+            {
+                reads(package, unit, child, imports);
+            }
+        }
+    }
+
+    let mut imports = BTreeMap::new();
+    if package.units.len() < 2
+        || !package.namespaces.values().any(|namespace| {
+            namespace.symbols.values().any(|symbol| {
+                symbol.kind == SymbolKind::Binding
+                    && symbol.constant
+                    && symbol.declaration_span.is_some()
+            })
+        })
+    {
+        return imports;
+    }
+    for unit in &package.units {
+        let imported = |symbol: &Symbol| {
+            symbol.kind == SymbolKind::Binding
+                && symbol.constant
+                && symbol
+                    .declaration_span
+                    .is_some_and(|span| span.file != unit.source.id())
+        };
+        if package
+            .namespaces
+            .get(&unit.namespace)
+            .is_some_and(|namespace| namespace.symbols.values().any(imported))
+            || unit
+                .scopes
+                .iter()
+                .any(|scope| scope.symbols.values().flatten().any(imported))
+        {
+            reads(package, unit, &unit.tree.root, &mut imports);
+        }
+    }
+    imports
+}
+
+// A consumer's first binding can already call a method with a constant from
+// another unit. Resolve those reads before worker-local inference, using the
+// declaring unit's types, not the importer spelling or a same-named local.
+fn link_imported_constants(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
+    let imports = external_constant_reads(package);
+    if imports.is_empty() {
+        return Ok(());
+    }
+    let mut types = BTreeMap::<_, Vec<_>>::new();
+    for unit in &package.units {
+        let nodes = &unit.tree.root.children;
+        let Some(last) = nodes
+            .iter()
+            .rposition(|node| imports.contains_key(&node.span))
+        else {
+            continue;
+        };
+        let mut bindings = Vec::new();
+        for node in &nodes[..=last] {
+            if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment) {
+                analyze_binding_node(unit, node, &mut bindings, None)?;
+            }
+        }
+        for binding in bindings {
+            if let ValueType::Scalar(scalar) = binding.value_type
+                && let Some(uses) = imports.get(&binding.span)
+            {
+                for &site in uses {
+                    types
+                        .entry(site.file)
+                        .or_default()
+                        .push((span_key(site), ValueType::Scalar(scalar)));
+                }
+            }
+        }
+    }
+    for unit in &mut package.units {
+        if let Some(additions) = types.remove(&unit.source.id()) {
+            unit.selected_expression_types.extend(additions);
+        }
+    }
+    Ok(())
 }
 
 fn link_program_global_types(package: &mut SemanticPackage) -> bool {
@@ -9258,7 +9818,7 @@ fn close_nongeneric_native_nominal(
     )
 }
 
-pub(super) fn close_written_native_nominal(
+pub(crate) fn close_written_native_nominal(
     package: &SemanticPackage,
     identity: &ObjectIdentity,
 ) -> Option<ObjectIdentity> {
@@ -9923,18 +10483,7 @@ pub(super) fn projected_call_owner_substitutions(
     };
     let mut substitutions = BTreeMap::new();
     for owner_slot in &function.operation_owner_generics {
-        let native_argument = owner
-            .native_arguments
-            .get_key_value(&owner_slot.name)
-            .or_else(|| {
-                let (name, suffix) = owner_slot
-                    .name
-                    .strip_prefix("__TerraneOwner_")?
-                    .rsplit_once("__")?;
-                suffix.parse::<usize>().ok()?;
-                owner.native_arguments.get_key_value(name)
-            });
-        let Some((nominal_name, value_type)) = native_argument else {
+        let Some((nominal_name, value_type)) = owner.native_owner_argument(&owner_slot.name) else {
             continue;
         };
         let projected = destination_projected_type(package, value_type).map_err(|reason| {

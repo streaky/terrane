@@ -464,8 +464,10 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/collection-contextual-typing::main"];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /collection-contextual-typing::main (case.trn:7:10-7:19) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /collection-contextual-typing::main (case.trn:7:17-7:18) */
+        { Site { function: 0, file: 0, line: 7, column: 17, end_line: 7, end_column: 18 } },
+        /* terrane-site-row: site 1: /collection-contextual-typing::main (case.trn:7:10-7:19) */
         { Site { function: 0, file: 0, line: 7, column: 10, end_line: 7, end_column: 19 } },
     ];
     #[cold]

@@ -1,0 +1,7 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0067"
+contains = "`/core/errors::division-by-zero` does not satisfy `throws /core/errors::coercion-error`"
+source = "src/main.trn"
+line = "6"

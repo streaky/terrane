@@ -1,0 +1,44 @@
+namespace interface-throwing-dispatch
+
+from /core/errors import division-by-zero, throwable
+
+interface divider
+    function quotient int throws throwable; value int, divisor int
+
+interface precise-divider
+    function quotient int throws division-by-zero; value int, divisor int
+
+class arithmetic implements divider, precise-divider
+    function quotient int; value int, divisor int
+        return (value.divide; divisor)
+
+class constant implements divider
+    function quotient int; value int, divisor int
+        return 11
+
+interface safe-divider
+    function quotient int; value int, divisor int
+
+class recovering implements safe-divider
+    function quotient int; value int, divisor int
+        try
+            return (value.divide; divisor)
+        catch division-by-zero
+            return -1
+
+function test-scenario;
+    real divider = instance arithmetic;
+    try
+        print; (real.quotient; 7, 2)
+        print; (real.quotient; 7, 0)
+    catch division-by-zero
+        print; 'division caught'
+    precise precise-divider = instance arithmetic;
+    try
+        print; (precise.quotient; 7, 0)
+    catch division-by-zero
+        print; 'typed division caught'
+    fallback divider = instance constant;
+    print; (fallback.quotient; 7, 0)
+    safe safe-divider = instance recovering;
+    print; (safe.quotient; 7, 0)

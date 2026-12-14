@@ -1,0 +1,4 @@
+namespace contracts
+
+interface decoder of (Input, Output)
+    function decode Output; value Input

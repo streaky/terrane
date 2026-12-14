@@ -1,0 +1,4 @@
+package = "throwable-cross-file-trait-signature"
+
+[namespaces]
+app = "src"

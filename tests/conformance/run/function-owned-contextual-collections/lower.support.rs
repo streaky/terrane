@@ -464,8 +464,10 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["case.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/function-owned-contextual-collections::main"];
-    pub static SITES: [Site; 1] = [
-        /* terrane-site-row: site 0: /function-owned-contextual-collections::main (case.trn:9:16-9:32) */
+    pub static SITES: [Site; 2] = [
+        /* terrane-site-row: site 0: /function-owned-contextual-collections::main (case.trn:9:22-9:31) */
+        { Site { function: 0, file: 0, line: 9, column: 22, end_line: 9, end_column: 31 } },
+        /* terrane-site-row: site 1: /function-owned-contextual-collections::main (case.trn:9:16-9:32) */
         { Site { function: 0, file: 0, line: 9, column: 16, end_line: 9, end_column: 32 } },
     ];
     #[cold]

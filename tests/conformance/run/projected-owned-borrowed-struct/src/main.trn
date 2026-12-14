@@ -2,7 +2,7 @@ namespace app
 
 from /deps/terrane-borrowed-struct-witness import Descriptor, Owned, NativeSizes, BorrowedSizes, consume, summarize, summarize_owned, summarize_sizes, summarize_borrowed_sizes
 from /core/collections import list
-from /core/errors import integer-conversion-overflow
+from /core/errors import integer-conversion-overflow, index-error
 
 function main;
     descriptor Descriptor = instance Descriptor; native-label = 'main', note = 'ready', values = (list; 'ab', 'c'), extra = (list; 'five'), offset = 35
@@ -49,3 +49,52 @@ function main;
     print; (summarize_borrowed_sizes; borrowed-sizes)
     borrowed-delta = borrowed-sizes.delta
     print; borrowed-delta == none
+    field-errors;
+    retarget-and-write;
+    try
+        rejected = instance NativeSizes; optional = -1, delta = (later;), count = 1, offsets = (list; 2)
+        print; (summarize_sizes; rejected)
+    catch integer-conversion-overflow
+        print; 'optional failed'
+    try
+        rejected = instance NativeSizes; count = -1, delta = (later;), offsets = (list; 2)
+        print; (summarize_sizes; rejected)
+    catch integer-conversion-overflow
+        print; 'count failed'
+    accepted = instance NativeSizes; optional = 3, delta = (later;), count = 1, offsets = (list; 2)
+    print; (summarize_sizes; accepted)
+
+function later int;
+    print; 'later'
+    return 4
+
+function field-errors;
+    sizes = instance NativeSizes; count = 7, delta = 0, optional = 3, offsets = (list; 5)
+    numbers = list; 2, -1
+    try
+        sizes.count = numbers[4]
+    catch index-error
+        print; 'index'
+    print; sizes.count
+    try
+        sizes.count = numbers[1]
+    catch integer-conversion-overflow
+        print; 'conversion'
+    print; sizes.count
+    sizes.count = numbers[0]
+    print; sizes.count
+
+function retarget-and-write;
+    old = 1
+    next = 2
+    view = ref old
+    sizes = instance NativeSizes; count = 7, delta = 0, optional = 3, offsets = (list; 5)
+    numbers = list; 0
+    try
+        print; view
+        view = ref next
+        sizes.count = numbers[4]
+    catch index-error
+        print; 'retargeted'
+    print; sizes.count
+    print; view

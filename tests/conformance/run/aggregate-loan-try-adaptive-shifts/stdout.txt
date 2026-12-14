@@ -1,0 +1,27 @@
+9
+before store
+18 1
+1361129467683753853853498429727072845824
+3
+-1
+-1
+-3
+-18
+680564733841876926926749214863536422912
+fixed count out of range integer shift count cannot be represented on this target
+adaptive result too large integer shift count cannot be represented on this target
+-5
+4
+-3
+6
+8
+negative adaptive count
+adaptive right caught
+negative fixed count
+fixed left caught
+left
+right
+12
+first
+second
+nested shift caught

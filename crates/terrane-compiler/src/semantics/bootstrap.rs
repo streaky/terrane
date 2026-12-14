@@ -1,9 +1,10 @@
 use super::prelude::*;
-pub(super) const BUILTIN_ERROR_NAMES: &[&str] = &[
+pub(crate) const BUILTIN_ERROR_NAMES: &[&str] = &[
     "arithmetic-overflow",
     "division-by-zero",
     "integer-conversion-overflow",
     "negative-shift-count",
+    "resource-error",
     "coercion-error",
     "decode-error",
     "replace-error",

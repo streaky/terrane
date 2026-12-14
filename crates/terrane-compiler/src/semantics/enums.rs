@@ -693,6 +693,9 @@ pub(crate) fn validate_enum_matches(package: &mut SemanticPackage) -> Result<(),
         }
         let unit = &mut package.units[index];
         unit.rust_storage_names.take();
+        if !bindings.is_empty() {
+            unit.binding_index.take();
+        }
         for binding in bindings {
             if let Some(existing) = unit
                 .typed_bindings
@@ -955,8 +958,7 @@ pub(crate) fn validate_enum_constructions(
                         })?;
                     let expected = substitute_value_type(&field.value_type, &substitutions);
                     super::types::validate_value_destination(
-                        &unit.source,
-                        &unit.descriptors,
+                        unit,
                         &format!("enum payload `{}`", field.name),
                         &expected,
                         &actual_type,
@@ -1186,8 +1188,7 @@ pub(crate) fn validate_enum_constructions(
                     ));
                 }
                 super::types::validate_value_destination(
-                    &unit.source,
-                    &unit.descriptors,
+                    unit,
                     "native enum payload",
                     &expected,
                     &actual_type,
@@ -1514,8 +1515,11 @@ fn enum_constructor_contract(
         is_async: false,
         is_unsafe: false,
         task_transferability: TaskTransferability::Transferable,
+        async_result_lenders: None,
+        async_writer_lenders: Vec::new(),
         execution_requirements: crate::execution::ExecutionRequirements::default(),
         is_static: true,
+        static_class_result: StaticClassResult::Declared,
         written_invocation_mode: InvocationMode::Shared,
         exact_invocation_mode: InvocationMode::Shared,
     }
