@@ -666,7 +666,7 @@ pub(super) fn project_native_callback_input(
             ..AssociatedTypeContext::default()
         },
     )?;
-    super::callback_inputs::require_direct_interface_input(&input)?;
+    super::callback_inputs::validate_native_input(&input)?;
     Ok(input)
 }
 

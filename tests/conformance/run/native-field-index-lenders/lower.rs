@@ -243,7 +243,6 @@ fn main() {
                 )),
             9 /* terrane-site: src/main.trn:36:20-36:30 */,
         );
-        let __terrane_native_reference_0 = &*__terrane_index_place_1;
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 {
@@ -252,9 +251,7 @@ fn main() {
                             _,
                             crate::TerraneForeignError,
                         > {
-                            Ok(
-                                terrane_query_witness::query(__terrane_native_reference_0),
-                            )
+                            Ok(terrane_query_witness::query(&*__terrane_index_place_1))
                         }),
                     ) {
                         Ok(result) => result?,

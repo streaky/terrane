@@ -6,16 +6,10 @@ fn callback_storage_matches(
     source: &ValueType,
     native: &ProjectedType,
 ) -> bool {
-    let Ok(source) = crate::semantics::destination_projected_type(package, source) else {
-        return false;
-    };
-    if !source.has_identity_representation() || !native.has_identity_representation() {
-        return false;
-    }
-    let source = source.rust_type();
-    let native = native.rust_type();
-    package.projection.canonical_native_type(&source)
-        == package.projection.canonical_native_type(&native)
+    native.has_identity_representation()
+        && crate::semantics::closed_projected_value_type(package, native).is_some_and(|expected| {
+            crate::semantics::reference_target_types_equal(package, &expected, source)
+        })
 }
 
 impl Emitter<'_> {
@@ -34,8 +28,6 @@ impl Emitter<'_> {
             invocation_mode: InvocationMode::Shared,
             is_async: false,
             parameters,
-            parameter_rust_types,
-            parameter_borrows,
             result,
             ..
         } = native
@@ -84,24 +76,18 @@ impl Emitter<'_> {
                 return None;
             }
             let source = source.value_type.as_ref()?;
-            let rust_type = parameter_rust_types.get(index)?;
-            if *parameter_borrows.get(index)? {
-                let Ok(syn::Type::Reference(reference)) = syn::parse_str(rust_type) else {
-                    return None;
-                };
-                let source = match source {
-                    ValueType::Reference(item) if reference.mutability.is_none() => item,
-                    ValueType::MutableReference(item) if reference.mutability.is_some() => item,
+            let source = if let Some(mutable) = native.borrow() {
+                direct = direct && native.identity_borrow();
+                match source {
+                    ValueType::Reference(item) if !mutable => item.value_type_ref(),
+                    ValueType::MutableReference(item) if mutable => item.value_type_ref(),
                     _ => return None,
-                };
-                direct = direct
-                    && native.has_identity_callback_borrow(&reference)
-                    && callback_storage_matches(self.package, source.value_type_ref(), native);
+                }
             } else {
-                direct = direct
-                    && !rust_type.trim_start().starts_with('&')
-                    && callback_storage_matches(self.package, source, native);
-            }
+                direct = direct && !native.native_reference();
+                source
+            };
+            direct = direct && callback_storage_matches(self.package, source, &native.ty);
         }
         let item = function_name(self.package, contract);
         Some(if direct {
@@ -263,12 +249,7 @@ impl Emitter<'_> {
                 method.is_unsafe,
             ),
         )?;
-        // A supplied async read owns its argument until completion. An
-        // exclusive loan, unlike that value, must retain the actual place.
-        projected.parameters.get(index).filter(|parameter| {
-            parameter.preserves_borrowed_storage()
-                && (!projected.is_async() || parameter.mutable_borrow)
-        })
+        projected.provided_loan(index)
     }
 
     pub(super) fn forwarded_parameter_type(

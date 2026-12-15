@@ -528,6 +528,7 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
         package.root.display(),
     );
     let mut pending = Vec::new();
+    let mut late_mutations = BTreeSet::new();
     let indexes = loop {
         let indexes: Vec<_> = package
             .units
@@ -553,7 +554,12 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
             break indexes;
         }
         for (unit, function, parameter) in pending.drain(..) {
-            package.units[unit].functions[function].parameters[parameter].mutable = true;
+            let unit = &mut package.units[unit];
+            let parameter = &mut unit.functions[function].parameters[parameter];
+            parameter.mutable = true;
+            if unit.checked_calls.get().is_some() {
+                late_mutations.insert(parameter.span);
+            }
         }
     };
     let mutable_bindings = package
@@ -573,6 +579,16 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
         .collect::<Vec<_>>();
 
     for (unit, binding_mutability) in package.units.iter_mut().zip(mutable_bindings) {
+        if !late_mutations.is_empty()
+            && let Some(calls) = unit.checked_calls.get_mut()
+        {
+            for parameter in calls
+                .closed_mut()
+                .flat_map(|contract| &mut contract.parameters)
+            {
+                parameter.mutable |= late_mutations.contains(&parameter.span);
+            }
+        }
         for (binding, mutable) in unit.typed_bindings.iter_mut().zip(binding_mutability) {
             binding.mutable = mutable;
         }

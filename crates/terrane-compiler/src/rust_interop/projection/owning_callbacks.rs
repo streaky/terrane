@@ -58,8 +58,6 @@ pub(super) fn project_owned_callback(
         retained,
         send,
         sync,
-        parameter_borrows,
-        parameter_rust_types,
         ..
     } = &mut selected
     else {
@@ -81,10 +79,6 @@ pub(super) fn project_owned_callback(
     });
     *send |= capture.send;
     *sync |= capture.sync;
-    *parameter_borrows = parameter_rust_types
-        .iter()
-        .map(|ty| ty.trim_start().starts_with('&'))
-        .collect();
     let native_bounds = bounds
         .iter()
         .map(|bound| {
@@ -93,7 +87,6 @@ pub(super) fn project_owned_callback(
         .collect::<Result<Vec<_>, _>>()?
         .join(" + ");
     *rust_name = format!("{}<dyn {native_bounds}>", carrier.rust_constructor());
-    super::callback_inputs::normalize(&mut selected);
     Ok(Some(selected))
 }
 
@@ -111,12 +104,11 @@ pub(super) fn canonicalize_parameters(projection: &mut super::Projection) {
             {
                 for (parameter_index, parameter) in function.parameters.iter().enumerate() {
                     if let Some(
-                        mut canonical @ ProjectedType::Callback {
+                        canonical @ ProjectedType::Callback {
                             carrier: Some(_), ..
                         },
                     ) = projection.canonical_native_alias(&parameter.ty)
                     {
-                        super::callback_inputs::normalize(&mut canonical);
                         replacements.push((
                             dependency_index,
                             item_index,

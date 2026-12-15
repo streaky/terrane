@@ -2075,7 +2075,7 @@ pub(super) fn precommit_failures(
         })
 }
 
-pub(super) fn direct_callable_contract<'a>(
+pub(crate) fn direct_callable_contract<'a>(
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
     head: &SyntaxNode,
@@ -2089,10 +2089,7 @@ pub(super) fn direct_callable_contract<'a>(
     }
     if head.kind == SyntaxKind::Name
         && (unit.flow_binding_ids.contains_key(&span_key(head.span))
-            || !is_unsafe
-                && !package
-                    .resolve_name_at(unit, head.span.start, node_text(&unit.source, head))
-                    .is_some_and(|symbol| symbol.kind == SymbolKind::Function))
+            || super::namespaces::named_function(package, unit, head, is_unsafe).is_none())
     {
         return None;
     }

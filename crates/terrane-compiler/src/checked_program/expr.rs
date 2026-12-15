@@ -2,8 +2,8 @@ use crate::{
     ScalarType, TypeCategory,
     checked_program::CheckedFunction,
     semantics::{
-        self, ArithmeticFamily, CheckedNativeCall, ContextualConstant, ProjectedCallSpecialization,
-        SemanticPackage, SemanticUnit, ValueType, contextual_constant,
+        self, ArithmeticFamily, CheckedNativeCall, ContextualConstant, FunctionContract,
+        ProjectedCallSpecialization, SemanticPackage, SemanticUnit, ValueType, contextual_constant,
         pipelines::{PipelinePlan, pipeline_plan},
     },
     syntax::{SyntaxKind, SyntaxNode},
@@ -63,7 +63,7 @@ impl<'a, 'facts: 'a> CheckedExpr<'a, 'facts> {
     pub(crate) fn new(
         node: &'a SyntaxNode,
         unit: &'facts SemanticUnit,
-        package: &SemanticPackage,
+        package: &'facts SemanticPackage,
     ) -> Self {
         use SyntaxKind as K;
         match node.kind {
@@ -122,7 +122,7 @@ impl<'a, 'facts: 'a> CheckedExpr<'a, 'facts> {
             K::StaticMemberExpression => Self::StaticMember(node),
             K::ConstructionExpression => Self::ConstructionDesignator(node),
             K::IndexExpression => Self::Index(node),
-            K::CallExpression => Self::Call(CheckedCall::new(node, unit)),
+            K::CallExpression => Self::Call(CheckedCall::new(node, unit, package)),
             K::PostfixExpression => Self::PostfixValue(first(node)),
             // Type spellings can be requested by the backend's contextual paths;
             // unlike expressions, they have no runtime evaluation of children.
@@ -210,26 +210,67 @@ pub(crate) struct CheckedCall<'a, 'facts> {
     pub(crate) node: &'a SyntaxNode,
     pub(crate) source_callee: &'a SyntaxNode,
     pub(crate) arguments: &'a SyntaxNode,
-    pub(crate) is_unsafe: bool,
+    contract: Option<&'facts FunctionContract>,
+    implicit_record: bool,
+    pub(crate) dependency_contract: bool,
+    pub(crate) throwing_abi: bool,
+    pub(crate) slots: &'facts [usize],
     pub(crate) native: Option<&'facts CheckedNativeCall>,
     pub(crate) specialization: Option<&'facts ProjectedCallSpecialization>,
 }
 
 impl<'a, 'facts> CheckedCall<'a, 'facts> {
-    pub(crate) fn new(node: &'a SyntaxNode, unit: &'facts SemanticUnit) -> Self {
+    pub(crate) fn new(
+        node: &'a SyntaxNode,
+        unit: &'facts SemanticUnit,
+        package: &'facts SemanticPackage,
+    ) -> Self {
         let (source_callee, arguments) = pair(node);
         let span = node.span;
+        let selected = unit.checked_callee_at(package, span);
+        let contract = selected.map(|(contract, _, _)| contract);
+        let native = unit.checked_native_call_at(span);
+        let slots = match native {
+            Some(CheckedNativeCall::Invocation { slots, .. }) => slots.as_ref(),
+            _ => unit.checked_source_slots(span),
+        };
         Self {
             node,
             source_callee,
             arguments,
-            is_unsafe: crate::syntax::call_is_unsafe(node)
-                || crate::syntax::call_is_unsafe(source_callee),
-            native: unit.checked_native_call_at(span),
+            contract,
+            implicit_record: selected.is_some_and(|(_, _, record)| record),
+            dependency_contract: selected
+                .and_then(|(_, id, _)| id)
+                .is_some_and(|id| id.owner(package).namespace.starts_with("/deps/")),
+            throwing_abi: contract.is_some_and(|contract| {
+                contract.throws || package.trait_dispatch_throws(unit, source_callee, contract)
+            }),
+            slots,
+            native,
             specialization: unit
                 .projected_call_specializations
                 .get(&(span.file, span.start, span.end)),
         }
+    }
+
+    pub(crate) fn contract(self) -> Option<&'facts FunctionContract> {
+        self.contract
+    }
+
+    pub(crate) fn record_owner(self) -> Option<&'facts semantics::ObjectIdentity> {
+        if self.implicit_record {
+            return self.contract?.owner_identity.as_ref();
+        }
+        // Generic records have a published constructor. Its checked result,
+        // not the open declaration, supplies the selected native application.
+        if self.native.is_some()
+            && self.source_callee.type_designator_head()?.kind == SyntaxKind::ConstructionExpression
+            && let ValueType::Object(owner) = &self.specialization?.value_type
+        {
+            return Some(owner);
+        }
+        None
     }
 
     /// Returns the callable head and any source method type application. A

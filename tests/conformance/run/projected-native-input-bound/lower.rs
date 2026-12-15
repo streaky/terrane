@@ -12,16 +12,8 @@ fn main() {
         make_border(),
         0 /* terrane-site: src/main.trn:6:22-6:34 */,
     );
-    radius = {
-        let __terrane_conversion_input_0 = 4.0_f32;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_native_bound_witness::Radius {
-                    value: __terrane_conversion_input_0,
-                })
-            }(),
-            1 /* terrane-site: src/main.trn:7:21-7:49 */,
-        )
+    radius = terrane_native_bound_witness::Radius {
+        value: 4.0_f32,
     };
     first = {
         let __terrane_conversion_input_0 = radius;
@@ -48,7 +40,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            2 /* terrane-site: src/main.trn:8:20-8:43 */,
+            1 /* terrane-site: src/main.trn:8:20-8:43 */,
         )
     };
     eight = 8.0_f32;
@@ -77,12 +69,12 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            3 /* terrane-site: src/main.trn:10:21-10:41 */,
+            2 /* terrane-site: src/main.trn:10:21-10:41 */,
         )
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(radius_value(&second),
-        4 /* terrane-site: src/main.trn:11:13-11:33 */))
+        3 /* terrane-site: src/main.trn:11:13-11:33 */))
     );
 }

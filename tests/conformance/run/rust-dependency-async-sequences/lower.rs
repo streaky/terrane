@@ -1143,15 +1143,15 @@ fn main() {
         found = __terrane_traced(
             __terrane_await({
                     let __terrane_native_input_0 = &mut keyed;
-                    let __terrane_source_input_0 = terrane_int_support::Int::from(
+                    let __terrane_conversion_input_0 = terrane_int_support::Int::from(
                         23_i128,
                     );
-                    let __terrane_shared_argument_0 = __terrane_raised(
+                    let __terrane_checked_native_input_0 = __terrane_raised(
                         || -> Result<_, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<
                                     i64,
-                                >(&__terrane_source_input_0)
+                                >(&__terrane_conversion_input_0)
                                     .map_err(|error| crate::TerraneForeignError(
                                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                     ))?,
@@ -1159,6 +1159,7 @@ fn main() {
                         }(),
                         29 /* terrane-site: src/main.trn:84:38-84:40 */,
                     );
+                    let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
                     {
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
@@ -1212,15 +1213,15 @@ fn main() {
         missing = __terrane_traced(
             __terrane_await({
                     let __terrane_native_input_0 = &mut keyed;
-                    let __terrane_source_input_0 = terrane_int_support::Int::from(
+                    let __terrane_conversion_input_0 = terrane_int_support::Int::from(
                         0_i128,
                     );
-                    let __terrane_shared_argument_0 = __terrane_raised(
+                    let __terrane_checked_native_input_0 = __terrane_raised(
                         || -> Result<_, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<
                                     i64,
-                                >(&__terrane_source_input_0)
+                                >(&__terrane_conversion_input_0)
                                     .map_err(|error| crate::TerraneForeignError(
                                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                     ))?,
@@ -1228,6 +1229,7 @@ fn main() {
                         }(),
                         31 /* terrane-site: src/main.trn:85:40-85:41 */,
                     );
+                    let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
                     {
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {

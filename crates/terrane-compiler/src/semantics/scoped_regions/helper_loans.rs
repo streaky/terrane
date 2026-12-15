@@ -226,6 +226,12 @@ pub(in crate::semantics) fn record_async_result_lenders(package: &mut SemanticPa
             .iter_mut()
             .chain(unit.function_aliases.values_mut())
             .chain(unit.function_contracts_by_span.values_mut())
+            .chain(
+                unit.checked_calls
+                    .get_mut()
+                    .into_iter()
+                    .flat_map(super::super::calls::CheckedCalls::closed_mut),
+            )
         {
             if let Some(indices) = lenders.get(&contract.span) {
                 contract.async_result_lenders = Some(indices.clone());

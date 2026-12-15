@@ -632,14 +632,9 @@ fn main() {
         seed = 9;
         value = {
             let __terrane_conversion_input_0 = seed;
-            __terrane_raised(
-                || -> Result<_, crate::TerraneForeignError> {
-                    Ok(witness::Wrapped::<u8> {
-                        0: __terrane_conversion_input_0,
-                    })
-                }(),
-                13 /* terrane-site: src/main.trn:59:30-59:52 */,
-            )
+            witness::Wrapped::<u8> {
+                0: __terrane_conversion_input_0,
+            }
         };
         owner = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -670,7 +665,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            14 /* terrane-site: src/main.trn:60:19-60:37 */,
+            13 /* terrane-site: src/main.trn:60:19-60:37 */,
         );
         selected = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -701,7 +696,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            15 /* terrane-site: src/main.trn:61:23-61:38 */,
+            14 /* terrane-site: src/main.trn:61:23-61:38 */,
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let mut __terrane_text =
@@ -717,11 +712,11 @@ fn main() {
             provider::NativeValue > ::label(&value)) })) { Ok(result) => result ?,
             Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "native-default-witness", "witness::Wrapped::label")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value.to_owned()) } } (), 16 /* terrane-site: src/main.trn:62:49-62:61 */), &mut __terrane_text); __terrane_text })
+            ::TerraneForeignError > (value.to_owned()) } } (), 15 /* terrane-site: src/main.trn:62:49-62:61 */), &mut __terrane_text); __terrane_text })
         );
         overridden = __terrane_raised(
             terrane_static_trn_4f76657272696464656e_new(),
-            17 /* terrane-site: src/main.trn:64:18-64:34 */,
+            16 /* terrane-site: src/main.trn:64:18-64:34 */,
         );
         explicit_owner = __terrane_raised(
             terrane_int_support::coerce::<
@@ -759,10 +754,10 @@ fn main() {
                             >(terrane_int_support::Int::from_u128(value as u128))
                         }
                     }(),
-                    18 /* terrane-site: src/main.trn:65:28-65:51 */,
+                    17 /* terrane-site: src/main.trn:65:28-65:51 */,
                 ),
             ),
-            18 /* terrane-site: src/main.trn:65:28-65:51 */,
+            17 /* terrane-site: src/main.trn:65:28-65:51 */,
         );
         explicit_selected = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -793,7 +788,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            19 /* terrane-site: src/main.trn:66:32-66:52 */,
+            18 /* terrane-site: src/main.trn:66:32-66:52 */,
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let mut __terrane_text =
@@ -809,7 +804,7 @@ fn main() {
             provider::NativeValue > ::label(&overridden)) })) { Ok(result) => result ?,
             Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "native-default-witness", "witness::Overridden::label")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value.to_owned()) } } (), 20 /* terrane-site: src/main.trn:67:67-67:84 */), &mut __terrane_text); __terrane_text })
+            ::TerraneForeignError > (value.to_owned()) } } (), 19 /* terrane-site: src/main.trn:67:67-67:84 */), &mut __terrane_text); __terrane_text })
         );
         provided = __terrane_traced(
             __terrane_await({
@@ -842,13 +837,13 @@ fn main() {
                         async move {
                             __terrane_raised_err(
                                 __terrane_future.await,
-                                21 /* terrane-site: src/main.trn:68:27-68:55 */,
+                                20 /* terrane-site: src/main.trn:68:27-68:55 */,
                             )
                         }
                     }
                 })
                 .await,
-            21 /* terrane-site: src/main.trn:68:27-68:55 */,
+            20 /* terrane-site: src/main.trn:68:27-68:55 */,
         );
         generic_provided = __terrane_traced(
             __terrane_await({
@@ -883,13 +878,13 @@ fn main() {
                         async move {
                             __terrane_raised_err(
                                 __terrane_future.await,
-                                22 /* terrane-site: src/main.trn:69:35-69:59 */,
+                                21 /* terrane-site: src/main.trn:69:35-69:59 */,
                             )
                         }
                     }
                 })
                 .await,
-            22 /* terrane-site: src/main.trn:69:35-69:59 */,
+            21 /* terrane-site: src/main.trn:69:35-69:59 */,
         );
         specialized_provided = __terrane_traced(
             __terrane_await({
@@ -920,13 +915,13 @@ fn main() {
                         async move {
                             __terrane_raised_err(
                                 __terrane_future.await,
-                                23 /* terrane-site: src/main.trn:70:39-70:63 */,
+                                22 /* terrane-site: src/main.trn:70:39-70:63 */,
                             )
                         }
                     }
                 })
                 .await,
-            23 /* terrane-site: src/main.trn:70:39-70:63 */,
+            22 /* terrane-site: src/main.trn:70:39-70:63 */,
         );
         sized_provided = __terrane_raised(
             terrane_int_support::coerce::<
@@ -964,27 +959,22 @@ fn main() {
                                 async move {
                                     __terrane_raised_err(
                                         __terrane_future.await,
-                                        24 /* terrane-site: src/main.trn:71:34-71:52 */,
+                                        23 /* terrane-site: src/main.trn:71:34-71:52 */,
                                     )
                                 }
                             }
                         })
                         .await,
-                    24 /* terrane-site: src/main.trn:71:34-71:52 */,
+                    23 /* terrane-site: src/main.trn:71:34-71:52 */,
                 ),
             ),
-            25 /* terrane-site: src/main.trn:71:28-71:52 */,
+            24 /* terrane-site: src/main.trn:71:28-71:52 */,
         );
         scoped = {
             let __terrane_conversion_input_0 = seed;
-            __terrane_raised(
-                || -> Result<_, crate::TerraneForeignError> {
-                    Ok(witness::Scoped::<u8> {
-                        0: __terrane_conversion_input_0,
-                    })
-                }(),
-                26 /* terrane-site: src/main.trn:72:30-72:51 */,
-            )
+            witness::Scoped::<u8> {
+                0: __terrane_conversion_input_0,
+            }
         };
         bounded_provided = __terrane_traced(
             __terrane_await({
@@ -1019,13 +1009,13 @@ fn main() {
                         async move {
                             __terrane_raised_err(
                                 __terrane_future.await,
-                                27 /* terrane-site: src/main.trn:73:35-73:61 */,
+                                25 /* terrane-site: src/main.trn:73:35-73:61 */,
                             )
                         }
                     }
                 })
                 .await,
-            27 /* terrane-site: src/main.trn:73:35-73:61 */,
+            25 /* terrane-site: src/main.trn:73:35-73:61 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&provided));
         println!("{}", terrane_scalar_support::scalar_text(&generic_provided));
@@ -1036,12 +1026,12 @@ fn main() {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(10_i128);
             __terrane_raised(
                 terrane_static_trn_4d757461746f72_new(__terrane_conversion_input_0),
-                28 /* terrane-site: src/main.trn:80:15-80:31 */,
+                26 /* terrane-site: src/main.trn:80:15-80:31 */,
             )
         };
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(update_twice(&mut
-            mutator), 29 /* terrane-site: src/main.trn:81:13-81:34 */))
+            mutator), 27 /* terrane-site: src/main.trn:81:13-81:34 */))
         );
         let __terrane_completion_6: TerraneCompletion<()> = (|| {
             let __terrane_try_6: TerraneCompletion<()> = (|| {
@@ -1054,7 +1044,7 @@ fn main() {
                         Ok(terrane_int_support::coerce:: < u8 >
                         (&__terrane_conversion_input_0).map_err(| error | crate
                         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                        ::TERRANE_NO_SITE))) ?) } (), 30 /* terrane-site: src/main.trn:83:25-83:26 */
+                        ::TERRANE_NO_SITE))) ?) } (), 28 /* terrane-site: src/main.trn:83:25-83:26 */
                     );
                     __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > { match match
@@ -1070,7 +1060,7 @@ fn main() {
                         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
                         format!("Rust dependency `{}` member `{}` failed: {error}",
                         "native-default-witness", "witness::Mutator::update"), crate
-                        ::TERRANE_NO_SITE))) } } (), 31 /* terrane-site: src/main.trn:83:9-83:26 */
+                        ::TERRANE_NO_SITE))) } } (), 29 /* terrane-site: src/main.trn:83:9-83:26 */
                     )
                 };
                 TerraneCompletion::Normal

@@ -68,5 +68,12 @@ pub fn invoke_borrowed_once(callback: Box<dyn FnOnce(&Event)>, event: &Event) { 
 pub type ObjectListener<E> = dyn EventListener<E> + Send + Sync;
 pub type ObjectCarrier<E> = Arc<ObjectListener<E>>;
 pub fn invoke_object_alias(callback: ObjectCarrier<Event>, event: &Event) { callback.on_event(event); }
-pub fn invoke_text(mut callback: Box<dyn FnMut(&str)>) { callback("first"); callback("second"); }
+pub type TextInput<T> = T;
+pub type TextView = TextInput<str>;
+pub fn invoke_text(mut callback: Box<dyn FnMut(&str, &TextView, &mut TextInput<String>)>) -> String {
+    let mut saved = String::new();
+    callback("first", "one", &mut saved);
+    callback("second", "two", &mut saved);
+    saved
+}
 pub fn invoke_number(mut callback: Box<dyn FnMut(&mut i64)>) -> i64 { let mut value = 6; callback(&mut value); value }

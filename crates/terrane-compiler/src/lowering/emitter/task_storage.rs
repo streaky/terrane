@@ -65,13 +65,15 @@ impl<'a> Emitter<'a> {
         if value.kind == SyntaxKind::CallExpression
             && let Some(callee) = value.children.first()
         {
-            let unsafe_call = crate::syntax::call_is_unsafe(value);
-            let contract = self.contract_for_call(callee, unsafe_call);
-            if (self.unit.checked_invocation_at(value.span).is_some()
+            let call =
+                crate::checked_program::expr::CheckedCall::new(value, self.unit, self.package);
+            let contract = call.contract();
+            if (call
+                .native
+                .and_then(crate::semantics::CheckedNativeCall::invocation)
+                .is_some()
                 && !self.interface_call_dispatch(callee))
-                || contract.is_some_and(|contract| {
-                    contract.throws || self.trait_dispatch_throws(callee, contract)
-                })
+                || call.throwing_abi
                 || (contract.is_none()
                     && self.value_type(callee).is_some_and(|value_type| {
                         matches!(value_type, ValueType::AsyncFunction(_, _, _, effects)
@@ -118,14 +120,9 @@ impl<'a> Emitter<'a> {
             visited: &mut std::collections::BTreeSet<crate::Span>,
         ) {
             let node = crate::semantics::task_transfer_source(emitter.unit, node);
-            if node.kind == SyntaxKind::CallExpression
-                && let Some(callee) = node.children.first()
-            {
-                if let Some(contract) = emitter.contract_for_call(callee, false) {
-                    origins.insert(contract.span);
-                } else {
-                    origins.insert(node.span);
-                }
+            if node.kind == SyntaxKind::CallExpression {
+                let contract = emitter.unit.checked_contract_at(emitter.package, node.span);
+                origins.insert(contract.map_or(node.span, |contract| contract.span));
                 return;
             }
             if node.kind == SyntaxKind::Name

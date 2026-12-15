@@ -444,11 +444,11 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
         let __terrane_native_guard_5 = __terrane_owner_4
             .lock()
             .expect("shared reference lock poisoned");
-        let __terrane_source_input_0 = terrane_int_support::Int::from(1_i128);
-        let __terrane_shared_argument_0 = __terrane_raised_err(
+        let __terrane_conversion_input_0 = terrane_int_support::Int::from(1_i128);
+        let __terrane_checked_native_input_0 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    terrane_int_support::coerce::<usize>(&__terrane_source_input_0)
+                    terrane_int_support::coerce::<usize>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
@@ -457,7 +457,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
 
                 18 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:9:42-9:43 */,
         )?;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+        let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
         let __terrane_call_result = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 match match std::panic::catch_unwind(
@@ -465,7 +465,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                         _,
                         crate::TerraneForeignError,
                     > {
-                        Ok(__terrane_native_guard_5.select(__terrane_shared_argument_1))
+                        Ok(__terrane_native_guard_5.select(__terrane_shared_argument_0))
                     }),
                 ) {
                     Ok(result) => result?,
@@ -513,11 +513,11 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
         let __terrane_native_guard_8 = __terrane_owner_7
             .lock()
             .expect("shared reference lock poisoned");
-        let __terrane_source_input_0 = terrane_int_support::Int::from(3_i128);
-        let __terrane_shared_argument_0 = __terrane_raised_err(
+        let __terrane_conversion_input_0 = terrane_int_support::Int::from(3_i128);
+        let __terrane_checked_native_input_0 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    terrane_int_support::coerce::<usize>(&__terrane_source_input_0)
+                    terrane_int_support::coerce::<usize>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
@@ -526,7 +526,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
 
                 20 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:12:40-12:41 */,
         )?;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+        let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
         let __terrane_call_result = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 match match std::panic::catch_unwind(
@@ -534,7 +534,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                         _,
                         crate::TerraneForeignError,
                     > {
-                        Ok(__terrane_native_guard_8.select(__terrane_shared_argument_1))
+                        Ok(__terrane_native_guard_8.select(__terrane_shared_argument_0))
                     }),
                 ) {
                     Ok(result) => result?,
@@ -579,20 +579,22 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                 let __terrane_native_guard_11 = __terrane_owner_10
                     .lock()
                     .expect("shared reference lock poisoned");
-                let __terrane_source_input_0 = terrane_int_support::Int::from(4_i128);
-                let __terrane_shared_argument_0 = __terrane_raised_completion!(
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    4_i128,
+                );
+                let __terrane_checked_native_input_0 = __terrane_raised_completion!(
                     | | -> Result < _, crate ::TerraneForeignError > {
                     Ok(terrane_int_support::coerce:: < usize >
-                    (&__terrane_source_input_0).map_err(| error | crate
+                    (&__terrane_conversion_input_0).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
                     ::TERRANE_NO_SITE))) ?) } (), 22 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:15:24-15:25 */
                 );
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
                 let __terrane_call_result = __terrane_raised_completion!(
                     | | -> Result < _, crate ::TerraneForeignError > { match match
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result <
                     _, crate ::TerraneForeignError > { Ok(__terrane_native_guard_11
-                    .select(__terrane_shared_argument_1)) })) { Ok(result) => result ?,
+                    .select(__terrane_shared_argument_0)) })) { Ok(result) => result ?,
                     Err(payload) => return Err(crate
                     ::__terrane_dependency_panic(payload, "terrane-query-witness",
                     "terrane_query_witness::Octets::select")) } { Ok(value) => Ok(value
@@ -8464,13 +8466,12 @@ fn find_text(
             .lock()
             .expect("shared reference lock poisoned");
         let __terrane_shared_argument_0 = &*key;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_native_view_798 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_guard_4.find(__terrane_shared_argument_1)) }),
+                    > { Ok(__terrane_native_guard_4.find(__terrane_shared_argument_0)) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -8529,7 +8530,6 @@ fn find_text_aliased(
             .lock()
             .expect("shared reference lock poisoned");
         let __terrane_shared_argument_0 = &*key;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_native_view_930 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
@@ -8538,7 +8538,7 @@ fn find_text_aliased(
                     > {
                         Ok(
                             __terrane_native_guard_9
-                                .find_aliased(__terrane_shared_argument_1),
+                                .find_aliased(__terrane_shared_argument_0),
                         )
                     }),
                 )
@@ -8755,11 +8755,10 @@ fn test_scenario_terrane_native_typed_metadata() {
                         .lock()
                         .expect("shared reference lock poisoned");
                     let __terrane_shared_argument_0 = &panicking;
-                    let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                     let __terrane_native_view_2126 = __terrane_raised_completion!(
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
                         Result < _, crate ::TerraneForeignError > {
-                        Ok(__terrane_native_guard_14.find(__terrane_shared_argument_1))
+                        Ok(__terrane_native_guard_14.find(__terrane_shared_argument_0))
                         })).unwrap_or_else(| payload | Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::TypedRecord::find"))),

@@ -252,7 +252,7 @@ fn main() {
     let finish: TerraneConsumingCallable<(Event,), ()>;
     let erased: Sink;
     let finish_borrowed: TerraneOwnedConsumingInputsR<Event, ()>;
-    let text_callback: TerraneOwnedMutableInputsR<String, ()>;
+    let text_callback: TerraneOwnedMutableInputsRRM<String, String, String, ()>;
     let number_callback: TerraneOwnedMutableInputsM<i64, ()>;
     let saved: Option<Event>;
     let snapshotter: TerraneOwnedMutableInputsR<Event, ()>;
@@ -396,19 +396,20 @@ fn main() {
     {
         let __terrane_native_loan_2 = &{
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(3_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                11 /* terrane-site: src/main.trn:40:22-40:47 */,
-            )
+                11 /* terrane-site: src/main.trn:40:46-40:47 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -477,19 +478,20 @@ fn main() {
     {
         let __terrane_native_loan_3 = &{
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(4_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                17 /* terrane-site: src/main.trn:46:22-46:47 */,
-            )
+                17 /* terrane-site: src/main.trn:46:46-46:47 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -534,12 +536,13 @@ fn main() {
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_loan_4 = &{ let
-        __terrane_conversion_input_0 = terrane_int_support::Int::from(5_i128);
-        __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > {
-        Ok(terrane_retained_callback_api::Event { value : terrane_int_support::coerce:: <
-        i64 > (&__terrane_conversion_input_0).map_err(| error | crate
+        __terrane_conversion_input_0 = terrane_int_support::Int::from(5_i128); let
+        __terrane_checked_native_input_0 = __terrane_raised(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < i64 >
+        (&__terrane_conversion_input_0).map_err(| error | crate
         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-        ::TERRANE_NO_SITE))) ? }) } (), 20 /* terrane-site: src/main.trn:51:67-51:92 */) }; __terrane_raised(| | -> Result < _, crate
+        ::TERRANE_NO_SITE))) ?) } (), 20 /* terrane-site: src/main.trn:51:91-51:92 */); terrane_retained_callback_api::Event { value :
+        __terrane_checked_native_input_0, } }; __terrane_raised(| | -> Result < _, crate
         ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok((&listeners)
@@ -576,19 +579,20 @@ fn main() {
     {
         let __terrane_native_loan_5 = &{
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                25 /* terrane-site: src/main.trn:58:22-58:47 */,
-            )
+                25 /* terrane-site: src/main.trn:58:46-58:47 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -728,19 +732,20 @@ fn main() {
     {
         let __terrane_native_loan_7 = &{
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                30 /* terrane-site: src/main.trn:64:22-64:47 */,
-            )
+                30 /* terrane-site: src/main.trn:64:46-64:47 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -851,22 +856,14 @@ fn main() {
         })
     };
     copied_change = change.clone();
-    changing_event = {
-        let __terrane_conversion_input_0 = false;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_retained_callback_api::MutableEvent {
-                    active: __terrane_conversion_input_0,
-                })
-            }(),
-            38 /* terrane-site: src/main.trn:81:22-81:60 */,
-        )
+    changing_event = terrane_retained_callback_api::MutableEvent {
+        active: false,
     };
     {
         let __terrane_conversion_input_0 = change;
         __terrane_raised(
             invoke_mut(__terrane_conversion_input_0, &mut changing_event),
-            39 /* terrane-site: src/main.trn:82:5-82:44 */,
+            38 /* terrane-site: src/main.trn:82:5-82:44 */,
         )
     };
     println!("{}", terrane_scalar_support::scalar_text(&changing_event.active));
@@ -878,13 +875,13 @@ fn main() {
         let __terrane_conversion_input_0 = copied_change;
         __terrane_raised(
             invoke_mut(__terrane_conversion_input_0, &mut changing_event),
-            40 /* terrane-site: src/main.trn:85:5-85:51 */,
+            39 /* terrane-site: src/main.trn:85:5-85:51 */,
         )
     };
     println!("{}", terrane_scalar_support::scalar_text(&changing_event.active));
     send_only_state = __terrane_raised(
         terrane_static_trn_53656e644f6e6c79_new(),
-        41 /* terrane-site: src/main.trn:87:23-87:38 */,
+        40 /* terrane-site: src/main.trn:87:23-87:38 */,
     );
     send_only_callback = {
         let send_only_state = send_only_state.clone();
@@ -903,7 +900,7 @@ fn main() {
                                             "terrane-retained-callback-api",
                                             "terrane_retained_callback_api::SendOnly::bump",
                                         )),
-                                    42 /* terrane-site: src/main.trn:89:28-89:49 */,
+                                    41 /* terrane-site: src/main.trn:89:28-89:49 */,
                                 )
                             }
                         } as u128,
@@ -922,7 +919,7 @@ fn main() {
         let __terrane_conversion_input_0 = send_only_callback;
         __terrane_raised(
             invoke_send_mut(__terrane_conversion_input_0, &mut changing_event),
-            43 /* terrane-site: src/main.trn:91:5-91:61 */,
+            42 /* terrane-site: src/main.trn:91:5-91:61 */,
         )
     };
     println!("{}", terrane_scalar_support::scalar_text(&changing_event.active));
@@ -936,71 +933,76 @@ fn main() {
         let __terrane_conversion_input_0 = finish;
         let __terrane_conversion_input_1 = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(20_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                44 /* terrane-site: src/main.trn:95:32-95:58 */,
-            )
+                43 /* terrane-site: src/main.trn:95:56-95:58 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             invoke_once(__terrane_conversion_input_0, __terrane_conversion_input_1),
-            45 /* terrane-site: src/main.trn:95:5-95:59 */,
+            44 /* terrane-site: src/main.trn:95:5-95:59 */,
         )
     };
     {
         let __terrane_conversion_input_0 = std::sync::Arc::new(named_event);
         let __terrane_native_loan_8 = &{
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(30_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                46 /* terrane-site: src/main.trn:96:34-96:60 */,
-            )
+                45 /* terrane-site: src/main.trn:96:58-96:60 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             invoke_shared(__terrane_conversion_input_0, __terrane_native_loan_8),
-            47 /* terrane-site: src/main.trn:96:5-96:61 */,
+            46 /* terrane-site: src/main.trn:96:5-96:61 */,
         )
     };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         OffsetSink::terrane_construct(); let __terrane_native_loan_9 = &{ let
-        __terrane_conversion_input_0 = terrane_int_support::Int::from(2_i128);
-        __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > {
-        Ok(terrane_retained_callback_api::Event { value : terrane_int_support::coerce:: <
-        i64 > (&__terrane_conversion_input_0).map_err(| error | crate
+        __terrane_conversion_input_0 = terrane_int_support::Int::from(2_i128); let
+        __terrane_checked_native_input_0 = __terrane_raised(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < i64 >
+        (&__terrane_conversion_input_0).map_err(| error | crate
         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-        ::TERRANE_NO_SITE))) ? }) } (), 48 /* terrane-site: src/main.trn:97:52-97:77 */) };
+        ::TERRANE_NO_SITE))) ?) } (), 47 /* terrane-site: src/main.trn:97:76-97:77 */); terrane_retained_callback_api::Event { value :
+        __terrane_checked_native_input_0, } };
         __terrane_raised(invoke_sink(__terrane_conversion_input_0,
-        __terrane_native_loan_9), 49 /* terrane-site: src/main.trn:97:13-97:78 */) })
+        __terrane_native_loan_9), 48 /* terrane-site: src/main.trn:97:13-97:78 */) })
     );
     erased = <Sink>::from(OffsetSink::terrane_construct());
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         erased; let __terrane_native_loan_10 = &{ let __terrane_conversion_input_0 =
-        terrane_int_support::Int::from(3_i128); __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok(terrane_retained_callback_api::Event { value :
-        terrane_int_support::coerce:: < i64 > (&__terrane_conversion_input_0).map_err(|
-        error | crate ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-        ::TERRANE_NO_SITE))) ? }) } (), 50 /* terrane-site: src/main.trn:99:35-99:60 */) };
-        __terrane_raised(invoke_sink(__terrane_conversion_input_0,
-        __terrane_native_loan_10), 51 /* terrane-site: src/main.trn:99:13-99:61 */) })
+        terrane_int_support::Int::from(3_i128); let __terrane_checked_native_input_0 =
+        __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > {
+        Ok(terrane_int_support::coerce:: < i64 > (&__terrane_conversion_input_0)
+        .map_err(| error | crate ::TerraneForeignError(crate
+        ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) } (),
+        49 /* terrane-site: src/main.trn:99:59-99:60 */);
+        terrane_retained_callback_api::Event { value : __terrane_checked_native_input_0,
+        } }; __terrane_raised(invoke_sink(__terrane_conversion_input_0,
+        __terrane_native_loan_10), 50 /* terrane-site: src/main.trn:99:13-99:61 */) })
     );
     finish_borrowed = {
         TerraneOwnedConsumingInputsR::new(move |(incoming,): (&Event,)| -> () {
@@ -1012,61 +1014,72 @@ fn main() {
         let __terrane_conversion_input_0 = finish_borrowed;
         let __terrane_native_loan_11 = &{
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(40_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                52 /* terrane-site: src/main.trn:102:50-102:76 */,
-            )
+                51 /* terrane-site: src/main.trn:102:74-102:76 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             invoke_borrowed_once(__terrane_conversion_input_0, __terrane_native_loan_11),
-            53 /* terrane-site: src/main.trn:102:5-102:77 */,
+            52 /* terrane-site: src/main.trn:102:5-102:77 */,
         )
     };
     {
         let __terrane_conversion_input_0 = std::sync::Arc::new(named_event);
         let __terrane_native_loan_12 = &{
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(50_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(terrane_retained_callback_api::Event {
-                        value: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                54 /* terrane-site: src/main.trn:103:40-103:66 */,
-            )
+                53 /* terrane-site: src/main.trn:103:64-103:66 */,
+            );
+            terrane_retained_callback_api::Event {
+                value: __terrane_checked_native_input_0,
+            }
         };
         __terrane_raised(
             invoke_object_alias(__terrane_conversion_input_0, __terrane_native_loan_12),
-            55 /* terrane-site: src/main.trn:103:5-103:67 */,
+            54 /* terrane-site: src/main.trn:103:5-103:67 */,
         )
     };
     text_callback = {
-        TerraneOwnedMutableInputsR::new(move |(text,): (&String,)| -> () {
+        TerraneOwnedMutableInputsRRM::new(move |
+            (text, label, saved_text): (&String, &String, &mut String),
+        | -> () {
             println!("{}", terrane_scalar_support::scalar_text(&* text));
+            *saved_text = {
+                let mut __terrane_text = String::with_capacity(7);
+                __terrane_text.push_str("stored ");
+                terrane_scalar_support::ScalarDisplay::write_scalar(
+                    &*label,
+                    &mut __terrane_text,
+                );
+                __terrane_text
+            };
             ()
         })
     };
-    {
-        let __terrane_conversion_input_0 = text_callback;
-        __terrane_raised(
-            invoke_text(__terrane_conversion_input_0),
-            56 /* terrane-site: src/main.trn:106:5-106:36 */,
-        )
-    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
+        text_callback; __terrane_raised(invoke_text(__terrane_conversion_input_0),
+        55 /* terrane-site: src/main.trn:107:13-107:44 */) })
+    );
     number_callback = {
         TerraneOwnedMutableInputsM::new(move |(value,): (&mut i64,)| -> () {
             *value = 8;
@@ -1076,23 +1089,24 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         number_callback; __terrane_raised(invoke_number(__terrane_conversion_input_0),
-        57 /* terrane-site: src/main.trn:109:13-109:48 */) })
+        56 /* terrane-site: src/main.trn:110:13-110:48 */) })
     );
     saved = Some({
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(60_i128);
-        __terrane_raised(
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_retained_callback_api::Event {
-                    value: terrane_int_support::coerce::<
-                        i64,
-                    >(&__terrane_conversion_input_0)
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                })
+                )
             }(),
-            58 /* terrane-site: src/main.trn:110:24-110:50 */,
-        )
+            57 /* terrane-site: src/main.trn:111:48-111:50 */,
+        );
+        terrane_retained_callback_api::Event {
+            value: __terrane_checked_native_input_0,
+        }
     });
     snapshotter = {
         let mut saved = saved.clone();
@@ -1134,7 +1148,7 @@ fn main() {
                             Ok::<_, crate::TerraneForeignError>(value)
                         }
                     }(),
-                    59 /* terrane-site: src/main.trn:114:17-114:32 */,
+                    58 /* terrane-site: src/main.trn:115:17-115:32 */,
                 ),
             );
             if (&saved).is_some() {
@@ -1149,19 +1163,20 @@ fn main() {
     };
     snapshot_event = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(61_i128);
-        __terrane_raised(
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_retained_callback_api::Event {
-                    value: terrane_int_support::coerce::<
-                        i64,
-                    >(&__terrane_conversion_input_0)
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                })
+                )
             }(),
-            60 /* terrane-site: src/main.trn:117:22-117:48 */,
-        )
+            59 /* terrane-site: src/main.trn:118:46-118:48 */,
+        );
+        terrane_retained_callback_api::Event {
+            value: __terrane_checked_native_input_0,
+        }
     };
     snapshotter.call((&snapshot_event,));
 }

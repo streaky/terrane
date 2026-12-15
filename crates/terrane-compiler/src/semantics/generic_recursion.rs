@@ -132,18 +132,14 @@ fn collect(
     edges: &mut Vec<Edge>,
 ) {
     if node.kind == SyntaxKind::CallExpression
-        && let Some(selected) = super::calls::selected_callable_contract(package, unit, node, false)
+        && let Some((selected, Some(target), _)) = unit.checked_callee_at(package, node.span)
     {
+        let target = target.get(package);
         let caller = unit
             .functions_containing(node.span)
             .filter(|function| function_parameters(unit, function).next().is_some())
             .min_by_key(|function| function.span.end - function.span.start);
-        let target = package
-            .units
-            .iter()
-            .flat_map(|u| &u.functions)
-            .find(|f| f.span == selected.span);
-        if let (Some(caller), Some(target)) = (caller, target) {
+        if let Some(caller) = caller {
             let owner = owner_contract(unit, node, target);
             let contracts = target
                 .parameters

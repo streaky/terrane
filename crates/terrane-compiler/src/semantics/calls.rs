@@ -4,10 +4,122 @@ use crate::rust_interop::projection::{
     NativeOperation, ProjectedParameter, checked_calls::BoundNativeCall,
     instantiate_receiver_lifetimes,
 };
+use std::borrow::Cow;
+
+// Declaration collection and import materialization finish before validation.
+// Later effect/lender updates refine these entries in place.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Declaration(usize, usize);
+
+impl Declaration {
+    pub(crate) fn owner(self, package: &SemanticPackage) -> &SemanticUnit {
+        &package.units[self.0]
+    }
+
+    pub(super) fn get(self, package: &SemanticPackage) -> &FunctionContract {
+        &self.owner(package).functions[self.1]
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Selection {
+    Declaration(Declaration),
+    Record(usize),
+    Closed(usize),
+}
+
+/// Ordinary sites point straight at the owning unit, never a namespace copy.
+/// Only distinct closed signatures (including synthesized constructors) need storage.
+#[derive(Clone, Debug, Default)]
+pub(super) struct CheckedCalls {
+    pub(super) native: BTreeMap<Span, CheckedNativeCall>,
+    selected: BTreeMap<Span, Selection>,
+    closed: Vec<(Option<Declaration>, FunctionContract)>,
+    reordered: BTreeMap<Span, Box<[usize]>>,
+}
+
+impl CheckedCalls {
+    pub(super) fn closed_mut(&mut self) -> impl Iterator<Item = &mut FunctionContract> {
+        self.closed.iter_mut().map(|(_, contract)| contract)
+    }
+}
+
+impl SemanticUnit {
+    pub(crate) fn checked_contract_at<'a>(
+        &'a self,
+        package: &'a SemanticPackage,
+        span: Span,
+    ) -> Option<&'a FunctionContract> {
+        self.checked_callee_at(package, span)
+            .map(|(selected, _, _)| selected)
+    }
+
+    pub(crate) fn checked_callee_at<'a>(
+        &'a self,
+        package: &'a SemanticPackage,
+        span: Span,
+    ) -> Option<(&'a FunctionContract, Option<Declaration>, bool)> {
+        let calls = self.checked_calls.get()?;
+        let selection = *calls.selected.get(&span)?;
+        Some(match selection {
+            Selection::Declaration(id) => (id.get(package), Some(id), false),
+            Selection::Closed(index) | Selection::Record(index) => {
+                let (id, contract) = &calls.closed[index];
+                (contract, *id, matches!(selection, Selection::Record(_)))
+            }
+        })
+    }
+
+    pub(crate) fn checked_source_slots(&self, span: Span) -> &[usize] {
+        self.checked_calls
+            .get()
+            .and_then(|calls| calls.reordered.get(&span))
+            .map_or(&[], Box::as_ref)
+    }
+}
 
 struct CallChecks<'a> {
-    contracts: &'a BTreeMap<(u32, usize, usize), &'a FunctionContract>,
-    checked: BTreeMap<(u32, usize, usize), CheckedNativeCall>,
+    contracts: &'a BTreeMap<Span, Declaration>,
+    applications: BTreeMap<Span, Vec<usize>>,
+    checked: CheckedCalls,
+}
+
+impl CallChecks<'_> {
+    fn record(
+        &mut self,
+        package: &SemanticPackage,
+        span: Span,
+        selected: Cow<'_, FunctionContract>,
+        record: bool,
+    ) {
+        let declaration = self.contracts.get(&selected.span).copied();
+        let selection = if let Some(id) = declaration
+            && (std::ptr::eq(id.get(package), selected.as_ref())
+                || id.get(package) == selected.as_ref())
+        {
+            Selection::Declaration(id)
+        } else {
+            let variants = self.applications.entry(selected.span).or_default();
+            let index = variants
+                .iter()
+                .copied()
+                .find(|&index| &self.checked.closed[index].1 == selected.as_ref())
+                .unwrap_or_else(|| {
+                    let index = self.checked.closed.len();
+                    self.checked
+                        .closed
+                        .push((declaration, selected.into_owned()));
+                    variants.push(index);
+                    index
+                });
+            if record {
+                Selection::Record(index)
+            } else {
+                Selection::Closed(index)
+            }
+        };
+        self.checked.selected.insert(span, selection);
+    }
 }
 
 /// Result inference and argument checking must report the same broken binding
@@ -37,12 +149,13 @@ pub(super) fn validate_calls(package: &SemanticPackage) -> Result<(), SemanticFa
     let contracts = package
         .units
         .iter()
-        .flat_map(|unit| &unit.functions)
-        .map(|contract| {
-            (
-                (contract.span.file, contract.span.start, contract.span.end),
-                contract,
-            )
+        .enumerate()
+        .flat_map(|(owner, unit)| {
+            unit.functions
+                .iter()
+                .enumerate()
+                .filter(move |(_, contract)| contract.span.file == unit.source.id())
+                .map(move |(index, contract)| (contract.span, Declaration(owner, index)))
         })
         .collect();
     let work = super::parallel::source_work(&package.units);
@@ -50,7 +163,8 @@ pub(super) fn validate_calls(package: &SemanticPackage) -> Result<(), SemanticFa
         let bindings = call_site_bindings(unit, None);
         let mut checks = CallChecks {
             contracts: &contracts,
-            checked: BTreeMap::new(),
+            applications: BTreeMap::new(),
+            checked: CheckedCalls::default(),
         };
         validate_call_nodes(
             package,
@@ -61,7 +175,7 @@ pub(super) fn validate_calls(package: &SemanticPackage) -> Result<(), SemanticFa
             &bindings,
             false,
         )?;
-        unit.checked_native_calls
+        unit.checked_calls
             .set(checks.checked)
             .expect("check each semantic unit once");
         Ok(())
@@ -178,11 +292,7 @@ fn validate_call_nodes<'a>(
         validate_invocation_only_callable_reference(package, unit, node)?;
     }
     let entered_function = is_function_node(node)
-        .then(|| {
-            unit.functions
-                .iter()
-                .find(|contract| contract.span == node.span)
-        })
+        .then(|| checks.contracts.get(&node.span).map(|id| id.get(package)))
         .flatten();
     let active_function = entered_function.or(active_function);
     let function_bindings =
@@ -418,10 +528,10 @@ fn validate_node_call_contracts<'a>(
             ));
         }
         let binding = super::macros::macro_binding(package, unit, item, node.span)?;
-        checks.checked.insert(
-            (node.span.file, node.span.start, node.span.end),
-            CheckedNativeCall::Macro(binding.path().into()),
-        );
+        checks
+            .checked
+            .native
+            .insert(node.span, CheckedNativeCall::Macro(binding.path().into()));
         return Ok(CallTraversal::Macro);
     }
     if node.kind == SyntaxKind::UnaryExpression
@@ -466,16 +576,39 @@ fn validate_node_call_contracts<'a>(
             infer_value_type(unit, value, scoped_bindings)?;
         }
     }
+    let mut requested_unsafe = false;
+    let mut declaration = None;
     let mut selected_native = None;
     if node.kind == SyntaxKind::CallExpression
         && let Some(callee) = node.children.first()
     {
-        let requested_unsafe = crate::syntax::call_is_unsafe(node);
-        let selected =
-            function_contract_for_call_with_safety(package, unit, callee, requested_unsafe);
-        selected_native = resolve_native_call(package, unit, callee, requested_unsafe)?;
+        let head = callee.type_designator_head().unwrap_or(callee);
+        requested_unsafe = crate::syntax::call_is_unsafe(node)
+            || crate::syntax::call_is_unsafe(callee)
+            || crate::syntax::call_is_unsafe(head);
+        declaration = if head.kind == SyntaxKind::Name {
+            super::namespaces::named_function(package, unit, head, requested_unsafe)
+                .and_then(|symbol| checks.contracts.get(&symbol.declaration_span?))
+                .map(|id| id.get(package))
+        } else {
+            function_contract_for_call_with_safety(package, unit, head, requested_unsafe).map(
+                |contract| {
+                    // Re-exported functions and inherited methods can be namespace copies.
+                    // Applied interfaces share a source span but have their own owner.
+                    checks
+                        .contracts
+                        .get(&contract.span)
+                        .map(|id| id.get(package))
+                        .filter(|source| source.owner_identity == contract.owner_identity)
+                        .unwrap_or(contract)
+                },
+            )
+        };
+        if !package.projection.checked_calls.is_empty() {
+            selected_native = resolve_native_call(package, unit, callee, requested_unsafe)?;
+        }
         if let (Some(contract), Some(BoundNativeCall::Scalar(binding)), [_, arguments]) =
-            (selected, selected_native, node.children.as_slice())
+            (declaration, selected_native, node.children.as_slice())
         {
             let mut operands = Vec::with_capacity(arguments.children.len());
             validate_call_arguments(
@@ -487,8 +620,9 @@ fn validate_node_call_contracts<'a>(
                 CallAbi::Scalar(&mut operands),
                 None,
             )?;
-            checks.checked.insert(
-                (node.span.file, node.span.start, node.span.end),
+            checks.record(package, node.span, Cow::Borrowed(contract), false);
+            checks.checked.native.insert(
+                node.span,
                 CheckedNativeCall::Scalar {
                     binding: binding.clone(),
                     operands: operands.into_boxed_slice(),
@@ -496,9 +630,13 @@ fn validate_node_call_contracts<'a>(
             );
             return Ok(CallTraversal::Ordinary);
         }
-        let opposite =
-            function_contract_for_call_with_safety(package, unit, callee, !requested_unsafe);
-        if selected.is_none() && (requested_unsafe || opposite.is_some()) {
+        let opposite = declaration
+            .is_none()
+            .then(|| {
+                function_contract_for_call_with_safety(package, unit, callee, !requested_unsafe)
+            })
+            .flatten();
+        if declaration.is_none() && (requested_unsafe || opposite.is_some()) {
             let invocation = node_text(&unit.source, callee);
             let name = callee
                 .children
@@ -550,17 +688,13 @@ fn validate_node_call_contracts<'a>(
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
         && callee.kind == SyntaxKind::Name
-        && scoped_bindings.iter().any(|binding| {
-            binding.name == node_text(&unit.source, callee)
-                && binding.is_visible_at(unit.source.id(), callee.span.start)
-                && matches!(
-                    match &binding.value_type {
-                        ValueType::Optional(inner) => inner.as_ref(),
-                        value_type => value_type,
-                    },
-                    ValueType::Function(_, _, _) | ValueType::AsyncFunction(_, _, _, _)
-                )
-        })
+        && unit
+            .visible_binding_in(
+                scoped_bindings,
+                node_text(&unit.source, callee),
+                callee.span.start,
+            )
+            .is_some_and(TypedBinding::is_callable)
     {
         let Some(
             ValueType::Function(parameters, _, _) | ValueType::AsyncFunction(parameters, _, _, _),
@@ -688,16 +822,7 @@ fn validate_node_call_contracts<'a>(
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
     {
-        let mut callee = callee;
-        while matches!(
-            callee.kind,
-            SyntaxKind::GroupExpression | SyntaxKind::TypeExpression
-        ) {
-            let Some(inner) = callee.children.first() else {
-                break;
-            };
-            callee = inner;
-        }
+        let callee = callable_designator(callee);
         if callee.kind == SyntaxKind::ConstructionExpression
             && let Some(class) = callee.children.first()
             && let Some(identity) = class_designator_identity(unit, class)
@@ -726,22 +851,15 @@ fn validate_node_call_contracts<'a>(
                 callee.span,
             ));
         }
-        let designator = if callee.kind == SyntaxKind::AppliedType {
-            callee.children.first().unwrap_or(callee)
-        } else {
-            callee
-        };
-        let contract = function_contract_for_call_with_safety(
-            package,
-            unit,
-            designator,
-            crate::syntax::call_is_unsafe(node),
-        );
-        let selected_contract = super::calls::selected_callable_contract(
+        let contract = declaration;
+        let selected_contract = close_callable_contract(
             package,
             unit,
             node,
-            crate::syntax::call_is_unsafe(node),
+            callee,
+            contract,
+            requested_unsafe,
+            scoped_bindings,
         );
         if selected_contract.is_none()
             && let Some(contract) = contract
@@ -778,7 +896,8 @@ fn validate_node_call_contracts<'a>(
             };
             return Err(failure(&unit.source, "T0012", message, callee.span));
         }
-        let base_contract = selected_contract.as_ref().or(contract);
+        let base_contract =
+            selected_contract.or_else(|| contract.map(|c| (Cow::Borrowed(c), false)));
         if base_contract.is_none()
             && !arguments.children.is_empty()
             && callee.kind == SyntaxKind::ConstructionExpression
@@ -806,52 +925,43 @@ fn validate_node_call_contracts<'a>(
             ));
         }
         let mut slots = Vec::new();
-        if let Some(contract) = base_contract {
+        if let Some((contract, record)) = base_contract {
             let specialization = unit.projected_call_specializations.get(&(
                 node.span.file,
                 node.span.start,
                 node.span.end,
             ));
-            let specialized = specialization.map(|specialization| {
-                let mut selected = contract.clone();
-                for (parameter, value_type) in selected
-                    .parameters
-                    .iter_mut()
-                    .zip(&specialization.value_parameters)
-                {
-                    if let Some(value_type) = value_type {
-                        parameter.value_type = Some(value_type.clone());
-                    }
-                }
-                selected
-            });
-            let contract = specialized.as_ref().unwrap_or(contract);
-            let abi = selected_native.and_then(BoundNativeCall::operation).map_or(
-                CallAbi::Source,
-                |operation| CallAbi::Native {
-                    parameters: &operation.parameters,
-                    specialized: specialization.map(|s| s.projected_parameters.as_slice()),
-                    slots: &mut slots,
-                },
-            );
+            let abi = CallAbi::Declared {
+                native: selected_native
+                    .and_then(BoundNativeCall::operation)
+                    .map(|operation| &operation.parameters[..]),
+                specialization,
+                slots: &mut slots,
+            };
             validate_call_arguments(
                 package,
                 unit,
                 arguments,
-                contract,
+                &contract,
                 scoped_bindings,
                 abi,
-                receiver_call_borrow(package, unit, callee, contract),
+                receiver_call_borrow(package, unit, callee, &contract),
             )?;
+            checks.record(package, node.span, contract, record);
         }
         if let Some(BoundNativeCall::Operation(operation)) = selected_native {
-            checks.checked.insert(
-                (node.span.file, node.span.start, node.span.end),
+            checks.checked.native.insert(
+                node.span,
                 CheckedNativeCall::Invocation {
                     operation: checked_invocation(unit, node, callee, operation)?,
                     slots: slots.into_boxed_slice(),
                 },
             );
+        } else if !slots.is_empty() {
+            checks
+                .checked
+                .reordered
+                .insert(node.span, slots.into_boxed_slice());
         }
     }
     Ok(CallTraversal::Ordinary)
@@ -1052,13 +1162,9 @@ fn validate_native_argument(
         // this pass validates source classes and their interface adapters.
         return Ok(());
     }
-    let Some((_, implementor)) = package.units.iter().find_map(|owner| {
-        owner
-            .descriptors
-            .iter()
-            .find(|descriptor| &descriptor.identity == identity)
-            .map(|descriptor| (owner, descriptor))
-    }) else {
+    let Some(implementor) =
+        package.find_nominal_descriptor(identity, |object| &object.identity == identity)
+    else {
         return Err(failure(
             &unit.source,
             "T0121",
@@ -1261,11 +1367,11 @@ pub(super) fn validate_coercion_family_expression(
     clippy::too_many_lines,
     reason = "Resolved assignments validate destination, callable specialization, and transfer contracts together"
 )]
-pub(super) fn validate_resolved_assignment(
+fn validate_resolved_assignment(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    contracts: &BTreeMap<(u32, usize, usize), &FunctionContract>,
+    contracts: &BTreeMap<Span, Declaration>,
 ) -> Result<(), SemanticFailure> {
     if !matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment) {
         return Ok(());
@@ -1632,11 +1738,11 @@ pub(super) fn substitute_projected_value_generics(
     }
 }
 
-pub(super) fn resolved_call_type(
+fn resolved_call_type(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    contracts: &BTreeMap<(u32, usize, usize), &FunctionContract>,
+    contracts: &BTreeMap<Span, Declaration>,
 ) -> Option<ValueType> {
     if node.kind == SyntaxKind::GroupExpression {
         return node
@@ -1659,13 +1765,25 @@ pub(super) fn resolved_call_type(
     if node.kind != SyntaxKind::CallExpression || callee.kind != SyntaxKind::Name {
         return None;
     }
-    let symbol =
-        package.resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee))?;
+    let symbol = super::namespaces::named_function(
+        package,
+        unit,
+        callee,
+        crate::syntax::call_is_unsafe(node),
+    )?;
     let declaration = symbol.declaration_span?;
-    let contract = contracts.get(&(declaration.file, declaration.start, declaration.end))?;
+    let contract = contracts.get(&declaration)?.get(package);
     if !contract.generic_parameters.is_empty() {
-        let selected =
-            selected_callable_contract(package, unit, node, crate::syntax::call_is_unsafe(node))?;
+        let (selected, _) = close_callable_contract(
+            package,
+            unit,
+            node,
+            callee,
+            Some(contract),
+            crate::syntax::call_is_unsafe(node),
+            &unit.typed_bindings,
+        )?;
+        let selected = selected.into_owned();
         let result = ElementType::new(
             selected
                 .return_type
@@ -2237,10 +2355,9 @@ fn argument_conversion_failure(
 }
 
 enum CallAbi<'a> {
-    Source,
-    Native {
-        parameters: &'a [ProjectedParameter],
-        specialized: Option<&'a [ProjectedParameter]>,
+    Declared {
+        native: Option<&'a [ProjectedParameter]>,
+        specialization: Option<&'a ProjectedCallSpecialization>,
         slots: &'a mut Vec<usize>,
     },
     Scalar(&'a mut Vec<(usize, ScalarType)>),
@@ -2288,27 +2405,37 @@ fn validate_call_arguments(
                 argument.span,
             ));
         }
+        let specialized_type = if let CallAbi::Declared {
+            specialization,
+            slots,
+            ..
+        } = &mut abi
+        {
+            // Omit identity maps and the implicit positional variadic tail.
+            if !slots.is_empty() || (name.is_some() && parameter_index != position) {
+                if slots.is_empty() {
+                    slots.reserve_exact(arguments.children.len());
+                    slots.extend(0..position);
+                }
+                slots.push(parameter_index);
+            }
+            specialization.and_then(|s| s.value_parameters.get(parameter_index)?.as_ref())
+        } else {
+            None
+        };
         let value = argument.children.last().unwrap_or(argument);
-        if let Some(expected) = parameter.element_value_type() {
-            let is_native = !matches!(abi, CallAbi::Source);
+        if let Some(expected) = specialized_type.or_else(|| parameter.element_value_type_ref()) {
+            let is_native = !matches!(abi, CallAbi::Declared { native: None, .. });
             let native_parameter = match &mut abi {
-                CallAbi::Source => None,
-                CallAbi::Native {
-                    parameters,
-                    specialized,
-                    slots,
+                CallAbi::Declared { native: None, .. } => None,
+                CallAbi::Declared {
+                    native: Some(parameters),
+                    specialization,
+                    ..
                 } => {
-                    // Positional and already-ordered named operands need no map.
-                    if slots.is_empty() && parameter_index != position {
-                        slots.reserve_exact(arguments.children.len());
-                        slots.extend(0..position);
-                    }
-                    if parameter_index != position || !slots.is_empty() {
-                        slots.push(parameter_index);
-                    }
                     let original = parameters.get(parameter_index);
-                    let selected = specialized
-                        .and_then(|parameters| parameters.get(parameter_index))
+                    let selected = specialization
+                        .and_then(|s| s.projected_parameters.get(parameter_index))
                         .or(original);
                     if let (Some(original), Some(selected)) = (original, selected) {
                         validate_native_argument(
@@ -2318,7 +2445,7 @@ fn validate_call_arguments(
                     selected
                 }
                 CallAbi::Scalar(operands) => {
-                    let ValueType::Scalar(ty) = &expected else {
+                    let ValueType::Scalar(ty) = expected else {
                         unreachable!("checked primitive declaration")
                     };
                     operands.push((parameter_index, *ty));
@@ -2346,16 +2473,16 @@ fn validate_call_arguments(
                 package,
                 unit,
                 value,
-                &expected,
+                expected,
                 bindings,
                 &parameter.name,
                 is_native,
             )?;
-            if contextual_collection_constructor_matches(unit, value, &expected, bindings) {
+            if contextual_collection_constructor_matches(unit, value, expected, bindings) {
                 validate_collection_constructor_value(
                     unit,
                     value,
-                    &expected,
+                    expected,
                     &parameter.name,
                     bindings,
                 )?;
@@ -2370,7 +2497,7 @@ fn validate_call_arguments(
                     unit,
                     value,
                     &parameter.name,
-                    (&expected, &actual),
+                    (expected, &actual),
                     native_parameter,
                     &mut generic_bindings,
                 )
@@ -2380,7 +2507,7 @@ fn validate_call_arguments(
                         value,
                         contract,
                         &parameter.name,
-                        (&expected, &actual),
+                        (expected, &actual),
                         failure,
                     )
                 })?;
@@ -2475,52 +2602,75 @@ pub(super) fn descriptor_construct_alias_history(
         .collect()
 }
 
+fn callable_designator(mut callee: &SyntaxNode) -> &SyntaxNode {
+    while matches!(
+        callee.kind,
+        SyntaxKind::GroupExpression | SyntaxKind::TypeExpression
+    ) && let Some(inner) = callee.children.first()
+    {
+        callee = inner;
+    }
+    callee
+}
+
 pub(crate) fn selected_callable_contract(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     call: &SyntaxNode,
     is_unsafe: bool,
 ) -> Option<FunctionContract> {
+    let callee = callable_designator(call.children.first()?);
+    let declaration = function_contract_for_call_with_safety(package, unit, callee, is_unsafe);
+    close_callable_contract(
+        package,
+        unit,
+        call,
+        callee,
+        declaration,
+        is_unsafe,
+        &unit.typed_bindings,
+    )
+    .map(|(contract, _)| contract.into_owned())
+}
+
+fn close_callable_contract<'a>(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    call: &SyntaxNode,
+    callee: &SyntaxNode,
+    declaration: Option<&'a FunctionContract>,
+    is_unsafe: bool,
+    bindings: &[TypedBinding],
+) -> Option<(Cow<'a, FunctionContract>, bool)> {
     if let Some(contract) =
         super::enums::selected_enum_constructor_contract(package, unit, call, is_unsafe)
     {
-        return Some(contract);
+        return Some((Cow::Owned(contract), false));
     }
-    let mut callee = call.children.first()?;
-    while matches!(
-        callee.kind,
-        SyntaxKind::GroupExpression | SyntaxKind::TypeExpression
-    ) {
-        callee = callee.children.first()?;
-    }
-    let designator = if callee.kind == SyntaxKind::AppliedType {
-        callee.children.first()?
-    } else {
-        callee
-    };
-    let Some(contract) =
-        function_contract_for_call_with_safety(package, unit, designator, is_unsafe)
-    else {
+    let Some(contract) = declaration else {
         return (!is_unsafe)
             .then(|| super::native_constructors::implicit_record_constructor(package, unit, call))
-            .flatten();
+            .flatten()
+            .map(|contract| (Cow::Owned(contract), true));
     };
-    let owner_specialized = specialize_static_owner(package, unit, designator, contract);
-    let contract = owner_specialized.as_ref().unwrap_or(contract);
+    let designator = callee.type_designator_head()?;
+    let contract = specialize_static_owner(package, unit, designator, contract)
+        .map_or(Cow::Borrowed(contract), Cow::Owned);
     if contract.generic_parameters.is_empty() {
         if callee.kind == SyntaxKind::AppliedType {
             return None;
         }
-        return Some(close_non_generic_contract(
-            package, unit, call, callee, contract,
+        return Some((
+            close_non_generic_contract(package, unit, call, callee, contract, bindings),
+            false,
         ));
     }
     let (mut selected, substitutions) = super::generics::select_unit_callable_contract(
         Some(package),
         unit,
         call,
-        contract,
-        &unit.typed_bindings,
+        &contract,
+        bindings,
     )?;
     for parameter in &contract.generic_parameters {
         let Some(bound) = &parameter.bound else {
@@ -2542,11 +2692,7 @@ pub(crate) fn selected_callable_contract(
         let Some(ValueType::Object(actual)) = substitutions.get(&parameter.name) else {
             return None;
         };
-        let implementor = package
-            .units
-            .iter()
-            .flat_map(|owner| &owner.descriptors)
-            .find(|descriptor| descriptor.identity.base() == actual.base())?;
+        let implementor = package.find_nominal_descriptor(actual, |_| true)?;
         let implements_bound = |interface: &ObjectIdentity| {
             interface.base() == bound.base()
                 && interface.type_arguments == bound.type_arguments
@@ -2562,7 +2708,7 @@ pub(crate) fn selected_callable_contract(
         }
     }
     canonicalize_selected_contract(package, &mut selected);
-    Some(selected)
+    Some((Cow::Owned(selected), false))
 }
 
 fn specialize_static_owner(
@@ -2584,11 +2730,7 @@ fn specialize_static_owner(
             specialized
         });
     }
-    let descriptor = package
-        .units
-        .iter()
-        .flat_map(|owner| &owner.descriptors)
-        .find(|descriptor| descriptor.identity.base() == identity.base())?;
+    let descriptor = package.find_nominal_descriptor(&identity, |_| true)?;
     let substitutions = descriptor
         .generic_parameters
         .iter()
@@ -2603,24 +2745,20 @@ fn specialize_static_owner(
     Some(specialized)
 }
 
-fn close_non_generic_contract(
+fn close_non_generic_contract<'a>(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     call: &SyntaxNode,
     callee: &SyntaxNode,
-    contract: &FunctionContract,
-) -> FunctionContract {
-    let mut selected = contract.clone();
+    mut selected: Cow<'a, FunctionContract>,
+    bindings: &[TypedBinding],
+) -> Cow<'a, FunctionContract> {
     if callee.kind == SyntaxKind::ConstructionExpression
         && let Some(ValueType::Object(identity)) =
-            infer_value_type(unit, call, &unit.typed_bindings)
-                .ok()
-                .flatten()
-        && let Some(descriptor) = unit
-            .descriptors
-            .iter()
-            .find(|item| item.identity.base() == identity.base())
+            infer_value_type(unit, call, bindings).ok().flatten()
+        && let Some(descriptor) = super::member_inference::descriptor_contract(unit, &identity)
     {
+        let selected = selected.to_mut();
         let substitutions = descriptor
             .generic_parameters
             .iter()
@@ -2639,19 +2777,31 @@ fn close_non_generic_contract(
         && let Some(
             ValueType::Function(parameters, result, effects)
             | ValueType::AsyncFunction(parameters, result, _, effects),
-        ) = infer_member_value_type(unit, callee, &unit.typed_bindings)
+        ) = infer_member_value_type(unit, callee, bindings)
             .ok()
             .flatten()
     {
-        for (parameter, callable) in selected.parameters.iter_mut().zip(parameters) {
-            parameter.value_type = Some(callable.value_type());
+        if selected.return_type.as_ref() != Some(result.value_type_ref())
+            || selected
+                .parameters
+                .iter()
+                .zip(&parameters)
+                .any(|(parameter, callable)| {
+                    parameter.value_type.as_ref() != Some(callable.value_type_ref())
+                })
+        {
+            let selected = selected.to_mut();
+            for (parameter, callable) in selected.parameters.iter_mut().zip(parameters) {
+                parameter.value_type = Some(callable.value_type());
+            }
+            selected.return_type = Some(result.value_type());
         }
-        selected.return_type = Some(result.value_type());
         if let Some(owner) = selected.owner_identity.as_ref()
             && !owner.namespace.starts_with("/deps/")
             && super::member_inference::descriptor_contract(unit, owner)
                 .is_some_and(|descriptor| descriptor.kind == ObjectKind::Interface)
         {
+            let selected = selected.to_mut();
             selected.escaping_throwables = effects.possible_throwables();
             selected.thrown_types = effects
                 .upper_bound
@@ -2660,26 +2810,19 @@ fn close_non_generic_contract(
                 .collect();
         }
     }
-    canonicalize_selected_contract(package, &mut selected);
+    if let Cow::Owned(contract) = &mut selected {
+        canonicalize_selected_contract(package, contract);
+    }
     selected
 }
 
-// A closed native adapter can supply an exclusive input even when the generic
-// projected declaration only exposed a borrow placeholder. Retain an author's
-// explicit mutable input only when that selected native ABI proves it; ordinary
-// source callable slots remain invariant, and observers keep read-only inputs.
+// Refine only what the selected native input proves. Generic declarations can
+// expose a shared borrow or adaptive int where the actual ABI is more precise.
 pub(super) fn refine_native_callback_access(
     source: &mut ValueType,
-    native: &crate::rust_interop::projection::ProjectedType,
+    inputs: &[crate::rust_interop::projection::ProjectedCallbackInput],
     actual: &ValueType,
 ) {
-    let crate::rust_interop::projection::ProjectedType::Callback {
-        parameter_rust_types,
-        ..
-    } = native
-    else {
-        return;
-    };
     let (ValueType::Function(parameters, _, _) | ValueType::AsyncFunction(parameters, _, _, _)) =
         source
     else {
@@ -2690,17 +2833,20 @@ pub(super) fn refine_native_callback_access(
     else {
         return;
     };
-    for ((source, native), actual) in parameters
-        .iter_mut()
-        .zip(parameter_rust_types)
-        .zip(actual_parameters)
-    {
-        if matches!(syn::parse_str::<syn::Type>(native),
-            Ok(syn::Type::Reference(reference)) if reference.mutability.is_some())
+    for ((source, native), actual) in parameters.iter_mut().zip(inputs).zip(actual_parameters) {
+        if native.borrow() == Some(true)
             && matches!(actual.value_type_ref(), ValueType::MutableReference(_))
             && let ValueType::Reference(inner) = source.value_type_ref()
         {
             *source.value_type_mut() = ValueType::MutableReference(inner.clone());
+        } else if let (
+            ValueType::Scalar(ScalarType::Int),
+            crate::rust_interop::projection::ProjectedType::FixedInt(width),
+            ValueType::Scalar(actual),
+        ) = (source.value_type_ref(), &native.ty, actual.value_type_ref())
+            && actual.rust_type() == Some(width.as_str())
+        {
+            *source.value_type_mut() = ValueType::Scalar(*actual);
         }
     }
 }

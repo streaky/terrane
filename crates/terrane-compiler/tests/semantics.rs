@@ -1658,7 +1658,7 @@ fn typed_call_checks_follow_callee_and_argument_scope() {
         true,
         &[(
             "main.trn",
-            "namespace app\nfunction consume; item int\nfunction probe; value bool\n  consume; value\n",
+            "namespace app\nfunction consume; item int\nfunction probe; value bool\n  consume = false\n  consume; value\n",
         )],
     ))
     .unwrap_err();

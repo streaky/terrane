@@ -2,14 +2,13 @@
 //! same ordering path, without a projected ABI or a native completion boundary.
 use super::{
     InvocationSite,
-    construct::{StructConstruction, macro_invocation},
-    inputs::{OperandAbi, PreparedInputs},
+    construct::macro_invocation,
+    inputs::PreparedInputs,
     result::{CallSetup, Completion, MacroCompletion},
     target::{CallableField, InvocationTarget, TargetContext},
 };
 use crate::checked_program::expr::CheckedCall;
 use crate::lowering::prelude::*;
-use crate::rust_interop::projection::native_nominals::RecordStorage;
 
 impl Emitter<'_> {
     #[expect(
@@ -24,7 +23,7 @@ impl Emitter<'_> {
         argument_first: bool,
     ) -> String {
         let InvocationSite { node, callee, .. } = *site;
-        let is_unsafe = checked.is_unsafe;
+        let contract = checked.contract();
         let specialization = checked.specialization;
         let projected_function = checked.native.and_then(|native| native.invocation());
         let native_macro_path = match checked.native {
@@ -49,12 +48,11 @@ impl Emitter<'_> {
                 }
             }
         });
-        let mut projected_parameters = projected_function.map(|function| {
-            std::borrow::Cow::Borrowed(
-                specialization.map_or(function.parameters.as_slice(), |plan| {
-                    plan.projected_parameters.as_slice()
-                }),
-            )
+        let record = checked.record_owner().and_then(|owner| {
+            self.package
+                .projection
+                .native_record(&owner.namespace, &owner.name)
+                .map(|binding| (owner, binding))
         });
         let projected_interface_dispatch = self.interface_call_dispatch(callee);
         let callable_field = if self.callable_static_field(callee) {
@@ -69,77 +67,6 @@ impl Emitter<'_> {
         } else {
             None
         };
-        let selected_contract = if native_macro_path.is_some() {
-            None
-        } else {
-            crate::semantics::selected_callable_contract(self.package, self.unit, node, is_unsafe)
-                .or_else(|| self.contract_for_call(callee, is_unsafe).cloned())
-        }
-        .map(|mut contract| {
-            if let Some(canonical) = self
-                .package
-                .units
-                .iter()
-                .filter(|owner| owner.source.id() == contract.span.file)
-                .flat_map(|unit| &unit.functions)
-                .find(|function| function.span == contract.span)
-            {
-                for (parameter, current) in
-                    contract.parameters.iter_mut().zip(&canonical.parameters)
-                {
-                    parameter.mutable = current.mutable;
-                }
-            }
-            contract.throws = contract.throws || self.trait_dispatch_throws(callee, &contract);
-            contract
-        });
-        let contract = selected_contract.as_ref();
-        let native_struct = (callee.kind == SyntaxKind::ConstructionExpression)
-            .then(|| {
-                let designator = callee.children.first()?;
-                let object = self.class_designator(designator)?;
-                let ValueType::Object(identity) = self.value_type(node)? else {
-                    return None;
-                };
-                (identity.namespace == object.identity.namespace
-                    && identity.name == object.identity.name
-                    && identity.is_unsafe == object.identity.is_unsafe)
-                    .then(|| {
-                        self.package
-                            .projection
-                            .native_record(&object.identity.namespace, &object.identity.name)
-                    })
-                    .flatten()
-            })
-            .flatten();
-        let native_struct_view =
-            native_struct.map(|record| record.storage == RecordStorage::BorrowedView);
-        if projected_parameters.is_none()
-            && native_struct_view == Some(false)
-            && let Some(record) = native_struct
-        {
-            projected_parameters = Some(std::borrow::Cow::Owned(
-                record
-                    .fields
-                    .iter()
-                    .map(
-                        |field| crate::rust_interop::projection::ProjectedParameter {
-                            name: field.name.clone(),
-                            ty: field.ty.clone(),
-                            borrow_lifetime: None,
-                            borrowed: false,
-                            mutable_borrow: false,
-                            borrowed_str: false,
-                            generic_parameter: None,
-                            generic_bounds: Vec::new(),
-                            generic_interface: None,
-                            associated_type: None,
-                        },
-                    )
-                    .collect(),
-            ));
-        }
-        let region_producer = self.native_producer(node.span);
         let operand_result = matches!(
             macro_completion,
             Some(MacroCompletion::ForeignResult {
@@ -158,35 +85,23 @@ impl Emitter<'_> {
         let PreparedInputs {
             mut values,
             mut shared_argument_setup,
-            native_field_values,
-            native_field_converted,
             shared_async_receiver,
             guarded_method_receiver,
             native_owned_argument_future,
         } = self.prepare_invocation_inputs(
             site,
-            &OperandAbi {
-                native_slots: match checked.native {
-                    Some(crate::semantics::CheckedNativeCall::Invocation { slots, .. }) => {
-                        Some(slots)
-                    }
-                    _ => None,
-                },
-                projected_function,
-                projected_parameters: projected_parameters.as_deref(),
-                specialization,
-                contract,
-                struct_fields: native_struct.map(|record| record.fields),
-                native_struct_view,
-                projected_interface_dispatch,
-            },
+            checked,
+            record.map(|(_, binding)| binding),
             argument_values,
             argument_first,
-            native_macro_path.is_some(),
-            region_producer,
+            projected_interface_dispatch,
         );
         self.try_completion = caller_try_completion;
         self.propagate_errors = caller_propagate_errors;
+        if let Some((owner, binding)) = record {
+            let result = self.render_struct_invocation(node, owner, binding, &values);
+            return Self::render_native_region(&shared_argument_setup, result);
+        }
         let joined_async = contract
             .is_none()
             .then(|| self.joined_async_callable_invocation(callee, &values))
@@ -217,6 +132,7 @@ impl Emitter<'_> {
                 site,
                 &TargetContext {
                     contract,
+                    dependency_contract: checked.dependency_contract,
                     native_macro_path,
                     callable_field,
                     projected_function,
@@ -241,7 +157,9 @@ impl Emitter<'_> {
         } else {
             native_input_setup.push_str(&native_arguments);
         }
-        let callable_type = self.value_type(callee);
+        let callable_type = (contract.is_none() || callable_field.is_some())
+            .then(|| self.value_type(callee))
+            .flatten();
         let callable_mode = callable_type
             .as_ref()
             .and_then(|value_type| match value_type {
@@ -265,22 +183,6 @@ impl Emitter<'_> {
         }
         let call = if let Some(joined) = joined_async {
             joined
-        } else if let Some(record) = native_struct {
-            self.render_struct_invocation(
-                site,
-                &StructConstruction {
-                    fields: record.fields,
-                    native_path: record.rust_path,
-                    borrowed_view: record.storage != RecordStorage::Native,
-                    native_struct_view: native_struct_view == Some(true),
-                    ordered_fields: native_field_values
-                        .as_deref()
-                        .expect("checked native record operands"),
-                    converted_fields: &native_field_converted,
-                },
-                contract.expect("native record has a checked constructor"),
-                &name,
-            )
         } else if (contract.is_none() || callable_field.is_some())
             && matches!(
                 callable_mode,
@@ -314,16 +216,11 @@ impl Emitter<'_> {
         self.complete_invocation(
             site,
             &Completion {
-                contract,
-                projected_function,
-                specialization,
-                native_struct_view,
+                checked: &checked,
                 native_macro: macro_completion,
                 callable_field,
                 projected_interface_dispatch,
                 uses_direct_native_receiver,
-                producer: region_producer
-                    .then(|| projected_function.expect("planned native producer")),
                 native_owned_argument_future,
             },
             CallSetup {

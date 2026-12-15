@@ -182,7 +182,7 @@ impl Emitter<'_> {
     }
 
     pub(super) fn interpolation_renderer_call(&mut self, node: &SyntaxNode) -> String {
-        self.call_with_order(CheckedCall::new(node, self.unit), true)
+        self.call_with_order(CheckedCall::new(node, self.unit, self.package), true)
     }
 
     #[expect(

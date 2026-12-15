@@ -731,7 +731,7 @@ fn projected_generic_names(ty: &crate::rust_interop::projection::ProjectedType) 
                 parameters, result, ..
             } => {
                 for parameter in parameters {
-                    collect(parameter, names);
+                    collect(&parameter.ty, names);
                 }
                 collect(result, names);
             }
@@ -845,28 +845,6 @@ pub(super) fn write_foreign_import(
     }
 }
 
-pub(super) fn projected_callback_input_expression(
-    value: &str,
-    ty: &crate::rust_interop::projection::ProjectedType,
-    rust_type: &str,
-) -> String {
-    let borrowed = rust_type.trim_start().starts_with('&');
-    match ty {
-        crate::rust_interop::projection::ProjectedType::Int
-        | crate::rust_interop::projection::ProjectedType::RustInt(_)
-            if borrowed =>
-        {
-            projected_result_expression(&format!("*{value}"), ty)
-        }
-        crate::rust_interop::projection::ProjectedType::String
-        | crate::rust_interop::projection::ProjectedType::Bytes
-            if borrowed =>
-        {
-            format!("({value}).to_owned()")
-        }
-        _ => projected_result_expression(value, ty),
-    }
-}
 fn callback_parameter_rust_type(rust_type: &str) -> String {
     let mut output = String::with_capacity(rust_type.len());
     let mut characters = rust_type.chars().peekable();
@@ -906,31 +884,27 @@ pub(super) fn projected_callback_output_expression(
 
 pub(super) fn projected_callback_argument_input(
     value: &str,
-    ty: &crate::rust_interop::projection::ProjectedType,
-    rust_type: &str,
-    borrowed: bool,
+    input: &crate::rust_interop::projection::ProjectedCallbackInput,
     package: &SemanticPackage,
 ) -> (String, bool) {
-    if let crate::rust_interop::projection::ProjectedType::OwnedInterface { .. } = ty {
+    use crate::rust_interop::projection::ProjectedType;
+    let ty = &input.ty;
+    if let ProjectedType::OwnedInterface { .. } = ty {
         return (projected_owned_callback_input(value, ty, package), false);
     }
-    let reference = if borrowed {
-        match syn::parse_str::<syn::Type>(rust_type) {
-            Ok(syn::Type::Reference(reference)) => Some(reference),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    if reference
-        .as_ref()
-        .is_some_and(|reference| ty.has_identity_callback_borrow(reference))
-    {
+    if input.identity_borrow() {
         return (value.to_owned(), false);
     }
-    let converted = projected_callback_input_expression(value, ty, rust_type);
-    if borrowed {
-        let mutable = reference.is_some_and(|reference| reference.mutability.is_some());
+    let converted = match ty {
+        ProjectedType::Int | ProjectedType::RustInt(_) if input.native_reference() => {
+            projected_result_expression(&format!("*{value}"), ty)
+        }
+        ProjectedType::String | ProjectedType::Bytes if input.native_reference() => {
+            format!("({value}).to_owned()")
+        }
+        _ => projected_result_expression(value, ty),
+    };
+    if let Some(mutable) = input.borrow() {
         (
             format!("&{}{converted}", if mutable { "mut " } else { "" }),
             true,
@@ -1066,8 +1040,6 @@ fn projected_callback_argument(
 ) -> String {
     let crate::rust_interop::projection::ProjectedType::Callback {
         parameters,
-        parameter_rust_types,
-        parameter_borrows,
         result,
         invocation_mode,
         is_async,
@@ -1079,50 +1051,33 @@ fn projected_callback_argument(
     let invocation_mode = *invocation_mode;
     let is_async = *is_async;
     let result = result.as_ref();
-    let rust_parameters = parameters
-        .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            let rust_type = match parameter {
-                // The structured interface carries the consumer's Cargo extern.
-                crate::rust_interop::projection::ProjectedType::OwnedInterface {
-                    rust_path,
-                    ..
-                } => rust_path.clone(),
-                _ => callback_parameter_rust_type(
-                    &parameter_rust_types
-                        .get(index)
-                        .map_or_else(|| parameter.rust_type(), Clone::clone),
-                ),
-            };
-            format!("callback_argument_{index}: {rust_type}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let call_arguments = parameters
-        .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            let native = parameter_rust_types.get(index);
-            let rust_type = native.map_or_else(
-                || std::borrow::Cow::Owned(parameter.rust_type()),
-                |native| std::borrow::Cow::Borrowed(native.as_str()),
-            );
-            projected_callback_argument_input(
-                &format!("callback_argument_{index}"),
-                parameter,
-                &rust_type,
-                parameter_borrows.get(index) == Some(&true),
-                package,
-            )
-            .0
-        })
-        .collect::<Vec<_>>();
-    let direct_arguments = call_arguments.join(", ");
+    let mut rust_parameters = String::new();
+    let mut direct_arguments = String::new();
+    for (index, input) in parameters.iter().enumerate() {
+        if index > 0 {
+            rust_parameters.push_str(", ");
+            direct_arguments.push_str(", ");
+        }
+        let name = format!("callback_argument_{index}");
+        write!(rust_parameters, "{name}: ").expect("writing to a string cannot fail");
+        match &input.ty {
+            // The structured interface carries the consumer's Cargo extern.
+            crate::rust_interop::projection::ProjectedType::OwnedInterface {
+                rust_path, ..
+            } => {
+                rust_parameters.push_str(rust_path);
+            }
+            _ if input.has_lifetime => {
+                rust_parameters.push_str(&callback_parameter_rust_type(&input.rust_type));
+            }
+            _ => rust_parameters.push_str(&input.rust_type),
+        }
+        direct_arguments.push_str(&projected_callback_argument_input(&name, input, package).0);
+    }
     let invoke = if invocation_mode == InvocationMode::Shared {
         format!("(callback)({direct_arguments})")
     } else {
-        let comma = if call_arguments.len() == 1 { "," } else { "" };
+        let comma = if parameters.len() == 1 { "," } else { "" };
         format!("callback.call(({direct_arguments}{comma}))")
     };
     let body = projected_callback_body(

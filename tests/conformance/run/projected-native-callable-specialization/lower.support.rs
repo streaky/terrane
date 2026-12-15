@@ -528,8 +528,8 @@ mod __terrane_trace {
         { Site { function: 1, file: 0, line: 18, column: 13, end_line: 18, end_column: 31 } },
         /* terrane-site-row: site 8: /app::main (src/main.trn:19:25-19:61) */
         { Site { function: 1, file: 0, line: 19, column: 25, end_line: 19, end_column: 61 } },
-        /* terrane-site-row: site 9: /app::main (src/main.trn:23:14-23:37) */
-        { Site { function: 1, file: 0, line: 23, column: 14, end_line: 23, end_column: 37 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:23:36-23:37) */
+        { Site { function: 1, file: 0, line: 23, column: 36, end_line: 23, end_column: 37 } },
         /* terrane-site-row: site 10: /app::main (src/main.trn:24:13-24:54) */
         { Site { function: 1, file: 0, line: 24, column: 13, end_line: 24, end_column: 54 } },
         /* terrane-site-row: site 11: /app::main (src/main.trn:25:31-25:64) */

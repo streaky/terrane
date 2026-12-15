@@ -237,20 +237,12 @@ fn root_value(
         )
     };
 }
-fn http_request_body(
-    request: &mut TerraneNsDepsHttpRequestIdentity2F646570732F687474700052657175657374<
-        String,
-    >,
-) -> String {
+fn http_request_body(request: &mut http::Request<String>) -> String {
     let value: String;
     value = request.body().clone();
     return value;
 }
-fn http_response_body(
-    response: &mut TerraneNsDepsHttpResponseIdentity2F646570732F6874747000526573706F6E7365<
-        String,
-    >,
-) -> String {
+fn http_response_body(response: &mut http::Response<String>) -> String {
     let value: String;
     value = response.body().clone();
     return value;
@@ -1413,13 +1405,7 @@ fn main() {
                                 .get_mut(String::from("forwarded"))
                                 .map({
                                     move |borrowed_argument_0| {
-                                        {
-                                            let callback_value = mark_sensitive(borrowed_argument_0);
-                                            (|| Ok::<_, crate::TerraneForeignError>(callback_value))()
-                                                .unwrap_or_else(|error| std::panic::resume_unwind(
-                                                    std::boxed::Box::new(error.render()),
-                                                ))
-                                        }
+                                        mark_sensitive(borrowed_argument_0)
                                     }
                                 });
                         })

@@ -223,14 +223,11 @@ fn main() {
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
                 let __terrane_shared_argument_1 = started.sender;
                 let __terrane_shared_argument_2 = gate.receiver;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_4 = __terrane_shared_argument_1;
-                let __terrane_shared_argument_5 = __terrane_shared_argument_2;
                 Accumulator::__terrane_shared_async_add(
                     __terrane_shared_call_handle,
-                    __terrane_shared_argument_3,
-                    __terrane_shared_argument_4,
-                    __terrane_shared_argument_5,
+                    __terrane_shared_argument_0,
+                    __terrane_shared_argument_1,
+                    __terrane_shared_argument_2,
                 )
             })
             .await;

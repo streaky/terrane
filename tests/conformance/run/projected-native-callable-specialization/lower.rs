@@ -231,19 +231,20 @@ fn main() {
         println!("{}", terrane_scalar_support::scalar_text(&(&selected).is_some()));
         marker = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(witness::Marker {
-                        0: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                9 /* terrane-site: src/main.trn:23:14-23:37 */,
-            )
+                9 /* terrane-site: src/main.trn:23:36-23:37 */,
+            );
+            witness::Marker {
+                0: __terrane_checked_native_input_0,
+            }
         };
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0

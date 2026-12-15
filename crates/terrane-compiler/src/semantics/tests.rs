@@ -847,9 +847,18 @@ fn checked_call_uses_the_published_conversion() {
         .iter()
         .find(|unit| unit.namespace == "/app")
         .unwrap();
-    let checked = caller.checked_native_calls.get().unwrap();
-    let ((_, start, end), plan) = checked.iter().next().unwrap();
-    assert_eq!(&caller.source.text()[*start..*end], "value.reserve; amount");
+    let (span, plan) = caller
+        .checked_calls
+        .get()
+        .unwrap()
+        .native
+        .iter()
+        .next()
+        .unwrap();
+    assert_eq!(
+        &caller.source.text()[span.start..span.end],
+        "value.reserve; amount"
+    );
     let CheckedNativeCall::Scalar { binding, operands } = plan else {
         panic!("expected a checked scalar method");
     };

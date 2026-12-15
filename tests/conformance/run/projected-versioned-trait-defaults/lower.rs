@@ -111,16 +111,10 @@ fn main() {
     };
     println!("{}", terrane_scalar_support::scalar_text(&legacy_count));
     println!("{}", terrane_scalar_support::scalar_text(&current_active));
-    defaults = {
-        let __terrane_conversion_input_0 = String::from("defaults");
-        __terrane_raised(
-            VisibleDescriptor::terrane_construct(
-                __terrane_conversion_input_0,
-                None::<Hidden>,
-            ),
-            8 /* terrane-site: src/main.trn:20:16-20:69 */,
-        )
-    };
+    defaults = __terrane_raised(
+        VisibleDescriptor::terrane_construct(String::from("defaults"), None),
+        8 /* terrane-site: src/main.trn:20:16-20:69 */,
+    );
     extra = __terrane_raised(
         hidden(),
         9 /* terrane-site: src/main.trn:21:13-21:20 */,

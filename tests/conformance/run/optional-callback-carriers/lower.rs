@@ -20,19 +20,20 @@ fn main() {
     };
     incoming = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
-        __terrane_raised(
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(optional_callback_api::Event {
-                    value: terrane_int_support::coerce::<
-                        i64,
-                    >(&__terrane_conversion_input_0)
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                })
+                )
             }(),
-            0 /* terrane-site: src/main.trn:8:16-8:41 */,
-        )
+            0 /* terrane-site: src/main.trn:8:40-8:41 */,
+        );
+        optional_callback_api::Event {
+            value: __terrane_checked_native_input_0,
+        }
     };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
@@ -73,27 +74,19 @@ fn main() {
             };
         })
     };
-    current = {
-        let __terrane_conversion_input_0 = false;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(optional_callback_api::MutableEvent {
-                    active: __terrane_conversion_input_0,
-                })
-            }(),
-            5 /* terrane-site: src/main.trn:16:15-16:53 */,
-        )
+    current = optional_callback_api::MutableEvent {
+        active: false,
     };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         Some(change); __terrane_raised(invoke_optional_box(__terrane_conversion_input_0,
-        &mut current), 6 /* terrane-site: src/main.trn:17:13-17:54 */) })
+        &mut current), 5 /* terrane-site: src/main.trn:17:13-17:54 */) })
     );
     println!("{}", terrane_scalar_support::scalar_text(&current.active));
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         None; __terrane_raised(invoke_optional_box(__terrane_conversion_input_0, &mut
-        current), 7 /* terrane-site: src/main.trn:19:13-19:47 */) })
+        current), 6 /* terrane-site: src/main.trn:19:13-19:47 */) })
     );
     println!("{}", terrane_scalar_support::scalar_text(&current.active));
 }

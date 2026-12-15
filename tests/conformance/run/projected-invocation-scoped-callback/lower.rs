@@ -1322,20 +1322,17 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         String::from("message"); let __terrane_conversion_input_2 = true; let
-        __terrane_conversion_input_3 = std::sync::Arc::new(direct); let
-        __terrane_checked_native_input_3 = __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok({ let callback = __terrane_conversion_input_3; move
-        | callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } }) } (),
-        54 /* terrane-site: src/main.trn:152:52-152:58 */); __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
+        __terrane_conversion_input_3 = std::sync::Arc::new(direct); __terrane_raised(| |
+        -> Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
-        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2,
-        __terrane_checked_native_input_3)) })) { Ok(result) => result ?, Err(payload) =>
+        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
+        callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
+        callback(callback_argument_0) } })) })) { Ok(result) => result ?, Err(payload) =>
         return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 55 /* terrane-site: src/main.trn:152:13-152:58 */) })
+        } } (), 54 /* terrane-site: src/main.trn:152:13-152:58 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1348,7 +1345,7 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::render_exact")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        56 /* terrane-site: src/main.trn:153:13-153:62 */) })
+        55 /* terrane-site: src/main.trn:153:13-153:62 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1361,22 +1358,21 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::render_exact")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        57 /* terrane-site: src/main.trn:154:13-154:68 */) })
+        56 /* terrane-site: src/main.trn:154:13-154:68 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
-        std::sync::Arc::new(direct); let __terrane_checked_native_input_1 =
-        __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { Ok({ let
-        callback = __terrane_conversion_input_1; move | callback_argument_0 : &'_ i64 | {
-        callback(callback_argument_0) } }) } (), 58 /* terrane-site: src/main.trn:155:36-155:42 */); __terrane_raised(| | -> Result < _, crate
+        std::sync::Arc::new(direct); __terrane_raised(| | -> Result < _, crate
         ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(witness::render_default:: < i64, String, bool >
-        (&state, __terrane_checked_native_input_1)) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-invocation-scoped-witness", "witness::render_default")) }; Ok:: < _,
-        crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 59 /* terrane-site: src/main.trn:155:13-155:42 */) })
+        (&state, { let callback = __terrane_conversion_input_1; move |
+        callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } })) })) {
+        Ok(result) => result ?, Err(payload) => return Err(crate
+        ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
+        "witness::render_default")) }; Ok:: < _, crate ::TerraneForeignError >
+        (terrane_int_support::Int::from(i128::from(value))) } } (),
+        57 /* terrane-site: src/main.trn:155:13-155:42 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1389,7 +1385,7 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::render_exact")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        60 /* terrane-site: src/main.trn:156:13-156:69 */) })
+        58 /* terrane-site: src/main.trn:156:13-156:69 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1402,7 +1398,7 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::render_exact")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        61 /* terrane-site: src/main.trn:157:13-157:69 */) })
+        59 /* terrane-site: src/main.trn:157:13-157:69 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1415,7 +1411,7 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::render_exact")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        62 /* terrane-site: src/main.trn:158:13-158:72 */) })
+        60 /* terrane-site: src/main.trn:158:13-158:72 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1428,7 +1424,7 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::render_exact")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        63 /* terrane-site: src/main.trn:159:13-159:72 */) })
+        61 /* terrane-site: src/main.trn:159:13-159:72 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1441,7 +1437,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 64 /* terrane-site: src/main.trn:160:13-160:78 */) })
+        (), 62 /* terrane-site: src/main.trn:160:13-160:78 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1454,7 +1450,7 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::render_exact")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        65 /* terrane-site: src/main.trn:161:13-161:67 */) })
+        63 /* terrane-site: src/main.trn:161:13-161:67 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1467,7 +1463,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 66 /* terrane-site: src/main.trn:162:13-162:74 */) })
+        (), 64 /* terrane-site: src/main.trn:162:13-162:74 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1480,7 +1476,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 67 /* terrane-site: src/main.trn:163:13-163:80 */) })
+        (), 65 /* terrane-site: src/main.trn:163:13-163:80 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1493,7 +1489,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 68 /* terrane-site: src/main.trn:164:13-164:76 */) })
+        (), 66 /* terrane-site: src/main.trn:164:13-164:76 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1506,7 +1502,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 69 /* terrane-site: src/main.trn:165:13-165:75 */) })
+        (), 67 /* terrane-site: src/main.trn:165:13-165:75 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1519,7 +1515,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 70 /* terrane-site: src/main.trn:166:13-166:79 */) })
+        (), 68 /* terrane-site: src/main.trn:166:13-166:79 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1532,7 +1528,7 @@ fn main() {
         => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 71 /* terrane-site: src/main.trn:167:13-167:92 */) })
+        (), 69 /* terrane-site: src/main.trn:167:13-167:92 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1545,7 +1541,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 72 /* terrane-site: src/main.trn:168:13-168:79 */) })
+        (), 70 /* terrane-site: src/main.trn:168:13-168:79 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1558,7 +1554,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 73 /* terrane-site: src/main.trn:169:13-169:83 */) })
+        (), 71 /* terrane-site: src/main.trn:169:13-169:83 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
@@ -1571,7 +1567,7 @@ fn main() {
         Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_exact")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 74 /* terrane-site: src/main.trn:170:13-170:77 */) })
+        (), 72 /* terrane-site: src/main.trn:170:13-170:77 */) })
     );
     offset = 2;
     captured = {
@@ -1581,12 +1577,12 @@ fn main() {
                 let __terrane_conversion_input_0 = terrane_int_support::Int::from(
                     __terrane_raised(
                         terrane_int_support::fixed_addition(state.clone(), offset),
-                        75 /* terrane-site: src/main.trn:173:23-173:37 */,
+                        73 /* terrane-site: src/main.trn:173:23-173:37 */,
                     ) as i128,
                 );
                 __terrane_raised(
                     label(__terrane_conversion_input_0),
-                    76 /* terrane-site: src/main.trn:173:16-173:37 */,
+                    74 /* terrane-site: src/main.trn:173:16-173:37 */,
                 )
             };
         })
@@ -1594,119 +1590,101 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         String::from("message"); let __terrane_conversion_input_2 = true; let
-        __terrane_conversion_input_3 = captured.clone(); let
-        __terrane_checked_native_input_3 = __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok({ let callback = __terrane_conversion_input_3; move
-        | callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } }) } (),
-        77 /* terrane-site: src/main.trn:174:52-174:60 */); __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
+        __terrane_conversion_input_3 = captured.clone(); __terrane_raised(| | -> Result <
+        _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
-        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2,
-        __terrane_checked_native_input_3)) })) { Ok(result) => result ?, Err(payload) =>
+        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
+        callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
+        callback(callback_argument_0) } })) })) { Ok(result) => result ?, Err(payload) =>
         return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 78 /* terrane-site: src/main.trn:174:13-174:60 */) })
+        } } (), 75 /* terrane-site: src/main.trn:174:13-174:60 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         String::from("message"); let __terrane_conversion_input_2 = true; let
-        __terrane_conversion_input_3 = std::sync::Arc::new(through_helper); let
-        __terrane_checked_native_input_3 = __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok({ let callback = __terrane_conversion_input_3; move
-        | callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } }) } (),
-        79 /* terrane-site: src/main.trn:175:52-175:66 */); __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
-        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2,
-        __terrane_checked_native_input_3)) })) { Ok(result) => result ?, Err(payload) =>
+        __terrane_conversion_input_3 = std::sync::Arc::new(through_helper);
+        __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+        crate ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
+        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
+        callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
+        callback(callback_argument_0) } })) })) { Ok(result) => result ?, Err(payload) =>
         return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 80 /* terrane-site: src/main.trn:175:13-175:66 */) })
+        } } (), 76 /* terrane-site: src/main.trn:175:13-175:66 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         String::from("message"); let __terrane_conversion_input_2 = true; let
-        __terrane_conversion_input_3 = std::sync::Arc::new(nested); let
-        __terrane_checked_native_input_3 = __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok({ let callback = __terrane_conversion_input_3; move
-        | callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } }) } (),
-        81 /* terrane-site: src/main.trn:176:52-176:58 */); __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
+        __terrane_conversion_input_3 = std::sync::Arc::new(nested); __terrane_raised(| |
+        -> Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
-        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2,
-        __terrane_checked_native_input_3)) })) { Ok(result) => result ?, Err(payload) =>
+        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
+        callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
+        callback(callback_argument_0) } })) })) { Ok(result) => result ?, Err(payload) =>
         return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 82 /* terrane-site: src/main.trn:176:13-176:58 */) })
+        } } (), 77 /* terrane-site: src/main.trn:176:13-176:58 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         String::from("message"); let __terrane_conversion_input_2 = true; let
-        __terrane_conversion_input_3 = std::sync::Arc::new(branch); let
-        __terrane_checked_native_input_3 = __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok({ let callback = __terrane_conversion_input_3; move
-        | callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } }) } (),
-        83 /* terrane-site: src/main.trn:177:52-177:58 */); __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
+        __terrane_conversion_input_3 = std::sync::Arc::new(branch); __terrane_raised(| |
+        -> Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
-        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2,
-        __terrane_checked_native_input_3)) })) { Ok(result) => result ?, Err(payload) =>
+        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
+        callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
+        callback(callback_argument_0) } })) })) { Ok(result) => result ?, Err(payload) =>
         return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 84 /* terrane-site: src/main.trn:177:13-177:58 */) })
+        } } (), 78 /* terrane-site: src/main.trn:177:13-177:58 */) })
     );
     zero = 0;
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         String::from("message"); let __terrane_conversion_input_2 = true; let
-        __terrane_conversion_input_3 = std::sync::Arc::new(branch); let
-        __terrane_checked_native_input_3 = __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok({ let callback = __terrane_conversion_input_3; move
-        | callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } }) } (),
-        85 /* terrane-site: src/main.trn:179:51-179:57 */); __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
+        __terrane_conversion_input_3 = std::sync::Arc::new(branch); __terrane_raised(| |
+        -> Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
-        (&zero, __terrane_conversion_input_1, __terrane_conversion_input_2,
-        __terrane_checked_native_input_3)) })) { Ok(result) => result ?, Err(payload) =>
+        (&zero, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
+        callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
+        callback(callback_argument_0) } })) })) { Ok(result) => result ?, Err(payload) =>
         return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 86 /* terrane-site: src/main.trn:179:13-179:57 */) })
+        } } (), 79 /* terrane-site: src/main.trn:179:13-179:57 */) })
     );
     reset();
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_1 =
         String::from("message"); let __terrane_conversion_input_2 = true; let
-        __terrane_conversion_input_3 = std::sync::Arc::new(aggregate); let
-        __terrane_checked_native_input_3 = __terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok({ let callback = __terrane_conversion_input_3; move
-        | callback_argument_0 : &'_ i64 | { callback(callback_argument_0) } }) } (),
-        87 /* terrane-site: src/main.trn:181:52-181:61 */); __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
+        __terrane_conversion_input_3 = std::sync::Arc::new(aggregate); __terrane_raised(|
+        | -> Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(witness::render_scoped:: < i64, String, bool >
-        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2,
-        __terrane_checked_native_input_3)) })) { Ok(result) => result ?, Err(payload) =>
+        (&state, __terrane_conversion_input_1, __terrane_conversion_input_2, { let
+        callback = __terrane_conversion_input_3; move | callback_argument_0 : &'_ i64 | {
+        callback(callback_argument_0) } })) })) { Ok(result) => result ?, Err(payload) =>
         return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::render_scoped")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 88 /* terrane-site: src/main.trn:181:13-181:61 */) })
+        } } (), 80 /* terrane-site: src/main.trn:181:13-181:61 */) })
     );
     application = DemoApplication::terrane_construct();
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         application; let __terrane_conversion_input_1 = borrowed_title;
         __terrane_raised(launch(__terrane_conversion_input_0,
-        __terrane_conversion_input_1), 89 /* terrane-site: src/main.trn:183:13-183:48 */) })
+        __terrane_conversion_input_1), 81 /* terrane-site: src/main.trn:183:13-183:48 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
@@ -1721,7 +1699,7 @@ fn main() {
         => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-invocation-scoped-witness", "witness::run_application")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 90 /* terrane-site: src/main.trn:184:13-184:79 */))
+        } } (), 82 /* terrane-site: src/main.trn:184:13-184:79 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
@@ -1733,6 +1711,6 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::run_application")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        91 /* terrane-site: src/main.trn:185:13-185:85 */))
+        83 /* terrane-site: src/main.trn:185:13-185:85 */))
     );
 }

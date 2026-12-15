@@ -3,9 +3,10 @@ use terrane_ir_interop::public_bindings::StaticInput;
 
 use super::{
     BTreeMap, BTreeSet, ChainRole, DeclinedItem, HashMap, Id, InvocationMode, Item, ItemEnum,
-    ItemSummary, ProjectedBoundaryCapabilities, ProjectedDestinationParameter,
-    ProjectedDestinationResult, ProjectedFunction, ProjectedGenericParameter, ProjectedItem,
-    ProjectedKind, ProjectedParameter, ProjectedType, Receiver, Type, source_rendering,
+    ItemSummary, ProjectedBoundaryCapabilities, ProjectedCallbackInput,
+    ProjectedDestinationParameter, ProjectedDestinationResult, ProjectedFunction,
+    ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedParameter, ProjectedType,
+    Receiver, Type, source_rendering,
 };
 
 pub(super) fn shared_text_reference<'a>(
@@ -355,13 +356,11 @@ pub(super) fn optional_owner(namespace: String) -> ProjectedItem {
         ty: ProjectedType::Callback {
             carrier: None,
             rust_name: "F".to_owned(),
-            parameters: vec![item],
+            parameters: vec![ProjectedCallbackInput::source(item, Some(false))],
             native_bound: Some("FnOnce(&T) -> U".to_owned()),
             native_method: None,
             native_result: None,
             native_substitutions: BTreeMap::new(),
-            parameter_rust_types: vec!["&T".to_owned()],
-            parameter_borrows: vec![true],
             admitted_shapes: Vec::new(),
             parameters_destination_selected: false,
             result: Box::new(ProjectedType::Generic("U".to_owned())),
@@ -488,11 +487,21 @@ pub(super) fn iterator_fold(item: ProjectedType, native_owner: &str) -> Projecte
         ProjectedType::Tuple(items) => (items, true),
         item => (vec![item], false),
     };
-    let native_parameters = parameters
-        .iter()
-        .map(|item| format!("&{}", item.rust_type()))
+    let parameters = std::iter::once(ProjectedCallbackInput::source(accumulator.clone(), None))
+        .chain(
+            parameters
+                .into_iter()
+                .map(|ty| ProjectedCallbackInput::source(ty, Some(false))),
+        )
         .collect::<Vec<_>>();
-    let bound = format!("FnMut(U, {}) -> U", native_parameters.join(", "));
+    let bound = format!(
+        "FnMut({}) -> U",
+        parameters
+            .iter()
+            .map(|input| input.rust_type.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     let mut method = terminal_method("fold", accumulator.clone(), "U", Vec::new());
     method.generic_parameters[0].input_selected = true;
     method
@@ -527,19 +536,11 @@ pub(super) fn iterator_fold(item: ProjectedType, native_owner: &str) -> Projecte
         ty: ProjectedType::Callback {
             carrier: None,
             rust_name: "F".to_owned(),
-            parameters: std::iter::once(ProjectedType::Generic("U".to_owned()))
-                .chain(parameters)
-                .collect(),
+            parameters,
             native_bound: Some(bound),
             native_method: None,
             native_result: None,
             native_substitutions: BTreeMap::new(),
-            parameter_rust_types: std::iter::once("U".to_owned())
-                .chain(native_parameters)
-                .collect(),
-            parameter_borrows: std::iter::once(false)
-                .chain(std::iter::repeat_n(true, if pair { 2 } else { 1 }))
-                .collect(),
             admitted_shapes: Vec::new(),
             parameters_destination_selected: false,
             result: Box::new(ProjectedType::Generic("U".to_owned())),
@@ -562,19 +563,21 @@ pub(super) fn iterator_fold(item: ProjectedType, native_owner: &str) -> Projecte
 }
 
 fn borrowed_visitor(item: ProjectedType, result: ProjectedType) -> ProjectedParameter {
-    let native_item = format!("&{}", item.rust_type());
+    let input = ProjectedCallbackInput::source(item, Some(false));
     ProjectedParameter {
         name: "operation".to_owned(),
         ty: ProjectedType::Callback {
             carrier: None,
             rust_name: "F".to_owned(),
-            parameters: vec![item],
-            native_bound: Some(format!("FnMut({native_item}) -> {}", result.rust_type())),
+            native_bound: Some(format!(
+                "FnMut({}) -> {}",
+                input.rust_type,
+                result.rust_type()
+            )),
+            parameters: vec![input],
             native_method: None,
             native_result: None,
             native_substitutions: BTreeMap::new(),
-            parameter_rust_types: vec![native_item],
-            parameter_borrows: vec![true],
             admitted_shapes: Vec::new(),
             parameters_destination_selected: false,
             result: Box::new(result),

@@ -928,24 +928,21 @@ impl<'a> Producer<'a> {
             }
             ProjectedType::Callback {
                 parameters,
-                parameter_borrows,
-                parameter_rust_types,
                 result,
                 invocation_mode,
                 is_async,
                 ..
             } => {
-                let parameters = parameters.iter().enumerate().map(|(index, ty)| {
-                    let mut value_type = self.value_type(ty, false)?;
-                    if parameter_borrows.get(index) == Some(&true) {
-                        let mutable = parameter_rust_types.get(index).is_some_and(|rust| matches!(
-                            syn::parse_str::<syn::Type>(rust),
-                            Ok(syn::Type::Reference(reference)) if reference.mutability.is_some()
-                        ));
-                        value_type = reference(value_type, mutable);
-                    }
-                    Ok(CallableParameterType::fixed(ElementType::new(value_type)))
-                }).collect::<Result<Vec<_>, String>>()?;
+                let parameters = parameters
+                    .iter()
+                    .map(|input| {
+                        let mut value_type = self.value_type(&input.ty, false)?;
+                        if let Some(mutable) = input.borrow() {
+                            value_type = reference(value_type, mutable);
+                        }
+                        Ok(CallableParameterType::fixed(ElementType::new(value_type)))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
                 let result = ElementType::new(self.value_type(result, true)?);
                 let mut effects = CallableEffects::infallible();
                 effects.modes.written = *invocation_mode;

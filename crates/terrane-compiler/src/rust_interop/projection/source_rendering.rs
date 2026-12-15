@@ -1201,7 +1201,7 @@ pub(super) fn collect_foreign_type(ty: &ProjectedType, foreign: &mut BTreeMap<St
             parameters, result, ..
         } => {
             for parameter in parameters {
-                collect_foreign_type(parameter, foreign);
+                collect_foreign_type(&parameter.ty, foreign);
             }
             collect_foreign_type(result, foreign);
         }
@@ -1867,8 +1867,6 @@ fn projected_type_name_in_context(
         ProjectedType::Tuple(items) => format!("tuple of {}", nested(&items[0])),
         ProjectedType::Callback {
             parameters,
-            parameter_borrows,
-            parameter_rust_types,
             result,
             invocation_mode,
             is_async,
@@ -1885,18 +1883,14 @@ fn projected_type_name_in_context(
                     " from {}",
                     parameters
                         .iter()
-                        .enumerate()
-                        .map(|(index, parameter)| format!(
+                        .map(|input| format!(
                             "{}{}",
-                            if parameter_borrows.get(index) == Some(&true) {
-                                if parameter_rust_types.get(index).is_some_and(|rust| matches!(
-                                    syn::parse_str::<syn::Type>(rust),
-                                    Ok(syn::Type::Reference(reference)) if reference.mutability.is_some()
-                                )) { "mutable ref " } else { "ref " }
-                            } else {
-                                ""
+                            match input.borrow() {
+                                Some(true) => "mutable ref ",
+                                Some(false) => "ref ",
+                                None => "",
                             },
-                            projected_type_name(parameter, foreign_aliases)
+                            projected_type_name(&input.ty, foreign_aliases)
                         ))
                         .collect::<Vec<_>>()
                         .join(", ")

@@ -137,7 +137,8 @@ pub(crate) use collections::{collection_member_call, empty_collection_identity};
 pub(crate) use collections::{field_base, implicitly_borrows_iteration, simple_read};
 pub(crate) use contracts::{
     adaptive_integer_may_fail, descriptor_expression_category, descriptor_expression_type,
-    operation_may_fail_before_commit, task_expression_throwables, task_transfer_source,
+    direct_callable_contract, operation_may_fail_before_commit, task_expression_throwables,
+    task_transfer_source,
 };
 pub(crate) use descriptors::{
     descriptor_conforms_to, descriptor_contract_by_identity, materialized_descriptor,
@@ -172,9 +173,9 @@ pub(crate) use objects::application_is_resource_owning;
 pub(crate) use objects::projected_type_is_cloneable;
 pub(crate) use objects::{
     EffectiveObjectField, bind_projected_requirement, canonicalize_native_value_type,
-    close_written_native_nominal, destination_projected_type, effective_object_fields,
-    effective_object_interfaces, effective_object_methods, native_alias_storage_type,
-    projected_stored_field_type, self_construction_designator,
+    close_written_native_nominal, closed_projected_value_type, destination_projected_type,
+    effective_object_fields, effective_object_interfaces, effective_object_methods,
+    native_alias_storage_type, projected_stored_field_type, self_construction_designator,
 };
 pub(crate) use objects::{value_type_is_cloneable, value_type_is_cloneable_assuming_parameters};
 pub(crate) use scope_validation::statement_may_continue;

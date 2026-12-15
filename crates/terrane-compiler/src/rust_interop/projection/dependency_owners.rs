@@ -1075,17 +1075,14 @@ pub(super) fn unresolved_type_owner(ty: &ProjectedType) -> bool {
         }
         ProjectedType::Callback {
             parameters,
-            parameter_rust_types,
             native_bound,
             native_result,
             result,
             ..
         } => {
-            parameters.iter().any(unresolved_type_owner)
-                || parameter_rust_types
-                    .iter()
-                    .any(|path| has_unresolved_owner(path))
-                || native_bound.as_deref().is_some_and(has_unresolved_owner)
+            parameters.iter().any(|input| {
+                unresolved_type_owner(&input.ty) || has_unresolved_owner(&input.rust_type)
+            }) || native_bound.as_deref().is_some_and(has_unresolved_owner)
                 || native_result.as_deref().is_some_and(has_unresolved_owner)
                 || unresolved_type_owner(result)
         }
@@ -1381,13 +1378,16 @@ pub(super) fn rewrite_projected_rust_root(
             native_substitutions,
             ..
         } => {
-            for parameter in parameters {
-                rewrite_projected_rust_root(parameter, package_root, dependency_root);
-            }
-            for shape in admitted_shapes {
-                for parameter in shape {
-                    rewrite_projected_rust_root(parameter, package_root, dependency_root);
-                }
+            for input in parameters
+                .iter_mut()
+                .chain(admitted_shapes.iter_mut().flatten())
+            {
+                rewrite_projected_rust_root(&mut input.ty, package_root, dependency_root);
+                rewrite_rust_bound_root_in_place(
+                    &mut input.rust_type,
+                    package_root,
+                    dependency_root,
+                );
             }
             rewrite_projected_rust_root(result, package_root, dependency_root);
             for substitution in native_substitutions.values_mut() {

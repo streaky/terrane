@@ -101,9 +101,10 @@ function main;
         print; incoming.value
     invoke_borrowed_once; move finish-borrowed, (instance event; value = 40)
     invoke_object_alias; named-event, (instance event; value = 50)
-    text-callback = mutable function; text ref string
+    text-callback = mutable function; text ref string, label ref string, saved-text mutable ref string
         print; text
-    invoke_text; move text-callback
+        saved-text = 'stored ' + label
+    print; (invoke_text; move text-callback)
     number-callback = mutable function; value mutable ref int64
         value = 8
     print; (invoke_number; move number-callback)

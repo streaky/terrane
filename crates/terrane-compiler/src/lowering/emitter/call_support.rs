@@ -1,7 +1,7 @@
 use super::super::prelude::*;
 use crate::checked_program::expr::AdaptiveIntegerArithmetic;
 
-impl Emitter<'_> {
+impl<'facts> Emitter<'facts> {
     pub(super) fn fallible(&self, call: impl AsRef<str>, node: &SyntaxNode) -> String {
         self.fallible_at(call.as_ref(), &self.error_site(node))
     }
@@ -758,10 +758,6 @@ impl Emitter<'_> {
         })
     }
 
-    fn callee_is_unsafe(callee: &SyntaxNode) -> bool {
-        crate::syntax::call_is_unsafe(callee)
-    }
-
     /// Interface receivers dispatch through the Terrane protocol ABI, even
     /// when their method also has Rust projection metadata.
     pub(super) fn interface_call_dispatch(&self, callee: &SyntaxNode) -> bool {
@@ -778,130 +774,30 @@ impl Emitter<'_> {
             return false;
         };
         self.package
-            .units
-            .iter()
-            .flat_map(|unit| &unit.descriptors)
-            .any(|descriptor| {
-                descriptor.identity == identity && descriptor.kind == ObjectKind::Interface
+            .find_nominal_descriptor(&identity, |object| {
+                object.kind == ObjectKind::Interface && object.identity == identity
             })
+            .is_some()
     }
 
     pub(super) fn contract_for_call(
         &self,
         mut callee: &SyntaxNode,
         mut is_unsafe: bool,
-    ) -> Option<&FunctionContract> {
-        is_unsafe |= Self::callee_is_unsafe(callee);
+    ) -> Option<&'facts FunctionContract> {
         while matches!(
             callee.kind,
             SyntaxKind::GroupExpression | SyntaxKind::TypeExpression | SyntaxKind::AppliedType
         ) {
+            is_unsafe |= crate::syntax::call_is_unsafe(callee);
             callee = callee.children.first()?;
-            is_unsafe |= Self::callee_is_unsafe(callee);
         }
-        if let [receiver, member] = callee.children.as_slice()
-            && matches!(
-                callee.kind,
-                SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression
-            )
-        {
-            let is_static = callee.kind == SyntaxKind::StaticMemberExpression;
-            if is_static
-                && receiver
-                    .type_designator_head()
-                    .is_some_and(|head| head.kind == SyntaxKind::Name && self.text(head) == "self")
-            {
-                // `self::`'s target is specialized later; operand and callable
-                // lowering still use the checked declaration's lexical ABI.
-                let lexical = crate::semantics::class_designator_identity(self.unit, receiver)?;
-                return crate::semantics::method_contract_with_safety(
-                    self.package,
-                    &lexical,
-                    self.text(member),
-                    true,
-                    is_unsafe,
-                );
-            }
-            let object = if is_static {
-                self.class_designator(receiver)
-            } else {
-                self.receiver_value_type(receiver).and_then(|value_type| {
-                    let identity = match value_type {
-                        ValueType::Object(identity) => identity,
-                        ValueType::InvocationScopedNative { family, .. } => family,
-                        _ => return None,
-                    };
-                    self.unit.descriptors.iter().find(|object| {
-                        object.identity.namespace == identity.namespace
-                            && object.identity.name == identity.name
-                            && object.identity.application == identity.application
-                    })
-                })
-            }?;
-            return effective_object_methods(self.unit, object)
-                .into_iter()
-                .find(|contract| {
-                    contract.name == self.text(member)
-                        && contract.is_static == is_static
-                        && contract.is_unsafe == is_unsafe
-                });
-        }
-        if callee.kind == SyntaxKind::ConstructionExpression {
-            let object = callee
-                .children
-                .first()
-                .and_then(|designator| self.class_designator(designator))?;
-            return effective_object_methods(self.unit, object)
-                .into_iter()
-                .find(|contract| contract.name == "construct" && !contract.is_static);
-        }
-        if callee.kind != SyntaxKind::Name {
-            return None;
-        }
-        let lookup_name = if is_unsafe {
-            format!("unsafe::{}", self.text(callee))
-        } else {
-            self.text(callee).to_owned()
-        };
-        let symbol = self
-            .package
-            .resolve_name_at(self.unit, callee.span.start, &lookup_name)?;
-        let span = symbol.declaration_span?;
-        self.package
-            .units
-            .iter()
-            .flat_map(|unit| &unit.functions)
-            .find(|contract| contract.span == span)
-    }
-
-    pub(super) fn trait_dispatch_throws(
-        &self,
-        callee: &SyntaxNode,
-        contract: &FunctionContract,
-    ) -> bool {
-        if contract.is_static || !self.unit.has_trait_slot_effects() {
-            return false;
-        }
-        let Some(callee) = callee.type_designator_head() else {
-            return false;
-        };
-        if callee.kind != SyntaxKind::MemberExpression {
-            return false;
-        }
-        let Some(receiver) = callee.children.first() else {
-            return false;
-        };
-        // A method body calls its own storage, not the virtual class carrier.
-        if receiver
-            .type_designator_head()
-            .is_some_and(|head| head.kind == SyntaxKind::Name && self.text(head) == "this")
-        {
-            return false;
-        }
-        self.receiver_value_type(receiver).is_some_and(|receiver| {
-            self.package
-                .trait_carrier_throws(self.unit, &receiver, contract)
-        })
+        crate::semantics::direct_callable_contract(
+            self.package,
+            self.unit,
+            callee,
+            is_unsafe || crate::syntax::call_is_unsafe(callee),
+        )
     }
 
     pub(super) fn contract_requires_throwing_abi(

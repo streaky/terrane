@@ -5,8 +5,8 @@ use crate::{
     checked_program::{CheckedFunction, walk::find_node_by_span},
     lowering::{
         dependencies::{
-            native_callback_result, projected_callback_input_expression,
-            projected_callback_output_expression,
+            native_callback_result, projected_callback_output_expression,
+            projected_result_expression,
         },
         emitter::Emitter,
         helpers::{
@@ -2049,10 +2049,9 @@ impl<'a> Emitter<'a> {
                             if direct {
                                 self.output.push_str(&call);
                             } else {
-                                let converted = projected_callback_input_expression(
+                                let converted = projected_result_expression(
                                     "__terrane_default",
                                     &projected_method.result,
-                                    &projected_method.result.rust_type(),
                                 );
                                 let result_type = method.return_type.clone().map_or_else(
                                     || "()".to_owned(),

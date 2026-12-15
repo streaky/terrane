@@ -63,7 +63,7 @@ fn result_uses_associated_owner(ty: &ProjectedType, name: &str) -> bool {
         } => {
             parameters
                 .iter()
-                .any(|parameter| result_uses_associated_owner(parameter, name))
+                .any(|parameter| result_uses_associated_owner(&parameter.ty, name))
                 || result_uses_associated_owner(result, name)
         }
         _ => false,

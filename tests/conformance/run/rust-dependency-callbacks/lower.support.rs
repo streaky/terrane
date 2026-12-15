@@ -518,7 +518,7 @@ mod __terrane_trace {
         "/app::destruct",
         "/app::main",
     ];
-    pub static SITES: [Site; 56] = [
+    pub static SITES: [Site; 55] = [
         /* terrane-site-row: site 0: /app::stay-pending (src/main.trn:20:24-20:44) */
         { Site { function: 0, file: 0, line: 20, column: 24, end_line: 20, end_column: 44 } },
         /* terrane-site-row: site 1: /app::run-retained (src/main.trn:25:22-25:51) */
@@ -627,9 +627,7 @@ mod __terrane_trace {
         { Site { function: 7, file: 0, line: 162, column: 38, end_line: 162, end_column: 58 } },
         /* terrane-site-row: site 53: /app::main (src/main.trn:163:13-163:55) */
         { Site { function: 7, file: 0, line: 163, column: 13, end_line: 163, end_column: 55 } },
-        /* terrane-site-row: site 54: /app::main (src/main.trn:164:40-164:71) */
-        { Site { function: 7, file: 0, line: 164, column: 40, end_line: 164, end_column: 71 } },
-        /* terrane-site-row: site 55: /app::main (src/main.trn:164:19-164:72) */
+        /* terrane-site-row: site 54: /app::main (src/main.trn:164:19-164:72) */
         { Site { function: 7, file: 0, line: 164, column: 19, end_line: 164, end_column: 72 } },
     ];
     #[cold]

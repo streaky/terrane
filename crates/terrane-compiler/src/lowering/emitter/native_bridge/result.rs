@@ -1,6 +1,7 @@
 //! Complete the raw invocation inside its planned loan, panic and error boundaries.
 use super::InvocationSite;
 use crate::{
+    checked_program::expr::CheckedCall,
     lowering::prelude::*,
     rust_interop::projection::{
         NativeDispatch, NativeInvocation, ProjectedType, Receiver,
@@ -20,15 +21,11 @@ pub(super) enum MacroCompletion<'a> {
 }
 
 pub(super) struct Completion<'a> {
-    pub(super) contract: Option<&'a FunctionContract>,
-    pub(super) projected_function: Option<&'a NativeInvocation>,
-    pub(super) specialization: Option<&'a ProjectedCallSpecialization>,
-    pub(super) native_struct_view: Option<bool>,
+    pub(super) checked: &'a CheckedCall<'a, 'a>,
     pub(super) native_macro: Option<MacroCompletion<'a>>,
     pub(super) callable_field: Option<super::target::CallableField>,
     pub(super) projected_interface_dispatch: bool,
     pub(super) uses_direct_native_receiver: bool,
-    pub(super) producer: Option<&'a NativeInvocation>,
     pub(super) native_owned_argument_future: bool,
 }
 
@@ -72,39 +69,36 @@ impl Emitter<'_> {
         } = *site;
         let callee_head = callee.type_designator_head().unwrap_or(callee);
         let Completion {
-            contract,
-            projected_function,
-            specialization,
-            native_struct_view,
+            checked,
             native_macro,
             callable_field,
             projected_interface_dispatch,
             uses_direct_native_receiver,
-            producer,
             native_owned_argument_future,
         } = *completion;
+        let contract = checked.contract();
+        let projected_function = checked.native.and_then(|native| native.invocation());
+        let specialization = checked.specialization;
+        let dependency_contract = checked.dependency_contract && !projected_interface_dispatch;
         let projected_error = projected_function.is_some_and(NativeInvocation::fallible);
-        let foreign_method = if native_struct_view == Some(false) {
-            // Native field assembly already supplies its conversion Result.
-            None
-        } else if specialization.is_some_and(|specialization| specialization.direct_projected_call)
-            || (contract.is_none() && uses_direct_native_receiver)
-        {
-            projected_function
-        } else {
-            contract.as_ref().and_then(|contract| {
-                if projected_interface_dispatch
-                    || !matches!(
-                        callee.kind,
-                        SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression
-                    )
-                {
-                    return None;
-                }
+        let direct_projected_call = specialization.is_some_and(|s| s.direct_projected_call);
+        let foreign_method =
+            if direct_projected_call || (contract.is_none() && uses_direct_native_receiver) {
                 projected_function
-                    .filter(|method| !contract.is_static || method.enum_operation.is_some())
-            })
-        };
+            } else {
+                contract.as_ref().and_then(|contract| {
+                    if projected_interface_dispatch
+                        || !matches!(
+                            callee.kind,
+                            SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression
+                        )
+                    {
+                        return None;
+                    }
+                    projected_function
+                        .filter(|method| !contract.is_static || method.enum_operation.is_some())
+                })
+            };
         let enum_operation = foreign_method
             .and_then(|method| method.enum_operation.as_ref())
             .filter(|operation| !matches!(operation, crate::rust_interop::projection::ProjectedEnumOperation::SelectOptionalVariant { .. }));
@@ -147,7 +141,7 @@ impl Emitter<'_> {
                 ))
             })
             .unwrap_or(call);
-        if let Some(method) = producer {
+        if let Some(method) = projected_function.filter(|_| self.native_producer(node.span)) {
             let call = if method.fallible() {
                 self.wrap_foreign_method(node, callee, method, specialization, call)
             } else {
@@ -158,8 +152,6 @@ impl Emitter<'_> {
         if projected_function.is_some_and(NativeInvocation::chain_producer) {
             return call;
         }
-        let direct_projected_call =
-            specialization.is_some_and(|specialization| specialization.direct_projected_call);
         let macro_binding = match native_macro {
             Some(MacroCompletion::ForeignResult {
                 binding,
@@ -167,8 +159,7 @@ impl Emitter<'_> {
             }) => Some((binding, propagate_operands)),
             Some(MacroCompletion::Inline) | None => None,
         };
-        let foreign_error = native_struct_view.is_some()
-            || macro_binding.is_some()
+        let foreign_error = macro_binding.is_some()
             || (direct_projected_call && native_macro.is_none())
             || foreign_method.is_some()
             || (callee.kind == SyntaxKind::Name && projected_function.is_some());
@@ -181,8 +172,7 @@ impl Emitter<'_> {
         };
         let call = if foreign_method.is_none()
             && (contract.as_ref().is_some_and(|contract| contract.is_unsafe)
-                || specialization
-                    .is_some_and(|specialization| specialization.direct_projected_call)
+                || direct_projected_call
                     && projected_function.is_some_and(|function| function.is_unsafe))
         {
             format!("unsafe {{ {call} }}")
@@ -196,13 +186,7 @@ impl Emitter<'_> {
                     Some(ValueType::Function(_, _, effects)) if effects.requires_throwing_abi()
                 )
             });
-        let dependency_contract = contract.as_ref().is_some_and(|contract| {
-            !projected_interface_dispatch
-                && self.package.units.iter().any(|unit| {
-                    unit.source.id() == contract.span.file && unit.namespace.starts_with("/deps/")
-                })
-        });
-        let needs_error_mapping = contract.as_ref().is_some_and(|contract| contract.throws)
+        let needs_error_mapping = checked.throwing_abi
             || projected_error
             || dependency_contract
             || foreign_error
@@ -212,16 +196,14 @@ impl Emitter<'_> {
         } else {
             String::new()
         };
-        let dependency_boundary = dependency_contract
-            || self
-                .package
-                .resolve_name_at(self.unit, callee.span.start, self.text(callee))
-                .is_some_and(|symbol| symbol.identity.starts_with("/deps/"));
+        let dependency_boundary = foreign_error
+            || dependency_contract
+            || (contract.is_none() && projected_function.is_some());
         let map_errors = |call: String| {
             if !needs_error_mapping {
                 return call;
             }
-            if foreign_error || dependency_boundary {
+            if dependency_boundary {
                 self.fallible_at(&call, &site)
             } else {
                 self.traced_at(&call, &site)
@@ -230,7 +212,7 @@ impl Emitter<'_> {
         let result = if contract.as_ref().is_some_and(|contract| contract.is_async)
             && matches!(self.value_type(node), Some(ValueType::Task(_, _)))
         {
-            if foreign_error || dependency_boundary {
+            if dependency_boundary {
                 let completed = format!("__terrane_raised_err(__terrane_future.await, {site})");
                 let completed = if foreign_method.is_none()
                     && let Some(specialization) = specialization

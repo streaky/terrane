@@ -12,10 +12,11 @@ use crate::rust_interop::projection::{AssociatedNormalizationError, normalize_as
 use super::{
     Containment, DeclinedItem, InvocationMode, PartialCallbackShape, PartialProjection,
     PartialProjectionRecord, ProjectedAssociatedImplementation, ProjectedAssociatedTypeRef,
-    ProjectedBoundaryCapabilities, ProjectedDependency, ProjectedItem, ProjectedKind,
-    ProjectedMemberDemands, ProjectedNativeAlias, ProjectedType, Projection, ProjectionDemandSites,
-    ProjectionResolution, ProjectionSource, Receiver, collect_source_foreign,
-    generated_projection_units, project_type, projectable_interface_bound, rewrite_rust_bound_root,
+    ProjectedBoundaryCapabilities, ProjectedCallbackInput, ProjectedDependency, ProjectedItem,
+    ProjectedKind, ProjectedMemberDemands, ProjectedNativeAlias, ProjectedType, Projection,
+    ProjectionDemandSites, ProjectionResolution, ProjectionSource, Receiver,
+    collect_source_foreign, generated_projection_units, project_type, projectable_interface_bound,
+    rewrite_rust_bound_root,
 };
 
 use super::test_support::{projected_foreign_type_item, projected_function_item};
@@ -392,9 +393,10 @@ fn callback_name_is_lsp_signature() {
         native_method: None,
         native_result: None,
         native_substitutions: BTreeMap::new(),
-        parameters: vec![ProjectedType::String, ProjectedType::Bool],
-        parameter_rust_types: vec!["String".to_owned(), "bool".to_owned()],
-        parameter_borrows: vec![false, false],
+        parameters: vec![
+            ProjectedCallbackInput::source(ProjectedType::String, None),
+            ProjectedCallbackInput::source(ProjectedType::Bool, None),
+        ],
         admitted_shapes: Vec::new(),
         parameters_destination_selected: false,
         result: Box::new(ProjectedType::Int),

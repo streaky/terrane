@@ -286,25 +286,18 @@ fn normalize<'b>(
             result,
             ..
         } => {
-            for parameter in parameters {
+            for input in parameters
+                .iter_mut()
+                .chain(admitted_shapes.iter_mut().flatten())
+            {
                 normalize(
-                    parameter,
+                    &mut input.ty,
                     substitutions,
                     implementations.clone(),
                     active,
                     oracle,
                 )?;
-            }
-            for shape in admitted_shapes {
-                for parameter in shape {
-                    normalize(
-                        parameter,
-                        substitutions,
-                        implementations.clone(),
-                        active,
-                        oracle,
-                    )?;
-                }
+                input.normalize();
             }
             for value in native_substitutions.values_mut() {
                 normalize(
@@ -409,7 +402,7 @@ fn visit(
             ..
         } => {
             for parameter in parameters {
-                child(parameter)?;
+                child(&parameter.ty)?;
             }
             for value in native_substitutions.values() {
                 child(value)?;
@@ -497,13 +490,12 @@ fn substitute_type(
                 result,
                 ..
             } => {
-                for parameter in parameters {
-                    apply(parameter, substitutions, active)?;
-                }
-                for shape in admitted_shapes {
-                    for parameter in shape {
-                        apply(parameter, substitutions, active)?;
-                    }
+                for input in parameters
+                    .iter_mut()
+                    .chain(admitted_shapes.iter_mut().flatten())
+                {
+                    apply(&mut input.ty, substitutions, active)?;
+                    input.normalize();
                 }
                 for value in native_substitutions.values_mut() {
                     apply(value, substitutions, active)?;

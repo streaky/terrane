@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use crate::{
     lowering::{
-        dependencies::{projected_callback_body, projected_callback_input_expression},
+        dependencies::{projected_callback_body, projected_result_expression},
         emitter::Emitter,
         helpers::{effective_object_methods, rust_name, rust_object_type_name},
     },
@@ -198,11 +198,7 @@ impl Emitter<'_> {
                         {
                             return rust_name(&parameter.name);
                         }
-                        projected_callback_input_expression(
-                            &rust_name(&parameter.name),
-                            &parameter.ty,
-                            &parameter.ty.rust_type(),
-                        )
+                        projected_result_expression(&rust_name(&parameter.name), &parameter.ty)
                     })
                     .collect::<Vec<_>>()
                     .join(", ");

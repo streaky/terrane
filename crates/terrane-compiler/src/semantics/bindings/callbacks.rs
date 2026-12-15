@@ -161,28 +161,24 @@ fn validate_projected_callback_contract(
         retained,
         send,
         sync,
-        parameter_borrows,
-        parameter_rust_types,
+        parameters,
         ..
     } = callback
     else {
         unreachable!("callback validation requires callback metadata");
     };
     let reject = |code, message| Err(failure(&unit.source, code, message, value.span));
-    if callback.has_unsupported_mutable_callback_borrow() {
+    if parameters
+        .iter()
+        .any(|input| input.borrow() == Some(true) && !input.identity_borrow())
+    {
         return reject(
             "T0119",
             "mutable callback inputs require an identity-preserving native representation",
         );
     }
-    for (index, parameter) in contract.parameters.iter().enumerate() {
-        if parameter_borrows.get(index) == Some(&true)
-            && parameter_rust_types.get(index).is_some_and(|rust_type| {
-                matches!(
-                    syn::parse_str::<syn::Type>(rust_type),
-                    Ok(syn::Type::Reference(reference)) if reference.mutability.is_none()
-                )
-            })
+    for (input, parameter) in parameters.iter().zip(&contract.parameters) {
+        if input.borrow() == Some(false)
             && package
                 .units
                 .iter()
@@ -633,15 +629,8 @@ pub(in crate::semantics) fn projected_function_binding_for_call<'a>(
             .bind_native_constructor(&identity.namespace, &identity.name);
     }
     if callee.kind == SyntaxKind::Name {
-        let name = node_text(&unit.source, callee);
-        let lookup_name = if is_unsafe {
-            std::borrow::Cow::Owned(format!("unsafe::{name}"))
-        } else {
-            std::borrow::Cow::Borrowed(name)
-        };
-        let Some(symbol) = package
-            .resolve_name_at(unit, callee.span.start, &lookup_name)
-            .filter(|symbol| symbol.kind == crate::semantics::SymbolKind::Function)
+        let Some(symbol) =
+            super::super::namespaces::named_function(package, unit, callee, is_unsafe)
         else {
             return Ok(None);
         };

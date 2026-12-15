@@ -179,7 +179,7 @@ fn new_unit(
         projected_member_inventory: std::sync::Arc::default(),
         projected_destination_functions: BTreeSet::new(),
         projected_call_specializations: BTreeMap::new(),
-        checked_native_calls: std::sync::OnceLock::new(),
+        checked_calls: std::sync::OnceLock::new(),
         checked_native_awaits: BTreeMap::new(),
         pending_native_awaits: false,
         checked_native_enum_arms: BTreeMap::new(),
@@ -1641,17 +1641,26 @@ pub(super) fn populate_function_aliases(package: &mut SemanticPackage) {
     }
 }
 
+pub(super) fn lexical_function<'a>(
+    unit: &'a SemanticUnit,
+    name: &str,
+    offset: usize,
+) -> Option<&'a Symbol> {
+    lexical_scope_chain(unit, offset).find_map(|scope| {
+        scope.symbols.get(name)?.iter().rev().find(|symbol| {
+            symbol.kind == SymbolKind::Function
+                && symbol.binding_span.is_none_or(|span| span.end <= offset)
+        })
+    })
+}
+
 pub(super) fn resolved_function_contract<'a>(
     unit: &'a SemanticUnit,
     name: &str,
     offset: usize,
 ) -> Option<&'a FunctionContract> {
-    lexical_scope_chain(unit, offset)
-        .find_map(|scope| {
-            let symbol = scope.symbols.get(name)?.iter().rev().find(|symbol| {
-                symbol.kind == SymbolKind::Function
-                    && symbol.binding_span.is_none_or(|span| span.end <= offset)
-            })?;
+    lexical_function(unit, name, offset)
+        .and_then(|symbol| {
             let span = symbol.declaration_span?;
             unit.function_contracts_by_span
                 .get(&(span.file, span.start, span.end))
@@ -1861,7 +1870,7 @@ impl SemanticPackage {
         super::bindings::synchronize_execution_requirements(self);
     }
 
-    fn resolve_name_with_prelude(
+    pub(super) fn resolve_name_with_prelude(
         &self,
         namespace: &str,
         name: &str,

@@ -1558,6 +1558,16 @@ pub struct TypedBinding {
 }
 
 impl TypedBinding {
+    pub(super) fn is_callable(&self) -> bool {
+        matches!(
+            match &self.value_type {
+                ValueType::Optional(inner) => inner.as_ref(),
+                ty => ty,
+            },
+            ValueType::Function(..) | ValueType::AsyncFunction(..)
+        )
+    }
+
     pub(crate) fn is_visible_at(&self, file: u32, position: usize) -> bool {
         self.name != "_"
             && self.span.file == file
@@ -1762,9 +1772,14 @@ pub struct ParameterContract {
 
 impl ParameterContract {
     pub(crate) fn element_value_type(&self) -> Option<ValueType> {
+        self.element_value_type_ref().cloned()
+    }
+
+    pub(crate) fn element_value_type_ref(&self) -> Option<&ValueType> {
+        static VARIADIC_INT: ValueType = ValueType::Scalar(ScalarType::Int);
         self.value_type
-            .clone()
-            .or_else(|| self.variadic.then_some(ValueType::Scalar(ScalarType::Int)))
+            .as_ref()
+            .or_else(|| self.variadic.then_some(&VARIADIC_INT))
     }
 
     pub(crate) fn binding_value_type(&self) -> Option<ValueType> {
@@ -2206,9 +2221,8 @@ pub struct SemanticUnit {
     pub(super) projected_destination_functions: BTreeSet<String>,
     pub(crate) projected_call_specializations:
         BTreeMap<(u32, usize, usize), ProjectedCallSpecialization>,
-    /// Completed checked native calls, keyed by the original call expression.
-    pub(crate) checked_native_calls:
-        std::sync::OnceLock<BTreeMap<(u32, usize, usize), CheckedNativeCall>>,
+    /// Published once by call validation, keyed by the original call expression.
+    pub(super) checked_calls: std::sync::OnceLock<super::calls::CheckedCalls>,
     pub(crate) checked_native_awaits: BTreeMap<Span, CheckedNativeAwait>,
     pub(super) pending_native_awaits: bool,
     pub(crate) checked_native_enum_arms: BTreeMap<Span, super::enums::CheckedEnumArm>,
@@ -2227,9 +2241,7 @@ pub struct SemanticUnit {
 
 impl SemanticUnit {
     pub(crate) fn checked_native_call_at(&self, span: Span) -> Option<&CheckedNativeCall> {
-        self.checked_native_calls
-            .get()?
-            .get(&(span.file, span.start, span.end))
+        self.checked_calls.get()?.native.get(&span)
     }
 
     pub(crate) fn checked_invocation_at(

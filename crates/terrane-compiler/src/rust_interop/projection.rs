@@ -103,6 +103,7 @@ pub(crate) mod work;
 pub use super::generated_projection::{GeneratedProjectionUnit, generated_projection_units};
 pub use crate::RUSTDOC_TOOLCHAIN;
 pub(crate) use call_bindings::{BoundOperation, bound_operation};
+pub use callback_inputs::ProjectedCallbackInput;
 pub(crate) use checked_calls::{NativeDispatch, NativeInvocation, NativeOperation};
 pub use resolution::resolve;
 pub(crate) use resolution::resolve_observing;
@@ -194,7 +195,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "420";
+const PROJECTION_SCHEMA: &str = "421";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -1021,7 +1022,7 @@ pub enum ProjectedType {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         carrier: Option<OwningCarrier>,
         rust_name: String,
-        parameters: Vec<ProjectedType>,
+        parameters: Vec<ProjectedCallbackInput>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         native_bound: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1030,12 +1031,8 @@ pub enum ProjectedType {
         native_result: Option<String>,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         native_substitutions: BTreeMap<String, ProjectedType>,
-        #[serde(default)]
-        parameter_rust_types: Vec<String>,
-        #[serde(default)]
-        parameter_borrows: Vec<bool>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        admitted_shapes: Vec<Vec<ProjectedType>>,
+        admitted_shapes: Vec<Vec<ProjectedCallbackInput>>,
         #[serde(default)]
         parameters_destination_selected: bool,
         result: Box<ProjectedType>,
@@ -1223,8 +1220,10 @@ impl ProjectedType {
                 result,
                 ..
             } => {
-                parameters.iter().any(Self::contains_opaque)
-                    || admitted_shapes.iter().flatten().any(Self::contains_opaque)
+                parameters
+                    .iter()
+                    .chain(admitted_shapes.iter().flatten())
+                    .any(|input| input.ty.contains_opaque())
                     || result.contains_opaque()
             }
             _ => false,
@@ -1259,11 +1258,8 @@ impl ProjectedType {
             } => {
                 parameters
                     .iter()
-                    .any(|parameter| parameter.contains_generic(generic))
-                    || admitted_shapes
-                        .iter()
-                        .flatten()
-                        .any(|parameter| parameter.contains_generic(generic))
+                    .chain(admitted_shapes.iter().flatten())
+                    .any(|input| input.ty.contains_generic(generic))
                     || result.contains_generic(generic)
             }
             _ => false,
@@ -1294,11 +1290,10 @@ impl ProjectedType {
                 result,
                 ..
             } => {
-                parameters.iter().any(Self::contains_open_generic)
-                    || admitted_shapes
-                        .iter()
-                        .flatten()
-                        .any(Self::contains_open_generic)
+                parameters
+                    .iter()
+                    .chain(admitted_shapes.iter().flatten())
+                    .any(|input| input.ty.contains_open_generic())
                     || result.contains_open_generic()
             }
             _ => false,
@@ -1366,7 +1361,7 @@ impl ProjectedType {
                         " from {}",
                         parameters
                             .iter()
-                            .map(Self::terrane_name)
+                            .map(|input| input.ty.terrane_name())
                             .collect::<Vec<_>>()
                             .join(", ")
                     )
@@ -1399,45 +1394,6 @@ impl ProjectedType {
             | Self::Foreign { .. } => true,
             _ => false,
         }
-    }
-
-    pub(crate) fn has_identity_callback_borrow(&self, reference: &syn::TypeReference) -> bool {
-        // `str` and slices project to owned source containers, unlike borrows of
-        // String/Vec themselves. They need a bounded read snapshot, not aliasing.
-        match self {
-            Self::String | Self::Bytes => {
-                let syn::Type::Path(path) = reference.elem.as_ref() else {
-                    return false;
-                };
-                path.path.segments.last().is_some_and(|segment| {
-                    segment.ident
-                        == if matches!(self, Self::String) {
-                            "String"
-                        } else {
-                            "Vec"
-                        }
-                })
-            }
-            Self::Generic { .. } => true,
-            _ => self.has_identity_representation(),
-        }
-    }
-
-    pub(crate) fn has_unsupported_mutable_callback_borrow(&self) -> bool {
-        let Self::Callback {
-            parameters,
-            parameter_rust_types,
-            parameter_borrows,
-            ..
-        } = self
-        else {
-            return false;
-        };
-        parameters.iter().zip(parameter_rust_types).enumerate().any(|(index, (parameter, native))| {
-            parameter_borrows.get(index) == Some(&true)
-                && matches!(syn::parse_str::<syn::Type>(native), Ok(syn::Type::Reference(reference))
-                    if reference.mutability.is_some() && !parameter.has_identity_callback_borrow(&reference))
-        })
     }
 
     pub(crate) fn needs_borrowed_leaf_conversion(&self) -> bool {
@@ -1549,7 +1505,7 @@ fn collect_nested_projected_types<'a>(
             parameters, result, ..
         } => {
             for parameter in parameters {
-                collect_nested_projected_types(parameter, name, candidates);
+                collect_nested_projected_types(&parameter.ty, name, candidates);
             }
             collect_nested_projected_types(result, name, candidates);
         }

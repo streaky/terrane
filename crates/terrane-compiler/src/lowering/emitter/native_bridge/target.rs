@@ -11,6 +11,7 @@ pub(super) enum CallableField {
 
 pub(super) struct TargetContext<'a> {
     pub(super) contract: Option<&'a FunctionContract>,
+    pub(super) dependency_contract: bool,
     pub(super) native_macro_path: Option<&'a str>,
     pub(super) callable_field: Option<CallableField>,
     pub(super) projected_function: Option<&'a NativeInvocation>,
@@ -48,6 +49,7 @@ impl Emitter<'_> {
         } = *site;
         let TargetContext {
             contract,
+            dependency_contract,
             native_macro_path,
             callable_field,
             projected_function,
@@ -57,18 +59,6 @@ impl Emitter<'_> {
             native_owned_argument_future,
         } = *context;
         let target_path = projected_function.map(|function| function.target_path.as_str());
-        let projected_static_owner = contract.as_ref().and_then(|contract| {
-            let owner = contract.owner.as_deref()?;
-            let unit = self.package.units.iter().find(|unit| {
-                unit.source.id() == contract.span.file && unit.namespace.starts_with("/deps/")
-            })?;
-            Some(
-                unit.descriptors
-                    .iter()
-                    .find(|object| object.identity.name == owner)
-                    .map_or(owner, |object| object.name.as_str()),
-            )
-        });
         let mut native_member_receiver = None;
         let native_receiver = callee.children.first().filter(|_| {
             projected_function.is_some() && callee.kind == SyntaxKind::MemberExpression
@@ -172,10 +162,7 @@ impl Emitter<'_> {
                 && let Some(path) = target_path
             {
                 rust_value_path(path)
-            } else if let Some(contract) = contract
-                .as_ref()
-                .filter(|_| projected_static_owner.is_some())
-            {
+            } else if let Some(contract) = contract.filter(|_| dependency_contract) {
                 self.projected_static_target(contract, projected_function, &applied_identity)
             } else {
                 let rust_type = rust_source_type_application(self.package, &applied_identity);

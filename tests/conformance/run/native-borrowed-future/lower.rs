@@ -608,10 +608,9 @@ fn main() {
                     let __terrane_try_1: TerraneCompletion<()> = async {
                         __terrane_traced_completion!(
                             __terrane_await(invoke(std::sync::Arc::new(move | argument_0
-                            : Option < terrane_borrowed_future_witness::Builder >| ->
-                            std::pin::Pin < Box < dyn Future < Output = _ > + Send >> {
-                            Box::pin(rejected_free(argument_0)) }))). await,
-                            31 /* terrane-site: src/main.trn:70:15-70:36 */
+                            : Option < Builder >| -> std::pin::Pin < Box < dyn Future <
+                            Output = _ > + Send >> { Box::pin(rejected_free(argument_0))
+                            }))). await, 31 /* terrane-site: src/main.trn:70:15-70:36 */
                         );
                         TerraneCompletion::Normal
                     }

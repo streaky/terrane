@@ -623,7 +623,6 @@ fn substitute_projected_lifetimes(
             parameters,
             admitted_shapes,
             result,
-            parameter_rust_types,
             native_bound,
             native_method,
             native_result,
@@ -633,10 +632,6 @@ fn substitute_projected_lifetimes(
             let callback_substitutions =
                 without_lifetimes(substitutions, &bound_lifetimes(rust_name));
             *rust_name = substitute_rust_lifetimes(rust_name, substitutions);
-            for parameter_type in parameter_rust_types {
-                *parameter_type =
-                    substitute_rust_lifetimes(parameter_type, &callback_substitutions);
-            }
             for native in [native_bound, native_method, native_result]
                 .into_iter()
                 .flatten()
@@ -646,13 +641,13 @@ fn substitute_projected_lifetimes(
             for value in native_substitutions.values_mut() {
                 substitute_projected_lifetimes(value, &callback_substitutions);
             }
-            for parameter in parameters {
-                substitute_projected_lifetimes(parameter, &callback_substitutions);
-            }
-            for shape in admitted_shapes {
-                for parameter in shape {
-                    substitute_projected_lifetimes(parameter, &callback_substitutions);
-                }
+            for input in parameters
+                .iter_mut()
+                .chain(admitted_shapes.iter_mut().flatten())
+            {
+                input.rust_type =
+                    substitute_rust_lifetimes(&input.rust_type, &callback_substitutions);
+                substitute_projected_lifetimes(&mut input.ty, &callback_substitutions);
             }
             substitute_projected_lifetimes(result, &callback_substitutions);
         }

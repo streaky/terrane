@@ -245,19 +245,17 @@ impl super::Projection {
                 native_bound,
                 native_result,
                 native_substitutions,
-                parameter_rust_types,
                 ..
             } => {
                 let mut replacements = Vec::new();
-                for parameter in parameters {
-                    let old = parameter.rust_type();
-                    self.resolve_alias_child(parameter, bindings, active, expanded)?;
-                    replacements.push((old, parameter.rust_type()));
-                }
-                for shape in admitted_shapes {
-                    for parameter in shape {
-                        self.resolve_alias_child(parameter, bindings, active, expanded)?;
-                    }
+                for parameter in parameters
+                    .iter_mut()
+                    .chain(admitted_shapes.iter_mut().flatten())
+                {
+                    let old = parameter.ty.rust_type();
+                    self.resolve_alias_child(&mut parameter.ty, bindings, active, expanded)?;
+                    parameter.normalize();
+                    replacements.push((old, parameter.ty.rust_type()));
                 }
                 let old = result.rust_type();
                 self.resolve_alias_child(result, bindings, active, expanded)?;
@@ -268,7 +266,12 @@ impl super::Projection {
                 for rust in std::iter::once(rust_name)
                     .chain(native_bound.iter_mut())
                     .chain(native_result.iter_mut())
-                    .chain(parameter_rust_types.iter_mut())
+                    .chain(
+                        parameters
+                            .iter_mut()
+                            .chain(admitted_shapes.iter_mut().flatten())
+                            .map(|input| &mut input.rust_type),
+                    )
                 {
                     *rust = self.resolve_alias_rust(rust, bindings, &replacements);
                 }
@@ -729,7 +732,8 @@ fn retarget_type(ty: &mut ProjectedType, target: &str, alias: &ProjectedType) {
                 .iter_mut()
                 .chain(admitted_shapes.iter_mut().flatten())
             {
-                retarget_type(parameter, target, alias);
+                retarget_type(&mut parameter.ty, target, alias);
+                parameter.normalize();
             }
             retarget_type(result, target, alias);
         }

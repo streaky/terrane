@@ -1,6 +1,5 @@
 use super::super::prelude::*;
 use crate::Symbol;
-use std::fmt::Write as _;
 
 fn compiler_singleton_rust_name(symbol: Option<&Symbol>) -> Option<String> {
     let symbol = symbol?;
@@ -323,35 +322,19 @@ impl<'unit> Emitter<'unit> {
         if node.kind == SyntaxKind::CallExpression
             && let Some(callee) = node.children.first()
             && callee.kind == SyntaxKind::MemberExpression
-            && let [receiver, member] = callee.children.as_slice()
+            && let [receiver, _] = callee.children.as_slice()
             && self.local_binding_identity(receiver) == Some(identity)
             && (self
-                .contract_for_call(callee, false)
+                .unit
+                .checked_contract_at(self.package, node.span)
                 .is_some_and(|contract| {
                     contract.written_invocation_mode == InvocationMode::Consuming
                 })
                 || self
-                    .receiver_value_type(receiver)
-                    .is_some_and(|value_type| {
-                        let ValueType::Object(object) = value_type else {
-                            return false;
-                        };
-                        crate::rust_interop::projection::bound_operation(
-                            self.package.projection.bind_native_method(
-                                &object.namespace,
-                                &object.name,
-                                object.native_projection.as_deref(),
-                                self.text(member),
-                                false,
-                                false,
-                            ),
-                        )
-                        .is_some_and(|method| {
-                            method
-                                .receiver
-                                .is_some_and(crate::rust_interop::projection::Receiver::consumes)
-                        })
-                    }))
+                    .unit
+                    .checked_invocation_at(node.span)
+                    .and_then(|method| method.receiver)
+                    .is_some_and(crate::rust_interop::projection::Receiver::consumes))
         {
             return true;
         }
@@ -548,24 +531,6 @@ impl<'unit> Emitter<'unit> {
             format!("{prefix}{}", self.expression(operand))
         };
         (String::new(), reference)
-    }
-
-    pub(super) fn staged_native_argument_reference(
-        &mut self,
-        operand: &SyntaxNode,
-        mutable: bool,
-        setup: &mut String,
-        index: &mut usize,
-    ) -> String {
-        let (owner_setup, reference) = self.operand_reference_parts(operand, mutable);
-        if owner_setup.is_empty() {
-            return reference;
-        }
-        let name = format!("__terrane_native_reference_{index}");
-        *index += 1;
-        write!(setup, "{owner_setup}let {name} = {reference}; ")
-            .expect("writing to a String cannot fail");
-        name
     }
 
     pub(super) fn owned_native_argument(&mut self, node: &SyntaxNode) -> String {

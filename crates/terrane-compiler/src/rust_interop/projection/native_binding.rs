@@ -4,7 +4,7 @@
 use terrane_interface_ir::native::operations::{self, NativeFailure};
 pub(crate) use terrane_interface_ir::native::operations::{NativeExecution, OperandStorage};
 
-use super::{ProjectedField, ProjectedFunction, ProjectedParameter, ProjectedType};
+use super::{ProjectedFunction, ProjectedParameter, ProjectedType};
 
 pub(crate) type InputConversion<'a> =
     operations::InputConversion<'a, ProjectedType, super::OwningCarrier>;
@@ -166,24 +166,6 @@ impl ProjectedFunction {
             NativeExecution::Future
         } else {
             NativeExecution::Immediate
-        }
-    }
-}
-
-/// Bind the native field slot and its input conversion together. The caller
-/// still chooses the concrete record application and orders source expressions.
-pub(crate) struct FieldInput<'a> {
-    pub(crate) source_name: &'a str,
-    pub(crate) rust_name: &'a str,
-    pub(crate) ty: &'a ProjectedType,
-}
-
-impl ProjectedField {
-    pub(crate) fn native_field_input(&self) -> FieldInput<'_> {
-        FieldInput {
-            source_name: &self.name,
-            rust_name: &self.rust_name,
-            ty: &self.ty,
         }
     }
 }

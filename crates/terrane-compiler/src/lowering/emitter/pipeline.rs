@@ -266,7 +266,7 @@ fn lower_with_tests(
             };
             for (argument, parameter) in call.named_arguments().zip(parameters) {
                 let crate::rust_interop::projection::ProjectedType::Callback {
-                    parameter_rust_types,
+                    parameters: inputs,
                     ..
                 } = &parameter.ty
                 else {
@@ -285,18 +285,15 @@ fn lower_with_tests(
                     .flat_map(|owner| &owner.functions)
                     .find(|function| function.span == contract.span)
                     .unwrap_or(contract);
-                for (index, (parameter, rust_type)) in contract
-                    .parameters
-                    .iter()
-                    .zip(parameter_rust_types)
-                    .enumerate()
+                for (index, (parameter, input)) in
+                    contract.parameters.iter().zip(inputs).enumerate()
                 {
                     if parameter.mutable
                         && matches!(
                             parameter.binding_value_type(),
                             Some(ValueType::Reference(_))
                         )
-                        && matches!(syn::parse_str::<syn::Type>(rust_type), Ok(syn::Type::Reference(reference)) if reference.mutability.is_some())
+                        && input.native_mutable()
                     {
                         registry
                             .mutable_native_callback_parameters

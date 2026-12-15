@@ -5447,8 +5447,7 @@ async fn handle_terrane_direct_async_method_loans(mut socket: Session) {
     message = String::from("empty");
     __terrane_await({
             let __terrane_shared_argument_0 = &mut message;
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            socket.receive(__terrane_shared_argument_1)
+            socket.receive(__terrane_shared_argument_0)
         })
         .await;
     __terrane_await(Session::terrane_static_report(&message)).await;
@@ -5868,10 +5867,9 @@ async fn test_scenario_terrane_dispatch_slot_effects() -> Result<(), TerraneErro
     println!(
         "{}{}{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_1 =
         through_dynamic.clone(); let __terrane_shared_argument_0 =
-        terrane_int_support::Int::from(0_i128); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result =
+        terrane_int_support::Int::from(0_i128); let __terrane_call_result =
         __terrane_traced_err(__terrane_owner_1.lock().expect("reference lock poisoned")
-        .divide_value(__terrane_shared_argument_1), 57 /* terrane-site: tests/integration/dispatch-slot-effects/case.trn:38:13-38:44 */) ?;
+        .divide_value(__terrane_shared_argument_0), 57 /* terrane-site: tests/integration/dispatch-slot-effects/case.trn:38:13-38:44 */) ?;
         __terrane_call_result }),
         terrane_scalar_support::scalar_text(&__terrane_traced_err(invoke_terrane_dispatch_slot_effects(through_constant
         .clone(), terrane_int_support::Int::from(5_i128)), 58 /* terrane-site: tests/integration/dispatch-slot-effects/case.trn:38:48-38:75 */) ?),
@@ -5929,10 +5927,9 @@ async fn test_scenario_terrane_dispatch_slot_effects() -> Result<(), TerraneErro
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_traced_err(__terrane_await({
         let __terrane_shared_call_handle = held_constant.clone(); let
-        __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128); let
-        __terrane_shared_argument_1 = __terrane_shared_argument_0;
+        __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
         DynamicParent::__terrane_shared_async_divide_later(__terrane_shared_call_handle,
-        __terrane_shared_argument_1) }). await, 62 /* terrane-site: tests/integration/dispatch-slot-effects/case.trn:46:19-46:48 */) ?)
+        __terrane_shared_argument_0) }). await, 62 /* terrane-site: tests/integration/dispatch-slot-effects/case.trn:46:19-46:48 */) ?)
     );
     let __terrane_completion_1: TerraneCompletion<()> = async {
         let __terrane_try_1: TerraneCompletion<()> = async {
@@ -5940,10 +5937,9 @@ async fn test_scenario_terrane_dispatch_slot_effects() -> Result<(), TerraneErro
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await({
                 let __terrane_shared_call_handle = held_dynamic.clone(); let
-                __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128); let
-                __terrane_shared_argument_1 = __terrane_shared_argument_0;
+                __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
                 DynamicParent::__terrane_shared_async_divide_later(__terrane_shared_call_handle,
-                __terrane_shared_argument_1) }). await, 63 /* terrane-site: tests/integration/dispatch-slot-effects/case.trn:48:23-48:51 */))
+                __terrane_shared_argument_0) }). await, 63 /* terrane-site: tests/integration/dispatch-slot-effects/case.trn:48:23-48:51 */))
             );
             TerraneCompletion::Normal
         }
@@ -7573,8 +7569,7 @@ async fn test_scenario_terrane_generic_aggregate_loan_observation() {
     __terrane_await(copied_task).await;
     argument_task = {
         let __terrane_shared_argument_0 = value.values.clone();
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-        value.inspect_input(__terrane_shared_argument_1)
+        value.inspect_input(__terrane_shared_argument_0)
     };
     __terrane_await(argument_task).await;
     receiver_task = value.inspect();
@@ -11602,11 +11597,10 @@ fn test_scenario_terrane_inherited_shared_field_writes() {
             };
             __terrane_snapshot
         } + terrane_int_support::Int::from(1_i128);
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_call_result = __terrane_owner_16
             .lock()
             .expect("shared reference lock poisoned")
-            .update(__terrane_shared_argument_1);
+            .update(__terrane_shared_argument_0);
         __terrane_call_result
     };
     println!(
@@ -13277,9 +13271,7 @@ async fn test_scenario_terrane_named_instance_receiver() {
     pending = {
         let __terrane_shared_argument_0 = mark(terrane_int_support::Int::from(2_i128));
         let __terrane_shared_argument_1 = mark(terrane_int_support::Int::from(1_i128));
-        let __terrane_shared_argument_2 = __terrane_shared_argument_1;
-        let __terrane_shared_argument_3 = __terrane_shared_argument_0;
-        obj.item.update(__terrane_shared_argument_2, __terrane_shared_argument_3)
+        obj.item.update(__terrane_shared_argument_1, __terrane_shared_argument_0)
     };
     println!("{}", String::from("field pending"));
     println!(
@@ -13321,13 +13313,11 @@ async fn test_scenario_terrane_named_instance_receiver() {
         terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_3)),
         112 /* terrane-site: tests/integration/named-instance-receiver/case.trn:48:19-48:35 */); let
         __terrane_shared_argument_0 = mark(terrane_int_support::Int::from(4_i128)); let
-        __terrane_shared_argument_1 = mark(terrane_int_support::Int::from(5_i128)); let
-        __terrane_shared_argument_2 = __terrane_shared_argument_1; let
-        __terrane_shared_argument_3 = __terrane_shared_argument_0; __terrane_raised(items
-        .get_mut(__terrane_receiver_index_3).ok_or_else(| |
+        __terrane_shared_argument_1 = mark(terrane_int_support::Int::from(5_i128));
+        __terrane_raised(items.get_mut(__terrane_receiver_index_3).ok_or_else(| |
         terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_3)),
         112 /* terrane-site: tests/integration/named-instance-receiver/case.trn:48:19-48:35 */)
-        .update(__terrane_shared_argument_2, __terrane_shared_argument_3) }). await)
+        .update(__terrane_shared_argument_1, __terrane_shared_argument_0) }). await)
     );
     println!(
         "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_4 =
@@ -13485,11 +13475,9 @@ async fn test_scenario_terrane_named_instance_receiver() {
         let mut __terrane_receiver_owner_12 = make();
         let __terrane_shared_argument_0 = mark(terrane_int_support::Int::from(6_i128));
         let __terrane_shared_argument_1 = mark(terrane_int_support::Int::from(7_i128));
-        let __terrane_shared_argument_2 = __terrane_shared_argument_1;
-        let __terrane_shared_argument_3 = __terrane_shared_argument_0;
         async move {
             __terrane_receiver_owner_12
-                .update(__terrane_shared_argument_2, __terrane_shared_argument_3)
+                .update(__terrane_shared_argument_1, __terrane_shared_argument_0)
                 .await
         }
     };
@@ -13499,11 +13487,9 @@ async fn test_scenario_terrane_named_instance_receiver() {
         "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
         __terrane_receiver_owner_13 = Sink::terrane_construct(); let
         __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128); let
-        __terrane_shared_argument_1 = terrane_int_support::Int::from(1_i128); let
-        __terrane_shared_argument_2 = __terrane_shared_argument_1; let
-        __terrane_shared_argument_3 = __terrane_shared_argument_0; async move {
-        __terrane_receiver_owner_13.observe(__terrane_shared_argument_2,
-        __terrane_shared_argument_3). await } }). await)
+        __terrane_shared_argument_1 = terrane_int_support::Int::from(1_i128); async move
+        { __terrane_receiver_owner_13.observe(__terrane_shared_argument_1,
+        __terrane_shared_argument_0). await } }). await)
     );
     wide = 256;
     let __terrane_completion_2: TerraneCompletion<()> = (|| {
@@ -16843,26 +16829,23 @@ fn shared_plain(
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_1 = value
         .clone(); let __terrane_shared_argument_0 =
-        terrane_int_support::Int::from(2_i128); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result = __terrane_owner_1.lock()
-        .expect("shared reference lock poisoned").add(__terrane_shared_argument_1);
-        __terrane_call_result })
+        terrane_int_support::Int::from(2_i128); let __terrane_call_result =
+        __terrane_owner_1.lock().expect("shared reference lock poisoned")
+        .add(__terrane_shared_argument_0); __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_3 = value
         .clone(); let __terrane_shared_argument_0 =
-        terrane_int_support::Int::from(2_i128); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result = __terrane_owner_3.lock()
-        .expect("shared reference lock poisoned").multiply(__terrane_shared_argument_1);
-        __terrane_call_result })
+        terrane_int_support::Int::from(2_i128); let __terrane_call_result =
+        __terrane_owner_3.lock().expect("shared reference lock poisoned")
+        .multiply(__terrane_shared_argument_0); __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_5 = value
         .clone(); let __terrane_shared_argument_0 =
-        terrane_int_support::Int::from(3_i128); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result = __terrane_owner_5.lock()
-        .expect("shared reference lock poisoned").encode(__terrane_shared_argument_1);
-        __terrane_call_result })
+        terrane_int_support::Int::from(3_i128); let __terrane_call_result =
+        __terrane_owner_5.lock().expect("shared reference lock poisoned")
+        .encode(__terrane_shared_argument_0); __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_7 = value
@@ -16873,11 +16856,10 @@ fn shared_plain(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_9 = value
         .clone(); let __terrane_shared_argument_0 =
         terrane_int_support::Int::from(2_i128); let __terrane_shared_argument_1 =
-        terrane_int_support::Int::from(3_i128); let __terrane_shared_argument_2 =
-        __terrane_shared_argument_0; let __terrane_shared_argument_3 =
-        __terrane_shared_argument_1; let __terrane_call_result = __terrane_owner_9.lock()
-        .expect("shared reference lock poisoned").radix(__terrane_shared_argument_2,
-        __terrane_shared_argument_3); __terrane_call_result })
+        terrane_int_support::Int::from(3_i128); let __terrane_call_result =
+        __terrane_owner_9.lock().expect("shared reference lock poisoned")
+        .radix(__terrane_shared_argument_0, __terrane_shared_argument_1);
+        __terrane_call_result })
     );
 }
 fn shared_base(
@@ -16890,26 +16872,23 @@ fn shared_base(
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_11 = value
         .clone(); let __terrane_shared_argument_0 =
-        terrane_int_support::Int::from(2_i128); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result = __terrane_owner_11
-        .lock().expect("shared reference lock poisoned")
-        .add(__terrane_shared_argument_1); __terrane_call_result })
+        terrane_int_support::Int::from(2_i128); let __terrane_call_result =
+        __terrane_owner_11.lock().expect("shared reference lock poisoned")
+        .add(__terrane_shared_argument_0); __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_13 = value
         .clone(); let __terrane_shared_argument_0 =
-        terrane_int_support::Int::from(2_i128); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result = __terrane_owner_13
-        .lock().expect("shared reference lock poisoned")
-        .multiply(__terrane_shared_argument_1); __terrane_call_result })
+        terrane_int_support::Int::from(2_i128); let __terrane_call_result =
+        __terrane_owner_13.lock().expect("shared reference lock poisoned")
+        .multiply(__terrane_shared_argument_0); __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_15 = value
         .clone(); let __terrane_shared_argument_0 =
-        terrane_int_support::Int::from(3_i128); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result = __terrane_owner_15
-        .lock().expect("shared reference lock poisoned")
-        .encode(__terrane_shared_argument_1); __terrane_call_result })
+        terrane_int_support::Int::from(3_i128); let __terrane_call_result =
+        __terrane_owner_15.lock().expect("shared reference lock poisoned")
+        .encode(__terrane_shared_argument_0); __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_17 = value
@@ -16920,11 +16899,9 @@ fn shared_base(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_19 = value
         .clone(); let __terrane_shared_argument_0 =
         terrane_int_support::Int::from(2_i128); let __terrane_shared_argument_1 =
-        terrane_int_support::Int::from(3_i128); let __terrane_shared_argument_2 =
-        __terrane_shared_argument_0; let __terrane_shared_argument_3 =
-        __terrane_shared_argument_1; let __terrane_call_result = __terrane_owner_19
-        .lock().expect("shared reference lock poisoned")
-        .radix(__terrane_shared_argument_2, __terrane_shared_argument_3);
+        terrane_int_support::Int::from(3_i128); let __terrane_call_result =
+        __terrane_owner_19.lock().expect("shared reference lock poisoned")
+        .radix(__terrane_shared_argument_0, __terrane_shared_argument_1);
         __terrane_call_result })
     );
 }
@@ -17016,9 +16993,8 @@ fn test_scenario_terrane_source_method_builtin_name_dispatch() {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_21 =
         fifth_observer.upgrade().expect("reference expired"); let
         __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128); let
-        __terrane_shared_argument_1 = __terrane_shared_argument_0; let
         __terrane_call_result = __terrane_owner_21.lock()
-        .expect("reference lock poisoned").multiply(__terrane_shared_argument_1);
+        .expect("reference lock poisoned").multiply(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     println!(
@@ -17037,11 +17013,9 @@ fn test_scenario_terrane_source_method_builtin_name_dispatch() {
         fifth_observer.upgrade().expect("reference expired"); let
         __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128); let
         __terrane_shared_argument_1 = terrane_int_support::Int::from(3_i128); let
-        __terrane_shared_argument_2 = __terrane_shared_argument_0; let
-        __terrane_shared_argument_3 = __terrane_shared_argument_1; let
         __terrane_call_result = __terrane_owner_25.lock()
-        .expect("reference lock poisoned").radix(__terrane_shared_argument_2,
-        __terrane_shared_argument_3); __terrane_call_result })
+        .expect("reference lock poisoned").radix(__terrane_shared_argument_0,
+        __terrane_shared_argument_1); __terrane_call_result })
     );
     sixth = std::sync::Arc::new(
         TerraneSharedCell::new(
@@ -17056,9 +17030,8 @@ fn test_scenario_terrane_source_method_builtin_name_dispatch() {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_27 =
         sixth_observer.upgrade().expect("reference expired"); let
         __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128); let
-        __terrane_shared_argument_1 = __terrane_shared_argument_0; let
         __terrane_call_result = __terrane_owner_27.lock()
-        .expect("reference lock poisoned").multiply(__terrane_shared_argument_1);
+        .expect("reference lock poisoned").multiply(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     println!(
@@ -17077,11 +17050,9 @@ fn test_scenario_terrane_source_method_builtin_name_dispatch() {
         sixth_observer.upgrade().expect("reference expired"); let
         __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128); let
         __terrane_shared_argument_1 = terrane_int_support::Int::from(3_i128); let
-        __terrane_shared_argument_2 = __terrane_shared_argument_0; let
-        __terrane_shared_argument_3 = __terrane_shared_argument_1; let
         __terrane_call_result = __terrane_owner_31.lock()
-        .expect("reference lock poisoned").radix(__terrane_shared_argument_2,
-        __terrane_shared_argument_3); __terrane_call_result })
+        .expect("reference lock poisoned").radix(__terrane_shared_argument_0,
+        __terrane_shared_argument_1); __terrane_call_result })
     );
 }
 // Source: tests/integration/source-mutable-receiver-replace/case.trn
@@ -17752,8 +17723,7 @@ async fn handle_terrane_trait_user_slot_futures(value: First) {
     message = String::from("transferable");
     __terrane_await({
             let __terrane_shared_argument_0 = &message;
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            value.show(__terrane_shared_argument_1)
+            value.show(__terrane_shared_argument_0)
         })
         .await;
 }
@@ -17771,8 +17741,7 @@ async fn test_scenario_terrane_trait_user_slot_futures() {
     message = String::from("local");
     __terrane_await({
             let __terrane_shared_argument_0 = &message;
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            value.show(__terrane_shared_argument_1)
+            value.show(__terrane_shared_argument_0)
         })
         .await;
     __terrane_await(

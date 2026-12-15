@@ -264,6 +264,14 @@ impl NativeInvocation {
         )
     }
 
+    /// A provided async method owns read arguments until completion, but an
+    /// exclusive loan must still address the caller's storage.
+    pub(crate) fn provided_loan(&self, index: usize) -> Option<&ProjectedParameter> {
+        self.parameters
+            .get(index)
+            .filter(|p| p.preserves_borrowed_storage() && (!self.is_async() || p.mutable_borrow))
+    }
+
     pub(crate) fn native_failure(&self) -> NativeFailure<Option<&str>> {
         match &self.failure {
             NativeFailure::Infallible => NativeFailure::Infallible,

@@ -15,13 +15,14 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         std::sync::Arc::new(inspect); let __terrane_native_loan_0 = &{ let
-        __terrane_conversion_input_0 = terrane_int_support::Int::from(5_i128);
-        __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > {
-        Ok(terrane_owning_review_witness::Event { value : terrane_int_support::coerce:: <
-        i64 > (&__terrane_conversion_input_0).map_err(| error | crate
+        __terrane_conversion_input_0 = terrane_int_support::Int::from(5_i128); let
+        __terrane_checked_native_input_0 = __terrane_raised(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < i64 >
+        (&__terrane_conversion_input_0).map_err(| error | crate
         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-        ::TERRANE_NO_SITE))) ? }) } (), 0 /* terrane-site: src/main.trn:6:36-6:61 */)
-        }; __terrane_raised(invoke_good(__terrane_conversion_input_0,
+        ::TERRANE_NO_SITE))) ?) } (), 0 /* terrane-site: src/main.trn:6:60-6:61 */);
+        terrane_owning_review_witness::Event { value : __terrane_checked_native_input_0,
+        } }; __terrane_raised(invoke_good(__terrane_conversion_input_0,
         __terrane_native_loan_0), 1 /* terrane-site: src/main.trn:6:13-6:62 */) })
     );
 }

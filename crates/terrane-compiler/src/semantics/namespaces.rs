@@ -1066,6 +1066,39 @@ pub(super) fn instance_call_identity(
     }
 }
 
+/// A callable local takes the call slot. A non-callable local can share a
+/// spelling with a function: `print; wrapped` and `wrapped; x` differ.
+pub(super) fn named_function<'a>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    name: &SyntaxNode,
+    is_unsafe: bool,
+) -> Option<&'a Symbol> {
+    let text = node_text(&unit.source, name);
+    let lookup = if is_unsafe {
+        std::borrow::Cow::Owned(format!("unsafe::{text}"))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+    let symbol = package.resolve_name_at(unit, name.span.start, &lookup)?;
+    match symbol.kind {
+        SymbolKind::Function => Some(symbol),
+        SymbolKind::Binding
+            if symbol
+                .declaration_span
+                .and_then(|span| unit.binding_by_span(span))
+                .is_some_and(|binding| !binding.is_callable()) =>
+        {
+            super::analysis::lexical_function(unit, &lookup, name.span.start)
+                .or_else(|| {
+                    package.resolve_name_with_prelude(&unit.namespace, &lookup, unit.prelude)
+                })
+                .filter(|symbol| symbol.kind == SymbolKind::Function)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn function_contract_for_call_with_safety<'a>(
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,

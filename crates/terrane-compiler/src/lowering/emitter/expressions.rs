@@ -216,15 +216,16 @@ impl<'facts> Emitter<'facts> {
         if node.kind == SyntaxKind::CallExpression
             && let Some(callee) = node.children.first()
         {
-            if self
-                .unit
-                .checked_native_call_at(node.span)
+            let call =
+                crate::checked_program::expr::CheckedCall::new(node, self.unit, self.package);
+            if call
+                .native
                 .is_some_and(|call| call.invocation().is_none_or(NativeInvocation::immediate))
                 && !self.interface_call_dispatch(callee)
             {
                 return true;
             }
-            let contract = self.contract_for_call(callee, crate::syntax::call_is_unsafe(node));
+            let contract = call.contract();
             let callable_throws = contract.is_none()
                 && self.value_type(callee).is_some_and(|value_type| {
                     matches!(
@@ -233,10 +234,8 @@ impl<'facts> Emitter<'facts> {
                             if effects.requires_throwing_abi()
                     )
                 });
-            if contract.is_some_and(|contract| {
-                !contract.is_async
-                    && (contract.throws || self.trait_dispatch_throws(callee, contract))
-            }) || callable_throws
+            if (call.throwing_abi && contract.is_some_and(|contract| !contract.is_async))
+                || callable_throws
             {
                 return true;
             }
@@ -1642,7 +1641,9 @@ impl<'facts> Emitter<'facts> {
                 let actual_throws =
                     method_contract.map_or(value_requires_throwing_abi, |contract| {
                         self.contract_requires_throwing_abi(contract, value_requires_throwing_abi)
-                            || self.trait_dispatch_throws(node, contract)
+                            || self
+                                .package
+                                .trait_dispatch_throws(self.unit, node, contract)
                     });
                 let method = rust_name(self.text(member));
                 let (capture, invocation, call) = match actual_mode {
@@ -1714,7 +1715,9 @@ impl<'facts> Emitter<'facts> {
                 let actual_throws =
                     method_contract.map_or(value_requires_throwing_abi, |contract| {
                         self.contract_requires_throwing_abi(contract, value_requires_throwing_abi)
-                            || self.trait_dispatch_throws(node, contract)
+                            || self
+                                .package
+                                .trait_dispatch_throws(self.unit, node, contract)
                     });
                 let actual_mode = method_contract.map_or_else(
                     || match &value_type {
@@ -1777,12 +1780,11 @@ impl<'facts> Emitter<'facts> {
                         "{{ let {mutable}receiver = {receiver}; {constructor}(move |{declarations}| {body}) }}"
                     );
                 }
-                let method_name = self.contract_for_call(node, false).map_or_else(
+                let method_name = method_contract.map_or_else(
                     || rust_name(self.text(member)),
                     |contract| function_name(self.package, contract),
                 );
-                let borrowed_arguments = self
-                    .contract_for_call(node, false)
+                let borrowed_arguments = method_contract
                     .filter(|contract| {
                         parameters.iter().enumerate().any(|(index, _)| {
                             self.interface_borrowed_parameter(contract, index).is_some()
