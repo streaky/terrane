@@ -68,10 +68,13 @@ fn main() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_0 =
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        0 /* terrane-site: case.trn:16:14-16:15 */); __terrane_raised(o.as_ref()
-        .expect("flow-proven available binding").get_or_error(__terrane_index),
-        1 /* terrane-site: case.trn:16:12-16:16 */) } .n)
+        0 /* terrane-site: case.trn:16:12-16:16 */); let __terrane_index_place_1 =
+        __terrane_raised(o.as_ref().expect("flow-proven available binding")
+        .get(__terrane_index_0).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_index_0)),
+        0 /* terrane-site: case.trn:16:12-16:16 */); let __terrane_snapshot =
+        __terrane_index_place_1.n.clone(); __terrane_snapshot })
     );
 }

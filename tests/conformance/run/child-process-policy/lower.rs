@@ -390,19 +390,23 @@ fn main() {
             > terrane_int_support::Int::from(0_i128)
         {
             mode = {
-                let __terrane_index = __terrane_raised(
+                let __terrane_index_1 = __terrane_raised(
                     terrane_collection_support::index_from_int(
                         &terrane_int_support::Int::from(0_i128),
                     ),
-                    18 /* terrane-site: case.trn:78:21-78:22 */,
+                    18 /* terrane-site: case.trn:78:16-78:23 */,
                 );
-                __terrane_raised(
-                    argv.get_or_error(__terrane_index),
-                    19 /* terrane-site: case.trn:78:16-78:23 */,
-                )
-            }
-                .text
-                .clone();
+                let __terrane_index_place_2 = __terrane_raised(
+                    argv
+                        .get(__terrane_index_1)
+                        .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
+                            __terrane_index_1,
+                        )),
+                    18 /* terrane-site: case.trn:78:16-78:23 */,
+                );
+                let __terrane_snapshot = __terrane_index_place_2.text.clone();
+                __terrane_snapshot
+            };
             if mode.as_str() == "group-id" {
                 println!(
                     "{}",
@@ -419,7 +423,7 @@ fn main() {
                     let __terrane_try_1: TerraneCompletion<()> = async {
                         __terrane_traced_completion!(
                             __terrane_await(handle_termination()). await,
-                            20 /* terrane-site: case.trn:85:23-85:42 */
+                            19 /* terrane-site: case.trn:85:23-85:42 */
                         );
                         TerraneCompletion::Normal
                     }
@@ -463,7 +467,7 @@ fn main() {
             executable = native_text_value(
                 __terrane_traced(
                     current_executable(),
-                    21 /* terrane-site: case.trn:89:42-89:61 */,
+                    20 /* terrane-site: case.trn:89:42-89:61 */,
                 ),
             );
             if (&executable).is_some() {
@@ -478,7 +482,7 @@ fn main() {
                             ),
                         )
                         .await,
-                    22 /* terrane-site: case.trn:91:19-91:46 */,
+                    21 /* terrane-site: case.trn:91:19-91:46 */,
                 );
                 __terrane_traced(
                     __terrane_await(
@@ -490,7 +494,7 @@ fn main() {
                             ),
                         )
                         .await,
-                    23 /* terrane-site: case.trn:92:19-92:47 */,
+                    22 /* terrane-site: case.trn:92:19-92:47 */,
                 );
             } else {
                 exit(make_exit_status(terrane_int_support::Int::from(95_i128)));
