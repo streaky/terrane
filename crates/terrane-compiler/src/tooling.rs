@@ -5517,22 +5517,40 @@ mod tests {
             source_projection.cache_identity
         );
 
-        let broken = "namespace app\nfrom /deps/reqwest/blocking import\n    get as fetch\nfunction main;\n    response = fetch; mistyped = unresolved,";
-        let broken_snapshot = open_dependency(&mut engine, &manifest_text, broken);
-        let query = |engine: &mut ToolingEngine, snapshot_id: &str, source: &str| {
+        assert_recovered_dependency_signatures(|source| {
+            let snapshot = open_dependency(&mut engine, &manifest_text, source);
             let response = engine.handle(RequestEnvelope {
                 schema_version: SCHEMA_VERSION.to_owned(),
                 request_id: "native-signature".to_owned(),
                 request: Request::SignatureHelp {
-                    snapshot_id: snapshot_id.to_owned(),
+                    snapshot_id: snapshot.snapshot_id,
                     uri: source_uri.clone(),
                     offset: source.find("unresolved").unwrap() + 1,
                 },
             });
             assert!(response.error.is_none(), "{response:?}");
             response.result.unwrap()
+        });
+
+        let changed_manifest = manifest_text.replace(
+            "default-features = false",
+            "default-features = false\neffects = [\"networking\"]",
+        );
+        let dependency_changed = open_dependency(&mut engine, &changed_manifest, &source_text);
+        let Availability::Known(changed_projection) = &dependency_changed.dependency_projection
+        else {
+            panic!("changed dependency projection should be known");
         };
-        let signature = query(&mut engine, &broken_snapshot.snapshot_id, broken);
+        assert_ne!(first.snapshot_id, dependency_changed.snapshot_id);
+        assert_ne!(
+            first_projection.cache_identity,
+            changed_projection.cache_identity
+        );
+    }
+
+    fn assert_recovered_dependency_signatures(mut query: impl FnMut(&str) -> serde_json::Value) {
+        let broken = "namespace app\nfrom /deps/reqwest/blocking import\n    get as fetch\nfunction main;\n    response = fetch; mistyped = unresolved,";
+        let signature = query(broken);
         assert_eq!(signature["checked"], false, "{signature}");
         assert!(
             signature["label"].as_str().unwrap().starts_with("fetch("),
@@ -5564,27 +5582,8 @@ mod tests {
                     "function fetch; value int\n    print; value\nfunction main;",
                 ),
         ] {
-            let snapshot = open_dependency(&mut engine, &manifest_text, &source);
-            assert!(
-                query(&mut engine, &snapshot.snapshot_id, &source).is_null(),
-                "{source}"
-            );
+            assert!(query(&source).is_null(), "{source}");
         }
-
-        let changed_manifest = manifest_text.replace(
-            "default-features = false",
-            "default-features = false\neffects = [\"networking\"]",
-        );
-        let dependency_changed = open_dependency(&mut engine, &changed_manifest, &source_text);
-        let Availability::Known(changed_projection) = &dependency_changed.dependency_projection
-        else {
-            panic!("changed dependency projection should be known");
-        };
-        assert_ne!(first.snapshot_id, dependency_changed.snapshot_id);
-        assert_ne!(
-            first_projection.cache_identity,
-            changed_projection.cache_identity
-        );
     }
 
     #[test]

@@ -166,3 +166,11 @@ You can also pass the item directly to a synchronous `ref` parameter that only o
 **`catch-native-future-setup` · behaviour review.** Under an unwinding profile, check handlers around native awaits, including wrappers and re-exports. A panic constructing or converting the future now reaches `catch dependency-panic` in the same way as a panic during polling. Put recovery around the actual await, not just task creation. Do not change catches for projected `Result` errors. This does not recover from process abort or promise recovery from destructor panics.
 
 **Verify** that recovery runs once and reports the original package and member. See [projected async calls](../manual/reference/records/packages/rust-dependencies.yaml) and [construction, conversion and second-poll failures](../tests/conformance/run/projected-into-future-output/).
+
+### 2026-12-14 — Distinguish signature hints from checked calls
+
+**`check-signature-help` · behaviour review for tooling clients.** Look for code that treats a non-null signature as proof that an edited call resolves. The compiler can now return a declaration for an incomplete call, including an imported alias. No Terrane source edit is required. Clients that only display hints can keep doing so.
+
+**Change** consumers of the [compiler's `signature-help` query](tooling-schema.md#signature-help) to use `checked` when they need a selected contract. For example, show the label for `fetch; mistyped = unresolved,` even when `checked` is false, but leave the argument unhighlighted if `active_parameter` is `null`. Do not default to parameter zero. Keep using diagnostics for program validity; even a selected signature does not prove the whole program checks.
+
+**Verify** a valid call, an incomplete call after opening the valid package, and two imports with the same alias. Ambiguity must give no signature. A cold or changed dependency configuration need not recover the earlier declaration. See [compiler query controls](../crates/terrane-compiler/src/tooling.rs#L5457) and [editor integration](../manual/reference/records/tooling/editor-support.yaml).
