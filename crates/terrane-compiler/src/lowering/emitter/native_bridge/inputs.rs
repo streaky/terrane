@@ -78,7 +78,7 @@ impl Emitter<'_> {
             return ExpressionMacro
                 .borrowed_operand(format_args!("({value})"), parameter.mutable_borrow);
         }
-        let value = self.expression(node);
+        let value = self.owned_native_argument(node);
         projected_argument_expression(&value, &parameter.ty, self.package, self.registry)
     }
 

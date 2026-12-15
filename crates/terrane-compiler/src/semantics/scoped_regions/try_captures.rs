@@ -1,6 +1,6 @@
 //! A protected operation can transfer an outer payload, not its storage.
 //! Only reads reachable from the transfer itself require a replacement.
-use super::super::ownership::implicit_transfers::{copies, owned_operands};
+use super::super::ownership::implicit_transfers::{copies, owned_operands, slot_read_transfers};
 use super::super::prelude::*;
 use super::liveness::CompletionReads;
 use std::cell::OnceCell;
@@ -46,10 +46,7 @@ impl Completion<'_> {
                 if ty.is_reference() || copies(package, &ty) {
                     return Ok(());
                 }
-                if consuming
-                    || !value_type_is_cloneable(package, unit, &ty)
-                    || application_is_resource_owning(package, &ty)
-                {
+                if consuming || slot_read_transfers(package, unit, &ty) {
                     if self
                         .execution
                         .get_or_init(|| CompletionReads::new(package, unit, self.function))

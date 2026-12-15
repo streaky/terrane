@@ -282,6 +282,16 @@ pub(in crate::semantics) fn copies(package: &SemanticPackage, ty: &ValueType) ->
     }
 }
 
+/// An owned read of a non-Copy payload can preserve its slot only if it
+/// can snapshot the entire value, including any native elements.
+pub(in crate::semantics) fn slot_read_transfers(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    ty: &ValueType,
+) -> bool {
+    application_is_resource_owning(package, ty) || !value_type_is_cloneable(package, unit, ty)
+}
+
 pub(crate) fn destination_read_transfers(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -305,16 +315,10 @@ pub(crate) fn destination_read_transfers(
         .flow_binding_types
         .get(&binding.span)
         .unwrap_or(&binding.value_type);
-    let resource = super::super::objects::application_is_resource_owning(package, storage);
-    // Conditional storage usually yields a snapshot. Resource and task
-    // storage instead take the payload; non-Clone native owners also take.
-    if actual == storage
-        && availability_slot
-        && !resource
-        && value_type_is_cloneable(package, unit, storage)
-    {
-        return false;
+    if availability_slot && actual == storage {
+        return slot_read_transfers(package, unit, storage);
     }
+    let resource = application_is_resource_owning(package, storage);
     if matches!(actual, ValueType::Object(identity)
         if !resource && object_requires_separation(package, unit, identity))
     {

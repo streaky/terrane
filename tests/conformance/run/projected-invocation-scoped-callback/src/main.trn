@@ -83,6 +83,15 @@ function exact-helper-aggregate; state ref string
     children.append; (borrowed_label; state)
     return borrowed_row; children
 
+function exact-protected-aggregate; state ref string
+    children = list; (borrowed_label; state)
+    next = exact-inner-label; state
+    try
+        children.append; (next)
+        return borrowed_row; (children)
+    finally
+        print; 'row complete'
+
 function exact-branch; state ref string
     if state.length > 1
         intermediate = borrowed_label; state
@@ -164,6 +173,7 @@ function main;
     print; (render_exact; exact-state, 'message', true, exact-bound-wrapped)
     print; (render_exact; exact-state, 'message', true, exact-mixed-branch)
     print; (render_exact; exact-state, 'message', true, exact-helper-aggregate)
+    print; (render_exact; exact-state, 'message', true, exact-protected-aggregate)
     print; (render_exact; exact-state, 'message', true, exact-reassign-helper-then-producer)
     print; (render_exact; exact-state, 'message', true, exact-reassign-reverse)
     print; (render_exact; exact-state, 'message', true, exact-reassign-conditional)

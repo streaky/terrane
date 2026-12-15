@@ -50,7 +50,7 @@ impl Emitter<'_> {
         match storage {
             OperandStorage::SourceValue => match destination {
                 Some(ty) => self.expression_as(operand, ty.clone()),
-                None => self.expression(operand),
+                None => self.owned_native_argument(operand),
             },
             OperandStorage::NativeValue => self.owned_native_argument(operand),
             OperandStorage::ForwardReference => self.expression(operand),

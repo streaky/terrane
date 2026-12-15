@@ -3,9 +3,14 @@ include!("lower.support.rs");
 // Source: src/main.trn
 // Namespace: app
 fn render<'view>(state: &'view State) -> witness::Element<'view, ()> {
-    let mut children: terrane_collection_support::List<witness::Element<'_, ()>>;
+    let mut children: Option<
+        terrane_collection_support::List<witness::Element<'_, ()>>,
+    > = None;
     let mut child: &State;
-    children = terrane_collection_support::List::<witness::Element<'_, ()>>::new(vec![]);
+    let _ = children
+        .insert(
+            terrane_collection_support::List::<witness::Element<'_, ()>>::new(vec![]),
+        );
     let __terrane_iterable_0 = &state.children;
     let mut __terrane_iterator_0 = __terrane_iterable_0.iter();
     loop {
@@ -15,7 +20,10 @@ fn render<'view>(state: &'view State) -> witness::Element<'view, ()> {
         };
         {
             let __terrane_collection_argument_0 = render(child);
-            children.push_unique(__terrane_collection_argument_0);
+            children
+                .as_mut()
+                .expect("flow-proven available binding")
+                .push_unique(__terrane_collection_argument_0);
         };
     }
     let mut __terrane_completion_0: TerraneCompletion<witness::Element<'_, ()>> = (|| {
@@ -47,9 +55,10 @@ fn render<'view>(state: &'view State) -> witness::Element<'view, ()> {
                             "terrane-scoped-macro-witness", "witness::text")) }; Ok:: <
                             _, crate ::TerraneForeignError > (value) } } (),
                             1 /* terrane-site: src/main.trn:10:122-10:155 */) ? }),
-                            witness::row(children.into_unique_vec().into_iter()
-                            .map(Into::into).collect:: < Vec < _ > > ()))) }))
-                            .unwrap_or_else(| payload | Err(crate
+                            witness::row(children.take()
+                            .expect("flow-proven availability").into_unique_vec()
+                            .into_iter().map(Into::into).collect:: < Vec < _ > > ())))
+                            })).unwrap_or_else(| payload | Err(crate
                             ::__terrane_dependency_panic(payload,
                             "terrane-scoped-macro-witness", "witness::column").into())),
                             2 /* terrane-site: src/main.trn:10:35-10:183 */

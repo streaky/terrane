@@ -259,7 +259,7 @@ impl<'unit> Emitter<'unit> {
             .get_or_init(|| crate::semantics::BindingStorage::new(self.unit))
     }
 
-    pub(super) fn local_typed_binding(&self, node: &SyntaxNode) -> Option<&TypedBinding> {
+    pub(super) fn local_typed_binding(&self, node: &SyntaxNode) -> Option<&'unit TypedBinding> {
         let identity = self.local_binding_identity(node)?;
         self.binding_storage().binding(identity)
     }
@@ -527,25 +527,37 @@ impl<'unit> Emitter<'unit> {
         (String::new(), reference)
     }
 
-    pub(super) fn owned_native_argument(&mut self, node: &SyntaxNode) -> String {
-        if node.kind == SyntaxKind::Name
-            && let Some(binding) = self.local_typed_binding(node)
-            && self.active_function_bindings.contains_key(&binding.span)
-            && self.binding_may_be_unassigned(binding)
-            && !self.reference_backed(binding)
-            && !self.binding_value_is_reused(node)
-            && !self.non_consuming_capture_read(node)
-            && !self.value_type_owns_resource(&self.flow_binding_type(binding))
-            && !matches!(
-                self.value_type(node),
-                Some(
-                    ValueType::Reference(_)
-                        | ValueType::MutableReference(_)
-                        | ValueType::SharedReference(_)
-                )
-            )
-        {
+    /// Read a whole payload before adapting its representation. The slot
+    /// stays in the enclosing scope even when this use consumes the value.
+    pub(super) fn owned_slot_read(
+        &mut self,
+        node: &SyntaxNode,
+        binding: &TypedBinding,
+        ty: &ValueType,
+    ) -> String {
+        if crate::semantics::destination_read_transfers(
+            self.package,
+            self.unit,
+            node,
+            binding,
+            ty,
+            ty,
+            true,
+        ) {
             self.moved_name(node)
+        } else {
+            self.expression(node)
+        }
+    }
+
+    pub(super) fn owned_native_argument(&mut self, node: &SyntaxNode) -> String {
+        let value = crate::semantics::ungrouped_expression(node);
+        if value.kind == SyntaxKind::Name
+            && let Some(binding) = self.local_typed_binding(value)
+            && self.binding_may_be_unassigned(binding)
+            && let Some(actual) = self.value_type(value)
+        {
+            self.owned_slot_read(value, binding, &actual)
         } else {
             self.expression(node)
         }

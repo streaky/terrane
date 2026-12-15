@@ -703,28 +703,8 @@ impl<'facts> Emitter<'facts> {
             return value;
         }
         if node.kind == SyntaxKind::Name
-            && !matches!(
-                value_type,
-                ValueType::Reference(_)
-                    | ValueType::MutableReference(_)
-                    | ValueType::SharedReference(_)
-            )
             && let Some(binding) = self.local_typed_binding(node)
             && self.binding_may_be_unassigned(binding)
-            && (matches!(binding.value_type, ValueType::InvocationScopedNative { .. })
-                || matches!(&binding.value_type, ValueType::Object(identity)
-                    if self.package.projection.item(&identity.namespace, &identity.name).is_some()))
-            && !matches!(value_type, ValueType::Optional(_))
-            && !self.package.native_value_is_copyable(&binding.value_type)
-            && !crate::semantics::value_type_is_cloneable(
-                self.package,
-                self.unit,
-                &binding.value_type,
-            )
-        {
-            return self.owned_storage_value(node);
-        }
-        if node.kind == SyntaxKind::Name
             && self.value_type(node).as_ref() == Some(&value_type)
             && !matches!(
                 value_type,
@@ -732,15 +712,9 @@ impl<'facts> Emitter<'facts> {
                     | ValueType::Reference(_)
                     | ValueType::SharedReference(_)
             )
-            && self
-                .local_typed_binding(node)
-                .is_some_and(|binding| self.binding_may_be_unassigned(binding))
             && !matches!(&value_type, ValueType::Object(identity) if self.object_requires_separation(identity))
         {
-            if self.value_type_owns_resource(&value_type) {
-                return self.moved_name(node);
-            }
-            return self.expression(node);
+            return self.owned_slot_read(node, binding, &value_type);
         }
         if node.kind == SyntaxKind::GroupExpression
             && let [grouped] = node.children.as_slice()
@@ -859,7 +833,7 @@ impl<'facts> Emitter<'facts> {
                             let rust_type = scoped_rust_type
                                 .as_deref()
                                 .expect("scoped item Rust type was computed");
-                            let expression = self.expression(value);
+                            let expression = self.owned_native_argument(value);
                             if matches!(
                                 self.value_type(value),
                                 Some(ValueType::InvocationScopedNative { rust_type: actual, .. })
@@ -956,7 +930,7 @@ impl<'facts> Emitter<'facts> {
             };
             return format!(
                 "{{ let value: {expected} = ({}).into(); value }}",
-                self.expression(node)
+                self.owned_native_argument(node)
             );
         }
         if let ValueType::Optional(inner) = value_type {
@@ -1315,13 +1289,14 @@ impl<'facts> Emitter<'facts> {
             return value;
         }
         match value_type {
+            ValueType::InvocationScopedNative { .. } => self.owned_native_argument(node),
             ValueType::List(item)
                 if matches!(
                     item.value_type_ref(),
                     ValueType::InvocationScopedNative { .. }
                 ) =>
             {
-                self.expression(node)
+                self.owned_native_argument(node)
             }
             ValueType::Scalar(ScalarType::Int) => self.adaptive_expression(node),
             ValueType::Scalar(ScalarType::Float32)

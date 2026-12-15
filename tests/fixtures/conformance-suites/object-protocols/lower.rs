@@ -2937,8 +2937,7 @@ async fn test_scenario_terrane_captured_specialized_throws() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(forward_terrane_captured_specialized_throws(source
-                .as_ref().expect("flow-proven available binding").clone()),
-                11 /* terrane-site: tests/integration/captured-specialized-throws/case.trn:40:17-40:32 */))
+                .take().expect("flow-proven availability")), 11 /* terrane-site: tests/integration/captured-specialized-throws/case.trn:40:17-40:32 */))
             );
             TerraneCompletion::Normal
         })();
@@ -2985,7 +2984,7 @@ async fn test_scenario_terrane_captured_specialized_throws() {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await(forward_later(source
-                .as_ref().expect("flow-proven available binding").clone())). await,
+                .take().expect("flow-proven availability"))). await,
                 13 /* terrane-site: tests/integration/captured-specialized-throws/case.trn:45:22-45:45 */))
             );
             TerraneCompletion::Normal
