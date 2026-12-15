@@ -127,6 +127,7 @@ impl NativeInterfaceInventory {
                     }
                     ProjectedKind::ForeignType {
                         methods,
+                        static_methods,
                         constructor,
                         ..
                     } => {
@@ -138,14 +139,20 @@ impl NativeInterfaceInventory {
                             constructor.as_ref(),
                             nominal.as_ref(),
                         );
-                        declaration.record_methods(projection, item, methods);
+                        declaration.record_methods(projection, item, methods, static_methods);
                     }
                     ProjectedKind::Interface(interface) => {
                         declaration.is_unsafe = interface.is_unsafe;
                     }
-                    ProjectedKind::Enum { variants, .. } => {
+                    ProjectedKind::Enum {
+                        variants,
+                        methods,
+                        static_methods,
+                        ..
+                    } => {
                         declaration.variants =
                             variants.iter().map(NativeInterfaceVariant::from).collect();
+                        declaration.record_methods(projection, item, methods, static_methods);
                     }
                 }
                 if let Some(nominal) = nominal {
@@ -335,10 +342,12 @@ impl NativeInterfaceItem {
         projection: &Projection,
         item: &ProjectedItem,
         methods: &[super::ProjectedFunction],
+        static_methods: &[super::ProjectedFunction],
     ) {
         let slots = projection.checked_calls.nominal_slots(item);
         let mut overloads = BTreeMap::new();
-        for function in methods {
+        // Match the publication order: a name can have both receiver kinds.
+        for function in methods.iter().chain(static_methods) {
             let Some(signature) = slots
                 .and_then(|slots| slots.members.get(&function.name))
                 .and_then(|slots| {

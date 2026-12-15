@@ -53,6 +53,10 @@ pub(super) fn projection_inputs(package: &Package, local: &str) -> Option<String
     ] {
         hash.part(input);
     }
+    // Stream the artifact last. Its embedded digest can outlive edited bindings;
+    // only identical bytes can reuse a checked snapshot without revalidation.
+    let mut artifact = fs::File::open(workspace.join("projection.json")).ok()?;
+    std::io::copy(&mut artifact, &mut hash).ok()?;
     Some(hash.finish_hex())
 }
 
@@ -251,7 +255,8 @@ fn receiver_at(document: &ParsedDocument, offset: usize) -> Option<(&SyntaxNode,
     // The recovered tree omits a selector with no name yet. The retained lexer
     // still identifies the exact operator and an adjacent, bare receiver.
     let tokens = &document.tree.lexed.tokens;
-    let after = tokens.partition_point(|token| token.span.end <= offset);
+    // A synthetic newline, dedents and EOF can all end at the cursor.
+    let after = tokens.partition_point(|token| token.span.start < offset);
     let selector = tokens.get(after.checked_sub(1)?)?;
     if selector.span.end != offset {
         return None;

@@ -1436,7 +1436,9 @@ fn assert_incomplete_native_interface(
         );
     // Keep this edit syntactically incomplete as well as semantically invalid.
     // Recovery must use the retained interface, not a successful checker run.
-    let text = format!("{text}    pending = instance Pair; address,");
+    let text = format!(
+        "{text}    unknown = instance Pair; mistyped = unresolved\n    pending = instance Pair; address,"
+    );
     send(
         stdin,
         &json!({
@@ -1485,7 +1487,15 @@ fn assert_incomplete_native_interface(
             .is_some_and(|text| text.contains("witness::Envelope")),
         "{hover}"
     );
+    assert_pair_signature_slots(stdin, stdout, uri, &text);
+}
 
+fn assert_pair_signature_slots(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    uri: &str,
+    text: &str,
+) {
     let (named_line, named) = text
         .lines()
         .enumerate()
@@ -1506,6 +1516,29 @@ fn assert_incomplete_native_interface(
         let signature = receive_response(stdout, id);
         assert_eq!(signature["result"]["activeParameter"], 1, "{signature}");
     }
+
+    let unresolved = text.lines().nth(last_line - 1).unwrap();
+    send(
+        stdin,
+        &json!({
+            "jsonrpc":"2.0","id":32,"method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{
+                "line":last_line - 1,"character":unresolved.find("unresolved").unwrap()+1
+            }}
+        }),
+    );
+    let response = receive_response(stdout, 32);
+    let help = &response["result"];
+    let signature = &help["signatures"][0];
+    assert!(
+        signature["label"]
+            .as_str()
+            .is_some_and(|label| label.contains("Pair") && label.contains("second"))
+            && signature.get("parameters").is_none()
+            && signature.get("activeParameter").is_none()
+            && help.get("activeParameter").is_none(),
+        "{response}"
+    );
 }
 
 fn assert_implicit_record_signature(

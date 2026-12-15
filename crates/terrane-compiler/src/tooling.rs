@@ -5512,10 +5512,7 @@ mod tests {
             panic!("overlay dependency projection should be known");
         };
         assert_ne!(first.snapshot_id, source_changed.snapshot_id);
-        assert_eq!(
-            first_projection.cache_identity,
-            source_projection.cache_identity
-        );
+        assert_eq!(first_projection, source_projection);
 
         assert_recovered_dependency_signatures(|source| {
             let snapshot = open_dependency(&mut engine, &manifest_text, source);
@@ -5546,6 +5543,103 @@ mod tests {
             first_projection.cache_identity,
             changed_projection.cache_identity
         );
+
+        assert_member_snapshot_reuse(
+            &mut engine,
+            directory.path(),
+            &source_uri,
+            |engine, source| open_dependency(engine, &changed_manifest, source),
+        );
+    }
+
+    fn assert_member_snapshot_reuse(
+        engine: &mut ToolingEngine,
+        root: &Path,
+        uri: &str,
+        open: impl Fn(&mut ToolingEngine, &str) -> SnapshotMetadata,
+    ) {
+        let source = "namespace app\nfrom /deps/http import StatusCode as ReplyCode\nfunction main;\n    reply ReplyCode = ReplyCode::from_u16; 200\n    print; (reply.is_success;)\n";
+        let signature = |engine: &ToolingEngine, snapshot: &SnapshotMetadata| {
+            engine
+                .signature_help(&snapshot.snapshot_id, uri, source.find("200").unwrap())
+                .unwrap()
+        };
+        let checked = open(engine, source);
+        assert!(matches!(
+            checked.dependency_projection,
+            Availability::Known(_)
+        ));
+        assert!(signature(engine, &checked).unwrap().checked);
+        let unresolved = open(engine, &format!("{source}    print; missing-value\n"));
+        assert_eq!(
+            checked.dependency_projection,
+            unresolved.dependency_projection
+        );
+        assert!(!signature(engine, &unresolved).unwrap().checked);
+
+        // The trailing qualifier leaves the entire document in syntax recovery.
+        let pending = format!("{source}    other = ReplyCode::");
+        let recovered = open(engine, &pending);
+        assert_eq!(
+            checked.dependency_projection,
+            recovered.dependency_projection
+        );
+        let hint = signature(engine, &recovered).unwrap();
+        assert!(!hint.checked);
+        assert_eq!(hint.parameters, ["src: int"]);
+        assert_eq!(hint.active_parameter, Some(0));
+        let instance = source.find("is_success;").unwrap();
+        let hint = engine
+            .signature_help(&recovered.snapshot_id, uri, instance + "is_success;".len())
+            .unwrap()
+            .unwrap();
+        assert!(!hint.checked);
+        assert!(hint.label.starts_with("is_success()"), "{hint:?}");
+        for (cursor, visible, hidden, clone_arity) in [
+            (pending.len(), "from_u16", "is_success", 1),
+            (instance + 1, "is_success", "from_u16", 0),
+        ] {
+            let members = engine
+                .projected_members_at(&recovered.snapshot_id, uri, cursor)
+                .unwrap()
+                .unwrap()
+                .map(|member| (member.name.as_str(), member))
+                .collect::<BTreeMap<_, _>>();
+            assert!(members.contains_key(visible));
+            assert!(!members.contains_key(hidden));
+            assert_eq!(
+                members["clone"].parameters(false).unwrap().len(),
+                clone_arity
+            );
+        }
+
+        let enum_edit = "namespace app\nfrom /deps/http import Ordering\nfunction main;\n    direction Ordering = Ordering::Equal;\n    print; (direction.is_eq;)\n    next = Ordering::";
+        let enumeration = open(engine, enum_edit);
+        for (cursor, name) in [
+            (enum_edit.len(), "Equal"),
+            (enum_edit.find("is_eq;").unwrap() + 1, "is_eq"),
+        ] {
+            assert!(
+                engine
+                    .projected_members_at(&enumeration.snapshot_id, uri, cursor)
+                    .unwrap()
+                    .unwrap()
+                    .any(|member| member.name == name)
+            );
+        }
+
+        // Keep the Cargo inputs and the artifact's advertised digest unchanged.
+        let path = root.join(".trn/dependencies/projection.json");
+        let mut artifact: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        artifact["native_build_identity"] = "different-build".into();
+        fs::write(path, serde_json::to_vec(&artifact).unwrap()).unwrap();
+        for (text, prior) in [(pending.as_str(), &recovered), (source, &checked)] {
+            let reopened = open(engine, text);
+            assert_ne!(reopened.snapshot_id, prior.snapshot_id);
+            assert_eq!(reopened.dependency_projection, Availability::Invalid);
+            assert!(signature(engine, &reopened).is_none());
+        }
     }
 
     fn assert_recovered_dependency_signatures(mut query: impl FnMut(&str) -> serde_json::Value) {

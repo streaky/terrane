@@ -707,7 +707,10 @@ impl LanguageServer for Backend {
             signatures: vec![SignatureInformation {
                 label: signature.label,
                 documentation: signature.documentation.map(Documentation::String),
-                parameters: Some(
+                // With parameter metadata but no active index, clients
+                // default to the first parameter. Keep just the signature
+                // label and documentation for an unmapped argument.
+                parameters: active_parameter.map(|_| {
                     signature
                         .parameters
                         .into_iter()
@@ -715,8 +718,8 @@ impl LanguageServer for Backend {
                             label: ParameterLabel::Simple(label),
                             documentation: None,
                         })
-                        .collect(),
-                ),
+                        .collect()
+                }),
                 active_parameter,
             }],
             active_signature: Some(0),
