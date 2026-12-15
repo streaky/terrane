@@ -80,11 +80,11 @@ fn main() {
         let __terrane_completion_0: TerraneCompletion<()> = async {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 let _ = missing_connection
-                    .insert(
+                    .insert({
+                        let __terrane_native_input_0 = &missing_options;
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_native_input_0 =
-                            &missing_options; { let __terrane_future = { let
-                            __terrane_call = crate ::__terrane_dependency_unwind(| |
+                            __terrane_await({ let __terrane_future = { let __terrane_call
+                            = crate ::__terrane_dependency_unwind(| |
                             __terrane_native_input_0.connect()); Box::pin(async move {
                             match crate
                             ::__terrane_dependency_await_unwind(__terrane_call,
@@ -97,25 +97,32 @@ fn main() {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            3 /* terrane-site: src/main.trn:11:32-11:56 */) } } }).
+                            3 /* terrane-site: src/main.trn:11:32-11:56 */) } }).
                             await, 3 /* terrane-site: src/main.trn:11:32-11:56 */
-                        ),
-                    );
+                        )
+                    });
                 println!("{}", String::from("unexpected-open"));
-                __terrane_traced_completion!(
-                    __terrane_await({ let __terrane_native_input_0 = missing_connection
-                    .take().expect("flow-proven availability"); { let __terrane_future =
-                    { let __terrane_call = crate ::__terrane_dependency_unwind(| |
-                    __terrane_native_input_0.close()); Box::pin(async move { match crate
-                    ::__terrane_dependency_await_unwind(__terrane_call,
-                    std::convert::identity). await .map_err(| payload | crate
-                    ::__terrane_dependency_panic(payload, "terrane-lifecycle-witness",
-                    "terrane_lifecycle_witness::Connection::close")) ? { Ok(value) =>
-                    Ok(value), Err(error) => Err(crate ::TerraneForeignError(crate
-                    ::TerraneError::custom_raised(crate ::DescriptorId(2), error
-                    .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
-                    __terrane_raised_err(__terrane_future. await, 4 /* terrane-site: src/main.trn:13:11-13:36 */) } } }). await, 4 /* terrane-site: src/main.trn:13:11-13:36 */
-                );
+                {
+                    let __terrane_native_input_0 = missing_connection
+                        .take()
+                        .expect("flow-proven availability");
+                    __terrane_traced_completion!(
+                        __terrane_await({ let __terrane_future = { let __terrane_call =
+                        crate ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                        .close()); Box::pin(async move { match crate
+                        ::__terrane_dependency_await_unwind(__terrane_call,
+                        std::convert::identity). await .map_err(| payload | crate
+                        ::__terrane_dependency_panic(payload,
+                        "terrane-lifecycle-witness",
+                        "terrane_lifecycle_witness::Connection::close")) ? { Ok(value) =>
+                        Ok(value), Err(error) => Err(crate ::TerraneForeignError(crate
+                        ::TerraneError::custom_raised(crate ::DescriptorId(2), error
+                        .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
+                        __terrane_raised_err(__terrane_future. await,
+                        4 /* terrane-site: src/main.trn:13:11-13:36 */) } }). await,
+                        4 /* terrane-site: src/main.trn:13:11-13:36 */
+                    )
+                };
                 TerraneCompletion::Normal
             }
                 .await;
@@ -218,10 +225,10 @@ fn main() {
                 7 /* terrane-site: src/main.trn:18:20-18:58 */,
             )
         };
-        connection = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &create_options;
-                    {
+        connection = {
+            let __terrane_native_input_0 = &create_options;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                 __terrane_native_input_0.connect()
@@ -259,15 +266,15 @@ fn main() {
                                 8 /* terrane-site: src/main.trn:19:22-19:45 */,
                             )
                         }
-                    }
-                })
-                .await,
-            8 /* terrane-site: src/main.trn:19:22-19:45 */,
-        );
-        __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = connection;
-                    {
+                    })
+                    .await,
+                8 /* terrane-site: src/main.trn:19:22-19:45 */,
+            )
+        };
+        {
+            let __terrane_native_input_0 = connection;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                 __terrane_native_input_0.close()
@@ -305,11 +312,11 @@ fn main() {
                                 9 /* terrane-site: src/main.trn:20:9-20:26 */,
                             )
                         }
-                    }
-                })
-                .await,
-            9 /* terrane-site: src/main.trn:20:9-20:26 */,
-        );
+                    })
+                    .await,
+                9 /* terrane-site: src/main.trn:20:9-20:26 */,
+            )
+        };
         println!("{}", String::from("created-and-closed"));
     });
 }

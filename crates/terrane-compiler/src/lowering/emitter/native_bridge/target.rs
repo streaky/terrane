@@ -78,7 +78,6 @@ impl Emitter<'_> {
         // context, not inside the native call's synchronous panic catcher.
         let stage_future_receiver = !chain_receiver
             && !native_owned_argument_future
-            && self.package.profile.panic != crate::package::PanicProfile::Abort
             && projected_function.is_some_and(|function| !function.immediate());
         let stage_native_inputs = native_macro_path.is_none()
             && projected_function
@@ -454,18 +453,21 @@ impl Emitter<'_> {
                     receiver_setup = staged.setup;
                     staged.place
                 }
-            } else if !contract.is_async
-                && matches!(
-                    projected_receiver,
-                    Some(
-                        crate::rust_interop::projection::Receiver::Borrow
-                            | crate::rust_interop::projection::Receiver::MutableBorrow
-                    )
+            } else if matches!(
+                projected_receiver,
+                Some(
+                    crate::rust_interop::projection::Receiver::Borrow
+                        | crate::rust_interop::projection::Receiver::MutableBorrow
                 )
-            {
+            ) {
                 let mutable = projected_receiver
                     == Some(crate::rust_interop::projection::Receiver::MutableBorrow);
-                if stage_native_inputs {
+                if contract.is_async {
+                    let (setup, loan) =
+                        self.native_receiver_loan(receiver, mutable, stage_future_receiver);
+                    native_receiver_setup.push_str(&setup);
+                    loan
+                } else if stage_native_inputs {
                     let (setup, place) =
                         self.receiver_place_parts(receiver, mutable, GuardScope::Place);
                     native_receiver_setup.push_str(&setup);
@@ -514,14 +516,10 @@ impl Emitter<'_> {
                 receiver_expression
             } else if contract.is_async {
                 match projected_receiver {
-                    Some(crate::rust_interop::projection::Receiver::MutableBorrow) => {
-                        self.mutable_receiver_expression(receiver)
-                    }
-                    Some(crate::rust_interop::projection::Receiver::Borrow) => {
-                        format!("&{}", self.native_receiver_expression(receiver, false))
-                    }
                     Some(
-                        crate::rust_interop::projection::Receiver::Move
+                        crate::rust_interop::projection::Receiver::Borrow
+                        | crate::rust_interop::projection::Receiver::MutableBorrow
+                        | crate::rust_interop::projection::Receiver::Move
                         | crate::rust_interop::projection::Receiver::BoxedMove,
                     ) => receiver_expression,
                     _ if contract.written_invocation_mode == InvocationMode::Mutable => {

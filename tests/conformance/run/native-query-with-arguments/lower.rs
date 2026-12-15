@@ -48,40 +48,40 @@ fn main() {
                 4 /* terrane-site: src/main.trn:9:18-9:41 */,
             )
         };
-        result = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = __terrane_raised(
-                        || -> Result<_, crate::TerraneForeignError> {
-                            {
-                                let value = match std::panic::catch_unwind(
-                                    std::panic::AssertUnwindSafe(|| -> Result<
-                                        _,
-                                        crate::TerraneForeignError,
-                                    > {
-                                        Ok(
-                                            native_query_witness::query_with(sql, arguments)
-                                                .persistent(false),
-                                        )
-                                    }),
-                                ) {
-                                    Ok(result) => result?,
-                                    Err(payload) => {
-                                        return Err(
-                                            crate::__terrane_dependency_panic(
-                                                payload,
-                                                "native-query-witness",
-                                                "native_query_witness::Query::persistent",
-                                            ),
-                                        );
-                                    }
-                                };
-                                Ok::<_, crate::TerraneForeignError>(value)
-                            }
-                        }(),
-                        5 /* terrane-site: src/main.trn:10:31-10:82 */,
-                    );
-                    let __terrane_shared_argument_0 = &mut connection;
+        result = {
+            let __terrane_native_input_0 = __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
                     {
+                        let value = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > {
+                                Ok(
+                                    native_query_witness::query_with(sql, arguments)
+                                        .persistent(false),
+                                )
+                            }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "native-query-witness",
+                                        "native_query_witness::Query::persistent",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<_, crate::TerraneForeignError>(value)
+                    }
+                }(),
+                5 /* terrane-site: src/main.trn:10:31-10:82 */,
+            );
+            let __terrane_shared_argument_0 = &mut connection;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                 __terrane_native_input_0
@@ -109,11 +109,11 @@ fn main() {
                                 6 /* terrane-site: src/main.trn:10:30-10:103 */,
                             )
                         }
-                    }
-                })
-                .await,
-            6 /* terrane-site: src/main.trn:10:30-10:103 */,
-        );
+                    })
+                    .await,
+                6 /* terrane-site: src/main.trn:10:30-10:103 */,
+            )
+        };
         println!(
             "{}", terrane_scalar_support::scalar_text(&{
             terrane_int_support::Int::from_u128(match &result { __terrane_receiver =>

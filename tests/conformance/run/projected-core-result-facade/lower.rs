@@ -17,62 +17,60 @@ async fn call_opaque_async() -> Result<terrane_int_support::Int, TerraneError> {
         bridge_reader(),
         1 /* terrane-site: src/main.trn:19:14-19:28 */,
     )?;
-    return Ok(
+    return Ok({
+        let __terrane_native_input_0 = &bridge;
+        let __terrane_shared_argument_0 = false;
         __terrane_traced_err(
             __terrane_await({
-                    let __terrane_native_input_0 = &bridge;
-                    let __terrane_shared_argument_0 = false;
-                    {
-                        let __terrane_future = {
-                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
-                                __terrane_native_input_0
-                                    .opaque_async(__terrane_shared_argument_0)
-                            });
-                            Box::pin(async move {
-                                match crate::__terrane_dependency_await_unwind(
-                                        __terrane_call,
-                                        std::convert::identity,
-                                    )
-                                    .await
-                                    .map_err(|payload| crate::__terrane_dependency_panic(
-                                        payload,
-                                        "terrane-result-facade-witness",
-                                        "facade::BridgeReader::opaque_async",
-                                    ))?
-                                {
-                                    Ok(value) => {
-                                        Ok(terrane_int_support::Int::from(i128::from(value)))
-                                    }
-                                    Err(error) => {
-                                        Err(
-                                            crate::TerraneForeignError(
-                                                crate::TerraneError::custom_raised(
-                                                    crate::TERRANE_DEPENDENCY_ERROR,
-                                                    format!(
-                                                        "Rust dependency `{}` member `{}` failed: {error}",
-                                                        "terrane-result-facade-witness",
-                                                        "facade::BridgeReader::opaque_async"
-                                                    ),
-                                                    crate::TERRANE_NO_SITE,
-                                                ),
-                                            ),
-                                        )
-                                    }
+                    let __terrane_future = {
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                            __terrane_native_input_0
+                                .opaque_async(__terrane_shared_argument_0)
+                        });
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                    std::convert::identity,
+                                )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-result-facade-witness",
+                                    "facade::BridgeReader::opaque_async",
+                                ))?
+                            {
+                                Ok(value) => {
+                                    Ok(terrane_int_support::Int::from(i128::from(value)))
                                 }
-                            })
-                        };
-                        async move {
-                            __terrane_raised_err(
-                                __terrane_future.await,
-                                2 /* terrane-site: src/main.trn:20:18-20:44 */,
-                            )
-                        }
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::TERRANE_DEPENDENCY_ERROR,
+                                                format!(
+                                                    "Rust dependency `{}` member `{}` failed: {error}",
+                                                    "terrane-result-facade-witness",
+                                                    "facade::BridgeReader::opaque_async"
+                                                ),
+                                                crate::TERRANE_NO_SITE,
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            2 /* terrane-site: src/main.trn:20:18-20:44 */,
+                        )
                     }
                 })
                 .await,
             2 /* terrane-site: src/main.trn:20:18-20:44 */,
-        )?,
-    );
+        )?
+    });
 }
 fn call_public() -> Result<terrane_int_support::Int, TerraneError> {
     return Ok({
@@ -147,62 +145,60 @@ async fn checked_inferred_async() -> Result<terrane_int_support::Int, TerraneErr
         inferred_client(),
         7 /* terrane-site: src/main.trn:33:14-33:30 */,
     )?;
-    return Ok(
+    return Ok({
+        let __terrane_native_input_0 = &client;
+        let __terrane_shared_argument_0 = false;
         __terrane_traced_err(
             __terrane_await({
-                    let __terrane_native_input_0 = &client;
-                    let __terrane_shared_argument_0 = false;
-                    {
-                        let __terrane_future = {
-                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
-                                __terrane_native_input_0
-                                    .asynchronous(__terrane_shared_argument_0)
-                            });
-                            Box::pin(async move {
-                                match crate::__terrane_dependency_await_unwind(
-                                        __terrane_call,
-                                        std::convert::identity,
-                                    )
-                                    .await
-                                    .map_err(|payload| crate::__terrane_dependency_panic(
-                                        payload,
-                                        "terrane-result-facade-witness",
-                                        "facade::InferredClient::asynchronous",
-                                    ))?
-                                {
-                                    Ok(value) => {
-                                        Ok(terrane_int_support::Int::from(i128::from(value)))
-                                    }
-                                    Err(error) => {
-                                        Err(
-                                            crate::TerraneForeignError(
-                                                crate::TerraneError::custom_raised(
-                                                    crate::TERRANE_DEPENDENCY_ERROR,
-                                                    format!(
-                                                        "Rust dependency `{}` member `{}` failed: {error}",
-                                                        "terrane-result-facade-witness",
-                                                        "facade::InferredClient::asynchronous"
-                                                    ),
-                                                    crate::TERRANE_NO_SITE,
-                                                ),
-                                            ),
-                                        )
-                                    }
+                    let __terrane_future = {
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                            __terrane_native_input_0
+                                .asynchronous(__terrane_shared_argument_0)
+                        });
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                    std::convert::identity,
+                                )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-result-facade-witness",
+                                    "facade::InferredClient::asynchronous",
+                                ))?
+                            {
+                                Ok(value) => {
+                                    Ok(terrane_int_support::Int::from(i128::from(value)))
                                 }
-                            })
-                        };
-                        async move {
-                            __terrane_raised_err(
-                                __terrane_future.await,
-                                8 /* terrane-site: src/main.trn:34:18-34:44 */,
-                            )
-                        }
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::TERRANE_DEPENDENCY_ERROR,
+                                                format!(
+                                                    "Rust dependency `{}` member `{}` failed: {error}",
+                                                    "terrane-result-facade-witness",
+                                                    "facade::InferredClient::asynchronous"
+                                                ),
+                                                crate::TERRANE_NO_SITE,
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            8 /* terrane-site: src/main.trn:34:18-34:44 */,
+                        )
                     }
                 })
                 .await,
             8 /* terrane-site: src/main.trn:34:18-34:44 */,
-        )?,
-    );
+        )?
+    });
 }
 fn main() {
     __terrane_run(async move {
@@ -551,8 +547,8 @@ fn main() {
             Err(crate ::TerraneForeignError(crate ::TerraneError::custom_raised(crate
             ::DescriptorId(2), error.to_string(), crate ::TERRANE_NO_SITE))) } } (),
             35 /* terrane-site: src/main.trn:77:40-77:56 */) }), String::from(":"),
-            terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({ let
-            __terrane_native_input_0 = &owner; let __terrane_shared_argument_0 = true; {
+            terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = &owner;
+            let __terrane_shared_argument_0 = true; __terrane_traced(__terrane_await({
             let __terrane_future = { let __terrane_call = crate
             ::__terrane_dependency_unwind(| | __terrane_native_input_0
             .asynchronous(__terrane_shared_argument_0)); Box::pin(async move { match
@@ -564,8 +560,8 @@ fn main() {
             Err(crate ::TerraneForeignError(crate ::TerraneError::custom_raised(crate
             ::DescriptorId(2), error.to_string(), crate ::TERRANE_NO_SITE))) } }) };
             async move { __terrane_raised_err(__terrane_future. await,
-            36 /* terrane-site: src/main.trn:77:71-77:95 */) } } }). await,
-            36 /* terrane-site: src/main.trn:77:71-77:95 */))
+            36 /* terrane-site: src/main.trn:77:71-77:95 */) } }). await,
+            36 /* terrane-site: src/main.trn:77:71-77:95 */) })
         );
         let __terrane_completion_4: TerraneCompletion<()> = (|| {
             let __terrane_try_4: TerraneCompletion<()> = (|| {
@@ -621,14 +617,13 @@ fn main() {
         let __terrane_completion_5: TerraneCompletion<()> = async {
             let __terrane_try_5: TerraneCompletion<()> = async {
                 println!(
-                    "{}",
-                    terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await({
-                    let __terrane_native_input_0 = &owner; let
-                    __terrane_shared_argument_0 = false; { let __terrane_future = { let
-                    __terrane_call = crate ::__terrane_dependency_unwind(| |
-                    __terrane_native_input_0.asynchronous(__terrane_shared_argument_0));
-                    Box::pin(async move { match crate
-                    ::__terrane_dependency_await_unwind(__terrane_call,
+                    "{}", terrane_scalar_support::scalar_text(&{ let
+                    __terrane_native_input_0 = &owner; let __terrane_shared_argument_0 =
+                    false; __terrane_traced_completion!(__terrane_await({ let
+                    __terrane_future = { let __terrane_call = crate
+                    ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                    .asynchronous(__terrane_shared_argument_0)); Box::pin(async move {
+                    match crate ::__terrane_dependency_await_unwind(__terrane_call,
                     std::convert::identity). await .map_err(| payload | crate
                     ::__terrane_dependency_panic(payload,
                     "terrane-result-facade-witness", "facade::Reader::asynchronous")) ? {
@@ -636,7 +631,7 @@ fn main() {
                     Err(error) => Err(crate ::TerraneForeignError(crate
                     ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                     .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
-                    __terrane_raised_err(__terrane_future. await, 38 /* terrane-site: src/main.trn:83:23-83:48 */) } } }). await, 38 /* terrane-site: src/main.trn:83:23-83:48 */))
+                    __terrane_raised_err(__terrane_future. await, 38 /* terrane-site: src/main.trn:83:23-83:48 */) } }). await, 38 /* terrane-site: src/main.trn:83:23-83:48 */) })
                 );
                 TerraneCompletion::Normal
             }
@@ -1094,22 +1089,22 @@ fn main() {
             }
         }
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_input_0 = &bridge; let __terrane_shared_argument_0 =
-            true; { let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| | __terrane_native_input_0
-            .opaque_async(__terrane_shared_argument_0)); Box::pin(async move { match
-            crate ::__terrane_dependency_await_unwind(__terrane_call,
-            std::convert::identity). await .map_err(| payload | crate
-            ::__terrane_dependency_panic(payload, "terrane-result-facade-witness",
-            "facade::BridgeReader::opaque_async")) ? { Ok(value) =>
-            Ok(terrane_int_support::Int::from(i128::from(value))), Err(error) =>
-            Err(crate ::TerraneForeignError(crate ::TerraneError::custom_raised(crate
-            ::TERRANE_DEPENDENCY_ERROR,
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
+            &bridge; let __terrane_shared_argument_0 = true;
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.opaque_async(__terrane_shared_argument_0));
+            Box::pin(async move { match crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            "terrane-result-facade-witness", "facade::BridgeReader::opaque_async")) ? {
+            Ok(value) => Ok(terrane_int_support::Int::from(i128::from(value))),
+            Err(error) => Err(crate ::TerraneForeignError(crate
+            ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
             format!("Rust dependency `{}` member `{}` failed: {error}",
             "terrane-result-facade-witness", "facade::BridgeReader::opaque_async"), crate
             ::TERRANE_NO_SITE))) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 60 /* terrane-site: src/main.trn:129:19-129:44 */) } } }). await, 60 /* terrane-site: src/main.trn:129:19-129:44 */))
+            __terrane_raised_err(__terrane_future. await, 60 /* terrane-site: src/main.trn:129:19-129:44 */) } }). await, 60 /* terrane-site: src/main.trn:129:19-129:44 */) })
         );
         let __terrane_completion_13: TerraneCompletion<()> = async {
             let __terrane_try_13: TerraneCompletion<()> = async {

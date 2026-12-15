@@ -84,3 +84,10 @@ async function main;
         print; local-result
     catch throwable
         print; 'unexpected local failure'
+    try
+        counter = Builder::new;
+        _ = await (counter).advance;
+        print; await counter.serve;
+        print; await (Builder::new;).advance;
+    finally
+        print; 'counter finished'

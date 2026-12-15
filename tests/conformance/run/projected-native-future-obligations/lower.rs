@@ -48,11 +48,10 @@ impl From<AppService> for Service {
 impl renamed_witness::Service for AppService {}
 #[allow(dead_code)]
 async fn read_callback_service(incoming: Service) -> terrane_int_support::Int {
-    return __terrane_await({
-            let __terrane_native_input_0 = &incoming;
-            __terrane_native_input_0.service_number()
-        })
-        .await;
+    return {
+        let __terrane_native_input_0 = &incoming;
+        __terrane_await(__terrane_native_input_0.service_number()).await
+    };
 }
 fn report_service(label: &String, incoming: Service) {
     println!("{}", terrane_scalar_support::scalar_text(&* label));
@@ -156,11 +155,10 @@ fn main() {
             } (), 9 /* terrane-site: src/main.trn:24:13-24:58 */) })
         );
         service = <Service>::from(AppService::terrane_construct());
-        service_default = __terrane_await({
-                let __terrane_native_input_0 = &service;
-                __terrane_native_input_0.service_number()
-            })
-            .await;
+        service_default = {
+            let __terrane_native_input_0 = &service;
+            __terrane_await(__terrane_native_input_0.service_number()).await
+        };
         println!("{}", terrane_scalar_support::scalar_text(&service_default));
         callback = {
             std::sync::Arc::new(move |incoming: Service| -> () {

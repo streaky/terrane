@@ -30,12 +30,10 @@ fn main() {
         let mut __terrane_select_cursor_1232 = 0usize;
         let mut __terrane_select_cursor_1370 = 0usize;
         let mut __terrane_select_cursor_1557 = 0usize;
-        echoed = __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_argument_0 = String::from(
-                        "projected async success",
-                    );
-                    {
+        echoed = {
+            let __terrane_shared_argument_0 = String::from("projected async success");
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = echo_after_yield(
                             __terrane_shared_argument_0,
                         );
@@ -45,11 +43,11 @@ fn main() {
                                 0 /* terrane-site: src/main.trn:10:25-10:67 */,
                             )
                         }
-                    }
-                })
-                .await,
-            0 /* terrane-site: src/main.trn:10:25-10:67 */,
-        );
+                    })
+                    .await,
+                0 /* terrane-site: src/main.trn:10:25-10:67 */,
+            )
+        };
         println!("{}", terrane_scalar_support::scalar_text(&echoed));
         polls = __terrane_traced(
             __terrane_await({
@@ -137,16 +135,16 @@ fn main() {
         let __terrane_completion_0: TerraneCompletion<()> = async {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 let _ = rejected
-                    .insert(
+                    .insert({
+                        let __terrane_shared_argument_0 = String::from("reject");
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_shared_argument_0 =
-                            String::from("reject"); { let __terrane_future =
+                            __terrane_await({ let __terrane_future =
                             checked_echo(__terrane_shared_argument_0); async move {
                             __terrane_raised_err(__terrane_future. await,
-                            3 /* terrane-site: src/main.trn:23:29-23:50 */) } } }).
+                            3 /* terrane-site: src/main.trn:23:29-23:50 */) } }).
                             await, 3 /* terrane-site: src/main.trn:23:29-23:50 */
-                        ),
-                    );
+                        )
+                    });
                 println!(
                     "{}", terrane_scalar_support::scalar_text(&rejected.as_ref()
                     .expect("flow-proven available binding"))

@@ -47,10 +47,10 @@ fn main() {
                 1 /* terrane-site: src/main.trn:10:12-10:41 */,
             )
         };
-        listener = __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_argument_0 = chosen.clone();
-                    {
+        listener = {
+            let __terrane_shared_argument_0 = chosen.clone();
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| tokio::net::TcpListener::bind(
                                 __terrane_shared_argument_0,
@@ -88,16 +88,16 @@ fn main() {
                                 2 /* terrane-site: src/main.trn:11:20-11:45 */,
                             )
                         }
-                    }
-                })
-                .await,
-            2 /* terrane-site: src/main.trn:11:20-11:45 */,
-        );
+                    })
+                    .await,
+                2 /* terrane-site: src/main.trn:11:20-11:45 */,
+            )
+        };
         let _ = &listener;
-        client = __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_argument_0 = chosen.clone();
-                    {
+        client = {
+            let __terrane_shared_argument_0 = chosen.clone();
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| tokio::net::TcpStream::connect(
                                 __terrane_shared_argument_0,
@@ -135,11 +135,11 @@ fn main() {
                                 3 /* terrane-site: src/main.trn:12:18-12:44 */,
                             )
                         }
-                    }
-                })
-                .await,
-            3 /* terrane-site: src/main.trn:12:18-12:44 */,
-        );
+                    })
+                    .await,
+                3 /* terrane-site: src/main.trn:12:18-12:44 */,
+            )
+        };
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
             _, crate ::TerraneForeignError > { match match
@@ -155,11 +155,11 @@ fn main() {
         let __terrane_completion_0: TerraneCompletion<()> = async {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 let _ = occupied
-                    .insert(
+                    .insert({
+                        let __terrane_shared_argument_0 = chosen;
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_shared_argument_0 = chosen; {
-                            let __terrane_future = { let __terrane_call = crate
-                            ::__terrane_dependency_unwind(||
+                            __terrane_await({ let __terrane_future = { let __terrane_call
+                            = crate ::__terrane_dependency_unwind(||
                             tokio::net::TcpListener::bind(__terrane_shared_argument_0));
                             Box::pin(async move { match crate
                             ::__terrane_dependency_await_unwind(__terrane_call,
@@ -170,10 +170,10 @@ fn main() {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            5 /* terrane-site: src/main.trn:15:22-15:47 */) } } }).
+                            5 /* terrane-site: src/main.trn:15:22-15:47 */) } }).
                             await, 5 /* terrane-site: src/main.trn:15:22-15:47 */
-                        ),
-                    );
+                        )
+                    });
                 println!(
                     "{}",
                     terrane_scalar_support::scalar_text(&__terrane_raised_completion!(| |

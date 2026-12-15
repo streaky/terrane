@@ -38,10 +38,10 @@ fn main() {
             terrane_int_support::coerce::<
                 i64,
             >(
-                &__terrane_traced(
-                    __terrane_await({
-                            let __terrane_native_input_0 = &owner;
-                            {
+                &{
+                    let __terrane_native_input_0 = &owner;
+                    __terrane_traced(
+                        __terrane_await({
                                 let __terrane_future = {
                                     let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                         __terrane_native_input_0.by_matching_types()
@@ -71,11 +71,11 @@ fn main() {
                                         4 /* terrane-site: src/main.trn:10:29-10:53 */,
                                     )
                                 }
-                            }
-                        })
-                        .await,
-                    4 /* terrane-site: src/main.trn:10:29-10:53 */,
-                ),
+                            })
+                            .await,
+                        4 /* terrane-site: src/main.trn:10:29-10:53 */,
+                    )
+                },
             ),
             5 /* terrane-site: src/main.trn:10:23-10:53 */,
         );

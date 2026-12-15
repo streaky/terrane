@@ -92,12 +92,12 @@ fn main() {
                         )
                     });
                 println!(
-                    "{}",
-                    terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await({
-                    let __terrane_native_input_0 = &local.as_ref()
+                    "{}", terrane_scalar_support::scalar_text(&{ let
+                    __terrane_native_input_0 = local.as_ref()
                     .expect("flow-proven available binding"); let
-                    __terrane_shared_argument_0 = true; { let __terrane_future = { let
-                    __terrane_call = crate ::__terrane_dependency_unwind(| |
+                    __terrane_shared_argument_0 = true;
+                    __terrane_traced_completion!(__terrane_await({ let __terrane_future =
+                    { let __terrane_call = crate ::__terrane_dependency_unwind(| |
                     __terrane_native_input_0.read(__terrane_shared_argument_0));
                     Box::pin(async move { match crate
                     ::__terrane_dependency_await_unwind(__terrane_call,
@@ -110,7 +110,7 @@ fn main() {
                     format!("Rust dependency `{}` member `{}` failed: {error}",
                     "terrane-generic-clone-witness", "witness::CloneBox::read"), crate
                     ::TERRANE_NO_SITE))) } }) }; async move {
-                    __terrane_raised_err(__terrane_future. await, 3 /* terrane-site: src/main.trn:16:22-16:48 */) } } }). await, 3 /* terrane-site: src/main.trn:16:22-16:48 */))
+                    __terrane_raised_err(__terrane_future. await, 3 /* terrane-site: src/main.trn:16:22-16:48 */) } }). await, 3 /* terrane-site: src/main.trn:16:22-16:48 */) })
                 );
                 TerraneCompletion::Normal
             }

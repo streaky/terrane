@@ -54,12 +54,12 @@ fn main() {
             })
         };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128); let
-            __terrane_shared_argument_1 = callback.clone(); { let __terrane_future =
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0
+            = terrane_int_support::Int::from(1_i128); let __terrane_shared_argument_1 =
+            callback.clone(); __terrane_traced(__terrane_await({ let __terrane_future =
             apply_async_concurrently(__terrane_shared_argument_0,
             __terrane_shared_argument_1); async move {
-            __terrane_raised_err(__terrane_future. await, 2 /* terrane-site: src/main.trn:8:18-8:55 */) } } }). await, 2 /* terrane-site: src/main.trn:8:18-8:55 */))
+            __terrane_raised_err(__terrane_future. await, 2 /* terrane-site: src/main.trn:8:18-8:55 */) } }). await, 2 /* terrane-site: src/main.trn:8:18-8:55 */) })
         );
     });
 }

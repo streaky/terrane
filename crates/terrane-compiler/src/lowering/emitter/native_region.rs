@@ -214,10 +214,12 @@ impl Emitter<'_> {
         use super::members::GuardScope;
 
         let receiver = ungrouped_expression(receiver);
-        let borrow = if mutable { "&mut " } else { "&" };
-        if !staged && let Some(place) = self.narrowed_storage_name(receiver, false, mutable) {
-            return (String::new(), place);
+        // A named operand may already be a loan into a protected slot or
+        // narrowed payload. Staging must not borrow that reference again.
+        if receiver.kind == SyntaxKind::Name {
+            return self.operand_reference_parts(receiver, mutable);
         }
+        let borrow = if mutable { "&mut " } else { "&" };
         if staged
             && receiver.kind == SyntaxKind::MemberExpression
             && let [holder, field] = receiver.children.as_slice()

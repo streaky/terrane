@@ -22,10 +22,10 @@ fn main() {
         let mut failure_3: Option<TerraneError> = None;
         let mut failure_4: Option<TerraneError> = None;
         let mut failure_5: Option<TerraneError> = None;
-        value = __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_argument_0 = String::from("generic-output");
-                    {
+        value = {
+            let __terrane_shared_argument_0 = String::from("generic-output");
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| terrane_into_future_witness::ready_value(
                                 __terrane_shared_argument_0,
@@ -52,20 +52,20 @@ fn main() {
                                 0 /* terrane-site: src/main.trn:12:24-12:53 */,
                             )
                         }
-                    }
-                })
-                .await,
-            0 /* terrane-site: src/main.trn:12:24-12:53 */,
-        );
+                    })
+                    .await,
+                0 /* terrane-site: src/main.trn:12:24-12:53 */,
+            )
+        };
         println!("{}", terrane_scalar_support::scalar_text(&value));
         successful = __terrane_raised(
             terrane_int_support::coerce::<
                 u32,
             >(
-                &__terrane_traced(
-                    __terrane_await({
-                            let __terrane_shared_argument_0 = true;
-                            {
+                &{
+                    let __terrane_shared_argument_0 = true;
+                    __terrane_traced(
+                        __terrane_await({
                                 let __terrane_future = ready_result(
                                     __terrane_shared_argument_0,
                                 );
@@ -75,11 +75,11 @@ fn main() {
                                         1 /* terrane-site: src/main.trn:14:29-14:47 */,
                                     )
                                 }
-                            }
-                        })
-                        .await,
-                    1 /* terrane-site: src/main.trn:14:29-14:47 */,
-                ),
+                            })
+                            .await,
+                        1 /* terrane-site: src/main.trn:14:29-14:47 */,
+                    )
+                },
             ),
             2 /* terrane-site: src/main.trn:14:23-14:47 */,
         );
@@ -88,13 +88,13 @@ fn main() {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 {
                     let _: u32 = __terrane_raised_completion!(
-                        terrane_int_support::coerce:: < u32 >
-                        (&__terrane_traced_completion!(__terrane_await({ let
-                        __terrane_shared_argument_0 = false; { let __terrane_future =
-                        ready_result(__terrane_shared_argument_0); async move {
-                        __terrane_raised_err(__terrane_future. await,
-                        3 /* terrane-site: src/main.trn:17:22-17:41 */) } } }). await,
-                        3 /* terrane-site: src/main.trn:17:22-17:41 */)),
+                        terrane_int_support::coerce:: < u32 > (&{ let
+                        __terrane_shared_argument_0 = false;
+                        __terrane_traced_completion!(__terrane_await({ let
+                        __terrane_future = ready_result(__terrane_shared_argument_0);
+                        async move { __terrane_raised_err(__terrane_future. await,
+                        3 /* terrane-site: src/main.trn:17:22-17:41 */) } }). await,
+                        3 /* terrane-site: src/main.trn:17:22-17:41 */) }),
                         4 /* terrane-site: src/main.trn:17:16-17:41 */
                     );
                 }
@@ -388,23 +388,26 @@ fn main() {
         let __terrane_completion_1: TerraneCompletion<()> = async {
             let __terrane_try_1: TerraneCompletion<()> = async {
                 {
-                    let _: String = __terrane_traced_completion!(
-                        __terrane_await({ let __terrane_shared_argument_0 =
-                        String::from("direct"); let __terrane_shared_argument_1 = true; {
-                        let __terrane_future = { let __terrane_call = crate
-                        ::__terrane_dependency_unwind(||
-                        terrane_into_future_witness::broken(__terrane_shared_argument_0,
-                        __terrane_shared_argument_1)); Box::pin(async move { { let value
-                        = crate ::__terrane_dependency_await_unwind(__terrane_call,
-                        std::convert::identity). await .map_err(| payload | crate
-                        ::__terrane_dependency_panic(payload,
-                        "terrane-into-future-witness",
-                        "terrane_into_future_witness::broken")) ?; Ok::< _, crate
-                        ::TerraneForeignError > (value) } }) }; async move {
-                        __terrane_raised_err(__terrane_future. await,
-                        34 /* terrane-site: src/main.trn:55:22-55:44 */) } } }).
-                        await, 34 /* terrane-site: src/main.trn:55:22-55:44 */
-                    );
+                    let _: String = {
+                        let __terrane_shared_argument_0 = String::from("direct");
+                        let __terrane_shared_argument_1 = true;
+                        __terrane_traced_completion!(
+                            __terrane_await({ let __terrane_future = { let __terrane_call
+                            = crate ::__terrane_dependency_unwind(||
+                            terrane_into_future_witness::broken(__terrane_shared_argument_0,
+                            __terrane_shared_argument_1)); Box::pin(async move { { let
+                            value = crate
+                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            std::convert::identity). await .map_err(| payload | crate
+                            ::__terrane_dependency_panic(payload,
+                            "terrane-into-future-witness",
+                            "terrane_into_future_witness::broken")) ?; Ok::< _, crate
+                            ::TerraneForeignError > (value) } }) }; async move {
+                            __terrane_raised_err(__terrane_future. await,
+                            34 /* terrane-site: src/main.trn:55:22-55:44 */) } }).
+                            await, 34 /* terrane-site: src/main.trn:55:22-55:44 */
+                        )
+                    };
                 }
                 TerraneCompletion::Normal
             }
@@ -451,23 +454,26 @@ fn main() {
         let __terrane_completion_2: TerraneCompletion<()> = async {
             let __terrane_try_2: TerraneCompletion<()> = async {
                 {
-                    let _: String = __terrane_traced_completion!(
-                        __terrane_await({ let __terrane_shared_argument_0 =
-                        String::from("direct"); let __terrane_shared_argument_1 = false;
-                        { let __terrane_future = { let __terrane_call = crate
-                        ::__terrane_dependency_unwind(||
-                        terrane_into_future_witness::broken(__terrane_shared_argument_0,
-                        __terrane_shared_argument_1)); Box::pin(async move { { let value
-                        = crate ::__terrane_dependency_await_unwind(__terrane_call,
-                        std::convert::identity). await .map_err(| payload | crate
-                        ::__terrane_dependency_panic(payload,
-                        "terrane-into-future-witness",
-                        "terrane_into_future_witness::broken")) ?; Ok::< _, crate
-                        ::TerraneForeignError > (value) } }) }; async move {
-                        __terrane_raised_err(__terrane_future. await,
-                        35 /* terrane-site: src/main.trn:59:22-59:45 */) } } }).
-                        await, 35 /* terrane-site: src/main.trn:59:22-59:45 */
-                    );
+                    let _: String = {
+                        let __terrane_shared_argument_0 = String::from("direct");
+                        let __terrane_shared_argument_1 = false;
+                        __terrane_traced_completion!(
+                            __terrane_await({ let __terrane_future = { let __terrane_call
+                            = crate ::__terrane_dependency_unwind(||
+                            terrane_into_future_witness::broken(__terrane_shared_argument_0,
+                            __terrane_shared_argument_1)); Box::pin(async move { { let
+                            value = crate
+                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            std::convert::identity). await .map_err(| payload | crate
+                            ::__terrane_dependency_panic(payload,
+                            "terrane-into-future-witness",
+                            "terrane_into_future_witness::broken")) ?; Ok::< _, crate
+                            ::TerraneForeignError > (value) } }) }; async move {
+                            __terrane_raised_err(__terrane_future. await,
+                            35 /* terrane-site: src/main.trn:59:22-59:45 */) } }).
+                            await, 35 /* terrane-site: src/main.trn:59:22-59:45 */
+                        )
+                    };
                 }
                 TerraneCompletion::Normal
             }

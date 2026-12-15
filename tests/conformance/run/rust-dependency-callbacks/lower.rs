@@ -13,10 +13,10 @@ async fn keep_string_async(value: String) -> String {
 }
 async fn stay_pending(value: terrane_int_support::Int) -> terrane_int_support::Int {
     let result: terrane_int_support::Int;
-    result = __terrane_traced(
-        __terrane_await({
-                let __terrane_shared_argument_0 = value.clone();
-                {
+    result = {
+        let __terrane_shared_argument_0 = value.clone();
+        __terrane_traced(
+            __terrane_await({
                     let __terrane_future = pending_value(__terrane_shared_argument_0);
                     async move {
                         __terrane_raised_err(
@@ -24,26 +24,28 @@ async fn stay_pending(value: terrane_int_support::Int) -> terrane_int_support::I
                             0 /* terrane-site: src/main.trn:20:24-20:44 */,
                         )
                     }
-                }
-            })
-            .await,
-        0 /* terrane-site: src/main.trn:20:24-20:44 */,
-    );
+                })
+                .await,
+            0 /* terrane-site: src/main.trn:20:24-20:44 */,
+        )
+    };
     return result.clone();
 }
 async fn run_retained() -> terrane_int_support::Int {
     let __terrane_completion_0: TerraneCompletion<terrane_int_support::Int> = async {
         let __terrane_try_0: TerraneCompletion<terrane_int_support::Int> = async {
-            return TerraneCompletion::Return(
+            return TerraneCompletion::Return({
+                let __terrane_shared_argument_0 = std::sync::Arc::new(move |
+                    argument_0: terrane_int_support::Int,
+                | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
+                    Box::pin(stay_pending(argument_0))
+                });
                 __terrane_traced_completion!(
-                    __terrane_await({ let __terrane_shared_argument_0 =
-                    std::sync::Arc::new(move | argument_0 : terrane_int_support::Int | ->
-                    std::pin::Pin < Box < dyn Future < Output = _ > + Send >> {
-                    Box::pin(stay_pending(argument_0)) }); { let __terrane_future =
+                    __terrane_await({ let __terrane_future =
                     invoke_retained(__terrane_shared_argument_0); async move {
-                    __terrane_raised_err(__terrane_future. await, 1 /* terrane-site: src/main.trn:25:22-25:51 */) } } }). await, 1 /* terrane-site: src/main.trn:25:22-25:51 */
-                ),
-            );
+                    __terrane_raised_err(__terrane_future. await, 1 /* terrane-site: src/main.trn:25:22-25:51 */) } }). await, 1 /* terrane-site: src/main.trn:25:22-25:51 */
+                )
+            });
         }
             .await;
         match __terrane_try_0 {
@@ -383,17 +385,18 @@ impl ProjectedAsyncEntry {
                                     let __terrane_try_2: TerraneCompletion<
                                         terrane_int_support::Int,
                                     > = async {
-                                        return TerraneCompletion::Return(
+                                        return TerraneCompletion::Return({
+                                            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                                                0_i128,
+                                            );
                                             __terrane_traced_completion!(
-                                                __terrane_await({ let __terrane_shared_argument_0 =
-                                                terrane_int_support::Int::from(0_i128); { let
-                                                __terrane_future =
+                                                __terrane_await({ let __terrane_future =
                                                 pending_value(__terrane_shared_argument_0); async move {
                                                 __terrane_raised_err(__terrane_future. await,
-                                                3 /* terrane-site: src/main.trn:75:30-75:46 */) } } }).
+                                                3 /* terrane-site: src/main.trn:75:30-75:46 */) } }).
                                                 await, 3 /* terrane-site: src/main.trn:75:30-75:46 */
-                                            ),
-                                        );
+                                            )
+                                        });
                                     }
                                         .await;
                                     match __terrane_try_2 {
@@ -529,17 +532,18 @@ impl ProjectedAsyncEntry {
                                     let __terrane_try_4: TerraneCompletion<
                                         terrane_int_support::Int,
                                     > = async {
-                                        return TerraneCompletion::Return(
+                                        return TerraneCompletion::Return({
+                                            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                                                0_i128,
+                                            );
                                             __terrane_traced_completion!(
-                                                __terrane_await({ let __terrane_shared_argument_0 =
-                                                terrane_int_support::Int::from(0_i128); { let
-                                                __terrane_future =
+                                                __terrane_await({ let __terrane_future =
                                                 pending_value(__terrane_shared_argument_0); async move {
                                                 __terrane_raised_err(__terrane_future. await,
-                                                3 /* terrane-site: src/main.trn:75:30-75:46 */) } } }).
+                                                3 /* terrane-site: src/main.trn:75:30-75:46 */) } }).
                                                 await, 3 /* terrane-site: src/main.trn:75:30-75:46 */
-                                            ),
-                                        );
+                                            )
+                                        });
                                     }
                                         .await;
                                     match __terrane_try_4 {
@@ -673,17 +677,18 @@ impl ProjectedAsyncEntry {
                                     let __terrane_try_6: TerraneCompletion<
                                         terrane_int_support::Int,
                                     > = async {
-                                        return TerraneCompletion::Return(
+                                        return TerraneCompletion::Return({
+                                            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                                                0_i128,
+                                            );
                                             __terrane_traced_completion!(
-                                                __terrane_await({ let __terrane_shared_argument_0 =
-                                                terrane_int_support::Int::from(0_i128); { let
-                                                __terrane_future =
+                                                __terrane_await({ let __terrane_future =
                                                 pending_value(__terrane_shared_argument_0); async move {
                                                 __terrane_raised_err(__terrane_future. await,
-                                                6 /* terrane-site: src/main.trn:84:30-84:46 */) } } }).
+                                                6 /* terrane-site: src/main.trn:84:30-84:46 */) } }).
                                                 await, 6 /* terrane-site: src/main.trn:84:30-84:46 */
-                                            ),
-                                        );
+                                            )
+                                        });
                                     }
                                         .await;
                                     match __terrane_try_6 {
@@ -819,17 +824,18 @@ impl ProjectedAsyncEntry {
                                     let __terrane_try_8: TerraneCompletion<
                                         terrane_int_support::Int,
                                     > = async {
-                                        return TerraneCompletion::Return(
+                                        return TerraneCompletion::Return({
+                                            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                                                0_i128,
+                                            );
                                             __terrane_traced_completion!(
-                                                __terrane_await({ let __terrane_shared_argument_0 =
-                                                terrane_int_support::Int::from(0_i128); { let
-                                                __terrane_future =
+                                                __terrane_await({ let __terrane_future =
                                                 pending_value(__terrane_shared_argument_0); async move {
                                                 __terrane_raised_err(__terrane_future. await,
-                                                6 /* terrane-site: src/main.trn:84:30-84:46 */) } } }).
+                                                6 /* terrane-site: src/main.trn:84:30-84:46 */) } }).
                                                 await, 6 /* terrane-site: src/main.trn:84:30-84:46 */
-                                            ),
-                                        );
+                                            )
+                                        });
                                     }
                                         .await;
                                     match __terrane_try_8 {
@@ -963,17 +969,18 @@ impl ProjectedAsyncEntry {
                                     let __terrane_try_10: TerraneCompletion<
                                         terrane_int_support::Int,
                                     > = async {
-                                        return TerraneCompletion::Return(
+                                        return TerraneCompletion::Return({
+                                            let __terrane_shared_argument_0 = terrane_int_support::Int::from(
+                                                0_i128,
+                                            );
                                             __terrane_traced_completion!(
-                                                __terrane_await({ let __terrane_shared_argument_0 =
-                                                terrane_int_support::Int::from(0_i128); { let
-                                                __terrane_future =
+                                                __terrane_await({ let __terrane_future =
                                                 pending_value(__terrane_shared_argument_0); async move {
                                                 __terrane_raised_err(__terrane_future. await,
-                                                9 /* terrane-site: src/main.trn:93:30-93:46 */) } } }).
+                                                9 /* terrane-site: src/main.trn:93:30-93:46 */) } }).
                                                 await, 9 /* terrane-site: src/main.trn:93:30-93:46 */
-                                            ),
-                                        );
+                                            )
+                                        });
                                     }
                                         .await;
                                     match __terrane_try_10 {
@@ -1334,15 +1341,15 @@ fn main() {
             __terrane_raised(apply_once(__terrane_conversion_input_0,
             __terrane_conversion_input_1), 16 /* terrane-site: src/main.trn:113:13-113:45 */) })
         );
-        changed = __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_argument_0 = String::from("hello");
-                    let __terrane_shared_argument_1 = std::sync::Arc::new(move |
-                        argument_0: String,
-                    | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
-                        Box::pin(keep_string_async(argument_0))
-                    });
-                    {
+        changed = {
+            let __terrane_shared_argument_0 = String::from("hello");
+            let __terrane_shared_argument_1 = std::sync::Arc::new(move |
+                argument_0: String,
+            | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
+                Box::pin(keep_string_async(argument_0))
+            });
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = apply_async(
                             __terrane_shared_argument_0,
                             __terrane_shared_argument_1,
@@ -1353,11 +1360,11 @@ fn main() {
                                 17 /* terrane-site: src/main.trn:114:28-114:67 */,
                             )
                         }
-                    }
-                })
-                .await,
-            17 /* terrane-site: src/main.trn:114:28-114:67 */,
-        );
+                    })
+                    .await,
+                17 /* terrane-site: src/main.trn:114:28-114:67 */,
+            )
+        };
         println!("{}", terrane_scalar_support::scalar_text(&changed));
         offset = 10;
         add_offset = {
@@ -1373,13 +1380,11 @@ fn main() {
                 })
             })
         };
-        concurrent = __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_argument_0 = terrane_int_support::Int::from(
-                        20_i128,
-                    );
-                    let __terrane_shared_argument_1 = add_offset.clone();
-                    {
+        concurrent = {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(20_i128);
+            let __terrane_shared_argument_1 = add_offset.clone();
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = apply_async_concurrently(
                             __terrane_shared_argument_0,
                             __terrane_shared_argument_1,
@@ -1390,11 +1395,11 @@ fn main() {
                                 18 /* terrane-site: src/main.trn:119:28-119:68 */,
                             )
                         }
-                    }
-                })
-                .await,
-            18 /* terrane-site: src/main.trn:119:28-119:68 */,
-        );
+                    })
+                    .await,
+                18 /* terrane-site: src/main.trn:119:28-119:68 */,
+            )
+        };
         println!("{}", terrane_scalar_support::scalar_text(&concurrent));
         callback_registry = __terrane_raised(
             registrar(),
@@ -1832,17 +1837,17 @@ fn main() {
             ::TerraneForeignError > (value) } } (), 53 /* terrane-site: src/main.trn:163:13-163:55 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_shared_argument_0 = ProjectedAsyncEntry::terrane_construct(); {
-            let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| |
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0
+            = ProjectedAsyncEntry::terrane_construct();
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
             terrane_callback_witness::cancel_async_entry(__terrane_shared_argument_0));
             Box::pin(async move { { let value = crate
             ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
             await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
             "terrane-callback-witness", "terrane_callback_witness::cancel_async_entry"))
             ?; Ok:: < _, crate ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 54 /* terrane-site: src/main.trn:164:19-164:72 */) } } }). await, 54 /* terrane-site: src/main.trn:164:19-164:72 */))
+            __terrane_raised_err(__terrane_future. await, 54 /* terrane-site: src/main.trn:164:19-164:72 */) } }). await, 54 /* terrane-site: src/main.trn:164:19-164:72 */) })
         );
     });
 }

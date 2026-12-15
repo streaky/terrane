@@ -21,3 +21,6 @@ caught function error
 2
 discard rejected
 1
+2
+2
+counter finished

@@ -528,13 +528,13 @@ fn main() {
             .text, &item.text), 45 /* terrane-site: src/main.trn:77:13-77:50 */))
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_shared_argument_0 = &item.text; let __terrane_shared_argument_1
-            = &item.text; { let __terrane_future =
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0
+            = &item.text; let __terrane_shared_argument_1 = &item.text;
+            __terrane_traced(__terrane_await({ let __terrane_future =
             same_after_yield(__terrane_shared_argument_0, __terrane_shared_argument_1);
             async move { __terrane_raised_err(__terrane_future. await,
-            46 /* terrane-site: src/main.trn:78:18-78:56 */) } } }). await,
-            46 /* terrane-site: src/main.trn:78:18-78:56 */))
+            46 /* terrane-site: src/main.trn:78:18-78:56 */) } }). await,
+            46 /* terrane-site: src/main.trn:78:18-78:56 */) })
         );
         copy = native.clone();
         {
@@ -794,38 +794,37 @@ fn main() {
         );
         method_input = String::from("before method");
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_input_0 = &native; let __terrane_shared_argument_0 =
-            &method_input; { let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| | __terrane_native_input_0
-            .echo_after_yield(__terrane_shared_argument_0)); Box::pin(async move { { let
-            value = crate ::__terrane_dependency_await_unwind(__terrane_call,
-            std::convert::identity). await .map_err(| payload | crate
-            ::__terrane_dependency_panic(payload, "native-read-witness",
-            "witness::Record::echo_after_yield")) ?; Ok:: < _, crate
-            ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 70 /* terrane-site: src/main.trn:133:18-133:55 */) } } }). await, 70 /* terrane-site: src/main.trn:133:18-133:55 */))
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
+            &native; let __terrane_shared_argument_0 = &method_input;
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.echo_after_yield(__terrane_shared_argument_0));
+            Box::pin(async move { { let value = crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            "native-read-witness", "witness::Record::echo_after_yield")) ?; Ok:: < _,
+            crate ::TerraneForeignError > (value) } }) }; async move {
+            __terrane_raised_err(__terrane_future. await, 70 /* terrane-site: src/main.trn:133:18-133:55 */) } }). await, 70 /* terrane-site: src/main.trn:133:18-133:55 */) })
         );
         method_input = String::from("after method");
         println!("{}", terrane_scalar_support::scalar_text(&method_input));
         println!("{}", terrane_scalar_support::scalar_text(&native.text));
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_future_receiver = &native; let
-            __terrane_native_lender_43 = { let __terrane_owner_41 = &shared; let
-            __terrane_snapshot_42 = (* &__terrane_owner_41.lock()
-            .expect("shared reference lock poisoned").text).clone();
-            __terrane_snapshot_42 }; async move { let __terrane_future = { let
-            __terrane_call = crate ::__terrane_dependency_unwind(| |
-            __terrane_native_future_receiver
+            "{}", terrane_scalar_support::scalar_text(&{ let
+            __terrane_native_future_receiver = &native; let __terrane_native_lender_43 =
+            { let __terrane_owner_41 = &shared; let __terrane_snapshot_42 = (*
+            &__terrane_owner_41.lock().expect("shared reference lock poisoned").text)
+            .clone(); __terrane_snapshot_42 }; __terrane_traced(__terrane_await(async
+            move { let __terrane_future = { let __terrane_call = crate
+            ::__terrane_dependency_unwind(| | __terrane_native_future_receiver
             .echo_after_yield(&__terrane_native_lender_43)); Box::pin(async move { { let
             value = crate ::__terrane_dependency_await_unwind(__terrane_call,
             std::convert::identity). await .map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "native-read-witness",
             "witness::Record::echo_after_yield")) ?; Ok:: < _, crate
             ::TerraneForeignError > (value) } }) }; __terrane_raised_err(__terrane_future
-            . await, 71 /* terrane-site: src/main.trn:137:18-137:54 */) } }). await,
-            71 /* terrane-site: src/main.trn:137:18-137:54 */))
+            . await, 71 /* terrane-site: src/main.trn:137:18-137:54 */) }). await,
+            71 /* terrane-site: src/main.trn:137:18-137:54 */) })
         );
         println!("{}", terrane_scalar_support::scalar_text(&native.text));
         println!(
@@ -1134,11 +1133,11 @@ fn main() {
             __terrane_raised(updated_list.get_or_error(__terrane_index),
             115 /* terrane-site: src/main.trn:169:12-169:27 */) })
         );
-        __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
-                    let __terrane_shared_argument_1 = String::from("awaited");
-                    {
+        {
+            let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+            let __terrane_shared_argument_1 = String::from("awaited");
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = replace_after_yield(
                             __terrane_shared_argument_0,
                             __terrane_shared_argument_1,
@@ -1149,11 +1148,11 @@ fn main() {
                                 116 /* terrane-site: src/main.trn:170:11-170:55 */,
                             )
                         }
-                    }
-                })
-                .await,
-            116 /* terrane-site: src/main.trn:170:11-170:55 */,
-        );
+                    })
+                    .await,
+                116 /* terrane-site: src/main.trn:170:11-170:55 */,
+            )
+        };
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
@@ -1382,22 +1381,22 @@ fn main() {
             .as_vec()), 140 /* terrane-site: src/main.trn:195:13-195:34 */))
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_shared_argument_0 = (&tokens).as_vec(); { let __terrane_future
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0
+            = (&tokens).as_vec(); __terrane_traced(__terrane_await({ let __terrane_future
             = check_after_yield(__terrane_shared_argument_0); async move {
-            __terrane_raised_err(__terrane_future. await, 141 /* terrane-site: src/main.trn:196:18-196:43 */) } } }). await, 141 /* terrane-site: src/main.trn:196:18-196:43 */))
+            __terrane_raised_err(__terrane_future. await, 141 /* terrane-site: src/main.trn:196:18-196:43 */) } }). await, 141 /* terrane-site: src/main.trn:196:18-196:43 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_future_argument_0 = (&tokens).as_vec(); let
+            "{}", terrane_scalar_support::scalar_text(&{ let
+            __terrane_native_future_argument_0 = (&tokens).as_vec(); let
             __terrane_native_lender_116 = { let __terrane_owner_114 = &shared; let
             __terrane_snapshot_115 = (* &__terrane_owner_114.lock()
             .expect("shared reference lock poisoned").text).clone();
-            __terrane_snapshot_115 }; async move { let __terrane_future =
-            check_both_after_yield(__terrane_native_future_argument_0,
+            __terrane_snapshot_115 }; __terrane_traced(__terrane_await(async move { let
+            __terrane_future = check_both_after_yield(__terrane_native_future_argument_0,
             &__terrane_native_lender_116); __terrane_raised_err(__terrane_future. await,
-            142 /* terrane-site: src/main.trn:197:18-197:61 */) } }). await,
-            142 /* terrane-site: src/main.trn:197:18-197:61 */))
+            142 /* terrane-site: src/main.trn:197:18-197:61 */) }). await,
+            142 /* terrane-site: src/main.trn:197:18-197:61 */) })
         );
         {
             let __terrane_shared_argument_0 = (&mut tokens).make_unique_storage();

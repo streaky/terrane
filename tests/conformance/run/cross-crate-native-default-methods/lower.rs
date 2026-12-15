@@ -526,18 +526,20 @@ async fn custom_async_panic_attributed() -> bool {
     );
     let __terrane_completion_5: TerraneCompletion<bool> = async {
         let __terrane_try_5: TerraneCompletion<bool> = async {
-            __terrane_traced_completion!(
-                __terrane_await({ let __terrane_native_input_0 = &value; { let
-                __terrane_future = { let __terrane_call = crate
-                ::__terrane_dependency_unwind(| | __terrane_native_input_0.fail_async());
-                Box::pin(async move { { let value = crate
-                ::__terrane_dependency_await_unwind(__terrane_call,
-                std::convert::identity). await .map_err(| payload | crate
-                ::__terrane_dependency_panic(payload, "custom-lib-panic-witness",
-                "custom_lib_panic_witness::Panicker::fail_async")) ?; Ok:: < _, crate
-                ::TerraneForeignError > (value) } }) }; async move {
-                __terrane_raised_err(__terrane_future. await, 12 /* terrane-site: src/main.trn:52:15-52:32 */) } } }). await, 12 /* terrane-site: src/main.trn:52:15-52:32 */
-            );
+            {
+                let __terrane_native_input_0 = &value;
+                __terrane_traced_completion!(
+                    __terrane_await({ let __terrane_future = { let __terrane_call = crate
+                    ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                    .fail_async()); Box::pin(async move { { let value = crate
+                    ::__terrane_dependency_await_unwind(__terrane_call,
+                    std::convert::identity). await .map_err(| payload | crate
+                    ::__terrane_dependency_panic(payload, "custom-lib-panic-witness",
+                    "custom_lib_panic_witness::Panicker::fail_async")) ?; Ok:: < _, crate
+                    ::TerraneForeignError > (value) } }) }; async move {
+                    __terrane_raised_err(__terrane_future. await, 12 /* terrane-site: src/main.trn:52:15-52:32 */) } }). await, 12 /* terrane-site: src/main.trn:52:15-52:32 */
+                )
+            };
             return TerraneCompletion::Return(false);
         }
             .await;
@@ -806,11 +808,11 @@ fn main() {
             "native-default-witness", "witness::Overridden::label")) }; Ok:: < _, crate
             ::TerraneForeignError > (value.to_owned()) } } (), 19 /* terrane-site: src/main.trn:67:67-67:84 */), &mut __terrane_text); __terrane_text })
         );
-        provided = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &overridden;
-                    let __terrane_shared_argument_0 = true;
-                    {
+        provided = {
+            let __terrane_native_input_0 = &overridden;
+            let __terrane_shared_argument_0 = true;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| <witness::Overridden as provider::Maker<
                                 bool,
@@ -840,16 +842,16 @@ fn main() {
                                 20 /* terrane-site: src/main.trn:68:27-68:55 */,
                             )
                         }
-                    }
-                })
-                .await,
-            20 /* terrane-site: src/main.trn:68:27-68:55 */,
-        );
-        generic_provided = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &value;
-                    let __terrane_shared_argument_0 = false;
-                    {
+                    })
+                    .await,
+                20 /* terrane-site: src/main.trn:68:27-68:55 */,
+            )
+        };
+        generic_provided = {
+            let __terrane_native_input_0 = &value;
+            let __terrane_shared_argument_0 = false;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| <witness::Wrapped<
                                 u8,
@@ -881,15 +883,15 @@ fn main() {
                                 21 /* terrane-site: src/main.trn:69:35-69:59 */,
                             )
                         }
-                    }
-                })
-                .await,
-            21 /* terrane-site: src/main.trn:69:35-69:59 */,
-        );
-        specialized_provided = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &value;
-                    {
+                    })
+                    .await,
+                21 /* terrane-site: src/main.trn:69:35-69:59 */,
+            )
+        };
+        specialized_provided = {
+            let __terrane_native_input_0 = &value;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| <witness::Wrapped<
                                 u8,
@@ -918,19 +920,19 @@ fn main() {
                                 22 /* terrane-site: src/main.trn:70:39-70:63 */,
                             )
                         }
-                    }
-                })
-                .await,
-            22 /* terrane-site: src/main.trn:70:39-70:63 */,
-        );
+                    })
+                    .await,
+                22 /* terrane-site: src/main.trn:70:39-70:63 */,
+            )
+        };
         sized_provided = __terrane_raised(
             terrane_int_support::coerce::<
                 u8,
             >(
-                &__terrane_traced(
-                    __terrane_await({
-                            let __terrane_native_input_0 = &value;
-                            {
+                &{
+                    let __terrane_native_input_0 = &value;
+                    __terrane_traced(
+                        __terrane_await({
                                 let __terrane_future = {
                                     let __terrane_call = crate::__terrane_dependency_unwind(|| <witness::Wrapped<
                                         u8,
@@ -962,11 +964,11 @@ fn main() {
                                         23 /* terrane-site: src/main.trn:71:34-71:52 */,
                                     )
                                 }
-                            }
-                        })
-                        .await,
-                    23 /* terrane-site: src/main.trn:71:34-71:52 */,
-                ),
+                            })
+                            .await,
+                        23 /* terrane-site: src/main.trn:71:34-71:52 */,
+                    )
+                },
             ),
             24 /* terrane-site: src/main.trn:71:28-71:52 */,
         );
@@ -976,11 +978,11 @@ fn main() {
                 0: __terrane_conversion_input_0,
             }
         };
-        bounded_provided = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &scoped;
-                    let __terrane_shared_argument_0 = true;
-                    {
+        bounded_provided = {
+            let __terrane_native_input_0 = &scoped;
+            let __terrane_shared_argument_0 = true;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| <witness::Scoped<
                                 u8,
@@ -1012,11 +1014,11 @@ fn main() {
                                 25 /* terrane-site: src/main.trn:73:35-73:61 */,
                             )
                         }
-                    }
-                })
-                .await,
-            25 /* terrane-site: src/main.trn:73:35-73:61 */,
-        );
+                    })
+                    .await,
+                25 /* terrane-site: src/main.trn:73:35-73:61 */,
+            )
+        };
         println!("{}", terrane_scalar_support::scalar_text(&provided));
         println!("{}", terrane_scalar_support::scalar_text(&generic_provided));
         println!("{}", terrane_scalar_support::scalar_text(&specialized_provided));

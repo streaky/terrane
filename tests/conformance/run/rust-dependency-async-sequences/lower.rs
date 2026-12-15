@@ -8,10 +8,10 @@ async fn drain_network(mut sequence: TcpSequence) -> Result<bool, TerraneError> 
     let second: terrane_collection_support::AsyncIterationStep<String>;
     let second_value: Option<String>;
     let ended: terrane_collection_support::AsyncIterationStep<String>;
-    first = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    first = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -60,11 +60,11 @@ async fn drain_network(mut sequence: TcpSequence) -> Result<bool, TerraneError> 
                             0 /* terrane-site: src/main.trn:6:17-6:31 */,
                         )
                     }
-                }
-            })
-            .await,
-        0 /* terrane-site: src/main.trn:6:17-6:31 */,
-    )?;
+                })
+                .await,
+            0 /* terrane-site: src/main.trn:6:17-6:31 */,
+        )?
+    };
     first_value = first.value;
     if (&first_value).is_some() {
         println!(
@@ -72,10 +72,10 @@ async fn drain_network(mut sequence: TcpSequence) -> Result<bool, TerraneError> 
             => value, _ => unreachable!("flow-proven storage refinement") })
         );
     }
-    second = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    second = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -124,11 +124,11 @@ async fn drain_network(mut sequence: TcpSequence) -> Result<bool, TerraneError> 
                             1 /* terrane-site: src/main.trn:10:18-10:32 */,
                         )
                     }
-                }
-            })
-            .await,
-        1 /* terrane-site: src/main.trn:10:18-10:32 */,
-    )?;
+                })
+                .await,
+            1 /* terrane-site: src/main.trn:10:18-10:32 */,
+        )?
+    };
     second_value = second.value;
     if (&second_value).is_some() {
         println!(
@@ -136,10 +136,10 @@ async fn drain_network(mut sequence: TcpSequence) -> Result<bool, TerraneError> 
             => value, _ => unreachable!("flow-proven storage refinement") })
         );
     }
-    ended = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    ended = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -188,60 +188,58 @@ async fn drain_network(mut sequence: TcpSequence) -> Result<bool, TerraneError> 
                             2 /* terrane-site: src/main.trn:14:17-14:31 */,
                         )
                     }
-                }
-            })
-            .await,
-        2 /* terrane-site: src/main.trn:14:17-14:31 */,
-    )?;
+                })
+                .await,
+            2 /* terrane-site: src/main.trn:14:17-14:31 */,
+        )?
+    };
     println!("{}", terrane_scalar_support::scalar_text(&ended.end));
-    return Ok(
+    return Ok({
+        let __terrane_native_input_0 = sequence;
         __terrane_traced_err(
             __terrane_await({
-                    let __terrane_native_input_0 = sequence;
-                    {
-                        let __terrane_future = {
-                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
-                                __terrane_native_input_0.close()
-                            });
-                            Box::pin(async move {
-                                match crate::__terrane_dependency_await_unwind(
-                                        __terrane_call,
-                                        std::convert::identity,
-                                    )
-                                    .await
-                                    .map_err(|payload| crate::__terrane_dependency_panic(
-                                        payload,
-                                        "terrane-sequence-witness",
-                                        "terrane_sequence_witness::TcpSequence::close",
-                                    ))?
-                                {
-                                    Ok(value) => Ok(value),
-                                    Err(error) => {
-                                        Err(
-                                            crate::TerraneForeignError(
-                                                crate::TerraneError::custom_raised(
-                                                    crate::DescriptorId(2),
-                                                    error.to_string(),
-                                                    crate::TERRANE_NO_SITE,
-                                                ),
+                    let __terrane_future = {
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                            __terrane_native_input_0.close()
+                        });
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                    std::convert::identity,
+                                )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-sequence-witness",
+                                    "terrane_sequence_witness::TcpSequence::close",
+                                ))?
+                            {
+                                Ok(value) => Ok(value),
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::DescriptorId(2),
+                                                error.to_string(),
+                                                crate::TERRANE_NO_SITE,
                                             ),
-                                        )
-                                    }
+                                        ),
+                                    )
                                 }
-                            })
-                        };
-                        async move {
-                            __terrane_raised_err(
-                                __terrane_future.await,
-                                3 /* terrane-site: src/main.trn:16:16-16:31 */,
-                            )
-                        }
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            3 /* terrane-site: src/main.trn:16:16-16:31 */,
+                        )
                     }
                 })
                 .await,
             3 /* terrane-site: src/main.trn:16:16-16:31 */,
-        )?,
-    );
+        )?
+    });
 }
 async fn drain_tokio(mut sequence: TokioSequence) -> Result<bool, TerraneError> {
     let first: terrane_collection_support::AsyncIterationStep<terrane_int_support::Int>;
@@ -249,10 +247,10 @@ async fn drain_tokio(mut sequence: TokioSequence) -> Result<bool, TerraneError> 
     let second: terrane_collection_support::AsyncIterationStep<terrane_int_support::Int>;
     let second_value: Option<terrane_int_support::Int>;
     let ended: terrane_collection_support::AsyncIterationStep<terrane_int_support::Int>;
-    first = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    first = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -303,11 +301,11 @@ async fn drain_tokio(mut sequence: TokioSequence) -> Result<bool, TerraneError> 
                             4 /* terrane-site: src/main.trn:19:17-19:31 */,
                         )
                     }
-                }
-            })
-            .await,
-        4 /* terrane-site: src/main.trn:19:17-19:31 */,
-    )?;
+                })
+                .await,
+            4 /* terrane-site: src/main.trn:19:17-19:31 */,
+        )?
+    };
     first_value = first.value;
     if (&first_value).is_some() {
         println!(
@@ -315,10 +313,10 @@ async fn drain_tokio(mut sequence: TokioSequence) -> Result<bool, TerraneError> 
             => value, _ => unreachable!("flow-proven storage refinement") })
         );
     }
-    second = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    second = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -369,11 +367,11 @@ async fn drain_tokio(mut sequence: TokioSequence) -> Result<bool, TerraneError> 
                             5 /* terrane-site: src/main.trn:23:18-23:32 */,
                         )
                     }
-                }
-            })
-            .await,
-        5 /* terrane-site: src/main.trn:23:18-23:32 */,
-    )?;
+                })
+                .await,
+            5 /* terrane-site: src/main.trn:23:18-23:32 */,
+        )?
+    };
     second_value = second.value;
     if (&second_value).is_some() {
         println!(
@@ -381,10 +379,10 @@ async fn drain_tokio(mut sequence: TokioSequence) -> Result<bool, TerraneError> 
             => value, _ => unreachable!("flow-proven storage refinement") })
         );
     }
-    ended = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    ended = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -435,60 +433,58 @@ async fn drain_tokio(mut sequence: TokioSequence) -> Result<bool, TerraneError> 
                             6 /* terrane-site: src/main.trn:27:17-27:31 */,
                         )
                     }
-                }
-            })
-            .await,
-        6 /* terrane-site: src/main.trn:27:17-27:31 */,
-    )?;
+                })
+                .await,
+            6 /* terrane-site: src/main.trn:27:17-27:31 */,
+        )?
+    };
     println!("{}", terrane_scalar_support::scalar_text(&ended.end));
-    return Ok(
+    return Ok({
+        let __terrane_native_input_0 = sequence;
         __terrane_traced_err(
             __terrane_await({
-                    let __terrane_native_input_0 = sequence;
-                    {
-                        let __terrane_future = {
-                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
-                                __terrane_native_input_0.close()
-                            });
-                            Box::pin(async move {
-                                match crate::__terrane_dependency_await_unwind(
-                                        __terrane_call,
-                                        std::convert::identity,
-                                    )
-                                    .await
-                                    .map_err(|payload| crate::__terrane_dependency_panic(
-                                        payload,
-                                        "terrane-sequence-witness",
-                                        "terrane_sequence_witness::TokioSequence::close",
-                                    ))?
-                                {
-                                    Ok(value) => Ok(value),
-                                    Err(error) => {
-                                        Err(
-                                            crate::TerraneForeignError(
-                                                crate::TerraneError::custom_raised(
-                                                    crate::DescriptorId(2),
-                                                    error.to_string(),
-                                                    crate::TERRANE_NO_SITE,
-                                                ),
+                    let __terrane_future = {
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                            __terrane_native_input_0.close()
+                        });
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                    std::convert::identity,
+                                )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-sequence-witness",
+                                    "terrane_sequence_witness::TokioSequence::close",
+                                ))?
+                            {
+                                Ok(value) => Ok(value),
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::DescriptorId(2),
+                                                error.to_string(),
+                                                crate::TERRANE_NO_SITE,
                                             ),
-                                        )
-                                    }
+                                        ),
+                                    )
                                 }
-                            })
-                        };
-                        async move {
-                            __terrane_raised_err(
-                                __terrane_future.await,
-                                7 /* terrane-site: src/main.trn:29:16-29:31 */,
-                            )
-                        }
+                            }
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            7 /* terrane-site: src/main.trn:29:16-29:31 */,
+                        )
                     }
                 })
                 .await,
             7 /* terrane-site: src/main.trn:29:16-29:31 */,
-        )?,
-    );
+        )?
+    });
 }
 async fn drain_queue(mut sequence: QueueSequence) -> Result<bool, TerraneError> {
     let first: terrane_collection_support::AsyncIterationStep<String>;
@@ -496,10 +492,10 @@ async fn drain_queue(mut sequence: QueueSequence) -> Result<bool, TerraneError> 
     let second: terrane_collection_support::AsyncIterationStep<String>;
     let second_value: Option<String>;
     let ended: terrane_collection_support::AsyncIterationStep<String>;
-    first = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    first = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -548,11 +544,11 @@ async fn drain_queue(mut sequence: QueueSequence) -> Result<bool, TerraneError> 
                             8 /* terrane-site: src/main.trn:32:17-32:31 */,
                         )
                     }
-                }
-            })
-            .await,
-        8 /* terrane-site: src/main.trn:32:17-32:31 */,
-    )?;
+                })
+                .await,
+            8 /* terrane-site: src/main.trn:32:17-32:31 */,
+        )?
+    };
     first_value = first.value;
     if (&first_value).is_some() {
         println!(
@@ -560,10 +556,10 @@ async fn drain_queue(mut sequence: QueueSequence) -> Result<bool, TerraneError> 
             => value, _ => unreachable!("flow-proven storage refinement") })
         );
     }
-    second = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    second = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -612,11 +608,11 @@ async fn drain_queue(mut sequence: QueueSequence) -> Result<bool, TerraneError> 
                             9 /* terrane-site: src/main.trn:36:18-36:32 */,
                         )
                     }
-                }
-            })
-            .await,
-        9 /* terrane-site: src/main.trn:36:18-36:32 */,
-    )?;
+                })
+                .await,
+            9 /* terrane-site: src/main.trn:36:18-36:32 */,
+        )?
+    };
     second_value = second.value;
     if (&second_value).is_some() {
         println!(
@@ -624,10 +620,10 @@ async fn drain_queue(mut sequence: QueueSequence) -> Result<bool, TerraneError> 
             => value, _ => unreachable!("flow-proven storage refinement") })
         );
     }
-    ended = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    ended = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -676,11 +672,11 @@ async fn drain_queue(mut sequence: QueueSequence) -> Result<bool, TerraneError> 
                             10 /* terrane-site: src/main.trn:40:17-40:31 */,
                         )
                     }
-                }
-            })
-            .await,
-        10 /* terrane-site: src/main.trn:40:17-40:31 */,
-    )?;
+                })
+                .await,
+            10 /* terrane-site: src/main.trn:40:17-40:31 */,
+        )?
+    };
     println!("{}", terrane_scalar_support::scalar_text(&ended.end));
     return Ok(
         __terrane_raised_err(
@@ -724,10 +720,10 @@ async fn wait_pending_tokio(mut sequence: TokioSequence) -> Result<(), TerraneEr
     let waiting: terrane_collection_support::AsyncIterationStep<
         terrane_int_support::Int,
     >;
-    waiting = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    waiting = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -778,20 +774,20 @@ async fn wait_pending_tokio(mut sequence: TokioSequence) -> Result<(), TerraneEr
                             12 /* terrane-site: src/main.trn:45:19-45:33 */,
                         )
                     }
-                }
-            })
-            .await,
-        12 /* terrane-site: src/main.trn:45:19-45:33 */,
-    )?;
+                })
+                .await,
+            12 /* terrane-site: src/main.trn:45:19-45:33 */,
+        )?
+    };
     println!("{}", terrane_scalar_support::scalar_text(&waiting.end));
     Ok(())
 }
 async fn wait_pending_queue(mut sequence: QueueSequence) -> Result<(), TerraneError> {
     let waiting: terrane_collection_support::AsyncIterationStep<String>;
-    waiting = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    waiting = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -840,11 +836,11 @@ async fn wait_pending_queue(mut sequence: QueueSequence) -> Result<(), TerraneEr
                             13 /* terrane-site: src/main.trn:49:19-49:33 */,
                         )
                     }
-                }
-            })
-            .await,
-        13 /* terrane-site: src/main.trn:49:19-49:33 */,
-    )?;
+                })
+                .await,
+            13 /* terrane-site: src/main.trn:49:19-49:33 */,
+        )?
+    };
     println!("{}", terrane_scalar_support::scalar_text(&waiting.end));
     Ok(())
 }
@@ -934,14 +930,15 @@ fn main() {
                         ),
                     );
                 let _ = failed_step
-                    .insert(
+                    .insert({
+                        let __terrane_native_input_0 = failing
+                            .as_mut()
+                            .expect("flow-proven available binding");
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_native_input_0 = failing
-                            .as_mut().expect("flow-proven available binding"); { let
-                            __terrane_future = { let __terrane_call = crate
-                            ::__terrane_dependency_unwind(| | __terrane_native_input_0
-                            .next()); Box::pin(async move { match crate
-                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            __terrane_await({ let __terrane_future = { let __terrane_call
+                            = crate ::__terrane_dependency_unwind(| |
+                            __terrane_native_input_0.next()); Box::pin(async move { match
+                            crate ::__terrane_dependency_await_unwind(__terrane_call,
                             std::convert::identity). await .map_err(| payload | crate
                             ::__terrane_dependency_panic(payload,
                             "terrane-sequence-witness",
@@ -953,10 +950,10 @@ fn main() {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            21 /* terrane-site: src/main.trn:61:25-61:38 */) } } }).
+                            21 /* terrane-site: src/main.trn:61:25-61:38 */) } }).
                             await, 21 /* terrane-site: src/main.trn:61:25-61:38 */
-                        ),
-                    );
+                        )
+                    });
                 println!(
                     "{}", terrane_scalar_support::scalar_text(&failed_step.as_ref()
                     .expect("flow-proven available binding").clone().end)
@@ -1012,15 +1009,15 @@ fn main() {
                         ),
                     );
                 let _ = failed_queue_step
-                    .insert(
+                    .insert({
+                        let __terrane_native_input_0 = failing_queue
+                            .as_mut()
+                            .expect("flow-proven available binding");
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_native_input_0 =
-                            failing_queue.as_mut()
-                            .expect("flow-proven available binding"); { let
-                            __terrane_future = { let __terrane_call = crate
-                            ::__terrane_dependency_unwind(| | __terrane_native_input_0
-                            .next()); Box::pin(async move { match crate
-                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            __terrane_await({ let __terrane_future = { let __terrane_call
+                            = crate ::__terrane_dependency_unwind(| |
+                            __terrane_native_input_0.next()); Box::pin(async move { match
+                            crate ::__terrane_dependency_await_unwind(__terrane_call,
                             std::convert::identity). await .map_err(| payload | crate
                             ::__terrane_dependency_panic(payload,
                             "terrane-sequence-witness",
@@ -1032,10 +1029,10 @@ fn main() {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            23 /* terrane-site: src/main.trn:67:31-67:50 */) } } }).
+                            23 /* terrane-site: src/main.trn:67:31-67:50 */) } }).
                             await, 23 /* terrane-site: src/main.trn:67:31-67:50 */
-                        ),
-                    );
+                        )
+                    });
                 println!(
                     "{}", terrane_scalar_support::scalar_text(&failed_queue_step.as_ref()
                     .expect("flow-proven available binding").clone().end)
@@ -1140,27 +1137,23 @@ fn main() {
             keyed_next(),
             28 /* terrane-site: src/main.trn:83:11-83:22 */,
         );
-        found = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &mut keyed;
-                    let __terrane_conversion_input_0 = terrane_int_support::Int::from(
-                        23_i128,
-                    );
-                    let __terrane_checked_native_input_0 = __terrane_raised(
-                        || -> Result<_, crate::TerraneForeignError> {
-                            Ok(
-                                terrane_int_support::coerce::<
-                                    i64,
-                                >(&__terrane_conversion_input_0)
-                                    .map_err(|error| crate::TerraneForeignError(
-                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                    ))?,
-                            )
-                        }(),
-                        29 /* terrane-site: src/main.trn:84:38-84:40 */,
-                    );
-                    let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
-                    {
+        found = {
+            let __terrane_native_input_0 = &mut keyed;
+            let __terrane_conversion_input_0 = terrane_int_support::Int::from(23_i128);
+            let __terrane_checked_native_input_0 = __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }(),
+                29 /* terrane-site: src/main.trn:84:38-84:40 */,
+            );
+            let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                 __terrane_native_input_0.next(__terrane_shared_argument_0)
@@ -1205,32 +1198,28 @@ fn main() {
                                 30 /* terrane-site: src/main.trn:84:26-84:40 */,
                             )
                         }
-                    }
-                })
-                .await,
-            30 /* terrane-site: src/main.trn:84:26-84:40 */,
-        );
-        missing = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &mut keyed;
-                    let __terrane_conversion_input_0 = terrane_int_support::Int::from(
-                        0_i128,
-                    );
-                    let __terrane_checked_native_input_0 = __terrane_raised(
-                        || -> Result<_, crate::TerraneForeignError> {
-                            Ok(
-                                terrane_int_support::coerce::<
-                                    i64,
-                                >(&__terrane_conversion_input_0)
-                                    .map_err(|error| crate::TerraneForeignError(
-                                        crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                                    ))?,
-                            )
-                        }(),
-                        31 /* terrane-site: src/main.trn:85:40-85:41 */,
-                    );
-                    let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
-                    {
+                    })
+                    .await,
+                30 /* terrane-site: src/main.trn:84:26-84:40 */,
+            )
+        };
+        missing = {
+            let __terrane_native_input_0 = &mut keyed;
+            let __terrane_conversion_input_0 = terrane_int_support::Int::from(0_i128);
+            let __terrane_checked_native_input_0 = __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                            .map_err(|error| crate::TerraneForeignError(
+                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                            ))?,
+                    )
+                }(),
+                31 /* terrane-site: src/main.trn:85:40-85:41 */,
+            );
+            let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                 __terrane_native_input_0.next(__terrane_shared_argument_0)
@@ -1275,11 +1264,11 @@ fn main() {
                                 32 /* terrane-site: src/main.trn:85:28-85:41 */,
                             )
                         }
-                    }
-                })
-                .await,
-            32 /* terrane-site: src/main.trn:85:28-85:41 */,
-        );
+                    })
+                    .await,
+                32 /* terrane-site: src/main.trn:85:28-85:41 */,
+            )
+        };
         if (&found).is_some() {
             println!(
                 "{}{}", terrane_scalar_support::scalar_text(&match &found { Some(value)
@@ -1320,10 +1309,10 @@ fn main() {
             configured_close(),
             34 /* terrane-site: src/main.trn:89:16-89:33 */,
         );
-        item = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &mut configured;
-                    {
+        item = {
+            let __terrane_native_input_0 = &mut configured;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                 __terrane_native_input_0.next()
@@ -1368,11 +1357,11 @@ fn main() {
                                 35 /* terrane-site: src/main.trn:90:25-90:41 */,
                             )
                         }
-                    }
-                })
-                .await,
-            35 /* terrane-site: src/main.trn:90:25-90:41 */,
-        );
+                    })
+                    .await,
+                35 /* terrane-site: src/main.trn:90:25-90:41 */,
+            )
+        };
         if (&item).is_some() {
             println!(
                 "{}", terrane_scalar_support::scalar_text(&match &item { Some(value) =>

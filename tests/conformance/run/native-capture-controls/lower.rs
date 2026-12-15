@@ -171,10 +171,10 @@ fn main() {
                             terrane_int_support::coerce::<
                                 i64,
                             >(
-                                &__terrane_traced_err(
-                                    __terrane_await({
-                                            let __terrane_shared_argument_0 = (&async_values).as_vec();
-                                            {
+                                &{
+                                    let __terrane_shared_argument_0 = (&async_values).as_vec();
+                                    __terrane_traced_err(
+                                        __terrane_await({
                                                 let __terrane_future = checksum(
                                                     __terrane_shared_argument_0,
                                                 );
@@ -184,11 +184,11 @@ fn main() {
                                                         6 /* terrane-site: src/main.trn:31:22-31:44 */,
                                                     )
                                                 }
-                                            }
-                                        })
-                                        .await,
-                                    6 /* terrane-site: src/main.trn:31:22-31:44 */,
-                                )?,
+                                            })
+                                            .await,
+                                        6 /* terrane-site: src/main.trn:31:22-31:44 */,
+                                    )?
+                                },
                             ),
                             7 /* terrane-site: src/main.trn:31:16-31:44 */,
                         )?,

@@ -510,39 +510,43 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 2] = ["/app::read-borrowed", "/app::main"];
-    pub static SITES: [Site; 16] = [
+    pub static SITES: [Site; 18] = [
         /* terrane-site-row: site 0: /app::read-borrowed (src/main.trn:24:17-24:43) */
         { Site { function: 0, file: 0, line: 24, column: 17, end_line: 24, end_column: 43 } },
         /* terrane-site-row: site 1: /app::read-borrowed (src/main.trn:26:31-26:84) */
         { Site { function: 0, file: 0, line: 26, column: 31, end_line: 26, end_column: 84 } },
         /* terrane-site-row: site 2: /app::main (src/main.trn:30:15-30:35) */
         { Site { function: 1, file: 0, line: 30, column: 15, end_line: 30, end_column: 35 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:31:15-31:43) */
-        { Site { function: 1, file: 0, line: 31, column: 15, end_line: 31, end_column: 43 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:33:42-33:58) */
-        { Site { function: 1, file: 0, line: 33, column: 42, end_line: 33, end_column: 58 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:35:25-35:51) */
-        { Site { function: 1, file: 0, line: 35, column: 25, end_line: 35, end_column: 51 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:37:20-37:73) */
-        { Site { function: 1, file: 0, line: 37, column: 20, end_line: 37, end_column: 73 } },
-        /* terrane-site-row: site 7: /app::main (src/main.trn:37:19-37:90) */
-        { Site { function: 1, file: 0, line: 37, column: 19, end_line: 37, end_column: 90 } },
-        /* terrane-site-row: site 8: /app::main (src/main.trn:38:25-38:51) */
-        { Site { function: 1, file: 0, line: 38, column: 25, end_line: 38, end_column: 51 } },
-        /* terrane-site-row: site 9: /app::main (src/main.trn:40:49-40:102) */
-        { Site { function: 1, file: 0, line: 40, column: 49, end_line: 40, end_column: 102 } },
-        /* terrane-site-row: site 10: /app::main (src/main.trn:40:48-40:119) */
-        { Site { function: 1, file: 0, line: 40, column: 48, end_line: 40, end_column: 119 } },
-        /* terrane-site-row: site 11: /app::main (src/main.trn:41:21-41:42) */
-        { Site { function: 1, file: 0, line: 41, column: 21, end_line: 41, end_column: 42 } },
-        /* terrane-site-row: site 12: /app::main (src/main.trn:42:25-42:51) */
-        { Site { function: 1, file: 0, line: 42, column: 25, end_line: 42, end_column: 51 } },
-        /* terrane-site-row: site 13: /app::main (src/main.trn:44:39-44:92) */
-        { Site { function: 1, file: 0, line: 44, column: 39, end_line: 44, end_column: 92 } },
-        /* terrane-site-row: site 14: /app::main (src/main.trn:46:26-46:47) */
-        { Site { function: 1, file: 0, line: 46, column: 26, end_line: 46, end_column: 47 } },
-        /* terrane-site-row: site 15: /app::main (src/main.trn:48:19-48:32) */
-        { Site { function: 1, file: 0, line: 48, column: 19, end_line: 48, end_column: 32 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:32:43-32:71) */
+        { Site { function: 1, file: 0, line: 32, column: 43, end_line: 32, end_column: 71 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:32:42-32:81) */
+        { Site { function: 1, file: 0, line: 32, column: 42, end_line: 32, end_column: 81 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:34:25-34:51) */
+        { Site { function: 1, file: 0, line: 34, column: 25, end_line: 34, end_column: 51 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:36:20-36:73) */
+        { Site { function: 1, file: 0, line: 36, column: 20, end_line: 36, end_column: 73 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:36:19-36:90) */
+        { Site { function: 1, file: 0, line: 36, column: 19, end_line: 36, end_column: 90 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:37:25-37:51) */
+        { Site { function: 1, file: 0, line: 37, column: 25, end_line: 37, end_column: 51 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:39:49-39:102) */
+        { Site { function: 1, file: 0, line: 39, column: 49, end_line: 39, end_column: 102 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:39:48-39:119) */
+        { Site { function: 1, file: 0, line: 39, column: 48, end_line: 39, end_column: 119 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:40:21-40:42) */
+        { Site { function: 1, file: 0, line: 40, column: 21, end_line: 40, end_column: 42 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:41:25-41:51) */
+        { Site { function: 1, file: 0, line: 41, column: 25, end_line: 41, end_column: 51 } },
+        /* terrane-site-row: site 13: /app::main (src/main.trn:43:39-43:92) */
+        { Site { function: 1, file: 0, line: 43, column: 39, end_line: 43, end_column: 92 } },
+        /* terrane-site-row: site 14: /app::main (src/main.trn:45:19-45:50) */
+        { Site { function: 1, file: 0, line: 45, column: 19, end_line: 45, end_column: 50 } },
+        /* terrane-site-row: site 15: /app::main (src/main.trn:46:21-46:51) */
+        { Site { function: 1, file: 0, line: 46, column: 21, end_line: 46, end_column: 51 } },
+        /* terrane-site-row: site 16: /app::main (src/main.trn:47:26-47:47) */
+        { Site { function: 1, file: 0, line: 47, column: 26, end_line: 47, end_column: 47 } },
+        /* terrane-site-row: site 17: /app::main (src/main.trn:49:19-49:32) */
+        { Site { function: 1, file: 0, line: 49, column: 19, end_line: 49, end_column: 32 } },
     ];
     #[cold]
     #[inline(never)]

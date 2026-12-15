@@ -241,11 +241,7 @@ impl Emitter<'_> {
         };
         let guarded = setup.guard.is_some();
         let mut prefix = setup.into_prefix();
-        if !guarded
-            && projected_function
-                .is_none_or(|function| function.dispatch == NativeDispatch::ScopedAwait)
-            && let Some(setup) = self.direct_await_setup(node.span)
-        {
+        if !guarded && let Some(setup) = self.direct_await_setup(node.span) {
             // Staged arguments and receivers must outlive the future borrowing them.
             *setup = prefix;
             result

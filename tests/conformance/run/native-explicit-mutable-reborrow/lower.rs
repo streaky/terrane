@@ -148,17 +148,17 @@ fn main() {
             "{}", terrane_scalar_support::scalar_text(&shadow_read(&counter, &counter))
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_input_0 = Box::new(counter); { let __terrane_future = {
-            let __terrane_call = crate ::__terrane_dependency_unwind(| |
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
+            Box::new(counter); __terrane_traced(__terrane_await({ let __terrane_future =
+            { let __terrane_call = crate ::__terrane_dependency_unwind(| |
             __terrane_native_input_0.finish()); Box::pin(async move { { let value = crate
             ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
             await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
             "native-mutable-witness", "witness::Counter::finish")) ?; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) }
             }) }; async move { __terrane_raised_err(__terrane_future. await,
-            5 /* terrane-site: src/main.trn:68:18-68:33 */) } } }). await,
-            5 /* terrane-site: src/main.trn:68:18-68:33 */))
+            5 /* terrane-site: src/main.trn:68:18-68:33 */) } }). await,
+            5 /* terrane-site: src/main.trn:68:18-68:33 */) })
         );
         forwarded = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(80_i128);
@@ -211,10 +211,10 @@ fn main() {
             ],
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_shared_argument_0 = (&opaque_values).as_vec(); { let
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0
+            = (&opaque_values).as_vec(); __terrane_traced(__terrane_await({ let
             __terrane_future = checksum(__terrane_shared_argument_0); async move {
-            __terrane_raised_err(__terrane_future. await, 12 /* terrane-site: src/main.trn:77:18-77:41 */) } } }). await, 12 /* terrane-site: src/main.trn:77:18-77:41 */))
+            __terrane_raised_err(__terrane_future. await, 12 /* terrane-site: src/main.trn:77:18-77:41 */) } }). await, 12 /* terrane-site: src/main.trn:77:18-77:41 */) })
         );
         records = __terrane_raised(
             rows(),

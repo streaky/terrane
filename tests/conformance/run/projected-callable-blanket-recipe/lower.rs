@@ -227,91 +227,92 @@ fn main() {
             12 /* terrane-site: src/main.trn:51:27-51:45 */,
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_input_0 = router; let __terrane_conversion_input_0 =
-            std::sync::Arc::new(move | | -> std::pin::Pin < Box < dyn Future < Output = _
-            > + Send > > { Box::pin(produce_async()) }); let __terrane_shared_argument_0
-            = { let callback = __terrane_conversion_input_0; move | | { let callback =
-            callback.clone(); let callback_future = callback(); Box::pin(async move { {
-            let callback_value = callback_future. await; (| | Ok:: < _, crate
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
+            router; let __terrane_conversion_input_0 = std::sync::Arc::new(move | | ->
+            std::pin::Pin < Box < dyn Future < Output = _ > + Send > > {
+            Box::pin(produce_async()) }); let __terrane_shared_argument_0 = { let
+            callback = __terrane_conversion_input_0; move | | { let callback = callback
+            .clone(); let callback_future = callback(); Box::pin(async move { { let
+            callback_value = callback_future. await; (| | Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::coerce:: < i64 >
             (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
             ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?)) ()
             .unwrap_or_else(| error |
-            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } }; {
-            let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| | __terrane_native_input_0
-            .dispatch(__terrane_shared_argument_0)); Box::pin(async move { { let value =
-            crate ::__terrane_dependency_await_unwind(__terrane_call,
-            std::convert::identity). await .map_err(| payload | crate
-            ::__terrane_dependency_panic(payload, "terrane-callable-recipe-witness",
+            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } };
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.dispatch(__terrane_shared_argument_0));
+            Box::pin(async move { { let value = crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            "terrane-callable-recipe-witness",
             "terrane_callable_recipe_witness::MethodRouter::dispatch")) ?; Ok:: < _,
             crate ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 13 /* terrane-site: src/main.trn:52:19-52:49 */) } } }). await, 13 /* terrane-site: src/main.trn:52:19-52:49 */))
+            __terrane_raised_err(__terrane_future. await, 13 /* terrane-site: src/main.trn:52:19-52:49 */) } }). await, 13 /* terrane-site: src/main.trn:52:19-52:49 */) })
         );
         router = __terrane_raised(
             terrane_static_trn_4d6574686f64526f75746572_new(),
             14 /* terrane-site: src/main.trn:53:27-53:45 */,
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_input_0 = router; let __terrane_conversion_input_0 =
-            std::sync::Arc::new(move | | -> std::pin::Pin < Box < dyn Future < Output = _
-            > + Send > > { Box::pin(produce_async_output()) }); let
-            __terrane_shared_argument_0 = { let callback = __terrane_conversion_input_0;
-            move | | { let callback = callback.clone(); let callback_future = callback();
-            Box::pin(async move { { let callback_value = callback_future. await; (| |
-            Ok:: < _, crate ::TerraneForeignError > (terrane_int_support::coerce:: < i64
-            > (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
+            router; let __terrane_conversion_input_0 = std::sync::Arc::new(move | | ->
+            std::pin::Pin < Box < dyn Future < Output = _ > + Send > > {
+            Box::pin(produce_async_output()) }); let __terrane_shared_argument_0 = { let
+            callback = __terrane_conversion_input_0; move | | { let callback = callback
+            .clone(); let callback_future = callback(); Box::pin(async move { { let
+            callback_value = callback_future. await; (| | Ok:: < _, crate
+            ::TerraneForeignError > (terrane_int_support::coerce:: < i64 >
+            (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
             ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?)) ()
             .unwrap_or_else(| error |
-            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } }; {
-            let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| | __terrane_native_input_0
-            .dispatch(__terrane_shared_argument_0)); Box::pin(async move { { let value =
-            crate ::__terrane_dependency_await_unwind(__terrane_call,
-            std::convert::identity). await .map_err(| payload | crate
-            ::__terrane_dependency_panic(payload, "terrane-callable-recipe-witness",
+            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } };
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.dispatch(__terrane_shared_argument_0));
+            Box::pin(async move { { let value = crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            "terrane-callable-recipe-witness",
             "terrane_callable_recipe_witness::MethodRouter::dispatch")) ?; Ok:: < _,
             crate ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 15 /* terrane-site: src/main.trn:54:19-54:56 */) } } }). await, 15 /* terrane-site: src/main.trn:54:19-54:56 */))
+            __terrane_raised_err(__terrane_future. await, 15 /* terrane-site: src/main.trn:54:19-54:56 */) } }). await, 15 /* terrane-site: src/main.trn:54:19-54:56 */) })
         );
         router = __terrane_raised(
             terrane_static_trn_4d6574686f64526f75746572_new(),
             16 /* terrane-site: src/main.trn:55:27-55:45 */,
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_input_0 = router; let __terrane_conversion_input_0 =
-            std::sync::Arc::new(move | argument_0 : terrane_int_support::Int | ->
-            std::pin::Pin < Box < dyn Future < Output = _ > + Send > > {
-            Box::pin(produce_async_one_argument(argument_0)) }); let
-            __terrane_shared_argument_0 = { let callback = __terrane_conversion_input_0;
-            move | callback_argument_0 : i64 | { let callback = callback.clone(); let
-            callback_future =
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
+            router; let __terrane_conversion_input_0 = std::sync::Arc::new(move |
+            argument_0 : terrane_int_support::Int | -> std::pin::Pin < Box < dyn Future <
+            Output = _ > + Send > > { Box::pin(produce_async_one_argument(argument_0))
+            }); let __terrane_shared_argument_0 = { let callback =
+            __terrane_conversion_input_0; move | callback_argument_0 : i64 | { let
+            callback = callback.clone(); let callback_future =
             callback(terrane_int_support::Int::from(i128::from(callback_argument_0)));
             Box::pin(async move { { let callback_value = callback_future. await; (| |
             Ok:: < _, crate ::TerraneForeignError > (terrane_int_support::coerce:: < i64
             > (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
             ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?)) ()
             .unwrap_or_else(| error |
-            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } }; {
-            let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| | __terrane_native_input_0
-            .dispatch(__terrane_shared_argument_0)); Box::pin(async move { { let value =
-            crate ::__terrane_dependency_await_unwind(__terrane_call,
-            std::convert::identity). await .map_err(| payload | crate
-            ::__terrane_dependency_panic(payload, "terrane-callable-recipe-witness",
+            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } };
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.dispatch(__terrane_shared_argument_0));
+            Box::pin(async move { { let value = crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            "terrane-callable-recipe-witness",
             "terrane_callable_recipe_witness::MethodRouter::dispatch")) ?; Ok:: < _,
             crate ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 17 /* terrane-site: src/main.trn:56:19-56:62 */) } } }). await, 17 /* terrane-site: src/main.trn:56:19-56:62 */))
+            __terrane_raised_err(__terrane_future. await, 17 /* terrane-site: src/main.trn:56:19-56:62 */) } }). await, 17 /* terrane-site: src/main.trn:56:19-56:62 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
-            = __terrane_traced(__terrane_await({ let __terrane_conversion_input_0 =
-            std::sync::Arc::new(move | argument_0 : terrane_int_support::Int | ->
-            std::pin::Pin < Box < dyn Future < Output = _ > + Send > > {
-            Box::pin(produce_async_one_argument(argument_0)) }); let
+            = { let __terrane_conversion_input_0 = std::sync::Arc::new(move | argument_0
+            : terrane_int_support::Int | -> std::pin::Pin < Box < dyn Future < Output = _
+            > + Send > > { Box::pin(produce_async_one_argument(argument_0)) }); let
             __terrane_shared_argument_0 = { let callback = __terrane_conversion_input_0;
             move | callback_argument_0 : i64 | { let callback = callback.clone(); let
             callback_future =
@@ -321,9 +322,9 @@ fn main() {
             > (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
             ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?)) ()
             .unwrap_or_else(| error |
-            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } }; {
-            let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| |
+            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } };
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
             terrane_callable_recipe_witness::registered(__terrane_shared_argument_0));
             Box::pin(async move { { let value = crate
             ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
@@ -331,16 +332,15 @@ fn main() {
             "terrane-callable-recipe-witness",
             "terrane_callable_recipe_witness::registered")) ?; Ok:: < _, crate
             ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 18 /* terrane-site: src/main.trn:57:40-57:78 */) } } }). await, 18 /* terrane-site: src/main.trn:57:40-57:78 */);
+            __terrane_raised_err(__terrane_future. await, 18 /* terrane-site: src/main.trn:57:40-57:78 */) } }). await, 18 /* terrane-site: src/main.trn:57:40-57:78 */) };
             __terrane_raised(registration_value(__terrane_conversion_input_0),
             19 /* terrane-site: src/main.trn:57:13-57:79 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
-            = __terrane_traced(__terrane_await({ let __terrane_conversion_input_0 =
-            std::sync::Arc::new(move | argument_0 : terrane_int_support::Int | ->
-            std::pin::Pin < Box < dyn Future < Output = _ > + Send > > {
-            Box::pin(produce_async_one_argument(argument_0)) }); let
+            = { let __terrane_conversion_input_0 = std::sync::Arc::new(move | argument_0
+            : terrane_int_support::Int | -> std::pin::Pin < Box < dyn Future < Output = _
+            > + Send > > { Box::pin(produce_async_one_argument(argument_0)) }); let
             __terrane_shared_argument_0 = { let callback = __terrane_conversion_input_0;
             move | callback_argument_0 : i64 | { let callback = callback.clone(); let
             callback_future =
@@ -350,9 +350,9 @@ fn main() {
             > (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
             ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?)) ()
             .unwrap_or_else(| error |
-            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } }; {
-            let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| |
+            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } };
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
             terrane_callable_recipe_witness::registered(__terrane_shared_argument_0));
             Box::pin(async move { { let value = crate
             ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
@@ -360,7 +360,7 @@ fn main() {
             "terrane-callable-recipe-witness",
             "terrane_callable_recipe_witness::registered")) ?; Ok:: < _, crate
             ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 20 /* terrane-site: src/main.trn:58:51-58:89 */) } } }). await, 20 /* terrane-site: src/main.trn:58:51-58:89 */);
+            __terrane_raised_err(__terrane_future. await, 20 /* terrane-site: src/main.trn:58:51-58:89 */) } }). await, 20 /* terrane-site: src/main.trn:58:51-58:89 */) };
             __terrane_raised(registration_value_with_state(__terrane_conversion_input_0),
             21 /* terrane-site: src/main.trn:58:13-58:90 */) })
         );

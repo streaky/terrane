@@ -694,11 +694,11 @@ fn main() {
                 .await,
             33 /* terrane-site: src/main.trn:48:24-48:49 */,
         );
-        async_member = __terrane_traced(
-            __terrane_await({
-                    let __terrane_native_input_0 = &factory;
-                    let __terrane_shared_argument_0 = marker;
-                    {
+        async_member = {
+            let __terrane_native_input_0 = &factory;
+            let __terrane_shared_argument_0 = marker;
+            __terrane_traced(
+                __terrane_await({
                         let __terrane_future = {
                             let __terrane_call = crate::__terrane_dependency_unwind(|| {
                                 __terrane_native_input_0
@@ -726,11 +726,11 @@ fn main() {
                                 34 /* terrane-site: src/main.trn:49:27-49:67 */,
                             )
                         }
-                    }
-                })
-                .await,
-            35 /* terrane-site: src/main.trn:49:26-49:68 */,
-        );
+                    })
+                    .await,
+                35 /* terrane-site: src/main.trn:49:26-49:68 */,
+            )
+        };
         println!(
             "{}{}{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
             < _, crate ::TerraneForeignError > { { let value = match

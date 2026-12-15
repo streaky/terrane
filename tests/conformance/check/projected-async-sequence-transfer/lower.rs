@@ -4,10 +4,10 @@ include!("lower.support.rs");
 // Namespace: app
 async fn wait_next(mut sequence: TokioSequence) -> Result<(), TerraneError> {
     let step: terrane_collection_support::AsyncIterationStep<terrane_int_support::Int>;
-    step = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_native_input_0 = &mut sequence;
-                {
+    step = {
+        let __terrane_native_input_0 = &mut sequence;
+        __terrane_traced_err(
+            __terrane_await({
                     let __terrane_future = {
                         let __terrane_call = crate::__terrane_dependency_unwind(|| {
                             __terrane_native_input_0.next()
@@ -58,11 +58,11 @@ async fn wait_next(mut sequence: TokioSequence) -> Result<(), TerraneError> {
                             0 /* terrane-site: src/main.trn:4:16-4:30 */,
                         )
                     }
-                }
-            })
-            .await,
-        0 /* terrane-site: src/main.trn:4:16-4:30 */,
-    )?;
+                })
+                .await,
+            0 /* terrane-site: src/main.trn:4:16-4:30 */,
+        )?
+    };
     let _ = &step;
     Ok(())
 }

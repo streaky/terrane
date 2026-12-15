@@ -646,20 +646,19 @@ fn main() {
         let __terrane_completion_7: TerraneCompletion<()> = async {
             let __terrane_try_7: TerraneCompletion<()> = async {
                 println!(
-                    "{}",
-                    terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await({
-                    let __terrane_native_input_0 = &owner; let
-                    __terrane_conversion_input_0 = String::from("ab"); let
-                    __terrane_checked_native_input_0 = __terrane_raised_completion!(| |
-                    -> Result < _, crate ::TerraneForeignError > {
-                    Ok(__terrane_conversion_input_0.parse:: < char > ().map_err(| _ |
-                    crate ::TerraneForeignError(crate
+                    "{}", terrane_scalar_support::scalar_text(&{ let
+                    __terrane_native_input_0 = &owner; let __terrane_conversion_input_0 =
+                    String::from("ab"); let __terrane_checked_native_input_0 =
+                    __terrane_raised_completion!(| | -> Result < _, crate
+                    ::TerraneForeignError > { Ok(__terrane_conversion_input_0.parse:: <
+                    char > ().map_err(| _ | crate ::TerraneForeignError(crate
                     ::TerraneError::raised_with_message(crate
                     ::TerraneErrorKind::CoercionError,
                     "projected `char` requires exactly one Unicode scalar", crate
                     ::TERRANE_NO_SITE))) ?) } (), 36 /* terrane-site: src/main.trn:71:41-71:45 */); let __terrane_shared_argument_0 =
-                    __terrane_checked_native_input_0; { let __terrane_future = { let
-                    __terrane_call = crate ::__terrane_dependency_unwind(| |
+                    __terrane_checked_native_input_0;
+                    __terrane_traced_completion!(__terrane_await({ let __terrane_future =
+                    { let __terrane_call = crate ::__terrane_dependency_unwind(| |
                     __terrane_native_input_0.async_char(__terrane_shared_argument_0));
                     Box::pin(async move { { let value = crate
                     ::__terrane_dependency_await_unwind(__terrane_call,
@@ -670,8 +669,8 @@ fn main() {
                     _, crate ::TerraneForeignError >
                     (terrane_int_support::Int::from_u128(value as u128)) } }) }; async
                     move { __terrane_raised_err(__terrane_future. await,
-                    37 /* terrane-site: src/main.trn:71:23-71:45 */) } } }). await,
-                    37 /* terrane-site: src/main.trn:71:23-71:45 */))
+                    37 /* terrane-site: src/main.trn:71:23-71:45 */) } }). await,
+                    37 /* terrane-site: src/main.trn:71:23-71:45 */) })
                 );
                 TerraneCompletion::Normal
             }
@@ -710,10 +709,8 @@ fn main() {
         let __terrane_completion_8: TerraneCompletion<()> = async {
             let __terrane_try_8: TerraneCompletion<()> = async {
                 println!(
-                    "{}",
-                    terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await({
-                    let __terrane_native_input_0 = &owner; let
-                    __terrane_conversion_input_0 =
+                    "{}", terrane_scalar_support::scalar_text(&{ let
+                    __terrane_native_input_0 = &owner; let __terrane_conversion_input_0 =
                     terrane_int_support::Int::from(36893488147419103228_i128); let
                     __terrane_checked_native_input_0 = __terrane_raised_completion!(| |
                     -> Result < _, crate ::TerraneForeignError > {
@@ -721,8 +718,9 @@ fn main() {
                     (&__terrane_conversion_input_0).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
                     ::TERRANE_NO_SITE))) ?) } (), 38 /* terrane-site: src/main.trn:75:40-75:63 */); let __terrane_shared_argument_0 =
-                    __terrane_checked_native_input_0; { let __terrane_future = { let
-                    __terrane_call = crate ::__terrane_dependency_unwind(| |
+                    __terrane_checked_native_input_0;
+                    __terrane_traced_completion!(__terrane_await({ let __terrane_future =
+                    { let __terrane_call = crate ::__terrane_dependency_unwind(| |
                     __terrane_native_input_0.async_int(__terrane_shared_argument_0));
                     Box::pin(async move { { let value = crate
                     ::__terrane_dependency_await_unwind(__terrane_call,
@@ -733,8 +731,8 @@ fn main() {
                     _, crate ::TerraneForeignError >
                     (terrane_int_support::Int::from(i128::from(value))) } }) }; async
                     move { __terrane_raised_err(__terrane_future. await,
-                    39 /* terrane-site: src/main.trn:75:23-75:63 */) } } }). await,
-                    39 /* terrane-site: src/main.trn:75:23-75:63 */))
+                    39 /* terrane-site: src/main.trn:75:23-75:63 */) } }). await,
+                    39 /* terrane-site: src/main.trn:75:23-75:63 */) })
                 );
                 TerraneCompletion::Normal
             }

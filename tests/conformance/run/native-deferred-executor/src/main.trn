@@ -28,9 +28,8 @@ async function read-borrowed int64; native mutable ref native-connection
 
 async function main;
     options = native-options::new;
-    options = options.filename; ':memory:'
     try
-        native native-connection = await options.connect;
+        native native-connection = await (options.filename; ':memory:').connect;
         try
             arguments = native-arguments::default;
             sql = create-text;
@@ -43,6 +42,8 @@ async function main;
             sql = query-text;
             record native-row = await (native-query; sql, move arguments).fetch_one; native
             print; (row-value; record)
+            await native.clear_cached_statements;
+            print; (native.cached_statements_size;)
             print; await read-borrowed; native
         finally
             await native.close;
