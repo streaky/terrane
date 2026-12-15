@@ -37,14 +37,7 @@ fn main() {
                 {
                     __terrane_handled_0 = true;
                     let _ = failure.insert(__terrane_error_0.clone());
-                    report(
-                        Some(
-                            failure
-                                .as_ref()
-                                .expect("flow-proven available binding")
-                                .clone(),
-                        ),
-                    );
+                    report(Some(failure.take().expect("flow-proven availability")));
                 }
                 if !__terrane_handled_0 {
                     return TerraneCompletion::Error(__terrane_error_0);
