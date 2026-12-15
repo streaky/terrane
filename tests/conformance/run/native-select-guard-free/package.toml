@@ -1,0 +1,11 @@
+package = "native-select-guard-free"
+
+[profile]
+panic = "abort"
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-borrowed-future-witness]
+version = "=0.1.0"
+effects = ["build"]

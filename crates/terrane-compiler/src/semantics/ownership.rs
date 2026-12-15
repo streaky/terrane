@@ -43,7 +43,7 @@ fn retains_sequence(
 ) -> bool {
     asynchronous
         && parameter.borrows_sequence()
-        && immediate_await(unit, &unit.tree.root, call).is_none()
+        && immediate_await(unit, &unit.tree.root, call) != Some(ImmediateAwait::Direct)
 }
 
 pub(super) fn native_loan(
@@ -73,11 +73,25 @@ pub(super) fn native_loan(
     })
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum ImmediateAwait {
+    Direct,
+    Select,
+}
+
 pub(super) fn immediate_await(
     unit: &SemanticUnit,
     ancestor: &SyntaxNode,
     call: Span,
-) -> Option<Span> {
+) -> Option<ImmediateAwait> {
+    // Move checking precedes the selection inventory. Only the outer operation
+    // is retained; an await while evaluating its operands still polls directly.
+    if ancestor.kind == SyntaxKind::SelectCase
+        && let Some((operand, ..)) = super::selection::await_expression(ancestor)
+        && ungrouped_expression(operand).span == call
+    {
+        return Some(ImmediateAwait::Select);
+    }
     if ancestor.kind == SyntaxKind::UnaryExpression
         && unary_operator_text(unit, ancestor).as_deref() == Some("await")
         && ancestor
@@ -85,7 +99,7 @@ pub(super) fn immediate_await(
             .last()
             .is_some_and(|operand| ungrouped_expression(operand).span == call)
     {
-        return Some(ancestor.span);
+        return Some(ImmediateAwait::Direct);
     }
     ancestor
         .span_candidates(call)
@@ -2307,6 +2321,8 @@ pub(super) fn call_argument_borrow_authority(
                     // An owned read nested inside a borrowed operand is still
                     // evaluated under the preceding loans of the outer call.
                     if value.span == argument.span {
+                        // This query only preserves owned reads. Borrow conflicts
+                        // are checked in evaluation order after call selection.
                         return None;
                     }
                 } else if result != Some(ReferenceAuthority::Exclusive)
@@ -2337,17 +2353,19 @@ fn argument_loans<'a>(
     callee: &SyntaxNode,
     arguments: &'a SyntaxNode,
 ) -> Option<impl Iterator<Item = (&'a SyntaxNode, Option<ReferenceAuthority>)>> {
-    let contract = unit
-        .checked_contract_at(package, call.span)
-        .or_else(|| {
-            function_contract_for_call_with_safety(
-                package,
-                unit,
-                callee,
-                crate::syntax::call_is_unsafe(call),
-            )
-        })
-        .or_else(|| callback_contract(package, unit, callee));
+    let contract = if unit.checked_calls.get().is_some() {
+        // An unselected callable uses its reaching signature, not an initial
+        // binding or a shadowed function with the same spelling.
+        unit.checked_contract_at(package, call.span)
+    } else {
+        function_contract_for_call_with_safety(
+            package,
+            unit,
+            callee,
+            crate::syntax::call_is_unsafe(call),
+        )
+        .or_else(|| callback_contract(package, unit, callee))
+    };
     let mut declared = contract.map(|contract| unit.call_arguments(call, contract));
     let projected = contract.and_then(|_| native_invocation(package, unit, call));
     let indirect = if contract.is_none() {
@@ -2371,9 +2389,33 @@ fn argument_loans<'a>(
                     bindings
                         .next()
                         .and_then(Result::ok)
-                        .and_then(|(index, parameter, _)| {
-                            native_loan(unit, call.span, projected, index)
-                                .or_else(|| parameter.element_value_type_ref().and_then(authority))
+                        .and_then(|(index, parameter, value)| {
+                            let expected = parameter.element_value_type_ref();
+                            let loan = native_loan(unit, call.span, projected, index)
+                                .or_else(|| expected.and_then(authority));
+                            // Native reads of copyable text and sequences snapshot
+                            // the value if an argument writes its owner. Source refs
+                            // and move-only elements still need the original place.
+                            if loan == Some(ReferenceAuthority::ReadOnly)
+                                && let Some(
+                                    ty @ (ValueType::Scalar(ScalarType::String | ScalarType::Bytes)
+                                    | ValueType::List(_)),
+                                ) = expected
+                                && let Some(root) =
+                                    exclusive_loans::root_place_binding(package, unit, value)
+                                && binding_span_is_mutated_in(
+                                    package,
+                                    unit,
+                                    arguments,
+                                    root,
+                                    true,
+                                    ClosureWrites::Include,
+                                )
+                                && value_type_is_cloneable(package, unit, ty)
+                            {
+                                return None;
+                            }
+                            loan
                         })
                 } else {
                     indirect
@@ -3112,6 +3154,12 @@ pub(super) fn observation_needs_guard(
         SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
     ) && let Some(receiver) = root.children.first()
     {
+        if matches!(
+            infer_value_type(unit, receiver, &unit.typed_bindings),
+            Ok(Some(ValueType::SharedReference(_)))
+        ) {
+            return true;
+        }
         root = ungrouped_expression(receiver);
     }
     if root.kind == SyntaxKind::StaticMemberExpression {
@@ -4888,12 +4936,7 @@ pub(super) fn validate_referenced_replacements(
     for unit in &package.units {
         let lifetime_ends = std::cell::OnceCell::new();
         callable_captures::validate(package, unit, &unit.tree.root, &return_lenders)?;
-        exclusive_loans::validate_shared_iteration_access(
-            package,
-            unit,
-            &unit.tree.root,
-            &std::cell::OnceCell::new(),
-        )?;
+        exclusive_loans::validate_borrowed_access(package, unit)?;
         let reference_uses = ReferenceUses::new(package, unit);
         let exclusive_observers = exclusive_observers_by_owner(unit);
         for (&observer_key, provenance) in &unit.reference_provenance {

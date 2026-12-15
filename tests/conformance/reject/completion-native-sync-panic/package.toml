@@ -1,0 +1,12 @@
+package = "completion-native-sync-panic"
+
+[profile]
+name = "into-future-witness"
+capabilities = ["build", "threads"]
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.terrane-into-future-witness]
+version = "=0.1.0"
+effects = ["build", "threads"]

@@ -2168,6 +2168,70 @@ function main;
 }
 
 #[test]
+fn temporary_reads_follow_the_selected_shadowed_helper() {
+    let source = "namespace app
+from /core/collections import list
+function make string;
+    return 'temp'
+function keep; writer mutable ref list of ref string, value ref string
+    writer.append; value
+function observe; writer mutable ref list of ref string, value ref string
+    print; writer.length, value
+function through-callable; writer mutable ref list of ref string, value ref string
+    keep = observe
+    keep; writer, value
+function through-name; writer mutable ref list of ref string, value ref string
+    keep = 0
+    print; keep
+    keep; value = value, writer = writer
+function main;
+    storage list of ref string = list
+    through-callable; storage, 'observed'
+    through-name; storage, (make;)
+    print; storage[0]
+";
+    let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
+    let diagnostic = &failure.diagnostics[0];
+    assert_eq!(diagnostic.code, "T0064", "{failure:?}");
+    let span = diagnostic.primary.unwrap();
+    assert!(
+        source[span.start..span.end].contains("make;"),
+        "{failure:?}"
+    );
+}
+
+#[test]
+fn shadowed_helper_results_retain_only_the_selected_lender() {
+    // A borrowed closure needs loan summaries before call validation.
+    let source = "namespace app
+from /core/collections import list
+function choose list of ref string; kept ref string, seen ref string
+    show = function;
+        print; seen
+    show;
+    return list; kept
+function relay; writer mutable ref list of ref string, first ref string, second ref string
+    choose = 0
+    print; choose
+    writer = choose; seen = second, kept = first
+function main;
+    stable = 'bound'
+    storage list of ref string = list
+    relay; storage, stable, 'observed'
+    relay; storage, 'retained', stable
+    print; storage[0]
+";
+    let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
+    let diagnostic = &failure.diagnostics[0];
+    assert_eq!(diagnostic.code, "T0064", "{failure:?}");
+    assert_eq!(
+        diagnostic.primary.unwrap().start,
+        source.find("'retained'").unwrap(),
+        "{failure:?}"
+    );
+}
+
+#[test]
 fn mutable_reference_cannot_upgrade_a_readonly_reference() {
     let source = "namespace app\nfunction main;\n  value = 1\n  value = 2\n  borrowed = ref value\n  exclusive = mutable ref borrowed\n";
     let failure = analyze(&package(false, &[("main.trn", source)])).unwrap_err();

@@ -134,10 +134,10 @@ fn main() {
             < _, crate ::TerraneForeignError > (value) } } (), 6 /* terrane-site: src/main.trn:19:13-19:32 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(4_i128);
-            let __terrane_checked_native_input_0 = __terrane_raised(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < i64 >
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
+            = terrane_int_support::Int::from(4_i128); let
+            __terrane_checked_native_input_0 = __terrane_raised(| | -> Result < _, crate
+            ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < i64 >
             (&__terrane_conversion_input_0).map_err(| error | crate
             ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
             ::TERRANE_NO_SITE))) ?) } (), 7 /* terrane-site: src/main.trn:21:31-21:32 */); let __terrane_shared_argument_0 =
@@ -153,9 +153,9 @@ fn main() {
             > (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
             ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?)) ()
             .unwrap_or_else(| error |
-            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } }; {
-            let __terrane_future = { let __terrane_call = crate
-            ::__terrane_dependency_unwind(| |
+            std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } }) } };
+            __terrane_traced(__terrane_await({ let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
             terrane_callback_witness::open_async(__terrane_shared_argument_0,
             __terrane_shared_argument_1)); Box::pin(async move { { let value = crate
             ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
@@ -163,7 +163,7 @@ fn main() {
             "terrane-callback-witness", "terrane_callback_witness::open_async")) ?; Ok::
             < _, crate ::TerraneForeignError >
             (terrane_int_support::Int::from(i128::from(value))) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 8 /* terrane-site: src/main.trn:21:19-21:48 */) } } }). await, 9 /* terrane-site: src/main.trn:21:18-21:49 */))
+            __terrane_raised_err(__terrane_future. await, 8 /* terrane-site: src/main.trn:21:19-21:48 */) } }). await, 9 /* terrane-site: src/main.trn:21:18-21:49 */) })
         );
     });
 }

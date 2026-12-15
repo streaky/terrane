@@ -163,6 +163,8 @@ For a shared collection whose elements cannot be copied, evaluate an effectful s
 
 **Keep** a separate working value if changes should commit only on success. Use `await replace_after_yield; values, 'new'` rather than saving a task that writes the list. A retained read owns its input; await it immediately instead if a move-only list is needed again.
 
+**Recheck `select` even if you already removed a temporary.** The outer `await` in a case header retains the operation. A [writable sequence](../tests/conformance/reject/native-select-sequence-write/) there reports `T0106`; a [move-only input](../tests/conformance/reject/native-select-sequence-reuse/) is no longer available to a winning case. If the write should happen only on a win, await it in the case body instead. A separate `await` used to compute an argument is still immediate.
+
 **Verify** the caller's value, any independent copy and the error path. Recheck named calls: a read-only destination (`T0148`), overlapping read and write (`T0149`), deferred write (`T0106`) and reuse after transfer (`T0058`) must fail. See [crossing types](../manual/reference/records/packages/rust-dependencies.yaml), [storage and mutation](../tests/conformance/run/native-read-storage/) and [overlap](../tests/conformance/reject/native-read-storage-overlap/).
 
 ### 2026-12-14 — Handle native future setup failures
@@ -176,6 +178,8 @@ For a shared collection whose elements cannot be copied, evaluate an effectful s
 **`check-signature-help` · behaviour review for tooling clients.** Look for code that treats a non-null signature as proof that an edited call resolves. The compiler can now return a declaration for an incomplete call, including an imported alias. No Terrane source edit is required. Clients that only display hints can keep doing so.
 
 **Change** consumers of the [compiler's `signature-help` query](tooling-schema.md#signature-help) to use `checked` when they need a selected contract. For example, show the label for `fetch; mistyped = unresolved,` even when `checked` is false, but leave the argument unhighlighted if `active_parameter` is `null`. Do not default to parameter zero. Keep using diagnostics for program validity; even a selected signature does not prove the whole program checks.
+
+The language server keeps the signature label but omits the parameter list when no argument can be highlighted. This does not change the compiler query's `parameters` array. Recheck static as well as instance calls after a dependency interface changes; old hints must not survive a change of the published projection.
 
 **Verify** a valid call, an incomplete call after opening the valid package, and two imports with the same alias. Ambiguity must give no signature. A cold or changed dependency configuration need not recover the earlier declaration. See [compiler query controls](../crates/terrane-compiler/src/tooling.rs#L5457) and [editor integration](../manual/reference/records/tooling/editor-support.yaml).
 
@@ -195,6 +199,10 @@ For a shared collection whose elements cannot be copied, evaluate an effectful s
 ```
 
 **Keep** the binding if the value needs a stable identity, the call can return or store its loan, the parameter permits mutation, or a task is saved or used as a `select` case. A synchronous shared method or function value can also observe a resource-list loop item without taking ownership. Copyable lists still iterate over snapshots. Don't inline an expression past another effect: arguments run once in written order, even when named.
+
+**Check calls that also write to the owner.** In `items[0].read; (mutate; items)`, replacing the element would invalidate the receiver. The same applies to an earlier `ref` argument, even through a nested helper (`T0149`). If you mean to read the replacement, call `amount = mutate; items` first, then `items[0].read; amount`. If you need the old field value, take that **value**, not an alias, before the write. A computed argument also needs a stable owner if the selected helper forwards its loan into storage (`T0064`).
+
+**Keep a read-only reborrow even if it is used only once.** If `value` is a `mutable ref string` and the callback `validate` expects `ref string`, keep `current = ref value` and call `validate; current`. Passing `validate; value` directly reports `T0012`. The binding gives the callback read-only access; it is not just a temporary owner. Don't move `ref` into the [call argument](#2026-10-26--let-the-declaration-select-borrowing) either (`T0146`).
 
 **Verify** the [reference calls](../tests/conformance/run/source-reference-argument/case.trn) print the second argument's marker before the first and then `72`. The [collection example](../tests/fixtures/conformance-suites/object-protocols/tests/integration/resource-owning-collections/case.trn) observes resources without taking them. See [reference rules](../manual/reference/records/language/types/references.yaml) and [collection lookups](../manual/reference/records/standard-library/collections.yaml).
 
@@ -217,6 +225,8 @@ For a shared collection whose elements cannot be copied, evaluate an effectful s
 
 **Keep** a deliberate snapshot, an owning or transferable callback, and any owner needed after the await. Only a proven synchronous shared callback with an owned result can borrow this way. A fresh receiver must be an owned, non-suspending call result. This does not let a guard cross suspension or make the future storable.
 
+**Recheck receiver effects.** A computed native receiver now runs before the arguments, even if a later conversion fails. Do not depend on the old reversed order. A method borrowing through polling needs guard-free storage: [shared receivers](../tests/conformance/reject/native-select-guarded-abort/) are not fixed by switching panic profiles. Keep the native owner local across the await and share the completed result instead when that matches the intended ownership.
+
 **Verify** the [callback example](../tests/conformance/run/projected-callback-open-bound/src/main.trn) invokes the same closure again after both calls. The [retained version](../tests/conformance/reject/projected-callback-borrowed-capture/src/main.trn) still fails with `T0083`. The [immediate await](../tests/conformance/run/projected-conditional-borrowed-method/src/main.trn) completes with `37`; saving the task still fails with `T0106`. See [Rust dependency contracts](../manual/reference/records/packages/rust-dependencies.yaml).
 
 ### 2026-12-15 — Restore moved values across suspension
@@ -224,5 +234,7 @@ For a shared collection whose elements cannot be copied, evaluate an effectful s
 **ID: `restore-across-suspension` · required check, optional simplification.** The [synchronous restoration rule](#2026-12-14--restore-a-moved-value-inside-a-synchronous-try) also applies to asynchronous `try` blocks. Remove a spare binding or copy used only to carry a replacement out of `try` when every path to a later read has already stored a new value.
 
 **Check** assignments such as `item = await (replace; move item)`. If `finally` needs `item`, passing it by ordinary value can preserve the original where value semantics allow. Otherwise move the ownership handoff after the suspension or let cleanup use independent state. A `catch` cannot repair the cancellation path. Likewise, `select` constructs even the losing operands before entering a winning case.
+
+**Recheck existing handlers** even if the compiler previously accepted them. Under unwinding, a [native await](../tests/conformance/reject/completion-native-await-panic/) can enter `catch dependency-panic` before the next assignment, even without a declared error. Restore the value inside the handler before reading it, or retain the original. The cancellation rule also covers [locals first declared inside `try`](../tests/conformance/reject/completion-cancelled-local/case.trn).
 
 **Verify** [successful replacement and catch recovery](../tests/fixtures/conformance-suites/control-flow/tests/integration/async-finalizer-ownership-routes/case.trn). A read after an [interrupted replacement](../tests/conformance/reject/completion-cancelled-replacement/case.trn) or a [losing operand's transfer](../tests/conformance/reject/completion-select-loser-move/case.trn) reports `T0058`.

@@ -1,0 +1,11 @@
+namespace app
+from /deps/terrane-into-future-witness import broken
+from /core/errors import dependency-panic
+
+async function main;
+    item = 'old'
+    try
+        _ string = await broken; move item, false
+        item = 'restored'
+    catch dependency-panic
+        print; item

@@ -1997,14 +1997,13 @@ fn first_text_borrowed(records: &Records) -> Option<String> {
 
                 84 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:14:14-14:29 */,
         );
-        let __terrane_receiver_value_10 = &__terrane_native_view_435;
-        let __terrane_native_input_0 = &__terrane_receiver_value_10;
+        let __terrane_receiver_owner_10 = __terrane_native_view_435;
         let mut __terrane_native_view_434 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_10).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -2081,14 +2080,13 @@ fn first_text_owned() -> Option<String> {
 
                 88 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:18:14-18:29 */,
         );
-        let __terrane_receiver_value_12 = &__terrane_native_view_564;
-        let __terrane_native_input_0 = &__terrane_receiver_value_12;
+        let __terrane_receiver_owner_12 = __terrane_native_view_564;
         let mut __terrane_native_view_563 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_12).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -2156,14 +2154,13 @@ fn collected_text(records: &Records) -> terrane_collection_support::List<String>
 
                 91 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:21:14-21:29 */,
         );
-        let __terrane_receiver_value_14 = &__terrane_native_view_681;
-        let __terrane_native_input_0 = &__terrane_receiver_value_14;
+        let __terrane_receiver_owner_14 = __terrane_native_view_681;
         let mut __terrane_native_view_680 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_14).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -2245,14 +2242,13 @@ fn mapped_text() -> terrane_collection_support::List<String> {
 
                 95 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:25:14-25:29 */,
         );
-        let __terrane_receiver_value_16 = &__terrane_native_view_824;
-        let __terrane_native_input_0 = &__terrane_receiver_value_16;
+        let __terrane_receiver_owner_16 = __terrane_native_view_824;
         let mut __terrane_native_view_823 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_16).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -2579,14 +2575,13 @@ fn value_score(records: &Records) -> u64 {
 
                 108 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:53:14-53:29 */,
         );
-        let __terrane_receiver_value_23 = &__terrane_native_view_1798;
-        let __terrane_native_input_0 = &__terrane_receiver_value_23;
+        let __terrane_receiver_owner_23 = __terrane_native_view_1798;
         let mut __terrane_native_view_1797 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_23).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -10256,12 +10251,12 @@ fn test_scenario_terrane_native_typed_metadata() {
         .metadata(__terrane_conversion_input_0)) })).unwrap_or_else(| payload | Err(crate
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::TypedRecord::metadata"))), 507 /* terrane-site: tests/integration/native-typed-metadata/case.trn:42:14-42:36 */); { let
-        __terrane_native_input_0 = &__terrane_native_view_1495; __terrane_raised(| | ->
+        __terrane_receiver_owner_10 = __terrane_native_view_1495; __terrane_raised(| | ->
         Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(< terrane_query_witness::MetadataText >
-        ::contents(__terrane_native_input_0)) })) { Ok(result) => result ?, Err(payload)
-        => return Err(crate ::__terrane_dependency_panic(payload,
+        ::contents(&__terrane_receiver_owner_10)) })) { Ok(result) => result ?,
+        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::MetadataText::contents")) };
         Ok:: < _, crate ::TerraneForeignError > (value.to_owned()) } } (),
         508 /* terrane-site: tests/integration/native-typed-metadata/case.trn:42:13-42:47 */) } })
@@ -10274,12 +10269,12 @@ fn test_scenario_terrane_native_typed_metadata() {
         .metadata(__terrane_conversion_input_0)) })).unwrap_or_else(| payload | Err(crate
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::TypedRecord::metadata"))), 509 /* terrane-site: tests/integration/native-typed-metadata/case.trn:43:14-43:35 */); { let
-        __terrane_native_input_0 = &__terrane_native_view_1543; __terrane_raised(| | ->
+        __terrane_receiver_owner_11 = __terrane_native_view_1543; __terrane_raised(| | ->
         Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(< terrane_query_witness::MetadataText >
-        ::contents(__terrane_native_input_0)) })) { Ok(result) => result ?, Err(payload)
-        => return Err(crate ::__terrane_dependency_panic(payload,
+        ::contents(&__terrane_receiver_owner_11)) })) { Ok(result) => result ?,
+        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::MetadataText::contents")) };
         Ok:: < _, crate ::TerraneForeignError > (value.to_owned()) } } (),
         510 /* terrane-site: tests/integration/native-typed-metadata/case.trn:43:13-43:46 */) } })
@@ -10332,15 +10327,15 @@ fn test_scenario_terrane_native_typed_metadata() {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             let _ = unexpected
                 .insert({
-                    let __terrane_owner_13 = &shared_record;
-                    let __terrane_native_guard_14 = __terrane_owner_13
+                    let __terrane_owner_15 = &shared_record;
+                    let __terrane_native_guard_16 = __terrane_owner_15
                         .lock()
                         .expect("shared reference lock poisoned");
                     let __terrane_shared_argument_0 = &panicking;
                     let __terrane_native_view_2126 = __terrane_raised_completion!(
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
                         Result < _, crate ::TerraneForeignError > {
-                        Ok(__terrane_native_guard_14.find(__terrane_shared_argument_0))
+                        Ok(__terrane_native_guard_16.find(__terrane_shared_argument_0))
                         })).unwrap_or_else(| payload | Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::TypedRecord::find"))),
@@ -10379,10 +10374,10 @@ fn test_scenario_terrane_native_typed_metadata() {
                     let _ = failure.insert(__terrane_error_0.clone());
                     println!(
                         "{}", terrane_scalar_support::scalar_text(&{ let
-                        __terrane_error_text_15 = failure.as_ref()
+                        __terrane_error_text_17 = failure.as_ref()
                         .expect("flow-proven available binding").message(); let
                         __terrane_string_argument_0 = "TypedRecord::find";
-                        __terrane_error_text_15.contains(std::convert::AsRef:: < str >
+                        __terrane_error_text_17.contains(std::convert::AsRef:: < str >
                         ::as_ref(&__terrane_string_argument_0)) })
                     );
                 }

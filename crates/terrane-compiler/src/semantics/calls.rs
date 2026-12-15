@@ -2082,14 +2082,8 @@ pub(super) fn indirect_signature(
 }
 
 fn directly_awaited(unit: &SemanticUnit, call: &SyntaxNode) -> bool {
-    // A select constructs and retains all its cases before polling any one.
-    super::ownership::immediate_await(unit, &unit.tree.root, call.span).is_some_and(|await_span| {
-        !unit
-            .selections
-            .iter()
-            .flat_map(|selection| &selection.cases)
-            .any(|case| case.await_span == await_span)
-    })
+    super::ownership::immediate_await(unit, &unit.tree.root, call.span)
+        == Some(super::ownership::ImmediateAwait::Direct)
 }
 
 fn validate_reference_argument(

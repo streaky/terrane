@@ -124,6 +124,17 @@ pub(in crate::semantics) fn owned_operands(
     }
 }
 
+pub(super) fn consumes_receiver(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    ty: &ValueType,
+) -> bool {
+    !package.native_value_is_copyable(ty)
+        && !matches!(ty, ValueType::Object(identity)
+            if package.projection.item(&identity.namespace, &identity.name).is_some()
+                && value_type_is_cloneable(package, unit, ty))
+}
+
 fn call_operands(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -139,10 +150,7 @@ fn call_operands(
             package, unit, receiver, &ty, &member,
         ) == InvocationMode::Consuming
         && ungrouped_expression(receiver).kind == SyntaxKind::Name
-        && !package.native_value_is_copyable(&ty)
-        && !matches!(&ty, ValueType::Object(identity)
-                if package.projection.item(&identity.namespace, &identity.name).is_some()
-                    && value_type_is_cloneable(package, unit, &ty))
+        && consumes_receiver(package, unit, &ty)
     {
         record(receiver, None);
     }

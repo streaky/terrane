@@ -1,0 +1,11 @@
+namespace completion-cancelled-local
+
+async function replace string; item string
+    return item
+
+async function main;
+    try
+        item = 'original'
+        item = await (replace; move item)
+    finally
+        print; item

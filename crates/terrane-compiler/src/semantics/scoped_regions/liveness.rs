@@ -1582,17 +1582,13 @@ impl Builder<'_> {
             SyntaxKind::UnaryExpression
                 if unary_operator_text(self.unit, node).as_deref() == Some("await") =>
             {
-                self.unit
-                    .checked_native_await_at(node.span)
-                    .is_some_and(|plan| plan.result_error.is_some())
-                    || node.children.last().is_some_and(|operand| {
-                        !super::super::contracts::task_expression_throwables(
-                            self.package,
-                            self.unit,
-                            operand,
-                        )
-                        .is_empty()
-                    })
+                if let Some(plan) = self.unit.checked_native_await_at(node.span) {
+                    return plan.result_error.is_some()
+                        || self.package.profile.panic != crate::package::PanicProfile::Abort;
+                }
+                node.children.last().is_some_and(|operand| {
+                    task_completion_may_fail(self.package, self.unit, operand)
+                })
             }
             _ => false,
         }

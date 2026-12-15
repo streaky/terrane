@@ -1232,6 +1232,21 @@ pub(crate) fn binding_requires_mutable_storage(
     binding_storage_is_replaced(package, storage, declaration_span, closure_writes, false)
 }
 
+pub(super) fn binding_writes(
+    package: &SemanticPackage,
+    identity: Span,
+) -> impl Iterator<Item = Span> + '_ {
+    package
+        .binding_events
+        .get(&span_key(identity))
+        .into_iter()
+        .flatten()
+        .filter_map(|event| match event {
+            BindingEvent::Write { span, .. } => Some(*span),
+            BindingEvent::Read { .. } => None,
+        })
+}
+
 /// Whether a scope replaces the handle/value itself, rather than its referent.
 pub(crate) fn binding_storage_is_written_in(
     package: &SemanticPackage,
@@ -1244,15 +1259,8 @@ pub(crate) fn binding_storage_is_written_in(
         .get(&span_key(declaration_span))
         .copied()
         .unwrap_or(declaration_span);
-    package
-        .binding_events
-        .get(&span_key(identity))
-        .is_some_and(|events| {
-            events.iter().any(|event| {
-                matches!(event, BindingEvent::Write { span, .. }
-            if span.file == scope.file && scope.start <= span.start && span.end <= scope.end)
-            })
-        })
+    binding_writes(package, identity)
+        .any(|span| span.file == scope.file && scope.start <= span.start && span.end <= scope.end)
 }
 
 pub(crate) fn binding_storage_is_replaced(

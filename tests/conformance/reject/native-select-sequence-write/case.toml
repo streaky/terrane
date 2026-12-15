@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0106"
+contains = "a writable native sequence needs a stable, guard-free place and an immediate await"
+line = "11"

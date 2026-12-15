@@ -10,11 +10,27 @@ struct Completion<'a> {
     unit: &'a SemanticUnit,
     function: &'a SyntaxNode,
     execution: OnceCell<CompletionReads>,
+    writes: BTreeMap<Span, Vec<Span>>,
 }
 
 impl Completion<'_> {
+    fn written_in(&mut self, binding: Span, region: Span) -> bool {
+        // Events are in evaluation order, not span order. Index only queried
+        // owners and share the index across nested and successive try blocks.
+        let writes = self.writes.entry(binding).or_insert_with(|| {
+            let mut writes: Vec<_> = binding_writes(self.package, binding).collect();
+            writes.sort_unstable_by_key(|span| (span.file, span.start));
+            writes
+        });
+        let first = writes.partition_point(|s| (s.file, s.start) < (region.file, region.start));
+        writes[first..]
+            .iter()
+            .take_while(|s| s.file == region.file && s.start < region.end)
+            .any(|s| s.end <= region.end)
+    }
+
     fn visit(
-        &self,
+        &mut self,
         node: &SyntaxNode,
         mut protected: Option<Span>,
         slots: &mut BTreeSet<Span>,
@@ -35,9 +51,7 @@ impl Completion<'_> {
                 if value.kind != SyntaxKind::Name {
                     return Ok(());
                 }
-                let Some(binding) =
-                    super::binding_identity_at(unit, value).filter(|span| span.end <= region.start)
-                else {
+                let Some(binding) = super::binding_identity_at(unit, value) else {
                     return Ok(());
                 };
                 let Some(ty) = unit.inferred_value_type(value) else {
@@ -46,6 +60,7 @@ impl Completion<'_> {
                 if ty.is_reference() || copies(package, &ty) {
                     return Ok(());
                 }
+                let outer = binding.end <= region.start;
                 if consuming || slot_read_transfers(package, unit, &ty) {
                     if self
                         .execution
@@ -59,11 +74,12 @@ impl Completion<'_> {
                             value.span,
                         ));
                     }
-                    // The closure or future captures before choosing its exit.
-                    // A transfer on a return path must not move the storage on
-                    // another path that continues the loop or enters cleanup.
-                    slots.insert(binding);
-                } else if binding_storage_is_written_in(package, unit, binding, region) {
+                    // Body-local storage already has an availability slot,
+                    // but its payload can still be needed on cancellation.
+                    if outer {
+                        slots.insert(binding);
+                    }
+                } else if outer && !slots.contains(&binding) && self.written_in(binding, region) {
                     // Ordinary value passing can preserve the original for a
                     // handler when a subsequent replacement fails.
                     slots.insert(binding);
@@ -102,11 +118,12 @@ fn collect(
         node.kind,
         SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
     ) {
-        let completion = Completion {
+        let mut completion = Completion {
             package,
             unit,
             function: node,
             execution: OnceCell::new(),
+            writes: BTreeMap::new(),
         };
         for child in &node.children {
             completion.visit(child, None, slots)?;

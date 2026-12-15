@@ -139,7 +139,7 @@ pub(crate) use collections::{collection_member_call, empty_collection_identity};
 pub(crate) use collections::{field_base, implicitly_borrows_iteration, simple_read};
 pub(crate) use contracts::{
     adaptive_integer_may_fail, descriptor_expression_category, descriptor_expression_type,
-    direct_callable_contract, operation_may_fail_before_commit, task_expression_throwables,
+    direct_callable_contract, operation_may_fail_before_commit, task_completion_may_fail,
     task_transfer_source,
 };
 pub(crate) use descriptors::{
@@ -181,5 +181,6 @@ pub(crate) use objects::{
 };
 pub(crate) use objects::{value_type_is_cloneable, value_type_is_cloneable_assuming_parameters};
 pub(crate) use scope_validation::statement_may_continue;
+pub(crate) use selection::await_expression as select_await_expression;
 pub(crate) use types::reference_target_types_equal;
 pub(crate) use types::{is_numeric, narrowed_optional_type, narrowed_value_type};

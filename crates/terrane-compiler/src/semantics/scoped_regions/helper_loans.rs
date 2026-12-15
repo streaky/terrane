@@ -971,14 +971,27 @@ fn async_value_origins<'a>(
 fn direct_callee<'a, 'n>(
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
-    callee: &'n SyntaxNode,
+    call: &'n SyntaxNode,
 ) -> Option<(&'a FunctionContract, Option<&'n SyntaxNode>)> {
+    let callee = call.children.first()?;
     let designator = call_base_designator(callee)?;
-    if indirect_designator(unit, designator) {
-        return None;
-    }
-    let contract =
-        function_contract_for_call_with_safety(package, unit, designator, call_is_unsafe(callee))?;
+    // Closure cleanup can request summaries before validation publishes calls.
+    // A value binding only takes the call slot when it is callable.
+    let contract = if unit.checked_calls.get().is_some() {
+        unit.checked_contract_at(package, call.span)?
+    } else {
+        let is_unsafe =
+            call_is_unsafe(call) || call_is_unsafe(callee) || call_is_unsafe(designator);
+        if designator.kind == SyntaxKind::Name {
+            let span =
+                crate::semantics::namespaces::named_function(package, unit, designator, is_unsafe)?
+                    .declaration_span?;
+            unit.function_contracts_by_span
+                .get(&crate::semantics::bindings::span_key(span))?
+        } else {
+            function_contract_for_call_with_safety(package, unit, designator, is_unsafe)?
+        }
+    };
     let receiver = (designator.kind == SyntaxKind::MemberExpression && !contract.is_static)
         .then(|| designator.children.first())
         .flatten();
@@ -1004,31 +1017,17 @@ fn direct_summary<'a>(
     }
 }
 
-pub(super) fn lookup<'a, 's, 'n>(
-    package: &'a SemanticPackage,
-    unit: &'a SemanticUnit,
-    callee: &'n SyntaxNode,
+pub(super) fn lookup<'s>(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    call: &SyntaxNode,
     summaries: &'s HelperLoanSummaries,
-) -> Option<(
-    &'a FunctionContract,
-    &'s HelperLoans,
-    Option<&'n SyntaxNode>,
-)> {
+) -> Option<&'s HelperLoans> {
     if summaries.bodies.is_empty() && summaries.slots.is_empty() {
         return None;
     }
-    let (contract, receiver) = direct_callee(package, unit, callee)?;
-    let summary = direct_summary(unit, summaries, contract, receiver)?;
-    Some((contract, summary, receiver))
-}
-
-fn indirect_designator(unit: &SemanticUnit, value: &SyntaxNode) -> bool {
-    matches!(
-        value.kind,
-        SyntaxKind::AnonymousFunction | SyntaxKind::IndexExpression
-    ) || (value.kind == SyntaxKind::Name && super::binding_identity_at(unit, value).is_some())
-        || (value.kind == SyntaxKind::UnaryExpression
-            && unary_operator_text(unit, value).as_deref() == Some("move"))
+    let (contract, receiver) = direct_callee(package, unit, call)?;
+    direct_summary(unit, summaries, contract, receiver)
 }
 
 pub(super) fn resolve<'a>(
@@ -1041,7 +1040,7 @@ pub(super) fn resolve<'a>(
     let [callee, _] = call.children.as_slice() else {
         return None;
     };
-    if let Some((contract, receiver)) = direct_callee(package, unit, callee) {
+    if let Some((contract, receiver)) = direct_callee(package, unit, call) {
         let summary = direct_summary(unit, summaries, contract, receiver);
         let execution = contract.is_async && !symbolic;
         if summary.is_none()
@@ -1101,18 +1100,8 @@ fn resolve_indirect<'a>(
     let [callee, written_arguments] = call.children.as_slice() else {
         return None;
     };
-    let designator = call_base_designator(callee)?;
-    // Direct methods have already been resolved. A remaining member may be
-    // callable storage; use the field's invocation contract just like an index.
-    if !matches!(
-        designator.kind,
-        SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression
-    ) && !indirect_designator(unit, designator)
-    {
-        return None;
-    }
     let ValueType::AsyncFunction(parameters, result, _, effects) =
-        infer_value_type(unit, callee, &unit.typed_bindings).ok()??
+        crate::semantics::calls::indirect_signature(unit, callee, &unit.typed_bindings).ok()??
     else {
         return None;
     };
@@ -1216,18 +1205,20 @@ fn resolve_arguments<'a>(
         .flatten();
     // A method on a generic class may be specialized by its receiver even
     // without method-level type parameters.
-    let member = (receiver.is_some() && contract.generic_parameters.is_empty())
-        .then(|| {
-            let designator = call_base_designator(callee)?;
-            match infer_member_call_type(unit, designator, &unit.typed_bindings).ok()? {
-                Some(
-                    ValueType::Function(parameters, _, _)
-                    | ValueType::AsyncFunction(parameters, _, _, _),
-                ) => Some(parameters),
-                _ => None,
-            }
-        })
-        .flatten();
+    let member = (receiver.is_some()
+        && unit.checked_calls.get().is_none()
+        && contract.generic_parameters.is_empty())
+    .then(|| {
+        let designator = call_base_designator(callee)?;
+        match infer_member_call_type(unit, designator, &unit.typed_bindings).ok()? {
+            Some(
+                ValueType::Function(parameters, _, _)
+                | ValueType::AsyncFunction(parameters, _, _, _),
+            ) => Some(parameters),
+            _ => None,
+        }
+    })
+    .flatten();
     let mut actuals = Vec::new();
     if let Some(receiver) = receiver {
         actuals.push(HelperArgument {

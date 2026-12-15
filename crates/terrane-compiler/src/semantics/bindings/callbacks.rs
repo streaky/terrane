@@ -284,71 +284,76 @@ fn validate_channel_endpoint_extraction(
     Ok(())
 }
 
-fn validate_scoped_await_loans(
+fn stable_lender(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    loan: &SyntaxNode,
+    suspension: Span,
+) -> bool {
+    let loan = super::super::ungrouped_expression(loan);
+    if loan.kind != SyntaxKind::Name {
+        return false;
+    }
+    let Some(binding) = package
+        .resolve_name_at(unit, loan.span.start, node_text(&unit.source, loan))
+        .and_then(|symbol| symbol.declaration_span)
+        .and_then(|declaration| unit.binding_by_span(declaration))
+    else {
+        return false;
+    };
+    if package.binding_uses_shared_storage(unit, binding) {
+        return false;
+    }
+    match binding.value_type {
+        ValueType::Reference(_) | ValueType::MutableReference(_) => {
+            let guarded = [loan.span, binding.span].into_iter().any(|span| {
+                unit.reference_provenance
+                    .get(&(span.start, span.end))
+                    .is_some_and(|provenance| {
+                        package.reference_owner_uses_shared_storage(unit, provenance.owner)
+                    })
+            });
+            !guarded
+                && unit
+                    .containing_function(suspension)
+                    .is_some_and(|contract| {
+                        reference_has_stable_lender(package, unit, contract, binding, suspension)
+                    })
+        }
+        ValueType::SharedReference(_) | ValueType::InvocationScopedNative { .. } => false,
+        _ => true,
+    }
+}
+
+fn validate_borrowed_await_loans(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     callee: &SyntaxNode,
     arguments: &SyntaxNode,
+    scoped: bool,
 ) -> Result<(), SemanticFailure> {
-    fn stable_lender(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        loan: &SyntaxNode,
-        suspension: Span,
-    ) -> bool {
-        let loan = super::super::ungrouped_expression(loan);
-        if loan.kind != SyntaxKind::Name {
-            return false;
-        }
-        let Some(binding) = package
-            .resolve_name_at(unit, loan.span.start, node_text(&unit.source, loan))
-            .and_then(|symbol| symbol.declaration_span)
-            .and_then(|declaration| unit.binding_by_span(declaration))
-        else {
-            return false;
-        };
-        if package.binding_uses_shared_storage(unit, binding) {
-            return false;
-        }
-        match binding.value_type {
-            ValueType::Reference(_) | ValueType::MutableReference(_) => {
-                let guarded = [loan.span, binding.span].into_iter().any(|span| {
-                    unit.reference_provenance
-                        .get(&(span.start, span.end))
-                        .is_some_and(|provenance| {
-                            package.reference_owner_uses_shared_storage(unit, provenance.owner)
-                        })
-                });
-                !guarded
-                    && unit
-                        .containing_function(suspension)
-                        .is_some_and(|contract| {
-                            reference_has_stable_lender(
-                                package, unit, contract, binding, suspension,
-                            )
-                        })
-            }
-            ValueType::SharedReference(_) | ValueType::InvocationScopedNative { .. } => false,
-            _ => true,
-        }
-    }
-
-    let specialization = &unit.projected_call_specializations[&span_key(node.span)];
     let receiver = callee
         .type_designator_head()
         .and_then(|head| head.children.first())
         .map(super::super::ungrouped_expression)
-        .expect("checked scoped await has a receiver");
-    // The scoped method proof admits only owned call results and names.
-    // Only the latter borrow pre-existing storage that must stay stable.
-    if receiver.kind == SyntaxKind::Name && !stable_lender(package, unit, receiver, node.span) {
+        .expect("borrowed native await has a receiver");
+    // A native receiver loan lasts through polling, even for an ordinary
+    // async method without a separate scoped-future proof.
+    if super::super::ownership::observation_needs_guard(package, unit, receiver)
+        || scoped
+            && receiver.kind == SyntaxKind::Name
+            && !stable_lender(package, unit, receiver, node.span)
+    {
         return Err(failure(
             &unit.source,
             "T0106",
             "borrowed projected async operation requires a stable, guard-free receiver across await",
             receiver.span,
         ));
+    }
+    if !scoped {
+        return Ok(());
     }
     if crate::syntax::contains_await(arguments, unit.source.text()) {
         return Err(failure(
@@ -358,6 +363,7 @@ fn validate_scoped_await_loans(
             arguments.span,
         ));
     }
+    let specialization = &unit.projected_call_specializations[&span_key(node.span)];
     for (index, parameter) in specialization.projected_parameters.iter().enumerate() {
         let Some(value) = projected_argument_for_parameter(
             unit,
@@ -1864,8 +1870,7 @@ fn validate_projected_callback_node(
         && let Some(function) =
             projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))
     {
-        if !immediately_awaited
-            && function.is_async()
+        if function.is_async()
             && matches!(
                 function.receiver,
                 Some(
@@ -1874,15 +1879,22 @@ fn validate_projected_callback_node(
                 )
             )
         {
-            return Err(failure(
-                &unit.source,
-                "T0106",
-                "borrowed projected async operation must be awaited immediately",
-                node.span,
-            ));
-        }
-        if function.scoped_await.is_some() {
-            validate_scoped_await_loans(package, unit, node, callee, arguments)?;
+            if !immediately_awaited {
+                return Err(failure(
+                    &unit.source,
+                    "T0106",
+                    "borrowed projected async operation must be awaited immediately",
+                    node.span,
+                ));
+            }
+            validate_borrowed_await_loans(
+                package,
+                unit,
+                node,
+                callee,
+                arguments,
+                function.scoped_await.is_some(),
+            )?;
         }
         for (index, parameter) in function.parameters.iter().enumerate() {
             let Some(value) =

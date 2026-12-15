@@ -86,6 +86,7 @@ a
 b
 c
 c|b|a|done
+before|middle|after|done
 first
 overflow
 true
@@ -93,3 +94,17 @@ true
 true
 extra
 true
+selected true
+ticket
+receiver
+argument
+false
+receiver
+second
+first
+true
+receiver
+before
+overflow
+bad receiver index
+false

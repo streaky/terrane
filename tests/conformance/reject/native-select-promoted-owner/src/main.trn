@@ -1,0 +1,14 @@
+namespace app
+from /deps/terrane-borrowed-future-witness import Builder
+
+async function reset; counter shared ref Builder
+    counter.set; 7
+
+async function main;
+    counter = Builder::new;
+    alias = shared ref counter
+    select
+        case result = await (counter.advance;)
+            print; result
+        case await (reset; alias)
+            print; 'reset'

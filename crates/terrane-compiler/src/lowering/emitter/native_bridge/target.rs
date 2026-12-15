@@ -39,11 +39,11 @@ impl Emitter<'_> {
         site: &InvocationSite<'_>,
         context: &TargetContext<'_>,
         shared_argument_setup: &mut String,
+        native_arguments: &mut String,
     ) -> InvocationTarget {
         let InvocationSite {
             node,
             callee,
-            arguments,
             source_method_application,
             ..
         } = *site;
@@ -79,19 +79,32 @@ impl Emitter<'_> {
         let stage_future_receiver = !chain_receiver
             && !native_owned_argument_future
             && projected_function.is_some_and(|function| !function.immediate());
-        let stage_native_inputs = native_macro_path.is_none()
-            && projected_function
-                .is_some_and(|function| function.immediate() && function.chain_role.is_none())
-            && (arguments.children.iter().any(|argument| {
-                self.contains_await(argument) || self.expression_throws_synchronously(argument)
-            }) || (callee.kind == SyntaxKind::MemberExpression
-                && callee.children.first().is_some_and(|receiver| {
-                    // Keep temporary-owner borrow graphs in one expression.
-                    !chain_receiver
-                        && !expression_scoped_receiver
-                        && (self.contains_await(receiver)
-                            || self.expression_throws_synchronously(receiver))
-                })));
+        // A temporary loan or checked conversion can stage an otherwise
+        // infallible argument. Use the actual operand prefix, not its effects,
+        // to decide whether a computed receiver must precede it.
+        let stage_immediate_receiver = if let (Some(receiver), Some(function)) =
+            (native_receiver, projected_function)
+            && function.immediate()
+            && function.chain_role.is_none()
+            && !chain_receiver
+            && !expression_scoped_receiver
+            && guarded_method_receiver.is_none()
+        {
+            let receiver = crate::semantics::ungrouped_expression(receiver);
+            if receiver.kind == SyntaxKind::Name {
+                !native_arguments.is_empty()
+                    && function
+                        .receiver
+                        .is_some_and(crate::rust_interop::projection::Receiver::consumes)
+            } else {
+                !native_arguments.is_empty()
+                    || function.dispatch == NativeDispatch::Qualified
+                    || self.contains_await(receiver)
+                    || self.expression_throws_synchronously(receiver)
+            }
+        } else {
+            false
+        };
         let mut native_input_setup = String::new();
         let mut native_receiver_setup = String::new();
         let mut owns_async_receiver = false;
@@ -291,13 +304,7 @@ impl Emitter<'_> {
             && let Some(native_path) = projected.native_path()
         {
             let receiver = crate::semantics::ungrouped_expression(receiver);
-            let stage_receiver = stage_future_receiver
-                || (!chain_receiver
-                    && !expression_scoped_receiver
-                    && (stage_native_inputs
-                        || (receiver.kind != SyntaxKind::Name
-                            && projected.chain_role.is_none()
-                            && projected.immediate())));
+            let stage_receiver = stage_future_receiver || stage_immediate_receiver;
             let receiver = match projected.receiver {
                 Some(
                     mode @ (crate::rust_interop::projection::Receiver::Borrow
@@ -307,6 +314,11 @@ impl Emitter<'_> {
                     if let Some((_, guard)) = &guarded_method_receiver {
                         let borrow = if mutable { "&mut " } else { "&" };
                         format!("{borrow}*({guard})")
+                    } else if stage_immediate_receiver {
+                        let (setup, loan) =
+                            self.stage_native_method_loan(receiver, mutable, native_arguments);
+                        native_receiver_setup = setup;
+                        loan
                     } else {
                         let (setup, loan) =
                             self.native_receiver_loan(receiver, mutable, stage_receiver);
@@ -467,11 +479,11 @@ impl Emitter<'_> {
                         self.native_receiver_loan(receiver, mutable, stage_future_receiver);
                     native_receiver_setup.push_str(&setup);
                     loan
-                } else if stage_native_inputs {
-                    let (setup, place) =
-                        self.receiver_place_parts(receiver, mutable, GuardScope::Place);
-                    native_receiver_setup.push_str(&setup);
-                    format!("&{}({place})", if mutable { "mut " } else { "" })
+                } else if stage_immediate_receiver {
+                    let (setup, loan) =
+                        self.stage_native_method_loan(receiver, mutable, native_arguments);
+                    native_receiver_setup = setup;
+                    loan
                 } else if let Some(narrowed) = self.narrowed_storage_name(receiver, false, mutable)
                 {
                     narrowed
@@ -535,7 +547,11 @@ impl Emitter<'_> {
             };
             let receiver = if native_owned_argument_future {
                 Self::staged_native_future_receiver(&receiver, shared_argument_setup)
-            } else if stage_future_receiver || (stage_native_inputs && !chain_receiver) {
+            } else if stage_future_receiver
+                || stage_immediate_receiver
+                    && projected_receiver
+                        .is_some_and(crate::rust_interop::projection::Receiver::consumes)
+            {
                 let receiver = if !contract.is_async
                     && projected_receiver
                         == Some(crate::rust_interop::projection::Receiver::MutableBorrow)
@@ -665,6 +681,28 @@ impl Emitter<'_> {
             native_member_receiver,
             owns_async_receiver,
         }
+    }
+
+    fn stage_native_method_loan(
+        &mut self,
+        receiver: &SyntaxNode,
+        mutable: bool,
+        arguments: &mut String,
+    ) -> (String, String) {
+        let staged = self.stage_receiver(receiver, mutable);
+        let borrow = if mutable { "&mut " } else { "&" };
+        let place = staged.place;
+        // Capture the owner or selectors first, not a loan across argument
+        // effects. A live indexed place can require another fallible lookup;
+        // finish it in the caller, outside the dependency's panic boundary.
+        let loan = if staged.owns_value || staged.setup.is_empty() {
+            format!("{borrow}({place})")
+        } else {
+            let name = self.fresh_read_binding_name("native_receiver");
+            write!(arguments, "let {name} = {borrow}({place}); ").unwrap();
+            name
+        };
+        (staged.setup, loan)
     }
 
     fn contextual_native_result(&self, node: &SyntaxNode) -> Option<ValueType> {

@@ -1,7 +1,7 @@
 namespace app
 
 from /core/collections import list, map
-from /core/errors import integer-conversion-overflow, throwable
+from /core/errors import index-error, integer-conversion-overflow, throwable
 from /deps/witness import Record, Inspect, same_text, same_string, same_bytes, owned_text, same_after_yield, same_sequence, same_generic, update_record, echo_after_yield, take_text, join_text, join_four, sequence_address, read_sequence_after_yield
 from /deps/witness import same_vector, take_vector, replace_first, copy_first, swap_pair, append_failure, append_byte, reset_byte, join_sequences, replace_after_yield
 from /deps/witness import tickets, check_tickets, add_ticket, take_tickets, check_after_yield, check_both_after_yield
@@ -37,9 +37,16 @@ function add-name; names mutable ref list of string, name string
 function forward-write; items mutable ref list of string
     replace_first; items, 'forwarded'
 
+function replace-during-call list of string; items mutable ref list of string
+    items[0] = 'after'
+    return (list; 'middle')
+
 function traced list of string; label string
     print; label
     return (list; label)
+
+async function ready bool; value bool
+    return value
 
 async function main;
     text = 'ordinary storage'
@@ -186,6 +193,8 @@ async function main;
     print; data.length
     print; (reset_byte; data)
     print; (join_sequences; third = (traced; 'a'), second = (traced; 'b'), first = (traced; 'c'))
+    changing list of string = list; 'before'
+    print; (join_sequences; changing, (replace-during-call; changing), changing)
     wide int = 256
     try
         print; (native.read_checked; (traced; 'first'), wide, (traced; 'last'))
@@ -200,3 +209,35 @@ async function main;
     retained-tokens = tickets;
     pending-tickets = check_after_yield; retained-tokens
     print; await pending-tickets
+    selected-tokens = tickets;
+    nested-tokens = tickets;
+    status list of string = list; 'pending'
+    select
+        case selected = await ((check_after_yield; selected-tokens))
+            print; 'selected ', selected
+        case nested-result = await (ready; (await check_after_yield; nested-tokens))
+            await replace_after_yield; status, 'selected'
+            print; status[0], ' ', nested-result
+    print; (take_tickets; nested-tokens)
+    print; ((traced-record;).same; (marked-text;))
+    print; ((traced-record;).read_checked; second = (traced; 'second'), count = 2, first = (traced; 'first'))
+    try
+        print; ((traced-record;).read_checked; second = (traced; 'before'), count = wide, first = (traced; 'must-not-run'))
+    catch integer-conversion-overflow
+        print; 'overflow'
+    records list of Record = list; (Record::new;)
+    try
+        print; (records[1].same; (marked-text;))
+    catch index-error
+        print; 'bad receiver index'
+    guarded = shared ref (Record::new;)
+    guarded-alias = guarded
+    print; (guarded.same; (owned_text; guarded-alias.text))
+
+function traced-record Record;
+    print; 'receiver'
+    return Record::new;
+
+function marked-text string;
+    print; 'argument'
+    return 'text'

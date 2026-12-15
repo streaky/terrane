@@ -88,7 +88,7 @@ impl<'a> Emitter<'a> {
                 return false;
             }
         }
-        !crate::semantics::task_expression_throwables(self.package, self.unit, value).is_empty()
+        crate::semantics::task_completion_may_fail(self.package, self.unit, value)
     }
 
     fn task_binding_throws(&self, binding: &TypedBinding) -> bool {

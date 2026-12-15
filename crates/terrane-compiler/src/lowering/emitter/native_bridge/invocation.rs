@@ -108,7 +108,7 @@ impl Emitter<'_> {
             .flatten();
         // A staged receiver precedes the source-ordered operand stream. Do
         // not split conversions and loan setup into independently ordered lists.
-        let native_arguments = if projected_function.is_some() && !argument_first {
+        let mut native_arguments = if projected_function.is_some() && !argument_first {
             std::mem::take(&mut shared_argument_setup)
         } else {
             String::new()
@@ -142,6 +142,7 @@ impl Emitter<'_> {
                     native_owned_argument_future,
                 },
                 &mut shared_argument_setup,
+                &mut native_arguments,
             )
         };
         if let Some(handle_setup) = &shared_async_receiver {

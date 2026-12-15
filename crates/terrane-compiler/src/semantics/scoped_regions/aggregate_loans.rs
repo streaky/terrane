@@ -575,9 +575,7 @@ impl SourceCollector<'_> {
                 ) {
                     owners.insert(provenance.into());
                 }
-                if let Some(callee) = value.children.first()
-                    && helper_loans::lookup(package, unit, callee, summaries).is_some()
-                {
+                if helper_loans::lookup(package, unit, value, summaries).is_some() {
                     // A call can write to a lender as well as return one of its
                     // inputs. Capture the result before applying those effects.
                     sources.insert(value.span);

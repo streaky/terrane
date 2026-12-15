@@ -1,0 +1,14 @@
+namespace app
+from /core/collections import list
+from /deps/witness import replace_after_yield
+
+async function ready;
+    print; 'fallback'
+
+async function main;
+    names list of string = list; 'old'
+    select
+        case await (replace_after_yield; names, 'new')
+            print; names[0]
+        case await (ready;)
+            print; names[0]

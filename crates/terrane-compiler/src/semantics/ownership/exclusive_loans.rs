@@ -313,14 +313,180 @@ pub(super) fn has_exclusive_lineage(
     }
 }
 
-pub(super) fn validate_shared_iteration_access<'a>(
+pub(super) fn validate_borrowed_access(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+) -> Result<(), super::SemanticFailure> {
+    BorrowedAccess {
+        package,
+        unit,
+        transfers: std::cell::OnceCell::new(),
+        active: Vec::new(),
+    }
+    .visit(&unit.tree.root)
+}
+
+struct BorrowedAccess<'a> {
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    transfers: std::cell::OnceCell<ImplicitTransfers<'a>>,
+    active: Vec<(Span, Vec<ReferenceProjection>, ReferenceAuthority)>,
+}
+
+impl BorrowedAccess<'_> {
+    fn visit(&mut self, node: &SyntaxNode) -> Result<(), super::SemanticFailure> {
+        if node.kind == SyntaxKind::ForStatement {
+            validate_shared_iteration_access(self.package, self.unit, node, &self.transfers)?;
+        }
+        if node.kind == SyntaxKind::CallExpression
+            && let [callee, arguments] = node.children.as_slice()
+        {
+            self.visit(callee)?;
+            if self.active.is_empty()
+                && (arguments.children.is_empty()
+                    || (arguments.children.len() == 1 && callee.kind == SyntaxKind::Name))
+            {
+                return self.visit(arguments);
+            }
+            return self.visit_arguments(node, callee, arguments);
+        }
+        // Forming a closure does not execute its body. Capture conflicts are
+        // validated separately against the callable's actual lifetime.
+        let enclosing = (node.kind == SyntaxKind::AnonymousFunction && !self.active.is_empty())
+            .then(|| std::mem::take(&mut self.active));
+        for child in &node.children {
+            self.visit(child)?;
+        }
+        if !self.active.is_empty() {
+            if node.kind == SyntaxKind::UnaryExpression
+                && node.unary_operator_text(self.unit.source.text()) == Some("move")
+                && let Some(place) = node.children.last()
+            {
+                self.access(place, true, None)?;
+            } else {
+                let mut result = Ok(());
+                super::super::mutation::for_each_mutation_place(
+                    self.package,
+                    self.unit,
+                    node,
+                    |place| {
+                        if result.is_ok() {
+                            result = self.access(place, true, None);
+                        }
+                    },
+                );
+                result?;
+            }
+        }
+        if let Some(enclosing) = enclosing {
+            self.active = enclosing;
+        }
+        Ok(())
+    }
+
+    fn visit_arguments(
+        &mut self,
+        call: &SyntaxNode,
+        callee: &SyntaxNode,
+        arguments: &SyntaxNode,
+    ) -> Result<(), super::SemanticFailure> {
+        let outer = self.active.len();
+        let count = arguments.children.len();
+        let loans = super::argument_loans(self.package, self.unit, call, callee, arguments);
+        // Builtin lookups take their live receiver after evaluating selectors;
+        // only an invocation with a borrowed receiver reserves its place.
+        let reserve = loans.is_some() && count != 0;
+        if (outer != 0 || reserve)
+            && let Some((receiver, ty, member)) = typed_member_call(self.unit, callee)
+        {
+            let family = member
+                .split_once('.')
+                .map_or(member.as_str(), |(name, _)| name);
+            let mode = super::super::diagnostics::member_invocation_mode_at(
+                self.package,
+                self.unit,
+                receiver,
+                &ty,
+                family,
+            );
+            if mode == InvocationMode::Consuming {
+                if outer != 0
+                    && super::implicit_transfers::consumes_receiver(self.package, self.unit, &ty)
+                {
+                    self.access(receiver, true, None)?;
+                }
+            } else {
+                // A mutable receiver permits completed reads during staging,
+                // but no nested operation may invalidate the selected place.
+                self.access(
+                    receiver,
+                    mode == InvocationMode::Mutable,
+                    reserve.then_some(ReferenceAuthority::ReadOnly),
+                )?;
+            }
+        }
+        if let Some(loans) = loans {
+            for (index, (value, loan)) in loans.enumerate() {
+                self.visit(value)?;
+                if let Some(authority) = loan
+                    && !self
+                        .unit
+                        .borrows_temporary(super::ungrouped_expression(value).span)
+                {
+                    self.access(
+                        value,
+                        authority == ReferenceAuthority::Exclusive,
+                        (index + 1 < count).then_some(authority),
+                    )?;
+                }
+            }
+        } else {
+            self.visit(arguments)?;
+        }
+        self.active.truncate(outer);
+        Ok(())
+    }
+
+    fn access(
+        &mut self,
+        place: &SyntaxNode,
+        exclusive: bool,
+        retain: Option<ReferenceAuthority>,
+    ) -> Result<(), super::SemanticFailure> {
+        if (!self.active.is_empty() || retain.is_some())
+            && let Some((owner, path)) =
+                super::super::calls::call_reference_origin(self.package, self.unit, place)
+            && !self
+                .package
+                .reference_owner_uses_shared_storage(self.unit, owner)
+        {
+            if self.active.iter().any(|(root, earlier, authority)| {
+                owner == *root
+                    && (exclusive || *authority == ReferenceAuthority::Exclusive)
+                    && reference_paths_overlap(&path, earlier)
+            }) {
+                return Err(super::failure(
+                    &self.unit.source,
+                    "T0149",
+                    "cannot access this place while an earlier argument or receiver holds a conflicting borrow",
+                    place.span,
+                ));
+            }
+            if let Some(authority) = retain {
+                self.active.push((owner, path, authority));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_shared_iteration_access<'a>(
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
     node: &SyntaxNode,
     transfers: &std::cell::OnceCell<ImplicitTransfers<'a>>,
 ) -> Result<(), super::SemanticFailure> {
-    if node.kind == SyntaxKind::ForStatement
-        && let [target, collection, body] = node.children.as_slice()
+    if let [target, collection, body] = node.children.as_slice()
         && target.kind == SyntaxKind::ForTarget
     {
         let implicit = super::infer_value_type(unit, collection, &unit.typed_bindings)?
@@ -384,9 +550,6 @@ pub(super) fn validate_shared_iteration_access<'a>(
                 conflict,
             ));
         }
-    }
-    for child in &node.children {
-        validate_shared_iteration_access(package, unit, child, transfers)?;
     }
     Ok(())
 }

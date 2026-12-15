@@ -591,14 +591,11 @@ impl<'a> CheckedSelect<'a> {
         self,
     ) -> impl ExactSizeIterator<Item = CheckedSelectCase<'a>> + DoubleEndedIterator + Clone {
         self.cases.iter().map(move |case| {
-            let [header, body] = case.children.as_slice() else {
-                unreachable!("checked select case")
-            };
-            let binding = (header.kind == SyntaxKind::Binding).then_some(header);
-            let awaited = binding.map_or(header, operand);
+            let (future, _, binding, body) =
+                crate::semantics::select_await_expression(case).expect("checked select case");
             CheckedSelectCase {
-                binding: binding.map(|header| header.span),
-                future: operand(awaited),
+                binding,
+                future,
                 body: CheckedBlock::new(body, self.unit),
             }
         })

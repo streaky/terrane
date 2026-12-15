@@ -835,7 +835,7 @@ dependencies = [
 name = "terrane_dependency_projection"
 version = "0.0.0"
 dependencies = [
- "bytes",
+ "allocator-api2",
  "either",
  "equivalent",
  "idna",
