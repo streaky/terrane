@@ -117,7 +117,7 @@ fn main() {
     let config3: Descriptor;
     let unique: UniqueDescriptor;
     let result: String;
-    let failing: UniqueDescriptor;
+    let mut failing: Option<UniqueDescriptor> = None;
     let mut __trn_626f78: TransferBox;
     let extracted: Option<String>;
     let pair: terrane_collection_support::Tuple<String>;
@@ -276,24 +276,27 @@ fn main() {
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(ticket_drops(),
         20 /* terrane-site: src/main.trn:40:13-40:26 */))
     );
-    failing = {
-        let __terrane_conversion_input_0 = __terrane_raised(
-            ticket(),
-            21 /* terrane-site: src/main.trn:41:52-41:59 */,
-        );
-        let __terrane_conversion_input_1 = String::from("failure");
-        __terrane_raised(
-            UniqueDescriptor::terrane_construct(
-                __terrane_conversion_input_0,
-                __terrane_conversion_input_1,
-            ),
-            22 /* terrane-site: src/main.trn:41:15-41:78 */,
-        )
-    };
+    let _ = failing
+        .insert({
+            let __terrane_conversion_input_0 = __terrane_raised(
+                ticket(),
+                21 /* terrane-site: src/main.trn:41:52-41:59 */,
+            );
+            let __terrane_conversion_input_1 = String::from("failure");
+            __terrane_raised(
+                UniqueDescriptor::terrane_construct(
+                    __terrane_conversion_input_0,
+                    __terrane_conversion_input_1,
+                ),
+                22 /* terrane-site: src/main.trn:41:15-41:78 */,
+            )
+        });
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
             {
-                let __terrane_conversion_input_0 = failing;
+                let __terrane_conversion_input_0 = failing
+                    .take()
+                    .expect("flow-proven availability");
                 __terrane_raised_completion!(
                     fail_unique(__terrane_conversion_input_0), 23 /* terrane-site: src/main.trn:43:9-43:34 */
                 )

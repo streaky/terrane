@@ -16,18 +16,19 @@ fn read_all(input: TextReader) -> Result<String, TerraneError> {
 }
 fn main() {
     let bytes_input: ByteReader;
-    let input: TextReader;
+    let mut input: Option<TextReader> = None;
     bytes_input = stdin();
-    input = {
-        let __terrane_shared_argument_0 = terrane_string_support::Encoding::Utf8;
-        bytes_input.text(__terrane_shared_argument_0)
-    };
+    let _ = input
+        .insert({
+            let __terrane_shared_argument_0 = terrane_string_support::Encoding::Utf8;
+            bytes_input.text(__terrane_shared_argument_0)
+        });
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}",
-                terrane_scalar_support::scalar_text(&__terrane_traced_completion!(read_all(input),
-                1 /* terrane-site: case.trn:14:17-14:37 */))
+                terrane_scalar_support::scalar_text(&__terrane_traced_completion!(read_all(input
+                .take().expect("flow-proven availability")), 1 /* terrane-site: case.trn:14:17-14:37 */))
             );
             TerraneCompletion::Normal
         })();
