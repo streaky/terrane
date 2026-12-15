@@ -526,6 +526,7 @@ async fn stored_chains() -> Result<(), TerraneError> {
         )?
     };
     continued = {
+        let __terrane_native_input_0 = pending;
         let __terrane_conversion_input_0 = true;
         __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
@@ -534,7 +535,12 @@ async fn stored_chains() -> Result<(), TerraneError> {
                         std::panic::AssertUnwindSafe(|| -> Result<
                             _,
                             crate::TerraneForeignError,
-                        > { Ok(pending.persistent(__terrane_conversion_input_0)) }),
+                        > {
+                            Ok(
+                                __terrane_native_input_0
+                                    .persistent(__terrane_conversion_input_0),
+                            )
+                        }),
                     ) {
                         Ok(result) => result?,
                         Err(payload) => {

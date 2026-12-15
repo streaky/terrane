@@ -505,14 +505,14 @@ fn pointers_and_guards() {
         &twin), 22 /* terrane-site: src/main.trn:39:13-39:35 */))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = &{
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_owner_0 = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(8_i128);
         __terrane_raised(arc(__terrane_conversion_input_0), 23 /* terrane-site: src/main.trn:40:14-40:20 */) }; __terrane_raised(| | -> Result < _, crate
         ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(< receiver_api::Record >
-        ::value(__terrane_native_input_0)) })) { Ok(result) => result ?, Err(payload) =>
-        return Err(crate ::__terrane_dependency_panic(payload, "receiver-api",
+        ::value(&__terrane_receiver_owner_0)) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload, "receiver-api",
         "receiver_api::Record::value")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
         24 /* terrane-site: src/main.trn:40:13-40:28 */) })
@@ -536,14 +536,14 @@ fn pointers_and_guards() {
         26 /* terrane-site: src/main.trn:42:13-42:25 */))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = &{
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_owner_1 = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(10_i128);
         __terrane_raised(chain(__terrane_conversion_input_0), 27 /* terrane-site: src/main.trn:43:14-43:23 */) }; __terrane_raised(| | -> Result < _, crate
         ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(< receiver_api::Record >
-        ::value(__terrane_native_input_0)) })) { Ok(result) => result ?, Err(payload) =>
-        return Err(crate ::__terrane_dependency_panic(payload, "receiver-api",
+        ::value(&__terrane_receiver_owner_1)) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload, "receiver-api",
         "receiver_api::Record::value")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
         28 /* terrane-site: src/main.trn:43:13-43:31 */) })

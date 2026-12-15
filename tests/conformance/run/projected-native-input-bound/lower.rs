@@ -16,6 +16,7 @@ fn main() {
         value: 4.0_f32,
     };
     first = {
+        let __terrane_native_input_0 = initial;
         let __terrane_conversion_input_0 = radius;
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -24,7 +25,12 @@ fn main() {
                         std::panic::AssertUnwindSafe(|| -> Result<
                             _,
                             crate::TerraneForeignError,
-                        > { Ok(initial.rounded(__terrane_conversion_input_0)) }),
+                        > {
+                            Ok(
+                                __terrane_native_input_0
+                                    .rounded(__terrane_conversion_input_0),
+                            )
+                        }),
                     ) {
                         Ok(result) => result?,
                         Err(payload) => {
@@ -45,6 +51,7 @@ fn main() {
     };
     eight = 8.0_f32;
     second = {
+        let __terrane_native_input_0 = first;
         let __terrane_conversion_input_0 = eight;
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -53,7 +60,12 @@ fn main() {
                         std::panic::AssertUnwindSafe(|| -> Result<
                             _,
                             crate::TerraneForeignError,
-                        > { Ok(first.rounded(__terrane_conversion_input_0)) }),
+                        > {
+                            Ok(
+                                __terrane_native_input_0
+                                    .rounded(__terrane_conversion_input_0),
+                            )
+                        }),
                     ) {
                         Ok(result) => result?,
                         Err(payload) => {

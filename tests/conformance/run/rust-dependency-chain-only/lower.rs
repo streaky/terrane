@@ -268,6 +268,7 @@ fn main() {
             7 /* terrane-site: src/main.trn:11:13-11:25 */,
         );
         builder = {
+            let __terrane_native_input_0 = builder;
             let __terrane_conversion_input_0 = &answer
                 + &terrane_int_support::Int::from(1_i128);
             __terrane_raised(
@@ -279,7 +280,7 @@ fn main() {
                                 crate::TerraneForeignError,
                             > {
                                 Ok(
-                                    builder
+                                    __terrane_native_input_0
                                         .number(
                                             terrane_int_support::coerce::<
                                                 i64,

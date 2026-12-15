@@ -285,7 +285,7 @@ fn default_http_status(
                 u16,
             >(
                 &{
-                    let __terrane_receiver_value_0 = &__terrane_raised_err(
+                    let __terrane_receiver_owner_0 = __terrane_raised_err(
                         || -> Result<_, crate::TerraneForeignError> {
                             {
                                 let value = match std::panic::catch_unwind(
@@ -310,7 +310,6 @@ fn default_http_status(
                         }(),
                         9 /* terrane-site: src/main.trn:50:14-50:30 */,
                     )?;
-                    let __terrane_native_input_0 = &__terrane_receiver_value_0;
                     __terrane_raised_err(
                         || -> Result<_, crate::TerraneForeignError> {
                             {
@@ -318,7 +317,7 @@ fn default_http_status(
                                     std::panic::AssertUnwindSafe(|| -> Result<
                                         _,
                                         crate::TerraneForeignError,
-                                    > { Ok(__terrane_native_input_0.as_u16()) }),
+                                    > { Ok((&__terrane_receiver_owner_0).as_u16()) }),
                                 ) {
                                     Ok(result) => result?,
                                     Err(payload) => {

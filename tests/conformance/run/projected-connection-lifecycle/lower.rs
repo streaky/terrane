@@ -15,6 +15,7 @@ fn main() {
             0 /* terrane-site: src/main.trn:7:21-7:44 */,
         );
         missing_options = {
+            let __terrane_native_input_0 = missing_options;
             let __terrane_conversion_input_0 = path.clone();
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
@@ -24,7 +25,10 @@ fn main() {
                                 _,
                                 crate::TerraneForeignError,
                             > {
-                                Ok(missing_options.filename(__terrane_conversion_input_0))
+                                Ok(
+                                    __terrane_native_input_0
+                                        .filename(__terrane_conversion_input_0),
+                                )
                             }),
                         ) {
                             Ok(result) => result?,
@@ -45,6 +49,7 @@ fn main() {
             )
         };
         missing_options = {
+            let __terrane_native_input_0 = missing_options;
             let __terrane_conversion_input_0 = false;
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
@@ -55,7 +60,7 @@ fn main() {
                                 crate::TerraneForeignError,
                             > {
                                 Ok(
-                                    missing_options
+                                    __terrane_native_input_0
                                         .create_if_missing(__terrane_conversion_input_0),
                                 )
                             }),
@@ -163,6 +168,7 @@ fn main() {
             5 /* terrane-site: src/main.trn:16:20-16:43 */,
         );
         create_options = {
+            let __terrane_native_input_0 = create_options;
             let __terrane_conversion_input_0 = path;
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
@@ -172,7 +178,10 @@ fn main() {
                                 _,
                                 crate::TerraneForeignError,
                             > {
-                                Ok(create_options.filename(__terrane_conversion_input_0))
+                                Ok(
+                                    __terrane_native_input_0
+                                        .filename(__terrane_conversion_input_0),
+                                )
                             }),
                         ) {
                             Ok(result) => result?,
@@ -193,6 +202,7 @@ fn main() {
             )
         };
         create_options = {
+            let __terrane_native_input_0 = create_options;
             let __terrane_conversion_input_0 = true;
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
@@ -203,7 +213,7 @@ fn main() {
                                 crate::TerraneForeignError,
                             > {
                                 Ok(
-                                    create_options
+                                    __terrane_native_input_0
                                         .create_if_missing(__terrane_conversion_input_0),
                                 )
                             }),

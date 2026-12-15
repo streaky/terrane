@@ -1369,6 +1369,7 @@ fn main() {
             );
         }
         mode = {
+            let __terrane_native_input_0 = configured;
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(42_i128);
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
@@ -1379,7 +1380,7 @@ fn main() {
                                 crate::TerraneForeignError,
                             > {
                                 Ok(
-                                    configured
+                                    __terrane_native_input_0
                                         .close(
                                             terrane_int_support::coerce::<
                                                 i64,
