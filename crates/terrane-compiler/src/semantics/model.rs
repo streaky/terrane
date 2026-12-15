@@ -2151,6 +2151,9 @@ pub(crate) enum CheckedNativeCall {
     },
     /// The verified expansion path. Macro arguments remain unevaluated tokens.
     Macro(Box<str>),
+    /// A projected interface slot uses the Terrane protocol ABI. Its native
+    /// signature still describes operands, but there is no caller-side catcher.
+    Protocol(std::sync::Arc<crate::rust_interop::projection::NativeInvocation>),
     Invocation(std::sync::Arc<crate::rust_interop::projection::NativeInvocation>),
 }
 
@@ -2158,7 +2161,7 @@ impl CheckedNativeCall {
     pub(crate) fn invocation(&self) -> Option<&crate::rust_interop::projection::NativeInvocation> {
         match self {
             Self::Scalar { .. } | Self::Macro(_) => None,
-            Self::Invocation(operation) => Some(operation),
+            Self::Invocation(operation) | Self::Protocol(operation) => Some(operation),
         }
     }
 }

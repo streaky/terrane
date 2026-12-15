@@ -68,12 +68,10 @@ impl<'a> Emitter<'a> {
             let call =
                 crate::checked_program::expr::CheckedCall::new(value, self.unit, self.package);
             let contract = call.contract();
-            if (call
-                .native
-                .and_then(crate::semantics::CheckedNativeCall::invocation)
-                .is_some()
-                && !self.interface_call_dispatch(callee))
-                || call.throwing_abi
+            if matches!(
+                call.native,
+                Some(crate::semantics::CheckedNativeCall::Invocation(_))
+            ) || call.throwing_abi
                 || (contract.is_none()
                     && self.value_type(callee).is_some_and(|value_type| {
                         matches!(value_type, ValueType::AsyncFunction(_, _, _, effects)

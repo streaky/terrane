@@ -54,7 +54,10 @@ impl Emitter<'_> {
                 .native_record(&owner.namespace, &owner.name)
                 .map(|binding| (owner, binding))
         });
-        let projected_interface_dispatch = self.interface_call_dispatch(callee);
+        let projected_interface_dispatch = matches!(
+            checked.native,
+            Some(crate::semantics::CheckedNativeCall::Protocol(_))
+        );
         let callable_field = if self.callable_static_field(callee) {
             Some(CallableField::Static)
         } else if callee.kind == SyntaxKind::MemberExpression

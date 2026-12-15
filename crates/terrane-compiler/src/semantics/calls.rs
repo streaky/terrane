@@ -1011,10 +1011,13 @@ fn validate_node_call_contracts<'a>(
             checks.record(package, node.span, contract, record);
         }
         if let Some(BoundNativeCall::Operation(operation)) = selected_native {
-            checks.checked.native.insert(
-                node.span,
-                CheckedNativeCall::Invocation(checked_invocation(unit, node, callee, operation)?),
-            );
+            let invocation = checked_invocation(unit, node, callee, operation)?;
+            let call = if operation.is_protocol() {
+                CheckedNativeCall::Protocol(invocation)
+            } else {
+                CheckedNativeCall::Invocation(invocation)
+            };
+            checks.checked.native.insert(node.span, call);
         }
         if !slots.is_empty() {
             checks

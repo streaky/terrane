@@ -758,28 +758,6 @@ impl<'facts> Emitter<'facts> {
         })
     }
 
-    /// Interface receivers dispatch through the Terrane protocol ABI, even
-    /// when their method also has Rust projection metadata.
-    pub(super) fn interface_call_dispatch(&self, callee: &SyntaxNode) -> bool {
-        let Some(callee) = callee.type_designator_head() else {
-            return false;
-        };
-        let [receiver, _] = callee.children.as_slice() else {
-            return false;
-        };
-        if callee.kind != SyntaxKind::MemberExpression {
-            return false;
-        }
-        let Some(ValueType::Object(identity)) = self.receiver_value_type(receiver) else {
-            return false;
-        };
-        self.package
-            .find_nominal_descriptor(&identity, |object| {
-                object.kind == ObjectKind::Interface && object.identity == identity
-            })
-            .is_some()
-    }
-
     pub(super) fn contract_for_call(
         &self,
         mut callee: &SyntaxNode,

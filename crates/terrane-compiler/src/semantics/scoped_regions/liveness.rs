@@ -1576,7 +1576,7 @@ impl Builder<'_> {
                         operation.immediate() && (unwind || operation.fallible())
                     }
                     Some(CheckedNativeCall::Scalar { .. } | CheckedNativeCall::Macro(_)) => unwind,
-                    None => false,
+                    Some(CheckedNativeCall::Protocol(_)) | None => false,
                 }
             }
             SyntaxKind::UnaryExpression

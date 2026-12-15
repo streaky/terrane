@@ -2382,10 +2382,10 @@ pub(crate) fn task_completion_may_fail(
     let mut may_fail = false;
     visit_task_calls(unit, expression, &mut |call| {
         may_fail = may_fail
-            || unit
-                .checked_native_call_at(call.span)
-                .and_then(CheckedNativeCall::invocation)
-                .is_some_and(|op| !op.immediate() && (unwind || op.fallible()))
+            || matches!(
+                unit.checked_native_call_at(call.span),
+                Some(CheckedNativeCall::Invocation(op)) if !op.immediate() && (unwind || op.fallible())
+            )
             || !invocation_body_errors(package, unit, call, &inferred, true).is_empty();
     });
     may_fail

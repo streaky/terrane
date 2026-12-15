@@ -299,6 +299,12 @@ pub(crate) struct NativeOperation {
     compiler_signature: Arc<str>,
 }
 
+impl NativeOperation {
+    pub(crate) fn is_protocol(&self) -> bool {
+        self.kind.is_protocol()
+    }
+}
+
 impl std::ops::Deref for NativeOperation {
     type Target = NativeInvocation;
 

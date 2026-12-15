@@ -7,7 +7,7 @@ use crate::checked_program::{
     },
 };
 use crate::lowering::borrowed_input_callable::AsyncLoanAbi;
-use crate::rust_interop::projection::NativeInvocation;
+use crate::semantics::CheckedNativeCall;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 fn unary_token(operator: UnaryOperator) -> &'static str {
@@ -181,12 +181,12 @@ impl<'facts> Emitter<'facts> {
         {
             let call =
                 crate::checked_program::expr::CheckedCall::new(node, self.unit, self.package);
-            if call
-                .native
-                .is_some_and(|call| call.invocation().is_none_or(NativeInvocation::immediate))
-                && !self.interface_call_dispatch(callee)
-            {
-                return true;
+            match call.native {
+                Some(CheckedNativeCall::Scalar { .. } | CheckedNativeCall::Macro(_)) => {
+                    return true;
+                }
+                Some(CheckedNativeCall::Invocation(op)) if op.immediate() => return true,
+                _ => {}
             }
             let contract = call.contract();
             let callable_throws = contract.is_none()
