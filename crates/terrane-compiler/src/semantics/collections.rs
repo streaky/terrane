@@ -1355,32 +1355,37 @@ pub(crate) fn implicitly_borrows_iteration(package: &SemanticPackage, ty: &Value
     matches!(ty, ValueType::List(_)) && collection_uses_unique_storage(package, ty)
 }
 
+/// Follow field receivers through grouping, stopping at the first lookup or
+/// value producer. An index in a selector or call argument is not on this path.
+pub(crate) fn field_base(place: &SyntaxNode) -> &SyntaxNode {
+    let mut base = ungrouped_expression(place);
+    while base.kind == SyntaxKind::MemberExpression
+        && let Some(receiver) = base.children.first()
+    {
+        base = ungrouped_expression(receiver);
+    }
+    base
+}
+
 /// An indexed resource is a place, never an owned intermediate. Follow only
 /// projection edges: calls and selectors establish their own value boundaries.
-pub(crate) fn resource_indexed_place(
+pub(super) fn resource_indexed_place(
     package: &SemanticPackage,
     unit: &SemanticUnit,
-    mut place: &SyntaxNode,
+    place: &SyntaxNode,
 ) -> bool {
-    loop {
-        place = ungrouped_expression(place);
-        match place.kind {
-            SyntaxKind::MemberExpression | SyntaxKind::IndexExpression => {
-                let Some(receiver) = place.children.first() else {
-                    return false;
-                };
-                if place.kind == SyntaxKind::IndexExpression
-                    && infer_receiver_value_type(unit, receiver, &unit.typed_bindings).is_ok_and(
-                        |ty| ty.is_some_and(|ty| collection_uses_unique_storage(package, &ty)),
-                    )
-                {
-                    return true;
-                }
-                place = receiver;
-            }
-            _ => return false,
+    let mut index = field_base(place);
+    while index.kind == SyntaxKind::IndexExpression
+        && let Some(receiver) = index.children.first()
+    {
+        if infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
+            .is_ok_and(|ty| ty.is_some_and(|ty| collection_uses_unique_storage(package, &ty)))
+        {
+            return true;
         }
+        index = field_base(receiver);
     }
+    false
 }
 
 pub(crate) fn simple_read(operand: &SyntaxNode) -> bool {
@@ -1691,14 +1696,14 @@ fn validate_index_read(
     };
     let unique = collection_uses_unique_storage(package, &ty);
     if borrowed {
-        if unique
-            && super::ownership::observation_needs_guard(package, unit, receiver)
+        if super::ownership::observation_needs_guard(package, unit, receiver)
             && (!simple_read(selector) || contains_guarded_read(package, unit, selector))
+            && (unique || !super::objects::value_type_is_cloneable(package, unit, &ty))
         {
             return Err(failure(
                 &unit.source,
                 "T0135",
-                "cannot snapshot a resource collection before an effectful guarded index; evaluate the index first",
+                "cannot snapshot a non-copyable collection before an effectful guarded index; evaluate the index first",
                 selector.span,
             ));
         }

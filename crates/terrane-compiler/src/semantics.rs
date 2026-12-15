@@ -134,7 +134,7 @@ pub(crate) use bootstrap::BUILTIN_ERROR_NAMES;
 pub(crate) use calls::selected_callable_contract;
 pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
 pub(crate) use collections::{collection_member_call, empty_collection_identity};
-pub(crate) use collections::{implicitly_borrows_iteration, resource_indexed_place, simple_read};
+pub(crate) use collections::{field_base, implicitly_borrows_iteration, simple_read};
 pub(crate) use contracts::{
     adaptive_integer_may_fail, descriptor_expression_category, descriptor_expression_type,
     operation_may_fail_before_commit, task_expression_throwables, task_transfer_source,

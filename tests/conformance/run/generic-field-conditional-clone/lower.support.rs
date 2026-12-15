@@ -462,9 +462,50 @@ mod __terrane_trace {
         pub end_line: u32,
         pub end_column: u32,
     }
-    pub static FILES: [&str; 0] = [];
-    pub static FUNCTIONS: [&str; 0] = [];
-    pub static SITES: [Site; 0] = [];
+    pub static FILES: [&str; 1] = ["src/main.trn"];
+    pub static FUNCTIONS: [&str; 3] = ["/app::read", "/app::next-number", "/app::main"];
+    pub static SITES: [Site; 20] = [
+        /* terrane-site-row: site 0: /app::read (src/main.trn:25:12-25:20) */
+        { Site { function: 0, file: 0, line: 25, column: 12, end_line: 25, end_column: 20 } },
+        /* terrane-site-row: site 1: /app::read (src/main.trn:26:12-26:20) */
+        { Site { function: 0, file: 0, line: 26, column: 12, end_line: 26, end_column: 20 } },
+        /* terrane-site-row: site 2: /app::next-number (src/main.trn:29:12-29:20) */
+        { Site { function: 1, file: 0, line: 29, column: 12, end_line: 29, end_column: 20 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:41:8-41:16) */
+        { Site { function: 2, file: 0, line: 41, column: 8, end_line: 41, end_column: 16 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:42:16-42:24) */
+        { Site { function: 2, file: 0, line: 42, column: 16, end_line: 42, end_column: 24 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:44:21-44:29) */
+        { Site { function: 2, file: 0, line: 44, column: 21, end_line: 44, end_column: 29 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:45:20-45:21) */
+        { Site { function: 2, file: 0, line: 45, column: 20, end_line: 45, end_column: 21 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:45:12-45:22) */
+        { Site { function: 2, file: 0, line: 45, column: 12, end_line: 45, end_column: 22 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:45:37-45:45) */
+        { Site { function: 2, file: 0, line: 45, column: 37, end_line: 45, end_column: 45 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:45:37-45:52) */
+        { Site { function: 2, file: 0, line: 45, column: 37, end_line: 45, end_column: 52 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:45:29-45:53) */
+        { Site { function: 2, file: 0, line: 45, column: 29, end_line: 45, end_column: 53 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:46:49-46:57) */
+        { Site { function: 2, file: 0, line: 46, column: 49, end_line: 46, end_column: 57 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:50:12-50:20) */
+        { Site { function: 2, file: 0, line: 50, column: 12, end_line: 50, end_column: 20 } },
+        /* terrane-site-row: site 13: /app::main (src/main.trn:55:13-55:21) */
+        { Site { function: 2, file: 0, line: 55, column: 13, end_line: 55, end_column: 21 } },
+        /* terrane-site-row: site 14: /app::main (src/main.trn:56:18-56:26) */
+        { Site { function: 2, file: 0, line: 56, column: 18, end_line: 56, end_column: 26 } },
+        /* terrane-site-row: site 15: /app::main (src/main.trn:60:14-60:24) */
+        { Site { function: 2, file: 0, line: 60, column: 14, end_line: 60, end_column: 24 } },
+        /* terrane-site-row: site 16: /app::main (src/main.trn:67:12-67:48) */
+        { Site { function: 2, file: 0, line: 67, column: 12, end_line: 67, end_column: 48 } },
+        /* terrane-site-row: site 17: /app::main (src/main.trn:67:62-67:80) */
+        { Site { function: 2, file: 0, line: 67, column: 62, end_line: 67, end_column: 80 } },
+        /* terrane-site-row: site 18: /app::main (src/main.trn:69:16-69:24) */
+        { Site { function: 2, file: 0, line: 69, column: 16, end_line: 69, end_column: 24 } },
+        /* terrane-site-row: site 19: /app::main (src/main.trn:73:16-73:33) */
+        { Site { function: 2, file: 0, line: 73, column: 16, end_line: 73, end_column: 33 } },
+    ];
     #[cold]
     #[inline(never)]
     pub fn render(site: u32) -> String {
@@ -475,6 +516,170 @@ mod __terrane_trace {
             .expect("file id must fit usize")], site.line, site.column, site.end_line,
             site.end_column,
         )
+    }
+}
+static TERRANE_SHARED_NEXT_THREAD_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
+    1,
+);
+std::thread_local! {
+    static TERRANE_SHARED_THREAD_TOKEN : u64 = TERRANE_SHARED_NEXT_THREAD_TOKEN
+    .try_update(std::sync::atomic::Ordering::Relaxed,
+    std::sync::atomic::Ordering::Relaxed, | next | next.checked_add(1),)
+    .expect("shared storage thread token space exhausted");
+}
+#[derive(Debug)]
+pub struct TerraneSharedCell<T> {
+    owner: std::sync::atomic::AtomicU64,
+    value: std::sync::Mutex<T>,
+}
+impl<T> TerraneSharedCell<T> {
+    pub fn new(value: T) -> Self {
+        Self {
+            owner: std::sync::atomic::AtomicU64::new(0),
+            value: std::sync::Mutex::new(value),
+        }
+    }
+    pub fn into_inner(self) -> T {
+        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    /// Acquires exclusive shared-storage access, waiting for other threads.
+    ///
+    /// # Panics
+    /// Panics on same-thread reentry, before attempting to wait on itself.
+    ///
+    /// # Errors
+    /// Returns a poisoned guard if a previous holder unwound while borrowing.
+    pub fn lock(&self) -> std::sync::LockResult<TerraneSharedGuard<'_, T>> {
+        let token = TERRANE_SHARED_THREAD_TOKEN.with(|token| *token);
+        assert!(
+            self.owner.load(std::sync::atomic::Ordering::Acquire) != token,
+            "shared reference borrow conflict: storage is already borrowed by this thread"
+        );
+        let (guard, poisoned) = match self.value.lock() {
+            Ok(guard) => (guard, false),
+            Err(error) => (error.into_inner(), true),
+        };
+        self.owner.store(token, std::sync::atomic::Ordering::Release);
+        let wrapped = TerraneSharedGuard {
+            owner: &self.owner,
+            guard,
+        };
+        if poisoned { Err(std::sync::PoisonError::new(wrapped)) } else { Ok(wrapped) }
+    }
+}
+#[derive(Debug)]
+pub struct TerraneSharedGuard<'a, T> {
+    owner: &'a std::sync::atomic::AtomicU64,
+    guard: std::sync::MutexGuard<'a, T>,
+}
+impl<T> std::ops::Deref for TerraneSharedGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.guard
+    }
+}
+impl<T> std::ops::DerefMut for TerraneSharedGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.guard
+    }
+}
+impl<T> Drop for TerraneSharedGuard<'_, T> {
+    fn drop(&mut self) {
+        self.owner.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+pub struct TerraneStaticObject<T> {
+    current: TerraneSharedCell<std::sync::Arc<TerraneSharedCell<T>>>,
+}
+impl<T> TerraneStaticObject<T> {
+    pub fn new(value: T) -> Self {
+        Self {
+            current: TerraneSharedCell::new(
+                std::sync::Arc::new(TerraneSharedCell::new(value)),
+            ),
+        }
+    }
+    /// Captures the current object without retaining the replaceable slot guard.
+    ///
+    /// # Panics
+    /// Panics if the slot is poisoned or is recursively borrowed by this thread.
+    pub fn handle(&self) -> std::sync::Arc<TerraneSharedCell<T>> {
+        self.current.lock().expect("static object slot lock poisoned").clone()
+    }
+    /// Installs a new object, releasing the slot before dropping its predecessor.
+    ///
+    /// # Panics
+    /// Panics if the slot is poisoned, recursively borrowed, or its old object panics on drop.
+    pub fn replace(&self, value: T) {
+        let replacement = std::sync::Arc::new(TerraneSharedCell::new(value));
+        let previous = {
+            let mut current = self
+                .current
+                .lock()
+                .expect("static object slot lock poisoned");
+            std::mem::replace(&mut *current, replacement)
+        };
+        drop(previous);
+    }
+}
+pub trait TerraneSharedHandle<T> {
+    /// Acquires a bounded exclusive borrow of the receiver's live storage.
+    ///
+    /// # Errors
+    /// Returns the original cell's poison state with a guard to the selected value.
+    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>>;
+}
+impl<T> TerraneSharedHandle<T> for std::sync::Arc<TerraneSharedCell<T>> {
+    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
+        (**self).lock()
+    }
+}
+pub struct TerraneSharedProjection<H, U, T> {
+    handle: H,
+    read: fn(&U) -> &T,
+    write: fn(&mut U) -> &mut T,
+}
+impl<H, U, T> TerraneSharedProjection<H, U, T> {
+    pub fn new(handle: H, read: fn(&U) -> &T, write: fn(&mut U) -> &mut T) -> Self {
+        Self { handle, read, write }
+    }
+}
+impl<H: Clone, U, T> Clone for TerraneSharedProjection<H, U, T> {
+    fn clone(&self) -> Self {
+        Self::new(self.handle.clone(), self.read, self.write)
+    }
+}
+struct TerraneSharedProjectedGuard<G, U, T> {
+    guard: G,
+    read: fn(&U) -> &T,
+    write: fn(&mut U) -> &mut T,
+}
+impl<G: std::ops::Deref<Target = U>, U, T> std::ops::Deref
+for TerraneSharedProjectedGuard<G, U, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        (self.read)(&self.guard)
+    }
+}
+impl<G: std::ops::DerefMut<Target = U>, U, T> std::ops::DerefMut
+for TerraneSharedProjectedGuard<G, U, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        (self.write)(&mut self.guard)
+    }
+}
+impl<H: TerraneSharedHandle<U>, U, T> TerraneSharedHandle<T>
+for TerraneSharedProjection<H, U, T> {
+    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
+        let (guard, poisoned) = match self.handle.lock() {
+            Ok(guard) => (guard, false),
+            Err(error) => (error.into_inner(), true),
+        };
+        let guard = TerraneSharedProjectedGuard {
+            guard,
+            read: self.read,
+            write: self.write,
+        };
+        if poisoned { Err(std::sync::PoisonError::new(guard)) } else { Ok(guard) }
     }
 }
 // Source: <terrane>/projected/deps/terrane-query-witness.trn

@@ -84,6 +84,13 @@ fn requires_noncopyable_projection_access(
     if matches!(&value_type, ValueType::TypeParameter(_)) {
         return Ok(true);
     }
+    if snapshot
+        && matches!(value_type, ValueType::Object(_))
+        && super::collections::field_base(value).kind == SyntaxKind::IndexExpression
+        && !value_type_is_cloneable(package, unit, &value_type)
+    {
+        return Ok(true);
+    }
     if value.kind == SyntaxKind::IndexExpression {
         return Ok(false);
     }
@@ -265,7 +272,7 @@ fn validate_field_snapshot(
             &unit.source,
             "T0135",
             if value.kind == SyntaxKind::IndexExpression {
-                "indexing cannot copy an unconstrained type parameter; use a concrete typed adapter or a supported borrow"
+                "indexing cannot copy a non-Clone value or an unconstrained type parameter; borrow the item or read a copyable field"
             } else {
                 "field snapshot cannot copy a non-Clone or unconstrained value; borrow the field or use explicit `move` through a mutable receiver"
             },
@@ -834,13 +841,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
             if callee.kind == SyntaxKind::MemberExpression
                 && let [receiver, member] = callee.children.as_slice()
             {
-                let mut root = ungrouped_expression(receiver);
-                while root.kind == SyntaxKind::MemberExpression {
-                    let Some(parent) = root.children.first() else {
-                        break;
-                    };
-                    root = ungrouped_expression(parent);
-                }
+                let root = super::collections::field_base(receiver);
                 if (matches!(
                     infer_value_type(unit, root, &unit.typed_bindings)?,
                     Some(

@@ -1797,6 +1797,38 @@ fn limits_collection_iteration_to_single_target_strings() {
 }
 
 #[test]
+fn indexed_reads_reject_unavailable_snapshots() {
+    for (result, collection, read) in [
+        ("Box of T", "list of Box of T", "items[0]"),
+        ("Box of T", "list of Box of Box of T", "(items[0]).value"),
+        (
+            "int",
+            "shared ref list of Box of T",
+            "items[(selector;)].number",
+        ),
+    ] {
+        let source = format!(
+            "namespace app
+from /core/collections import list
+class Box of (T)
+    value T
+    number int = 1
+    function construct; value T
+        this.value = move value
+function selector int;
+    return 0
+function read of (T) {result}; items {collection}
+    return {read}
+function main;
+    print; 1
+"
+        );
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        assert_eq!(failure.diagnostics[0].code, "T0135", "{read}: {failure:?}");
+    }
+}
+
+#[test]
 fn resource_iteration_rejects_returned_and_stored_item_loans() {
     for use_site in [
         "view = borrow; output",

@@ -1,3 +1,5 @@
 phase = "check"
 status = "reject"
 code = "T0135"
+contains = "field snapshot cannot copy a non-Clone or unconstrained value"
+line = "9"
