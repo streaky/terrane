@@ -1262,16 +1262,6 @@ fn analyze_parsed_with_projection(
     validate_projected_callback_arguments(&semantic)?;
     validate_calls(&semantic)?;
     super::reference_validation::validate_reference_writes(&semantic)?;
-    // Direct loans already have provenance. Diagnose consumption of their
-    // owner before asking whether a borrow can survive suspension.
-    validate_referenced_replacements(&semantic)?;
-    super::generic_recursion::validate(&semantic)?;
-    validate_discarded_temporary_mutations(&semantic)?;
-    super::initialization::validate(&mut semantic)?;
-    validate_suspension_ownership(&semantic)?;
-    validate_task_consumption(&semantic)?;
-    super::task_groups::validate_task_groups(&semantic)?;
-    validate_task_transferability(&semantic)?;
     let unreachable_units = validate_control_flow(&semantic)?;
     // Return checking completes the conversion inventory. Earlier native and
     // callable flow queries can have observed only a prefix of its edges.
@@ -1288,6 +1278,23 @@ fn analyze_parsed_with_projection(
         }
         super::ownership::record_callable_drop_facts(&mut semantic);
     }
+    // A read needs the selected parameter slot and the complete dispatch
+    // inventory: an override can store an input its base implementation ignores.
+    super::parallel::try_for_each_unit(
+        semantic.units.iter(),
+        super::parallel::source_work(&semantic.units),
+        |unit| super::collections::validate_read_requirements(&semantic, unit),
+    )?;
+    // Direct loans already have provenance. Diagnose consumption of their
+    // owner before asking whether a borrow can survive suspension.
+    validate_referenced_replacements(&semantic)?;
+    super::generic_recursion::validate(&semantic)?;
+    validate_discarded_temporary_mutations(&semantic)?;
+    super::initialization::validate(&mut semantic)?;
+    validate_suspension_ownership(&semantic)?;
+    validate_task_consumption(&semantic)?;
+    super::task_groups::validate_task_groups(&semantic)?;
+    validate_task_transferability(&semantic)?;
     super::objects::validate_interface_storage(&semantic)?;
     // Async result types and aggregate loans need the same complete dispatch
     // inventory, including argument and return upcasts.

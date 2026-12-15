@@ -965,10 +965,10 @@ fn main() {
             __terrane_index_place_106), 87 /* terrane-site: src/main.trn:144:13-144:57 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = shared.clone();
-            Holder::__terrane_shared_async_joined_read(__terrane_shared_call_handle) }).
-            await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = shared.clone();
+            __terrane_await(Holder::__terrane_shared_async_joined_read(__terrane_shared_call_handle))
+            . await })
         );
         original = terrane_collection_support::List::<
             String,

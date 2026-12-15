@@ -402,13 +402,15 @@ fn main() {
                 .storage
                 .append(__terrane_collection_argument_0);
         };
-        __terrane_await({
-                let __terrane_shared_call_handle = shared.clone();
-                GenericBag::<
-                    terrane_int_support::Int,
-                >::__terrane_shared_async_inspect(__terrane_shared_call_handle)
-            })
-            .await;
+        {
+            let __terrane_shared_call_handle = shared.clone();
+            __terrane_await(
+                    GenericBag::<
+                        terrane_int_support::Int,
+                    >::__terrane_shared_async_inspect(__terrane_shared_call_handle),
+                )
+                .await
+        };
         inherited = std::sync::Arc::new(
             TerraneSharedCell::new(Child::terrane_construct()),
         );
@@ -423,10 +425,12 @@ fn main() {
                 .storage
                 .append(__terrane_collection_argument_0);
         };
-        __terrane_await({
-                let __terrane_shared_call_handle = inherited.clone();
-                Child::__terrane_shared_async_inspect(__terrane_shared_call_handle)
-            })
-            .await;
+        {
+            let __terrane_shared_call_handle = inherited.clone();
+            __terrane_await(
+                    Child::__terrane_shared_async_inspect(__terrane_shared_call_handle),
+                )
+                .await
+        };
     });
 }

@@ -3467,11 +3467,17 @@ fn test_scenario_terrane_callable_field_direct() {
 // Namespace: callable-field-reference
 #[derive(Clone)]
 pub struct TerraneNsCallableFieldReferenceHolderIdentity2F63616C6C61626C652D6669656C642D7265666572656E636500686F6C646572 {
-    pub f: Option<std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>>,
+    pub f: Option<
+        std::sync::Arc<
+            dyn Fn(&terrane_int_support::Int) -> terrane_int_support::Int + Send + Sync,
+        >,
+    >,
 }
 impl TerraneNsCallableFieldReferenceHolderIdentity2F63616C6C61626C652D6669656C642D7265666572656E636500686F6C646572 {
     pub fn terrane_construct(
-        f: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>,
+        f: std::sync::Arc<
+            dyn Fn(&terrane_int_support::Int) -> terrane_int_support::Int + Send + Sync,
+        >,
     ) -> Self {
         let mut __terrane_constructed_value = Self { f: None };
         __terrane_constructed_value.construct(f);
@@ -3479,11 +3485,15 @@ impl TerraneNsCallableFieldReferenceHolderIdentity2F63616C6C61626C652D6669656C64
     }
     pub fn construct(
         &mut self,
-        f: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>,
+        f: std::sync::Arc<
+            dyn Fn(&terrane_int_support::Int) -> terrane_int_support::Int + Send + Sync,
+        >,
     ) {
         {
             let __terrane_value: std::sync::Arc<
-                dyn Fn() -> terrane_int_support::Int + Send + Sync,
+                dyn Fn(
+                    &terrane_int_support::Int,
+                ) -> terrane_int_support::Int + Send + Sync,
             > = f.clone();
             self.f = Some(__terrane_value);
         }
@@ -3499,13 +3509,15 @@ fn invoke_terrane_callable_field_reference(
             .expect("required field initialized")
             .clone();
         __terrane_snapshot
-    }();
+    }(&terrane_int_support::Int::from(5_i128));
 }
 fn test_scenario_terrane_callable_field_reference() {
     let h: TerraneNsCallableFieldReferenceHolderIdentity2F63616C6C61626C652D6669656C642D7265666572656E636500686F6C646572;
     h = TerraneNsCallableFieldReferenceHolderIdentity2F63616C6C61626C652D6669656C642D7265666572656E636500686F6C646572::terrane_construct({
-        std::sync::Arc::new(move || -> terrane_int_support::Int {
-            return terrane_int_support::Int::from(5_i128);
+        std::sync::Arc::new(move |
+            value: &terrane_int_support::Int,
+        | -> terrane_int_support::Int {
+            return value.clone();
         })
     });
     println!(
@@ -9279,14 +9291,13 @@ async fn test_scenario_terrane_layout_calls_async() {
         .await;
     println!("{}", terrane_scalar_support::scalar_text(&text_result));
     message = ScheduledMessage::terrane_construct(String::from(""));
-    ready = __terrane_await({
-            let __terrane_receiver_owner_2 = {
-                let __terrane_shared_argument_0 = String::from("async-chain");
-                message.with_text(__terrane_shared_argument_0)
-            };
-            async move { __terrane_receiver_owner_2.wait().await }
-        })
-        .await;
+    ready = {
+        let __terrane_receiver_owner_2 = {
+            let __terrane_shared_argument_0 = String::from("async-chain");
+            message.with_text(__terrane_shared_argument_0)
+        };
+        __terrane_await(async move { __terrane_receiver_owner_2.wait().await }).await
+    };
     println!("{}", terrane_scalar_support::scalar_text(&ready));
 }
 // Source: tests/integration/list-ref-then-owned/case.trn

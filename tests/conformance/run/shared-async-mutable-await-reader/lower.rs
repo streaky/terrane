@@ -216,21 +216,23 @@ fn main() {
                 }
             })
         };
-        result = __terrane_await({
-                let __terrane_shared_call_handle = observer
-                    .upgrade()
-                    .expect("reference expired");
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
-                let __terrane_shared_argument_1 = started.sender;
-                let __terrane_shared_argument_2 = gate.receiver;
-                Accumulator::__terrane_shared_async_add(
-                    __terrane_shared_call_handle,
-                    __terrane_shared_argument_0,
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
+        result = {
+            let __terrane_shared_call_handle = observer
+                .upgrade()
+                .expect("reference expired");
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
+            let __terrane_shared_argument_1 = started.sender;
+            let __terrane_shared_argument_2 = gate.receiver;
+            __terrane_await(
+                    Accumulator::__terrane_shared_async_add(
+                        __terrane_shared_call_handle,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                    ),
                 )
-            })
-            .await;
+                .await
+        };
         finished = __terrane_await(
                 done.sender.send(terrane_int_support::Int::from(1_i128)),
             )

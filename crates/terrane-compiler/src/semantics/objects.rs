@@ -6194,6 +6194,25 @@ fn merge_projected_callback_shape(
     *template_mode = *invocation_mode;
 }
 
+impl ProjectedCallSpecialization {
+    pub(crate) fn lends_callback(&self, index: usize) -> bool {
+        self.direct_projected_call
+            && matches!(
+                self.value_parameters.get(index),
+                Some(Some(ValueType::Function(_, _, effects))) if effects.borrowed_environment
+            )
+            && matches!(
+                self.projected_parameters
+                    .get(index)
+                    .map(|parameter| &parameter.ty),
+                Some(crate::rust_interop::projection::ProjectedType::Callback {
+                    invocation_local: true,
+                    ..
+                })
+            )
+    }
+}
+
 fn merge_projected_callback_value_shape(
     expected: &ValueType,
     actual: &ValueType,
@@ -7501,6 +7520,9 @@ fn specialize_projected_destination(
                     crate::rust_interop::projection::ProjectedType::Callback {
                         native_result: Some(_),
                         ..
+                    } | crate::rust_interop::projection::ProjectedType::Callback {
+                        invocation_local: true,
+                        ..
                     }
                 )
             }))
@@ -8267,6 +8289,8 @@ fn specialize_projected_destination(
                     .map(|mut selected| {
                         if let crate::rust_interop::projection::ProjectedType::Callback {
                             parameters: inputs,
+                            invocation_local,
+                            result,
                             ..
                         } = &projected_parameters[index].ty
                             && let Some(argument) =
@@ -8286,6 +8310,19 @@ fn specialize_projected_destination(
                                 inputs,
                                 &actual,
                             );
+                            if *invocation_local
+                                && function.immediate()
+                                && function.chain_role.is_none()
+                                // A fresh result binder can still close over a loan.
+                                && !result.contains_open_generic()
+                                && !result.contains_opaque()
+                                && let ValueType::Function(_, output, _) = &actual
+                                && !matches!(output.value_type_ref(), ValueType::InvocationScopedNative { .. })
+                                && super::bindings::value_type_is_owned_static(output.value_type_ref())
+                                && let ValueType::Function(_, _, effects) = &mut selected
+                            {
+                                effects.borrowed_environment = true;
+                            }
                         }
                         selected
                     })
@@ -10267,6 +10304,7 @@ fn projected_callback_with_alias_use(
         invocation_mode: InvocationMode::Shared,
         is_async,
         retained: false,
+        invocation_local: false,
         send,
         sync: true,
     })
@@ -10661,6 +10699,7 @@ pub(super) fn substitute_projected_generic(
             invocation_mode,
             is_async,
             retained,
+            invocation_local,
             send,
             sync,
         } => {
@@ -10701,6 +10740,7 @@ pub(super) fn substitute_projected_generic(
                 invocation_mode: *invocation_mode,
                 is_async: *is_async,
                 retained: *retained,
+                invocation_local: *invocation_local,
                 send: *send,
                 sync: *sync,
             }

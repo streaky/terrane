@@ -1,13 +1,13 @@
 namespace app
 
-from /core/errors import dependency-error, dependency-panic
+from /core/concurrency import channel, channel-block
+from /core/errors import dependency-error, dependency-panic, integer-conversion-overflow
 from /deps/terrane-borrowed-method-witness import builder as new-builder, panicking_builder, socket, number_service, flag_service
 
 async function borrowed-drive int64;
-    builder = new-builder; 20
     io = socket; 6
     service = number_service; 11
-    value int64 = await builder.drive; move io, move service
+    value int64 = await (new-builder; 20).drive; move io, move service
     return value
 
 function borrowed-frame-compact bool;
@@ -29,6 +29,17 @@ function borrowed-frame-compact bool;
         }
     return result
 
+function mark int; value int
+    print; value
+    return value
+
+async function blocked; receiver channel-receiver of int
+    try
+        received = await receiver.receive;
+        print; received.available
+    finally
+        print; 'released earlier case'
+
 async function main;
     builder = new-builder; 20
     io = socket; 6
@@ -37,9 +48,13 @@ async function main;
     print; value
 
     other-io = socket; 8
+    loan = ref other-io
+    print; (await (new-builder; 10).drive; loan, (number_service; 2))
     other-service = flag_service; true
     other-value int64 = await builder.drive; move other-io, move other-service
     print; other-value
+
+    print; (await (new-builder; (mark; 40)).drive; service=(number_service; (mark; 3)), io=(socket; (mark; 2)))
 
     broken-io = socket; -1
     error-service = number_service; 4
@@ -48,12 +63,23 @@ async function main;
     catch dependency-error as failure
         print; (failure.message.contains; 'borrowed completion failed')
 
-    panicking = panicking_builder;
     unused-io = socket; 3
     unused-service = number_service; 9
     try
-        await panicking.drive; move unused-io, move unused-service
+        await (panicking_builder;).drive; move unused-io, move unused-service
     catch dependency-panic as failure
         print; (failure.message.contains; 'borrowed construction panicked')
+
+    pair = channel; int, 0, channel-block
+    select-io = socket; 1
+    select-service = number_service; 2
+    try
+        select
+            case await (blocked; pair.receiver)
+                print; 'unexpected receive'
+            case await (new-builder; 9223372036854775807 * 4).drive; move select-io, move select-service
+                print; 'unexpected construction'
+    catch integer-conversion-overflow
+        print; 'caught receiver failure'
 
     print; (borrowed-frame-compact;)

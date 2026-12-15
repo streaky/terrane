@@ -8,6 +8,11 @@ class marker
   name string
   function construct; name string
     this.name = name
+  function inspect; prefix string = 'method-'
+    print; prefix, this.name
+  function view list of ref string;
+    loan = ref this.name
+    return list; loan
   consuming function destruct;
     print; 'drop-', this.name
 
@@ -48,6 +53,10 @@ function select-first int;
   print; 'select-first'
   return 0
 
+function select-prefix string;
+  print; 'select-prefix'
+  return 'indexed-method-'
+
 function test-scenario;
   owner = instance bucket;
   print; owner.items.length
@@ -57,12 +66,22 @@ function test-scenario;
   items[1] = instance marker; 'third'
   first-name = items[(select-first;)].name
   print; 'indexed-', first-name
+  reader = name-of
   for item in items
     print; 'ordinary-', item.name
+    item.inspect;
+    print; 'reader-', (reader; item)
+  items[(select-first;)].inspect; (select-prefix;)
+  try
+    items[5].inspect; (select-prefix;)
+  catch index-error
+    print; 'bad-receiver'
   for item in (seed;)
     print; 'temporary-', (name-of; item = item)
   for item in ref items
     inspect; item
+    view = item.view;
+    print; 'view-', view[0]
   inspect; items[0]
   try
     items.remove; 5
@@ -76,6 +95,8 @@ function test-scenario;
   ordered.set; 'b', (instance marker; 'b')
   ordered['b'] = instance marker; 'replacement'
   print; 'mapped-', ordered['b'].name
+  ordered['b'].inspect;
+  print; 'mapped-reader-', (reader; ordered['b'])
   inspect; ordered['b']
   absent = ordered.remove.checked; 'absent'
   print; absent == none

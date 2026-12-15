@@ -35,7 +35,13 @@ pub(super) struct CheckedCalls {
     pub(super) native: BTreeMap<Span, CheckedNativeCall>,
     selected: BTreeMap<Span, Selection>,
     closed: Vec<(Option<Declaration>, FunctionContract)>,
+    /// Written operand to parameter permutation, only for non-positional calls.
     reordered: BTreeMap<Span, Box<[usize]>>,
+    /// Read-only operands with no lender binding. Check escape against final dispatch.
+    temporary_loans: BTreeSet<Span>,
+    /// An indirect call has no declaration or body to consult later. Keep the
+    /// places its selected signature proved safe to observe synchronously.
+    pub(super) indirect_observations: BTreeSet<Span>,
 }
 
 impl CheckedCalls {
@@ -70,7 +76,13 @@ impl SemanticUnit {
         })
     }
 
-    pub(crate) fn checked_source_slots(&self, span: Span) -> &[usize] {
+    pub(crate) fn borrows_temporary(&self, span: Span) -> bool {
+        self.checked_calls
+            .get()
+            .is_some_and(|calls| calls.temporary_loans.contains(&span))
+    }
+
+    pub(crate) fn checked_argument_slots(&self, span: Span) -> &[usize] {
         self.checked_calls
             .get()
             .and_then(|calls| calls.reordered.get(&span))
@@ -614,11 +626,11 @@ fn validate_node_call_contracts<'a>(
             validate_call_arguments(
                 package,
                 unit,
-                arguments,
+                node,
                 contract,
                 scoped_bindings,
                 CallAbi::Scalar(&mut operands),
-                None,
+                &mut checks.checked.temporary_loans,
             )?;
             checks.record(package, node.span, Cow::Borrowed(contract), false);
             checks.checked.native.insert(
@@ -687,29 +699,12 @@ fn validate_node_call_contracts<'a>(
     }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
-        && callee.kind == SyntaxKind::Name
-        && unit
-            .visible_binding_in(
-                scoped_bindings,
-                node_text(&unit.source, callee),
-                callee.span.start,
-            )
-            .is_some_and(TypedBinding::is_callable)
+        && declaration.is_none()
+        && selected_native.is_none()
+        && let Some(signature) = indirect_signature(unit, callee, scoped_bindings)?
+        && let ValueType::Function(parameters, result, _)
+        | ValueType::AsyncFunction(parameters, result, _, _) = &signature
     {
-        let Some(
-            ValueType::Function(parameters, _, _) | ValueType::AsyncFunction(parameters, _, _, _),
-        ) = infer_value_type(unit, callee, scoped_bindings)?
-        else {
-            return Err(failure(
-                &unit.source,
-                "T0039",
-                format!(
-                    "`{}` is a value and cannot be called",
-                    node_text(&unit.source, callee)
-                ),
-                callee.span,
-            ));
-        };
         let variadic = parameters
             .last()
             .is_some_and(CallableParameterType::is_variadic);
@@ -733,6 +728,7 @@ fn validate_node_call_contracts<'a>(
             ));
         }
         let mut borrows = Vec::new();
+        let mut observes = None;
         for (index, argument) in arguments.children.iter().enumerate() {
             if argument.children.len() > 1 {
                 return Err(failure(
@@ -746,7 +742,7 @@ fn validate_node_call_contracts<'a>(
                 .get(index)
                 .or_else(|| parameters.last())
                 .expect("validated callable argument has a parameter");
-            let expected_type = expected.value_type();
+            let expected_type = expected.value_type_ref();
             let value = argument.children.last().unwrap_or(argument);
             if matches!(
                 expected_type,
@@ -763,22 +759,44 @@ fn validate_node_call_contracts<'a>(
                     value.span,
                 ));
             }
-            reject_shared_weak_observer_argument(
-                package,
-                unit,
-                value,
-                &expected_type,
-                scoped_bindings,
-                "callable argument",
-                false,
-            )?;
+            let read_only = matches!(expected_type, ValueType::Reference(_))
+                && !expected.requires_mutable_reference()
+                && *observes.get_or_insert_with(|| {
+                    package.callable_observes_argument(parameters, result.value_type_ref())
+                });
+            let place = super::ungrouped_expression(value);
+            if read_only
+                && matches!(signature, ValueType::Function(..))
+                && matches!(
+                    place.kind,
+                    SyntaxKind::Name | SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+                )
+            {
+                checks.checked.indirect_observations.insert(place.span);
+            }
+            checks
+                .checked
+                .temporary_loans
+                .extend(validate_reference_argument(
+                    package,
+                    unit,
+                    value,
+                    expected_type,
+                    scoped_bindings,
+                    "callable argument",
+                    Some(|| {
+                        read_only
+                            && (matches!(signature, ValueType::Function(..))
+                                || directly_awaited(unit, node))
+                    }),
+                )?);
             if let Some(actual) =
                 super::expressions::infer_boundary_value_type(unit, value, scoped_bindings)?
             {
-                if matches!(expected.value_type(), ValueType::MutableReference(_)) {
+                if matches!(expected_type, ValueType::MutableReference(_)) {
                     validate_mutable_reference_argument(package, unit, value, &actual)?;
                 }
-                let expected_type = match expected.value_type() {
+                let destination = match expected_type {
                     ValueType::Reference(inner)
                         if super::types::reference_target_types_equal(
                             package,
@@ -786,14 +804,13 @@ fn validate_node_call_contracts<'a>(
                             &actual,
                         ) =>
                     {
-                        actual.clone()
+                        &actual
                     }
-                    ValueType::MutableReference(_)
-                        if matches!(actual, ValueType::MutableReference(_)) =>
+                    ValueType::MutableReference(inner)
+                        if !matches!(actual, ValueType::MutableReference(_)) =>
                     {
-                        expected.value_type()
+                        inner.value_type_ref()
                     }
-                    ValueType::MutableReference(inner) => inner.value_type(),
                     ValueType::SharedReference(inner)
                         if !matches!(
                             &actual,
@@ -803,14 +820,14 @@ fn validate_node_call_contracts<'a>(
                                 | ValueType::InvocationScopedNative { .. }
                         ) =>
                     {
-                        inner.value_type()
+                        inner.value_type_ref()
                     }
                     expected => expected,
                 };
                 validate_value_destination(
                     unit,
                     "callable argument",
-                    &expected_type,
+                    destination,
                     &actual,
                     value,
                     "T0012",
@@ -941,23 +958,21 @@ fn validate_node_call_contracts<'a>(
             validate_call_arguments(
                 package,
                 unit,
-                arguments,
+                node,
                 &contract,
                 scoped_bindings,
                 abi,
-                receiver_call_borrow(package, unit, callee, &contract),
+                &mut checks.checked.temporary_loans,
             )?;
             checks.record(package, node.span, contract, record);
         }
         if let Some(BoundNativeCall::Operation(operation)) = selected_native {
             checks.checked.native.insert(
                 node.span,
-                CheckedNativeCall::Invocation {
-                    operation: checked_invocation(unit, node, callee, operation)?,
-                    slots: slots.into_boxed_slice(),
-                },
+                CheckedNativeCall::Invocation(checked_invocation(unit, node, callee, operation)?),
             );
-        } else if !slots.is_empty() {
+        }
+        if !slots.is_empty() {
             checks
                 .checked
                 .reordered
@@ -1959,26 +1974,89 @@ fn shared_weak_observer_owner(
         })
 }
 
-fn reject_shared_weak_observer_argument(
+fn indirect_signature(
+    unit: &SemanticUnit,
+    callee: &SyntaxNode,
+    bindings: &[TypedBinding],
+) -> Result<Option<ValueType>, SemanticFailure> {
+    let head = super::ungrouped_expression(callee);
+    // A call-only operation (for example task-scope.spawn) has no value
+    // signature. Only a stored field is an indirect member call.
+    if matches!(
+        head.kind,
+        SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression
+    ) && let [receiver, member] = head.children.as_slice()
+    {
+        let is_static = head.kind == SyntaxKind::StaticMemberExpression;
+        let identity = if is_static {
+            class_designator_identity(unit, receiver)
+        } else if let Some(ValueType::Object(identity)) =
+            infer_receiver_value_type(unit, receiver, bindings)?
+        {
+            Some(identity)
+        } else {
+            None
+        };
+        return Ok(identity.as_ref().and_then(|identity| {
+            object_field_type(unit, identity, node_text(&unit.source, member), is_static)
+        }));
+    }
+    if head.kind != SyntaxKind::Name {
+        return infer_value_type(unit, callee, bindings);
+    }
+    if !unit
+        .visible_binding_in(bindings, node_text(&unit.source, head), head.span.start)
+        .is_some_and(TypedBinding::is_callable)
+    {
+        return Ok(None);
+    }
+    match infer_value_type(unit, callee, bindings)? {
+        Some(signature @ (ValueType::Function(..) | ValueType::AsyncFunction(..))) => {
+            Ok(Some(signature))
+        }
+        _ => Err(failure(
+            &unit.source,
+            "T0039",
+            format!(
+                "`{}` is a value and cannot be called",
+                node_text(&unit.source, head)
+            ),
+            head.span,
+        )),
+    }
+}
+
+fn directly_awaited(unit: &SemanticUnit, call: &SyntaxNode) -> bool {
+    // A select constructs and retains all its cases before polling any one.
+    super::ownership::immediate_await(unit, &unit.tree.root, call.span).is_some_and(|await_span| {
+        !unit
+            .selections
+            .iter()
+            .flat_map(|selection| &selection.cases)
+            .any(|case| case.await_span == await_span)
+    })
+}
+
+fn validate_reference_argument(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,
     expected: &ValueType,
     bindings: &[TypedBinding],
     destination: &str,
-    native_call: bool,
-) -> Result<(), SemanticFailure> {
+    source_observation: Option<impl FnOnce() -> bool>,
+) -> Result<Option<Span>, SemanticFailure> {
     if !matches!(
         expected,
         ValueType::Reference(_) | ValueType::MutableReference(_)
     ) {
-        return Ok(());
+        return Ok(None);
     }
     let actual = infer_value_type(unit, value, bindings)?;
     if matches!(actual, Some(ValueType::SharedReference(_))) {
         // Shared ownership is not an ordinary borrow; destination validation
         // reports the incompatible declaration without changing its identity.
-        return Ok(());
+        return Ok(None);
     }
     let owner = shared_weak_observer_owner(unit, value, bindings).or_else(|| {
         let mut root = value;
@@ -2012,11 +2090,18 @@ fn reject_shared_weak_observer_argument(
             value.span,
         ));
     }
-    if !native_call {
-        super::ownership::validate_implicit_reference_argument(package, unit, value)?;
-    }
-    Ok(())
+    let Some(observes) = source_observation else {
+        return Ok(None);
+    };
+    super::ownership::validate_implicit_reference_argument(package, unit, value, || {
+        matches!(expected, ValueType::Reference(_))
+            && actual
+                .as_ref()
+                .is_some_and(|ty| !ty.is_ordinary_reference())
+            && observes()
+    })
 }
+
 fn validate_mutable_reference_argument(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -2370,14 +2455,17 @@ enum CallAbi<'a> {
 fn validate_call_arguments(
     package: &SemanticPackage,
     unit: &SemanticUnit,
-    arguments: &SyntaxNode,
+    call: &SyntaxNode,
     contract: &FunctionContract,
     bindings: &[TypedBinding],
     mut abi: CallAbi<'_>,
-    receiver: Option<(Span, Vec<ReferenceProjection>, bool, Span)>,
+    temporary_loans: &mut BTreeSet<Span>,
 ) -> Result<(), SemanticFailure> {
+    let [callee, arguments] = call.children.as_slice() else {
+        unreachable!()
+    };
     let mut borrows = Vec::new();
-    if let Some(receiver) = receiver {
+    if let Some(receiver) = receiver_call_borrow(package, unit, callee, contract) {
         borrows.push(receiver);
     }
     let mut bound = BTreeSet::new();
@@ -2469,15 +2557,15 @@ fn validate_call_arguments(
                     value.span,
                 ));
             }
-            reject_shared_weak_observer_argument(
+            temporary_loans.extend(validate_reference_argument(
                 package,
                 unit,
                 value,
                 expected,
                 bindings,
                 &parameter.name,
-                is_native,
-            )?;
+                (!is_native).then_some(|| !contract.is_async || directly_awaited(unit, call)),
+            )?);
             if contextual_collection_constructor_matches(unit, value, expected, bindings) {
                 validate_collection_constructor_value(
                     unit,

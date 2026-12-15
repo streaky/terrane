@@ -227,12 +227,16 @@ impl Emitter<'_> {
             && projected.dispatch == NativeDispatch::ScopedAwait
             && let [receiver, _] = callee.children.as_slice()
         {
-            let (_, loan) = self.native_receiver_loan(
-                crate::semantics::ungrouped_expression(receiver),
-                false,
-                false,
-            );
-            native_member_receiver = Some(stage_native_input(loan));
+            let receiver = crate::semantics::ungrouped_expression(receiver);
+            native_member_receiver = Some(if receiver.kind == SyntaxKind::CallExpression {
+                // Evaluate before the inputs, but borrow only where the native
+                // future is built. A select case moves this owner into its task.
+                let owner = stage_native_input(self.expression(receiver));
+                format!("&{owner}")
+            } else {
+                let (_, loan) = self.native_receiver_loan(receiver, false, false);
+                stage_native_input(loan)
+            });
             specialization
                 .and_then(|plan| plan.native_target.clone())
                 .expect("immediately awaited native method has a proven target")

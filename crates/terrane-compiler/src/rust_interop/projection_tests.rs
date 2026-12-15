@@ -403,6 +403,7 @@ fn callback_name_is_lsp_signature() {
         invocation_mode: InvocationMode::Shared,
         is_async: true,
         retained: true,
+        invocation_local: false,
         send: true,
         sync: true,
     };

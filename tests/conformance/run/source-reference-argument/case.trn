@@ -32,7 +32,14 @@ function forward-int int; value ref int
 function borrow-int ref int; value ref int
     return value
 
-function main;
+function mark int; value int
+    print; 'mark-', value
+    return value
+
+async function digits int; first ref int, second ref int
+    return first * 10 + second
+
+async function main;
     n = 5
     print; (read-int; n)
     explicit int = 6
@@ -62,3 +69,16 @@ function main;
         return value.value
     print; (reader; item)
     print; item.other
+
+    print; (read-int; 1)
+    print; (forward-int; 1 + 2)
+    print; (read-int; (mark; 4))
+    print; (scalar-reader; (mark; 5))
+    print; (read; (instance holder;))
+    print; (item.read-integer; value = (mark; 6))
+    fresh = instance integer-holder; 3 + 4
+    print; fresh.value
+    print; (await (digits; second = (mark; 2), first = (mark; 7)))
+    later = async function int; value ref int
+        return value
+    print; (await later; (mark; 8))

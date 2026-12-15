@@ -1090,8 +1090,8 @@ fn projected_callback_argument(
         package,
         false,
     );
-    // Argument lowering supplies an owned callback snapshot. Move it into the
-    // adapter; only repeated async invocations need another handle below.
+    // Move the selected handle or invocation-local loan into the adapter.
+    // Only repeated async invocations need another handle below.
     let capture = name;
     if is_async {
         if invocation_mode == InvocationMode::Shared {

@@ -254,11 +254,12 @@ impl<'facts> Emitter<'facts> {
         if operand.kind != SyntaxKind::CallExpression {
             return self.expression_throws_synchronously(operand);
         }
+        // Constructing the receiver can fail before any case is polled,
+        // just like evaluating an explicit argument.
         operand
             .children
             .iter()
-            .skip(1)
-            .any(|argument| self.expression_throws_synchronously(argument))
+            .any(|input| self.expression_throws_synchronously(input))
     }
 
     pub(super) fn traced_await_output(
@@ -274,21 +275,28 @@ impl<'facts> Emitter<'facts> {
         self.traced_at(output, &site)
     }
 
+    /// Staged operands of the direct call must live through completion. An
+    /// inner call, including one inside another await, has its own scope.
+    pub(super) fn direct_await_setup(&mut self, span: crate::Span) -> Option<&mut String> {
+        self.direct_await_operand
+            .as_mut()
+            .filter(|(operand, _)| *operand == span)
+            .map(|(_, setup)| setup)
+    }
+
     fn await_expression(&mut self, node: &SyntaxNode, operand: &SyntaxNode) -> String {
         if let Some(awaited) = self.lower_native_await(node, false) {
             return awaited;
         }
-        let mut direct = operand;
-        while direct.kind == SyntaxKind::GroupExpression
-            && let [inner] = direct.children.as_slice()
-        {
-            direct = inner;
-        }
-        let previous = self.direct_await_operand.replace(direct.span);
+        let direct = crate::semantics::ungrouped_expression(operand);
+        let previous = self
+            .direct_await_operand
+            .replace((direct.span, String::new()));
         let future = self.expression(operand);
-        self.direct_await_operand = previous;
+        let (_, setup) = std::mem::replace(&mut self.direct_await_operand, previous)
+            .expect("direct await operand is active while lowering its future");
         let awaited = format!("__terrane_await({future}).await");
-        self.traced_await_output(awaited, operand)
+        Self::render_native_region(&setup, self.traced_await_output(awaited, operand))
     }
 
     pub(super) fn non_consuming_capture_read(&self, node: &SyntaxNode) -> bool {
@@ -1087,6 +1095,12 @@ impl<'facts> Emitter<'facts> {
             }
         }
         if let ValueType::Reference(item) = &value_type {
+            let operand = crate::semantics::ungrouped_expression(node);
+            if self.unit.borrows_temporary(operand.span) {
+                // Materialize the formal's representation before lending it:
+                // an integer literal, for example, must become a Terrane int.
+                return format!("&({})", self.expression_as(operand, item.value_type()));
+            }
             if node.kind == SyntaxKind::UnaryExpression
                 && UnaryExpr::new(node, self.unit).operator == UnaryOperator::Borrow
             {

@@ -202,7 +202,7 @@ impl Emitter<'_> {
         let prior_read_guards = self.borrowed_receiver_overrides.len();
         let native_async = projected_function.is_some_and(NativeInvocation::is_async);
         let retained_native_loans = native_async || projected_chain_role.is_some();
-        let escaping_native_future = native_async && self.direct_await_operand != Some(node.span);
+        let escaping_native_future = native_async && self.direct_await_setup(node.span).is_none();
         let lifetime = if escaping_native_future {
             NativeArgumentLifetime::OwnedFuture
         } else if retained_native_loans {
@@ -346,6 +346,17 @@ impl Emitter<'_> {
                     ordered[index] = Some(callback);
                     continue;
                 }
+                // Keep the callback conversion and its source-order staging.
+                // Only the adapter's capture changes: lend a stable lexical
+                // binding rather than moving its callable storage into Rust.
+                let storage = if specialization.is_some_and(|plan| plan.lends_callback(index))
+                    && crate::semantics::ungrouped_expression(value).kind == SyntaxKind::Name
+                    && self.read_borrow_is_stable_in(value, node)
+                {
+                    OperandStorage::SharedLoan
+                } else {
+                    storage
+                };
                 let vector_item = projected_parameter
                     .filter(|p| borrowed_abi && p.borrowed)
                     .and_then(|p| p.ty.compatible_vector_item());

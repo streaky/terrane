@@ -118,64 +118,72 @@ impl SharedOuter {
         }
     }
     pub async fn run(&self) -> terrane_int_support::Int {
-        return __terrane_await({
-                let __terrane_shared_call_handle = self
-                    .inner
-                    .as_ref()
-                    .expect("required field initialized")
-                    .clone();
-                Holder::__terrane_shared_async_read(__terrane_shared_call_handle)
-            })
-            .await;
+        return {
+            let __terrane_shared_call_handle = self
+                .inner
+                .as_ref()
+                .expect("required field initialized")
+                .clone();
+            __terrane_await(
+                    Holder::__terrane_shared_async_read(__terrane_shared_call_handle),
+                )
+                .await
+        };
     }
     pub async fn __terrane_shared_async_run(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
     ) -> terrane_int_support::Int {
-        return __terrane_await({
-                let __terrane_shared_call_handle = {
-                    let __terrane_snapshot = __terrane_shared_handle
-                        .lock()
-                        .expect("shared async receiver lock poisoned")
-                        .inner
-                        .as_ref()
-                        .expect("required field initialized")
-                        .clone();
-                    __terrane_snapshot
-                }
-                    .clone();
-                Holder::__terrane_shared_async_read(__terrane_shared_call_handle)
-            })
-            .await;
-    }
-    pub async fn update(&mut self) -> terrane_int_support::Int {
-        return __terrane_await({
-                let __terrane_shared_call_handle = self
+        return {
+            let __terrane_shared_call_handle = {
+                let __terrane_snapshot = __terrane_shared_handle
+                    .lock()
+                    .expect("shared async receiver lock poisoned")
                     .inner
                     .as_ref()
                     .expect("required field initialized")
                     .clone();
-                Holder::__terrane_shared_async_bump(__terrane_shared_call_handle)
-            })
-            .await;
+                __terrane_snapshot
+            }
+                .clone();
+            __terrane_await(
+                    Holder::__terrane_shared_async_read(__terrane_shared_call_handle),
+                )
+                .await
+        };
+    }
+    pub async fn update(&mut self) -> terrane_int_support::Int {
+        return {
+            let __terrane_shared_call_handle = self
+                .inner
+                .as_ref()
+                .expect("required field initialized")
+                .clone();
+            __terrane_await(
+                    Holder::__terrane_shared_async_bump(__terrane_shared_call_handle),
+                )
+                .await
+        };
     }
     pub async fn __terrane_shared_async_update(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
     ) -> terrane_int_support::Int {
-        return __terrane_await({
-                let __terrane_shared_call_handle = {
-                    let __terrane_snapshot = __terrane_shared_handle
-                        .lock()
-                        .expect("shared async receiver lock poisoned")
-                        .inner
-                        .as_ref()
-                        .expect("required field initialized")
-                        .clone();
-                    __terrane_snapshot
-                }
+        return {
+            let __terrane_shared_call_handle = {
+                let __terrane_snapshot = __terrane_shared_handle
+                    .lock()
+                    .expect("shared async receiver lock poisoned")
+                    .inner
+                    .as_ref()
+                    .expect("required field initialized")
                     .clone();
-                Holder::__terrane_shared_async_bump(__terrane_shared_call_handle)
-            })
-            .await;
+                __terrane_snapshot
+            }
+                .clone();
+            __terrane_await(
+                    Holder::__terrane_shared_async_bump(__terrane_shared_call_handle),
+                )
+                .await
+        };
     }
 }
 fn main() {
@@ -202,21 +210,22 @@ fn main() {
         );
         outer_owner = shared.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = outer_owner.clone();
-            SharedOuter::__terrane_shared_async_update(__terrane_shared_call_handle) }).
-            await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = outer_owner.clone();
+            __terrane_await(SharedOuter::__terrane_shared_async_update(__terrane_shared_call_handle))
+            . await })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = outer_owner.clone();
-            SharedOuter::__terrane_shared_async_run(__terrane_shared_call_handle) }).
-            await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = outer_owner.clone();
+            __terrane_await(SharedOuter::__terrane_shared_async_run(__terrane_shared_call_handle))
+            . await })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = value.clone();
-            Holder::__terrane_shared_async_read(__terrane_shared_call_handle) }). await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = value.clone();
+            __terrane_await(Holder::__terrane_shared_async_read(__terrane_shared_call_handle))
+            . await })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_await(copied.run()).

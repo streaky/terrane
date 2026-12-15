@@ -19,8 +19,8 @@ use crate::{
         generics::select_unit_callable_contract,
         member_inference::infer_member_call_type,
         model::{
-            DescriptorContract, FunctionContract, ObjectIdentity, ObjectKind, ParameterContract,
-            SemanticPackage, SemanticUnit, ValueType,
+            CallableParameterType, DescriptorContract, FunctionContract, ObjectIdentity,
+            ObjectKind, ParameterContract, SemanticPackage, SemanticUnit, ValueType,
         },
         namespaces::{
             function_contract_for_call_with_safety, instance_call_identity,
@@ -117,8 +117,8 @@ impl SemanticPackage {
         self.aggregate_helper_loans().bodies.get(&function)
     }
 
-    /// An implicit item loan ends at the call. A value result is fine, but
-    /// neither a returned view nor a store through another argument is a read.
+    /// A read may last through an immediate await, but not beyond completion.
+    /// The caller checks that the execution itself is bounded.
     pub(in crate::semantics) fn observes_reference_argument(
         &self,
         unit: &SemanticUnit,
@@ -126,26 +126,79 @@ impl SemanticPackage {
         contract: &FunctionContract,
         index: usize,
     ) -> bool {
-        if contract.is_async
-            || has_result_loans(self, contract)
-            || contract
-                .return_type
-                .as_ref()
-                .is_some_and(|ty| super::field_has_native_loan(self, ty))
-        {
+        self.observes_inputs(unit, callee, contract, &[HelperLoanInput::Parameter(index)])
+    }
+
+    pub(in crate::semantics) fn observes_reference_receiver(
+        &self,
+        unit: &SemanticUnit,
+        callee: &SyntaxNode,
+        contract: &FunctionContract,
+    ) -> bool {
+        !contract.is_async
+            && self.observes_inputs(
+                unit,
+                callee,
+                contract,
+                &[
+                    HelperLoanInput::ReceiverPlace,
+                    HelperLoanInput::ReceiverContents,
+                ],
+            )
+    }
+
+    fn observes_inputs(
+        &self,
+        unit: &SemanticUnit,
+        callee: &SyntaxNode,
+        contract: &FunctionContract,
+        inputs: &[HelperLoanInput],
+    ) -> bool {
+        if contract.return_type.as_ref().is_some_and(|ty| {
+            super::field_has_native_loan(self, ty)
+                || (ty.is_ordinary_reference()
+                    && unit
+                        .reference_return_lenders
+                        .get(&(contract.span.file, contract.span.start, contract.span.end))
+                        .is_none_or(|&lender| inputs.contains(&HelperLoanInput::Parameter(lender))))
+        }) {
             return false;
         }
         let receiver = call_base_designator(callee)
             .filter(|head| head.kind == SyntaxKind::MemberExpression && !contract.is_static)
             .and_then(|head| head.children.first());
-        direct_summary(unit, self.aggregate_helper_loans(), contract, receiver).is_none_or(
-            |summary| {
-                !summary
-                    .stored
-                    .values()
-                    .any(|inputs| inputs.contains(&HelperLoanInput::Parameter(index)))
-            },
-        )
+        let Some(summary) = direct_summary(unit, self.aggregate_helper_loans(), contract, receiver)
+        else {
+            return !has_result_loans(self, contract)
+                && !contract
+                    .parameters
+                    .iter()
+                    .filter_map(writer_item)
+                    .any(|ty| aggregate_loans::may_contain_loan(self, ty, true));
+        };
+        inputs.iter().all(|input| {
+            !summary.result.contains(input)
+                && !summary.stored.values().any(|stored| stored.contains(input))
+        })
+    }
+
+    /// An erased callable has no body summary. Its signature must rule out
+    /// both a borrowed result and any output slot able to retain the loan.
+    pub(in crate::semantics) fn callable_observes_argument(
+        &self,
+        parameters: &[CallableParameterType],
+        result: &ValueType,
+    ) -> bool {
+        let may_retain = |ty| {
+            aggregate_loans::may_contain_loan(self, ty, true)
+                || super::field_has_native_loan(self, ty)
+        };
+        !may_retain(result)
+            && !parameters.iter().any(|parameter| {
+                matches!(parameter.value_type_ref(),
+                ValueType::MutableReference(item) | ValueType::SharedReference(item)
+                    if may_retain(item.value_type_ref()))
+            })
     }
 
     pub(crate) fn aggregate_dispatch_loan_summary(

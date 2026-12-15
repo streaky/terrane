@@ -425,7 +425,11 @@ fn generic_args_mention(arguments: &GenericArgs, generic: &str) -> bool {
         GenericArgs::ReturnTypeNotation => false,
     }
 }
-fn generic_bound_mentions(bound: &GenericBound, generic: &str) -> bool {
+
+/// Look for a type parameter in trait arguments and associated constraints.
+/// The predicate's subject and declaration-local binder scope belong to the caller.
+#[must_use]
+pub fn generic_bound_mentions(bound: &GenericBound, generic: &str) -> bool {
     matches!(
         bound,
         GenericBound::TraitBound { trait_, .. }

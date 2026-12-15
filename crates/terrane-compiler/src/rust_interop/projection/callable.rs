@@ -100,6 +100,61 @@ fn project_callback_generic(
     )
 }
 
+/// A callback can escape without a `'static` bound through the result
+/// (including `impl Trait`), a second input, or a predicate on another binder.
+fn isolated_callback_input(function: &Function, name: &str) -> bool {
+    fn independent_type(ty: &Type, name: &str) -> bool {
+        match ty {
+            Type::Primitive(_) => true,
+            Type::Generic(generic) => generic != name,
+            Type::Tuple(items) => items.iter().all(|item| independent_type(item, name)),
+            Type::ResolvedPath(path) => match path.args.as_deref() {
+                None => true,
+                Some(rustdoc_types::GenericArgs::AngleBracketed { constraints, .. })
+                    if constraints.is_empty() =>
+                {
+                    binders::path_type_arguments(path).all(|ty| independent_type(ty, name))
+                }
+                _ => false,
+            },
+            Type::Slice(inner) | Type::Array { type_: inner, .. } => independent_type(inner, name),
+            _ => false,
+        }
+    }
+
+    let mut found = false;
+    for (_, ty) in &function.sig.inputs {
+        if !found && matches!(ty, Type::Generic(generic) if generic == name) {
+            found = true;
+        } else {
+            let other = match ty {
+                Type::BorrowedRef { type_, .. } => type_.as_ref(),
+                other => other,
+            };
+            if !independent_type(other, name) {
+                return false;
+            }
+        }
+    }
+    let independent = |bound: &GenericBound| !binders::generic_bound_mentions(bound, name);
+    found
+        && function
+            .sig
+            .output
+            .as_ref()
+            .is_none_or(|ty| independent_type(ty, name))
+        && binders::type_parameters(&function.generics).all(|parameter| {
+            parameter.bounds.iter().all(independent)
+                && parameter
+                    .default
+                    .is_none_or(|ty| !type_mentions_generic(ty, name))
+        })
+        && function.generics.where_predicates.iter().all(|predicate| {
+            binders::parameter_predicate(predicate)
+                .is_some_and(|(_, bounds, _)| bounds.iter().all(independent))
+        })
+}
+
 /// An owning adapter erases a source callable with an owned result. Borrowed
 /// results need a result lifetime bound to invocation inputs, not an owned
 /// snapshot of the referent. Keep the existing raw generic callback path intact.
@@ -263,6 +318,15 @@ pub(super) fn project_callback_bounds(
         invocation_mode: shape.invocation.into(),
         is_async,
         retained: capture.requires_static(),
+        invocation_local: !is_async
+            && shape.invocation == Invocation::Shared
+            // One direct call bound leaves no outlives, transfer, clone,
+            // or other trait obligation on the callback environment.
+            && bounds.len() == 1
+            && function.is_some_and(|function| {
+                !function.header.is_async && isolated_callback_input(function, name)
+            })
+            && validate_owning_result(direct_output, index, paths, known).is_ok(),
         send: capture.send,
         sync: capture.sync,
     }))
@@ -793,6 +857,7 @@ pub(super) fn project_callable_adapter_bounds(
                     invocation_mode: shape.invocation.into(),
                     is_async,
                     retained: false,
+                    invocation_local: false,
                     send: capture.send,
                     sync: capture.sync,
                 },

@@ -26,7 +26,9 @@ fn retains_sequence(
     asynchronous: bool,
     parameter: &crate::rust_interop::projection::ProjectedParameter,
 ) -> bool {
-    asynchronous && parameter.borrows_sequence() && !immediate_await(unit, &unit.tree.root, call)
+    asynchronous
+        && parameter.borrows_sequence()
+        && immediate_await(unit, &unit.tree.root, call).is_none()
 }
 
 fn native_loan(
@@ -37,6 +39,13 @@ fn native_loan(
 ) -> Option<ReferenceAuthority> {
     let function = function?;
     let parameter = function.parameters.get(index)?;
+    if unit
+        .projected_call_specializations
+        .get(&(call.file, call.start, call.end))
+        .is_some_and(|plan| plan.lends_callback(index))
+    {
+        return Some(ReferenceAuthority::ReadOnly);
+    }
     if !parameter.borrowed || retains_sequence(unit, call, function.is_async(), parameter) {
         return None;
     }
@@ -47,7 +56,11 @@ fn native_loan(
     })
 }
 
-pub(super) fn immediate_await(unit: &SemanticUnit, ancestor: &SyntaxNode, call: Span) -> bool {
+pub(super) fn immediate_await(
+    unit: &SemanticUnit,
+    ancestor: &SyntaxNode,
+    call: Span,
+) -> Option<Span> {
     if ancestor.kind == SyntaxKind::UnaryExpression
         && unary_operator_text(unit, ancestor).as_deref() == Some("await")
         && ancestor
@@ -55,14 +68,15 @@ pub(super) fn immediate_await(unit: &SemanticUnit, ancestor: &SyntaxNode, call: 
             .last()
             .is_some_and(|operand| ungrouped_expression(operand).span == call)
     {
-        return true;
+        return Some(ancestor.span);
     }
-    ancestor.children.iter().any(|child| {
-        child.span.start <= call.start
-            && call.end <= child.span.end
-            && child.span != call
-            && immediate_await(unit, child, call)
-    })
+    ancestor
+        .span_candidates(call)
+        .iter()
+        .filter(|child| {
+            child.span.start <= call.start && call.end <= child.span.end && child.span != call
+        })
+        .find_map(|child| immediate_await(unit, child, call))
 }
 
 fn requires_noncopyable_projection_access(
@@ -267,15 +281,15 @@ fn validate_field_snapshot(
     value: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
     let value = ungrouped_expression(value);
-    if requires_noncopyable_projection_access(package, unit, value, true)? {
+    // Indexed snapshots are checked with their borrow/observation mode in
+    // collections::validate_index_read, including the element's copy capability.
+    if value.kind == SyntaxKind::MemberExpression
+        && requires_noncopyable_projection_access(package, unit, value, true)?
+    {
         return Err(failure(
             &unit.source,
             "T0135",
-            if value.kind == SyntaxKind::IndexExpression {
-                "indexing cannot copy a non-Clone value or an unconstrained type parameter; borrow the item or read a copyable field"
-            } else {
-                "field snapshot cannot copy a non-Clone or unconstrained value; borrow the field or use explicit `move` through a mutable receiver"
-            },
+            "field snapshot cannot copy a non-Clone or unconstrained value; borrow the field or use explicit `move` through a mutable receiver",
             value.span,
         ));
     }
@@ -621,18 +635,14 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 value.kind,
                 SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
             )
+            && super::collections::resource_indexed_place(package, unit, value)
         {
-            if super::collections::resource_indexed_place(package, unit, value) {
-                return Err(failure(
-                    &unit.source,
-                    "T0135",
-                    "cannot move out of an indexed resource; remove the item to take ownership",
-                    value.span,
-                ));
-            }
-            if value.kind == SyntaxKind::IndexExpression {
-                validate_field_snapshot(package, unit, value)?;
-            }
+            return Err(failure(
+                &unit.source,
+                "T0135",
+                "cannot move out of an indexed resource; remove the item to take ownership",
+                value.span,
+            ));
         }
         if node.kind == SyntaxKind::BinaryExpression
             && let [left, right] = node.children.as_slice()
@@ -2294,7 +2304,6 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         .collect();
     let work = super::parallel::source_work(&package.units);
     super::parallel::try_for_each_unit(package.units.iter(), work, |unit| {
-        super::collections::validate_copy_requirements(package, unit)?;
         visit(
             package,
             unit,
@@ -3305,11 +3314,22 @@ pub(super) fn observation_needs_guard(
     .is_some_and(|origin| package.reference_owner_uses_shared_storage(unit, origin.owner))
 }
 
+pub(super) fn is_computed_value(value: &SyntaxNode) -> bool {
+    !matches!(
+        ungrouped_expression(value).kind,
+        SyntaxKind::Name
+            | SyntaxKind::MemberExpression
+            | SyntaxKind::StaticMemberExpression
+            | SyntaxKind::IndexExpression
+    )
+}
+
 pub(super) fn validate_implicit_reference_argument(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,
-) -> Result<(), SemanticFailure> {
+    observes: impl FnOnce() -> bool,
+) -> Result<Option<Span>, SemanticFailure> {
     validate_async_field_borrow(package, unit, value)?;
     if let Some(ValueType::Object(identity)) = infer_value_type(unit, value, &unit.typed_bindings)?
         && package
@@ -3326,16 +3346,25 @@ pub(super) fn validate_implicit_reference_argument(
         &unit.reference_provenance,
         &unit.reference_return_lenders,
     )
-    .is_none()
+    .is_some()
     {
-        return Err(failure(
-            &unit.source,
-            "T0064",
-            "borrowing requires a supported owner-proven name, field, or collection element",
-            value.span,
-        ));
+        return Ok(None);
     }
-    Ok(())
+    // A computed value can be its own lender for a read. Never turn a
+    // rejected place (in particular an unsupported index) into a snapshot.
+    if is_computed_value(value) && observes() {
+        return Ok(Some(ungrouped_expression(value).span));
+    }
+    Err(stable_owner_required(unit, value.span))
+}
+
+pub(super) fn stable_owner_required(unit: &SemanticUnit, span: Span) -> SemanticFailure {
+    failure(
+        &unit.source,
+        "T0064",
+        "this borrow requires a stable owner; bind the value before borrowing it",
+        span,
+    )
 }
 
 pub(super) fn validate_reference_expression_sites(

@@ -508,12 +508,14 @@ mod __terrane_trace {
         pub end_column: u32,
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
-    pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:12:20-12:36) */
-        { Site { function: 0, file: 0, line: 12, column: 20, end_line: 12, end_column: 36 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:13:16-13:40) */
-        { Site { function: 0, file: 0, line: 13, column: 16, end_line: 13, end_column: 40 } },
+    pub static FUNCTIONS: [&str; 2] = ["/app::pair-total", "/app::main"];
+    pub static SITES: [Site; 3] = [
+        /* terrane-site-row: site 0: /app::pair-total (src/main.trn:12:12-13:33) */
+        { Site { function: 0, file: 0, line: 12, column: 12, end_line: 13, end_column: 33 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:16:20-16:36) */
+        { Site { function: 1, file: 0, line: 16, column: 20, end_line: 16, end_column: 36 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:17:16-17:40) */
+        { Site { function: 1, file: 0, line: 17, column: 16, end_line: 17, end_column: 40 } },
     ];
     #[cold]
     #[inline(never)]
@@ -529,3 +531,47 @@ mod __terrane_trace {
 }
 // Source: <terrane>/projected/deps/terrane-deferred-callback-witness.trn
 // Namespace: deps/terrane-deferred-callback-witness
+pub fn sum_pair(
+    callback: std::sync::Arc<
+        dyn Fn(terrane_int_support::Int) -> terrane_int_support::Int + Send + Sync,
+    >,
+) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
+    let callback = {
+        let callback = callback;
+        move |callback_argument_0: i64| {
+            {
+                let callback_value = callback(
+                    terrane_int_support::Int::from(i128::from(callback_argument_0)),
+                );
+                (|| Ok::<
+                    _,
+                    crate::TerraneForeignError,
+                >(
+                    terrane_int_support::coerce::<i64>(&callback_value)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
+                ))()
+                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                        std::boxed::Box::new(error.render()),
+                    ))
+            }
+        }
+    };
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_deferred_callback_witness::sum_pair(
+            callback,
+        )),
+    ) {
+        Ok(value) => Ok(terrane_int_support::Int::from(i128::from(value))),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-deferred-callback-witness",
+                    "terrane_deferred_callback_witness::sum_pair",
+                ),
+            )
+        }
+    }
+}

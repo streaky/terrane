@@ -2139,18 +2139,14 @@ pub(crate) enum CheckedNativeCall {
     },
     /// The verified expansion path. Macro arguments remain unevaluated tokens.
     Macro(Box<str>),
-    Invocation {
-        operation: std::sync::Arc<crate::rust_interop::projection::NativeInvocation>,
-        /// Source operand to parameter permutation. Empty means identity.
-        slots: Box<[usize]>,
-    },
+    Invocation(std::sync::Arc<crate::rust_interop::projection::NativeInvocation>),
 }
 
 impl CheckedNativeCall {
     pub(crate) fn invocation(&self) -> Option<&crate::rust_interop::projection::NativeInvocation> {
         match self {
             Self::Scalar { .. } | Self::Macro(_) => None,
-            Self::Invocation { operation, .. } => Some(operation),
+            Self::Invocation(operation) => Some(operation),
         }
     }
 }

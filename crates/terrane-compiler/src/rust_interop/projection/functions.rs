@@ -1445,6 +1445,79 @@ mod tests {
     }
 
     #[test]
+    fn callback_loan_excludes_retention() {
+        let paths = HashMap::from([(
+            Id(1),
+            ItemSummary {
+                crate_id: 1,
+                path: "core::ops::function::Fn"
+                    .split("::")
+                    .map(str::to_owned)
+                    .collect(),
+                kind: rustdoc_types::ItemKind::Trait,
+            },
+        )]);
+        let call = GenericBound::TraitBound {
+            trait_: rustdoc_types::Path {
+                id: Id(1),
+                path: "Fn".into(),
+                args: Some(Box::new(rustdoc_types::GenericArgs::Parenthesized {
+                    inputs: vec![],
+                    output: None,
+                })),
+            },
+            generic_params: vec![],
+            modifier: rustdoc_types::TraitBoundModifier::None,
+        };
+        let callback = Type::Generic("F".into());
+        let mut function = output_function(Type::Tuple(vec![]));
+        function
+            .sig
+            .inputs
+            .push(("callback".into(), callback.clone()));
+        let permits_loan = |function: &Function, bounds: &[GenericBound]| {
+            let selected = super::super::callable::project_callback_bounds(
+                "F",
+                bounds,
+                Some(function),
+                &HashMap::new(),
+                &paths,
+                &BTreeMap::new(),
+                false,
+                None,
+            )
+            .unwrap();
+            let Some(ProjectedType::Callback {
+                invocation_local, ..
+            }) = selected
+            else {
+                panic!("the shared Fn must remain callable with an owned environment");
+            };
+            invocation_local
+        };
+        let direct = std::slice::from_ref(&call);
+        assert!(permits_loan(&function, direct));
+        assert!(!permits_loan(
+            &function,
+            &[call.clone(), GenericBound::Outlives("'store".into())],
+        ));
+        function.sig.output = Some(callback.clone());
+        assert!(!permits_loan(&function, direct));
+        function.sig.output = Some(Type::ImplTrait(vec![call.clone()]));
+        assert!(!permits_loan(&function, direct));
+        function.sig.output = None;
+        function.sig.inputs.push((
+            "slot".into(),
+            Type::BorrowedRef {
+                lifetime: None,
+                is_mutable: true,
+                type_: Box::new(callback),
+            },
+        ));
+        assert!(!permits_loan(&function, direct));
+    }
+
+    #[test]
     fn boxed_completion_uses_defining_alias() {
         use terrane_ir_interop::futures::BOX_FUTURE_PATH;
 

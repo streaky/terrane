@@ -1512,7 +1512,7 @@ impl Builder<'_> {
                 // signature without `throws`. They are not new public effects.
                 let unwind = self.package.profile.panic != crate::package::PanicProfile::Abort;
                 match self.unit.checked_native_call_at(node.span) {
-                    Some(CheckedNativeCall::Invocation { operation, .. }) => {
+                    Some(CheckedNativeCall::Invocation(operation)) => {
                         operation.immediate() && (unwind || operation.fallible())
                     }
                     Some(CheckedNativeCall::Scalar { .. } | CheckedNativeCall::Macro(_)) => unwind,

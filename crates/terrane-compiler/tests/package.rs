@@ -143,7 +143,7 @@ fn threaded_task_transfer_uses_the_declaring_source() {
     // through a second helper. Spawning that same borrow directly is different.
     fixture.write(
         "src/wrapper.trn",
-        "namespace example\nasync function wrapper int;\n  value = 42\n  return await forward; value\nasync function forward int; value ref int\n  return await borrow; value\n",
+        "namespace example\nasync function wrapper int;\n  value = 42\n  first = await forward; value\n  return await forward; first + 1\nasync function forward int; value ref int\n  return await borrow; value\n",
     );
     fixture.write(
         "src/main.trn",

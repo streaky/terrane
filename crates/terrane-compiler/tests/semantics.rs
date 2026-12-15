@@ -1806,6 +1806,16 @@ fn indexed_reads_reject_unavailable_snapshots() {
             "shared ref list of Box of T",
             "items[(selector;)].number",
         ),
+        (
+            "int",
+            "shared ref list of Box of T",
+            "items[(selector;)].read-number;",
+        ),
+        (
+            "int",
+            "shared ref list of Box of Box of T",
+            "items[(selector;)].value.read-number;",
+        ),
     ] {
         let source = format!(
             "namespace app
@@ -1815,6 +1825,8 @@ class Box of (T)
     number int = 1
     function construct; value T
         this.value = move value
+    function read-number int;
+        return this.number
 function selector int;
     return 0
 function read of (T) {result}; items {collection}
@@ -1830,18 +1842,27 @@ function main;
 
 #[test]
 fn resource_iteration_rejects_returned_and_stored_item_loans() {
-    for use_site in [
-        "view = borrow; output",
-        "keep; value = output, destination = saved",
+    for (use_site, code) in [
+        ("view = borrow; output", "T0135"),
+        ("keep; value = output, destination = saved", "T0135"),
+        ("reader = borrow\n        view = reader; output", "T0135"),
+        ("writer = keep\n        writer; saved, output", "T0135"),
+        ("pending = inspect; output", "T0135"),
+        ("take; output", "T0012"),
+        ("consumer = take\n        consumer; output", "T0012"),
     ] {
         let source = format!(
             "namespace app
 from /core/collections import list
 from /core/streams import byte-writer, stdout
+function take; value byte-writer
+    return
 function borrow ref byte-writer; value ref byte-writer
     return value
 function keep; destination mutable ref list of ref byte-writer, value ref byte-writer
     destination.append; value
+async function inspect; value ref byte-writer
+    print; 'inspect'
 function main;
     outputs list of byte-writer = list; (stdout;)
     saved list of ref byte-writer = list
@@ -1850,10 +1871,53 @@ function main;
 "
         );
         let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
-        assert_eq!(
-            failure.diagnostics[0].code, "T0135",
-            "{use_site}: {failure:?}"
+        let diagnostic = &failure.diagnostics[0];
+        assert_eq!(diagnostic.code, code, "{use_site}: {failure:?}");
+        if code == "T0012" {
+            assert!(
+                diagnostic.message.contains("found `ref byte-writer`"),
+                "{use_site}: {failure:?}"
+            );
+        }
+    }
+    for (use_site, code) in [
+        ("for item in items\n        view = item.view;", "T0135"),
+        ("for item in items\n        item.stash; saved", "T0135"),
+        ("for item in items\n        item.rename;", "T0147"),
+        ("for item in items\n        item.finish;", "T0135"),
+        ("view = items[0].view;", "T0135"),
+        ("items[0].stash; saved", "T0135"),
+        ("items[0].rename;", "T0135"),
+        ("items[0].finish;", "T0135"),
+        ("items[0].report; owner = items", "T0149"),
+    ] {
+        let source = format!(
+            "namespace app
+from /core/collections import list
+from /core/streams import byte-writer, stdout
+class marker
+    output byte-writer = stdout;
+    name string = 'original'
+    function view list of ref string;
+        loan = ref this.name
+        return list; loan
+    function stash; saved mutable ref list of ref string
+        loan = ref this.name
+        saved.append; loan
+    function report; owner mutable ref list of marker
+        print; this.name
+    mutable function rename;
+        this.name = 'changed'
+    consuming function finish;
+        print; this.name
+function main;
+    items list of marker = list; (instance marker;)
+    saved list of ref string = list
+    {use_site}
+"
         );
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        assert_eq!(failure.diagnostics[0].code, code, "{use_site}: {failure:?}");
     }
 }
 
@@ -1975,6 +2039,86 @@ fn resolves_slash_separated_root_and_nested_parent_paths() {
             .identity,
         "/parent/shared::item"
     );
+}
+
+#[test]
+fn temporary_reads_require_nonretaining_destinations() {
+    for use_site in [
+        "view = borrow; (make;)",
+        "reader = borrow\n    view = reader; 'temp'",
+        "views = retain; 'temp'",
+        "keep; item = 'temp', writer = saved",
+        "store = keep\n    store; saved, 'temp'",
+        "change; (make;)",
+        "pending = inspect; 'temp'\n    await pending",
+        "reader = inspect\n    pending = reader; (make;)\n    await pending",
+        "select\n        case await (inspect; 'temp')\n            print; 'first'\n        case await (inspect; 'other')\n            print; 'second'",
+    ] {
+        let source = format!(
+            "namespace app
+from /core/collections import list
+function make string;
+    return 'temp'
+function borrow ref string; value ref string
+    return value
+function retain list of ref string; value ref string
+    return list; value
+function keep; writer mutable ref list of ref string, item ref string
+    writer.append; item
+function change; value mutable ref string
+    value = 'changed'
+async function inspect; value ref string
+    print; value
+async function main;
+    saved list of ref string = list
+    {use_site}
+"
+        );
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        assert_eq!(
+            failure.diagnostics[0].code, "T0064",
+            "{use_site}: {failure:?}"
+        );
+    }
+
+    let failure = analyze(&package(
+        true,
+        &[
+            (
+                "contracts.trn",
+                "namespace contracts
+from /core/collections import list
+class parent
+    items list of ref string = list
+    mutable function keep; value ref string
+        return
+",
+            ),
+            (
+                "child.trn",
+                "namespace implementations
+from /contracts import parent
+class child extends parent
+    mutable function keep; value ref string
+        this.items.append; value
+function make-parent parent;
+    return instance child;
+",
+            ),
+            (
+                "main.trn",
+                "namespace app
+from /implementations import make-parent
+function main;
+    receiver = make-parent;
+    receiver.keep; 'temporary'
+    print; receiver.items[0]
+",
+            ),
+        ],
+    ))
+    .unwrap_err();
+    assert_eq!(failure.diagnostics[0].code, "T0064", "{failure:?}");
 }
 
 #[test]

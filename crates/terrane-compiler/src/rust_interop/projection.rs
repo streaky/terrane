@@ -195,7 +195,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "421";
+const PROJECTION_SCHEMA: &str = "422";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -1039,6 +1039,10 @@ pub enum ProjectedType {
         invocation_mode: InvocationMode,
         is_async: bool,
         retained: bool,
+        /// Positive isolation evidence for a direct shared callback. Absence
+        /// of `'static` alone does not rule out retention.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invocation_local: bool,
         send: bool,
         sync: bool,
     },

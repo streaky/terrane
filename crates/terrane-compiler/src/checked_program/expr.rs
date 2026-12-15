@@ -230,10 +230,6 @@ impl<'a, 'facts> CheckedCall<'a, 'facts> {
         let selected = unit.checked_callee_at(package, span);
         let contract = selected.map(|(contract, _, _)| contract);
         let native = unit.checked_native_call_at(span);
-        let slots = match native {
-            Some(CheckedNativeCall::Invocation { slots, .. }) => slots.as_ref(),
-            _ => unit.checked_source_slots(span),
-        };
         Self {
             node,
             source_callee,
@@ -246,7 +242,7 @@ impl<'a, 'facts> CheckedCall<'a, 'facts> {
             throwing_abi: contract.is_some_and(|contract| {
                 contract.throws || package.trait_dispatch_throws(unit, source_callee, contract)
             }),
-            slots,
+            slots: unit.checked_argument_slots(span),
             native,
             specialization: unit
                 .projected_call_specializations

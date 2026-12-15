@@ -590,7 +590,7 @@ mod __terrane_trace {
         "/core/time::sleep-until",
         "/core/time::interval",
     ];
-    pub static SITES: [Site; 179] = [
+    pub static SITES: [Site; 187] = [
         /* terrane-site-row: site 0: /authored-generic-partial-construction::construct (tests/integration/authored-generic-partial-construction/case.trn:19:13-19:33) */
         { Site { function: 0, file: 0, line: 19, column: 13, end_line: 19, end_column: 33 } },
         /* terrane-site-row: site 1: /authored-generic-partial-construction::test-scenario (tests/integration/authored-generic-partial-construction/case.trn:33:17-33:61) */
@@ -851,103 +851,119 @@ mod __terrane_trace {
         { Site { function: 46, file: 24, line: 101, column: 24, end_line: 101, end_column: 25 } },
         /* terrane-site-row: site 129: /object-field-owned-snapshot::test-scenario (tests/integration/object-field-owned-snapshot/case.trn:101:12-101:26) */
         { Site { function: 46, file: 24, line: 101, column: 12, end_line: 101, end_column: 26 } },
-        /* terrane-site-row: site 130: /resource-owning-collections::remove-items (tests/integration/resource-owning-collections/case.trn:31:13-31:28) */
-        { Site { function: 47, file: 25, line: 31, column: 13, end_line: 31, end_column: 28 } },
-        /* terrane-site-row: site 131: /resource-owning-collections::remove-copyable (tests/integration/resource-owning-collections/case.trn:35:13-35:28) */
-        { Site { function: 48, file: 25, line: 35, column: 13, end_line: 35, end_column: 28 } },
-        /* terrane-site-row: site 132: /resource-owning-collections::remove-unordered-map (tests/integration/resource-owning-collections/case.trn:44:13-44:33) */
-        { Site { function: 49, file: 25, line: 44, column: 13, end_line: 44, end_column: 33 } },
-        /* terrane-site-row: site 133: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:57:3-57:38) */
-        { Site { function: 50, file: 25, line: 57, column: 3, end_line: 57, end_column: 38 } },
-        /* terrane-site-row: site 134: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:58:16-58:38) */
-        { Site { function: 50, file: 25, line: 58, column: 16, end_line: 58, end_column: 38 } },
-        /* terrane-site-row: site 135: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:66:12-66:20) */
-        { Site { function: 50, file: 25, line: 66, column: 12, end_line: 66, end_column: 20 } },
-        /* terrane-site-row: site 136: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:68:5-68:20) */
-        { Site { function: 50, file: 25, line: 68, column: 5, end_line: 68, end_column: 20 } },
-        /* terrane-site-row: site 137: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:71:13-71:28) */
-        { Site { function: 50, file: 25, line: 71, column: 13, end_line: 71, end_column: 28 } },
-        /* terrane-site-row: site 138: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:78:21-78:33) */
-        { Site { function: 50, file: 25, line: 78, column: 21, end_line: 78, end_column: 33 } },
-        /* terrane-site-row: site 139: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:79:12-79:24) */
-        { Site { function: 50, file: 25, line: 79, column: 12, end_line: 79, end_column: 24 } },
-        /* terrane-site-row: site 140: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:84:3-84:22) */
-        { Site { function: 50, file: 25, line: 84, column: 3, end_line: 84, end_column: 22 } },
-        /* terrane-site-row: site 141: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:86:5-86:29) */
-        { Site { function: 50, file: 25, line: 86, column: 5, end_line: 86, end_column: 29 } },
-        /* terrane-site-row: site 142: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:96:12-96:26) */
-        { Site { function: 50, file: 25, line: 96, column: 12, end_line: 96, end_column: 26 } },
-        /* terrane-site-row: site 143: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:97:3-97:24) */
-        { Site { function: 50, file: 25, line: 97, column: 3, end_line: 97, end_column: 24 } },
-        /* terrane-site-row: site 144: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:98:3-98:24) */
-        { Site { function: 50, file: 25, line: 98, column: 3, end_line: 98, end_column: 24 } },
-        /* terrane-site-row: site 145: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:111:3-111:42) */
-        { Site { function: 50, file: 25, line: 111, column: 3, end_line: 111, end_column: 42 } },
-        /* terrane-site-row: site 146: /shared-object-field-comparisons (tests/integration/shared-object-field-comparisons/case.trn:5:18-5:38) */
+        /* terrane-site-row: site 130: /resource-owning-collections::remove-items (tests/integration/resource-owning-collections/case.trn:36:13-36:28) */
+        { Site { function: 47, file: 25, line: 36, column: 13, end_line: 36, end_column: 28 } },
+        /* terrane-site-row: site 131: /resource-owning-collections::remove-copyable (tests/integration/resource-owning-collections/case.trn:40:13-40:28) */
+        { Site { function: 48, file: 25, line: 40, column: 13, end_line: 40, end_column: 28 } },
+        /* terrane-site-row: site 132: /resource-owning-collections::remove-unordered-map (tests/integration/resource-owning-collections/case.trn:49:13-49:33) */
+        { Site { function: 49, file: 25, line: 49, column: 13, end_line: 49, end_column: 33 } },
+        /* terrane-site-row: site 133: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:66:3-66:38) */
+        { Site { function: 50, file: 25, line: 66, column: 3, end_line: 66, end_column: 38 } },
+        /* terrane-site-row: site 134: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:67:16-67:38) */
+        { Site { function: 50, file: 25, line: 67, column: 16, end_line: 67, end_column: 38 } },
+        /* terrane-site-row: site 135: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:74:9-74:24) */
+        { Site { function: 50, file: 25, line: 74, column: 9, end_line: 74, end_column: 24 } },
+        /* terrane-site-row: site 136: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:74:3-74:25) */
+        { Site { function: 50, file: 25, line: 74, column: 3, end_line: 74, end_column: 25 } },
+        /* terrane-site-row: site 137: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:76:11-76:12) */
+        { Site { function: 50, file: 25, line: 76, column: 11, end_line: 76, end_column: 12 } },
+        /* terrane-site-row: site 138: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:76:5-76:13) */
+        { Site { function: 50, file: 25, line: 76, column: 5, end_line: 76, end_column: 13 } },
+        /* terrane-site-row: site 139: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:84:26-84:27) */
+        { Site { function: 50, file: 25, line: 84, column: 26, end_line: 84, end_column: 27 } },
+        /* terrane-site-row: site 140: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:84:21-84:28) */
+        { Site { function: 50, file: 25, line: 84, column: 21, end_line: 84, end_column: 28 } },
+        /* terrane-site-row: site 141: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:85:12-85:20) */
+        { Site { function: 50, file: 25, line: 85, column: 12, end_line: 85, end_column: 20 } },
+        /* terrane-site-row: site 142: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:87:5-87:20) */
+        { Site { function: 50, file: 25, line: 87, column: 5, end_line: 87, end_column: 20 } },
+        /* terrane-site-row: site 143: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:90:13-90:28) */
+        { Site { function: 50, file: 25, line: 90, column: 13, end_line: 90, end_column: 28 } },
+        /* terrane-site-row: site 144: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:97:21-97:33) */
+        { Site { function: 50, file: 25, line: 97, column: 21, end_line: 97, end_column: 33 } },
+        /* terrane-site-row: site 145: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:98:3-98:15) */
+        { Site { function: 50, file: 25, line: 98, column: 3, end_line: 98, end_column: 15 } },
+        /* terrane-site-row: site 146: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:99:37-99:49) */
+        { Site { function: 50, file: 25, line: 99, column: 37, end_line: 99, end_column: 49 } },
+        /* terrane-site-row: site 147: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:100:12-100:24) */
+        { Site { function: 50, file: 25, line: 100, column: 12, end_line: 100, end_column: 24 } },
+        /* terrane-site-row: site 148: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:105:3-105:22) */
+        { Site { function: 50, file: 25, line: 105, column: 3, end_line: 105, end_column: 22 } },
+        /* terrane-site-row: site 149: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:107:5-107:29) */
+        { Site { function: 50, file: 25, line: 107, column: 5, end_line: 107, end_column: 29 } },
+        /* terrane-site-row: site 150: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:117:12-117:26) */
+        { Site { function: 50, file: 25, line: 117, column: 12, end_line: 117, end_column: 26 } },
+        /* terrane-site-row: site 151: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:118:3-118:24) */
+        { Site { function: 50, file: 25, line: 118, column: 3, end_line: 118, end_column: 24 } },
+        /* terrane-site-row: site 152: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:119:3-119:24) */
+        { Site { function: 50, file: 25, line: 119, column: 3, end_line: 119, end_column: 24 } },
+        /* terrane-site-row: site 153: /resource-owning-collections::test-scenario (tests/integration/resource-owning-collections/case.trn:132:3-132:42) */
+        { Site { function: 50, file: 25, line: 132, column: 3, end_line: 132, end_column: 42 } },
+        /* terrane-site-row: site 154: /shared-object-field-comparisons (tests/integration/shared-object-field-comparisons/case.trn:5:18-5:38) */
         { Site { function: 51, file: 26, line: 5, column: 18, end_line: 5, end_column: 38 } },
-        /* terrane-site-row: site 147: /shared-object-field-comparisons (tests/integration/shared-object-field-comparisons/case.trn:6:18-6:38) */
+        /* terrane-site-row: site 155: /shared-object-field-comparisons (tests/integration/shared-object-field-comparisons/case.trn:6:18-6:38) */
         { Site { function: 51, file: 26, line: 6, column: 18, end_line: 6, end_column: 38 } },
-        /* terrane-site-row: site 148: /shared-object-field-comparisons::replace (tests/integration/shared-object-field-comparisons/case.trn:18:15-18:35) */
+        /* terrane-site-row: site 156: /shared-object-field-comparisons::replace (tests/integration/shared-object-field-comparisons/case.trn:18:15-18:35) */
         { Site { function: 52, file: 26, line: 18, column: 15, end_line: 18, end_column: 35 } },
-        /* terrane-site-row: site 149: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:23:13-23:33) */
+        /* terrane-site-row: site 157: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:23:13-23:33) */
         { Site { function: 53, file: 26, line: 23, column: 13, end_line: 23, end_column: 33 } },
-        /* terrane-site-row: site 150: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:32:19-32:33) */
+        /* terrane-site-row: site 158: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:32:19-32:33) */
         { Site { function: 53, file: 26, line: 32, column: 19, end_line: 32, end_column: 33 } },
-        /* terrane-site-row: site 151: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:39:58-39:78) */
+        /* terrane-site-row: site 159: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:39:58-39:78) */
         { Site { function: 53, file: 26, line: 39, column: 58, end_line: 39, end_column: 78 } },
-        /* terrane-site-row: site 152: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:39:82-39:102) */
+        /* terrane-site-row: site 160: /shared-object-field-comparisons::test-scenario (tests/integration/shared-object-field-comparisons/case.trn:39:82-39:102) */
         { Site { function: 53, file: 26, line: 39, column: 82, end_line: 39, end_column: 102 } },
-        /* terrane-site-row: site 153: /source-finally-only-rewrite::eat (tests/integration/source-finally-only-rewrite/case.trn:8:19-8:20) */
+        /* terrane-site-row: site 161: /source-finally-only-rewrite::eat (tests/integration/source-finally-only-rewrite/case.trn:8:19-8:20) */
         { Site { function: 54, file: 27, line: 8, column: 19, end_line: 8, end_column: 20 } },
-        /* terrane-site-row: site 154: /source-finally-only-rewrite::eat (tests/integration/source-finally-only-rewrite/case.trn:8:12-8:21) */
+        /* terrane-site-row: site 162: /source-finally-only-rewrite::eat (tests/integration/source-finally-only-rewrite/case.trn:8:12-8:21) */
         { Site { function: 54, file: 27, line: 8, column: 12, end_line: 8, end_column: 21 } },
-        /* terrane-site-row: site 155: /source-finally-only-rewrite::test-scenario (tests/integration/source-finally-only-rewrite/case.trn:21:23-21:24) */
+        /* terrane-site-row: site 163: /source-finally-only-rewrite::test-scenario (tests/integration/source-finally-only-rewrite/case.trn:21:23-21:24) */
         { Site { function: 55, file: 27, line: 21, column: 23, end_line: 21, end_column: 24 } },
-        /* terrane-site-row: site 156: /source-finally-only-rewrite::test-scenario (tests/integration/source-finally-only-rewrite/case.trn:21:16-21:25) */
+        /* terrane-site-row: site 164: /source-finally-only-rewrite::test-scenario (tests/integration/source-finally-only-rewrite/case.trn:21:16-21:25) */
         { Site { function: 55, file: 27, line: 21, column: 16, end_line: 21, end_column: 25 } },
-        /* terrane-site-row: site 157: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:66-17:67) */
+        /* terrane-site-row: site 165: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:66-17:67) */
         { Site { function: 56, file: 28, line: 17, column: 66, end_line: 17, end_column: 67 } },
-        /* terrane-site-row: site 158: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:39-17:68) */
+        /* terrane-site-row: site 166: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:39-17:68) */
         { Site { function: 56, file: 28, line: 17, column: 39, end_line: 17, end_column: 68 } },
-        /* terrane-site-row: site 159: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:102-17:103) */
+        /* terrane-site-row: site 167: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:102-17:103) */
         { Site { function: 56, file: 28, line: 17, column: 102, end_line: 17, end_column: 103 } },
-        /* terrane-site-row: site 160: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:75-17:104) */
+        /* terrane-site-row: site 168: /trait-field-defaults::test-scenario (tests/integration/trait-field-defaults/case.trn:17:75-17:104) */
         { Site { function: 56, file: 28, line: 17, column: 75, end_line: 17, end_column: 104 } },
-        /* terrane-site-row: site 161: /trait-user-slot-effects::decode (tests/integration/trait-user-slot-effects/case.trn:16:16-16:30) */
+        /* terrane-site-row: site 169: /trait-user-slot-effects::decode (tests/integration/trait-user-slot-effects/case.trn:16:16-16:30) */
         { Site { function: 57, file: 29, line: 16, column: 16, end_line: 16, end_column: 30 } },
-        /* terrane-site-row: site 162: /trait-user-slot-effects::invoke (tests/integration/trait-user-slot-effects/case.trn:20:13-20:29) */
+        /* terrane-site-row: site 170: /trait-user-slot-effects::invoke (tests/integration/trait-user-slot-effects/case.trn:20:13-20:29) */
         { Site { function: 58, file: 29, line: 20, column: 13, end_line: 20, end_column: 29 } },
-        /* terrane-site-row: site 163: /trait-user-slot-effects::test-scenario (tests/integration/trait-user-slot-effects/case.trn:29:13-29:30) */
+        /* terrane-site-row: site 171: /trait-user-slot-effects::test-scenario (tests/integration/trait-user-slot-effects/case.trn:29:13-29:30) */
         { Site { function: 59, file: 29, line: 29, column: 13, end_line: 29, end_column: 30 } },
-        /* terrane-site-row: site 164: /trait-user-slot-effects::test-scenario (tests/integration/trait-user-slot-effects/case.trn:31:13-31:36) */
+        /* terrane-site-row: site 172: /trait-user-slot-effects::test-scenario (tests/integration/trait-user-slot-effects/case.trn:31:13-31:36) */
         { Site { function: 59, file: 29, line: 31, column: 13, end_line: 31, end_column: 36 } },
-        /* terrane-site-row: site 165: /trait-user-slot-effects::test-scenario (tests/integration/trait-user-slot-effects/case.trn:33:17-33:40) */
+        /* terrane-site-row: site 173: /trait-user-slot-effects::test-scenario (tests/integration/trait-user-slot-effects/case.trn:33:17-33:40) */
         { Site { function: 59, file: 29, line: 33, column: 17, end_line: 33, end_column: 40 } },
-        /* terrane-site-row: site 166: /core/streams::read (core/streams.trn:381:23-381:50) */
+        /* terrane-site-row: site 174: /core/streams::read (core/streams.trn:381:23-381:50) */
         { Site { function: 60, file: 30, line: 381, column: 23, end_line: 381, end_column: 50 } },
-        /* terrane-site-row: site 167: /core/streams::read-exact (core/streams.trn:403:23-403:46) */
+        /* terrane-site-row: site 175: /core/streams::read-exact (core/streams.trn:403:23-403:46) */
         { Site { function: 61, file: 30, line: 403, column: 23, end_line: 403, end_column: 46 } },
-        /* terrane-site-row: site 168: /core/streams::read-all (core/streams.trn:422:23-422:46) */
+        /* terrane-site-row: site 176: /core/streams::read-all (core/streams.trn:422:23-422:46) */
         { Site { function: 62, file: 30, line: 422, column: 23, end_line: 422, end_column: 46 } },
-        /* terrane-site-row: site 169: /core/streams::read-async (core/streams.trn:427:23-427:50) */
+        /* terrane-site-row: site 177: /core/streams::read-async (core/streams.trn:427:23-427:50) */
         { Site { function: 63, file: 30, line: 427, column: 23, end_line: 427, end_column: 50 } },
-        /* terrane-site-row: site 170: /core/time::multiply (core/time.trn:62:13-62:45) */
+        /* terrane-site-row: site 178: /core/time::multiply (core/time.trn:62:13-62:45) */
         { Site { function: 64, file: 31, line: 62, column: 13, end_line: 62, end_column: 45 } },
-        /* terrane-site-row: site 171: /core/time::seconds (core/time.trn:38:13-38:45) */
+        /* terrane-site-row: site 179: /core/time::seconds (core/time.trn:38:13-38:45) */
         { Site { function: 65, file: 31, line: 38, column: 13, end_line: 38, end_column: 45 } },
-        /* terrane-site-row: site 172: /core/time::milliseconds (core/time.trn:43:13-43:45) */
+        /* terrane-site-row: site 180: /core/time::milliseconds (core/time.trn:43:13-43:45) */
         { Site { function: 66, file: 31, line: 43, column: 13, end_line: 43, end_column: 45 } },
-        /* terrane-site-row: site 173: /core/time::microseconds (core/time.trn:48:13-48:45) */
+        /* terrane-site-row: site 181: /core/time::microseconds (core/time.trn:48:13-48:45) */
         { Site { function: 67, file: 31, line: 48, column: 13, end_line: 48, end_column: 45 } },
-        /* terrane-site-row: site 174: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
+        /* terrane-site-row: site 182: /core/time::nanoseconds (core/time.trn:53:13-53:45) */
         { Site { function: 68, file: 31, line: 53, column: 13, end_line: 53, end_column: 45 } },
-        /* terrane-site-row: site 175: /core/time::duration-until (core/time.trn:76:13-76:45) */
+        /* terrane-site-row: site 183: /core/time::duration-until (core/time.trn:76:13-76:45) */
         { Site { function: 69, file: 31, line: 76, column: 13, end_line: 76, end_column: 45 } },
-        /* terrane-site-row: site 176: /core/time::at (core/time.trn:105:13-105:45) */
+        /* terrane-site-row: site 184: /core/time::at (core/time.trn:105:13-105:45) */
         { Site { function: 70, file: 31, line: 105, column: 13, end_line: 105, end_column: 45 } },
-        /* terrane-site-row: site 177: /core/time::sleep-until (core/time.trn:161:13-161:45) */
+        /* terrane-site-row: site 185: /core/time::sleep-until (core/time.trn:161:13-161:45) */
         { Site { function: 71, file: 31, line: 161, column: 13, end_line: 161, end_column: 45 } },
-        /* terrane-site-row: site 178: /core/time::interval (core/time.trn:172:13-172:45) */
+        /* terrane-site-row: site 186: /core/time::interval (core/time.trn:172:13-172:45) */
         { Site { function: 72, file: 31, line: 172, column: 13, end_line: 172, end_column: 45 } },
     ];
     #[cold]
@@ -3454,28 +3470,34 @@ impl ByteReader {
         let mut data: Vec<u8>;
         let mut part: ReadResult;
         if count < terrane_int_support::Int::from(0_i128) {
-            return __terrane_await({
-                    let __terrane_shared_argument_0 = count.clone();
-                    let __terrane_shared_argument_1 = options;
-                    self.read_async(
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            return {
+                let __terrane_shared_argument_0 = count.clone();
+                let __terrane_shared_argument_1 = options;
+                __terrane_await(
+                        self
+                            .read_async(
+                                __terrane_shared_argument_0,
+                                __terrane_shared_argument_1,
+                            ),
                     )
-                })
-                .await;
+                    .await
+            };
         }
         progress = ExactReadProgress::terrane_construct(count.clone());
         data = Vec::<u8>::from([]);
         while progress.pending() {
-            part = __terrane_await({
-                    let __terrane_shared_argument_0 = progress.remaining();
-                    let __terrane_shared_argument_1 = options.clone();
-                    self.read_async(
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            part = {
+                let __terrane_shared_argument_0 = progress.remaining();
+                let __terrane_shared_argument_1 = options.clone();
+                __terrane_await(
+                        self
+                            .read_async(
+                                __terrane_shared_argument_0,
+                                __terrane_shared_argument_1,
+                            ),
                     )
-                })
-                .await;
+                    .await
+            };
             data = {
                 let mut bytes = data;
                 let part_0: Vec<u8> = part.data;
@@ -3522,32 +3544,36 @@ impl ByteReader {
         let mut data: Vec<u8>;
         let mut part: ReadResult;
         if count < terrane_int_support::Int::from(0_i128) {
-            return __terrane_await({
-                    let __terrane_shared_call_handle = __terrane_shared_handle.clone();
-                    let __terrane_shared_argument_0 = count.clone();
-                    let __terrane_shared_argument_1 = options;
-                    ByteReader::__terrane_shared_async_read_async(
-                        __terrane_shared_call_handle,
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            return {
+                let __terrane_shared_call_handle = __terrane_shared_handle.clone();
+                let __terrane_shared_argument_0 = count.clone();
+                let __terrane_shared_argument_1 = options;
+                __terrane_await(
+                        ByteReader::__terrane_shared_async_read_async(
+                            __terrane_shared_call_handle,
+                            __terrane_shared_argument_0,
+                            __terrane_shared_argument_1,
+                        ),
                     )
-                })
-                .await;
+                    .await
+            };
         }
         progress = ExactReadProgress::terrane_construct(count.clone());
         data = Vec::<u8>::from([]);
         while progress.pending() {
-            part = __terrane_await({
-                    let __terrane_shared_call_handle = __terrane_shared_handle.clone();
-                    let __terrane_shared_argument_0 = progress.remaining();
-                    let __terrane_shared_argument_1 = options.clone();
-                    ByteReader::__terrane_shared_async_read_async(
-                        __terrane_shared_call_handle,
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            part = {
+                let __terrane_shared_call_handle = __terrane_shared_handle.clone();
+                let __terrane_shared_argument_0 = progress.remaining();
+                let __terrane_shared_argument_1 = options.clone();
+                __terrane_await(
+                        ByteReader::__terrane_shared_async_read_async(
+                            __terrane_shared_call_handle,
+                            __terrane_shared_argument_0,
+                            __terrane_shared_argument_1,
+                        ),
                     )
-                })
-                .await;
+                    .await
+            };
             data = {
                 let mut bytes = data;
                 let part_0: Vec<u8> = part.data;
@@ -4135,7 +4161,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&raw.data, __terrane_string_argument_0),
-                166 /* terrane-site: core/streams.trn:381:23-381:50 */,
+                174 /* terrane-site: core/streams.trn:381:23-381:50 */,
             )?
         };
         return Ok(
@@ -4204,7 +4230,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&data, __terrane_string_argument_0),
-                167 /* terrane-site: core/streams.trn:403:23-403:46 */,
+                175 /* terrane-site: core/streams.trn:403:23-403:46 */,
             )?
         };
         return Ok(
@@ -4269,7 +4295,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&data, __terrane_string_argument_0),
-                168 /* terrane-site: core/streams.trn:422:23-422:46 */,
+                176 /* terrane-site: core/streams.trn:422:23-422:46 */,
             )?
         };
         return Ok(
@@ -4301,7 +4327,7 @@ impl TextReader {
             let __terrane_string_argument_0 = self.codec;
             __terrane_raised_err(
                 terrane_string_support::decode(&raw.data, __terrane_string_argument_0),
-                169 /* terrane-site: core/streams.trn:427:23-427:50 */,
+                177 /* terrane-site: core/streams.trn:427:23-427:50 */,
             )?
         };
         return Ok(
@@ -4349,7 +4375,7 @@ impl TextReader {
             };
             __terrane_raised_err(
                 terrane_string_support::decode(&raw.data, __terrane_string_argument_0),
-                169 /* terrane-site: core/streams.trn:427:23-427:50 */,
+                177 /* terrane-site: core/streams.trn:427:23-427:50 */,
             )?
         };
         return Ok(
@@ -4842,7 +4868,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    170 /* terrane-site: core/time.trn:62:13-62:45 */,
+                    178 /* terrane-site: core/time.trn:62:13-62:45 */,
                 )
             });
         }
@@ -4871,7 +4897,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    171 /* terrane-site: core/time.trn:38:13-38:45 */,
+                    179 /* terrane-site: core/time.trn:38:13-38:45 */,
                 )
             });
         }
@@ -4899,7 +4925,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    172 /* terrane-site: core/time.trn:43:13-43:45 */,
+                    180 /* terrane-site: core/time.trn:43:13-43:45 */,
                 )
             });
         }
@@ -4928,7 +4954,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    173 /* terrane-site: core/time.trn:48:13-48:45 */,
+                    181 /* terrane-site: core/time.trn:48:13-48:45 */,
                 )
             });
         }
@@ -4957,7 +4983,7 @@ impl Duration {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    174 /* terrane-site: core/time.trn:53:13-53:45 */,
+                    182 /* terrane-site: core/time.trn:53:13-53:45 */,
                 )
             });
         }
@@ -5028,7 +5054,7 @@ impl MonotonicInstant {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    175 /* terrane-site: core/time.trn:76:13-76:45 */,
+                    183 /* terrane-site: core/time.trn:76:13-76:45 */,
                 )
             });
         }
@@ -5135,7 +5161,7 @@ impl Deadline {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    176 /* terrane-site: core/time.trn:105:13-105:45 */,
+                    184 /* terrane-site: core/time.trn:105:13-105:45 */,
                 )
             });
         }
@@ -5442,7 +5468,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    177 /* terrane-site: core/time.trn:161:13-161:45 */,
+                    185 /* terrane-site: core/time.trn:161:13-161:45 */,
                 )
             });
         }
@@ -5478,7 +5504,7 @@ impl Clock {
                     TerraneErrorKind::Custom(DescriptorId(3)),
                     message,
                     rendered,
-                    178 /* terrane-site: core/time.trn:172:13-172:45 */,
+                    186 /* terrane-site: core/time.trn:172:13-172:45 */,
                 )
             });
         }

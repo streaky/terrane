@@ -262,7 +262,7 @@ pub(super) struct Emitter<'a> {
     native_regions: Vec<native_region::NativeRegion>,
     borrowed_native_leaf_exit: Option<crate::Span>,
     read_place_counter: usize,
-    direct_await_operand: Option<crate::Span>,
+    direct_await_operand: Option<(crate::Span, String)>,
     fresh_empty_lists: Vec<crate::Span>,
     active_function_bindings: HashMap<crate::Span, &'a TypedBinding>,
     branch_initializers: Vec<branch_storage::BranchInitializer>,

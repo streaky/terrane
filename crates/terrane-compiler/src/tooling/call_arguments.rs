@@ -785,6 +785,8 @@ mod tests {
             "    return first\n\n",
             "function gather string; first string, rest string...\n",
             "    return first\n\n",
+            "function read int; value ref int\n",
+            "    return value\n\n",
             "class widget\n",
             "    first string\n",
             "    second string\n",
@@ -806,6 +808,7 @@ mod tests {
             "    defaulted = opt; 'k'\n",
             "    spread = gather; 'l', 'm', 'n'\n",
             "    created = instance widget; 'o', 'p'\n",
+            "    observed = read; 1 + 2\n",
         );
         let snapshot = engine
             .open_snapshot(
@@ -863,6 +866,12 @@ mod tests {
                 .starts_with("widget::construct(")
         );
         assert_eq!(constructor_signature.active_parameter, Some(1));
+        let read = engine
+            .signature_help(&snapshot.snapshot_id, uri, text.find("1 + 2").unwrap() + 1)
+            .unwrap()
+            .unwrap();
+        assert!(read.checked);
+        assert_eq!(read.parameters, ["value: ref int"]);
 
         let variadic = context_after_comma("'m',");
         assert_eq!(variadic.callee_name, "gather");

@@ -678,6 +678,15 @@ fn has_concrete_future(
     })
 }
 
+// A transferable future can borrow a Sync input or ignore the borrow.
+// An owner kept alive by the enclosing future must itself be Send.
+fn lender_transfers(package: &SemanticPackage, unit: &SemanticUnit, value: &SyntaxNode) -> bool {
+    infer_value_type(unit, value, &unit.typed_bindings)
+        .ok()
+        .flatten()
+        .is_some_and(|ty| value_type_satisfies_auto_trait(package, &ty, AutoTraitObligation::Send))
+}
+
 fn async_boundary_transferability(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -717,21 +726,12 @@ fn async_boundary_transferability(
         .flatten()
         .and_then(|specialization| specialization.scoped_await_transferable);
     if let Some(future_transferable) = scoped_await_transferable {
-        // A Send future can ignore the borrow at runtime. Its owned lender
-        // still lives in the enclosing future until this await completes.
         let lender_transferable = node
             .children
             .first()
             .and_then(SyntaxNode::type_designator_head)
             .and_then(|head| head.children.first())
-            .and_then(|receiver| {
-                infer_value_type(unit, receiver, &unit.typed_bindings)
-                    .ok()
-                    .flatten()
-            })
-            .is_some_and(|value| {
-                value_type_satisfies_auto_trait(package, &value, AutoTraitObligation::Send)
-            });
+            .is_some_and(|receiver| lender_transfers(package, unit, receiver));
         if !future_transferable || !lender_transferable {
             return TaskTransferability::Local;
         }
@@ -756,6 +756,19 @@ fn async_boundary_transferability(
         {
             boundary = TaskTransferability::RustProven;
         } else if has_concrete_future(unit, head, contract) {
+            if let Some(arguments) = node.children.get(1) {
+                for (index, parameter) in contract.parameters.iter().enumerate() {
+                    if matches!(parameter.value_type, Some(ValueType::Reference(_)))
+                        && let Some(value) = crate::semantics::argument_for_parameter(
+                            unit, arguments, contract, index,
+                        )
+                        && crate::semantics::ownership::is_computed_value(value)
+                        && !lender_transfers(package, unit, value)
+                    {
+                        return TaskTransferability::Local;
+                    }
+                }
+            }
             let source = overrides.source(unit, head, contract);
             direct
                 .callers

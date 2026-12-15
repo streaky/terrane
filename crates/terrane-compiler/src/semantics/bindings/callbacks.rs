@@ -301,16 +301,10 @@ fn validate_scoped_await_loans(
         if loan.kind != SyntaxKind::Name {
             return false;
         }
-        let Some(declaration) = package
+        let Some(binding) = package
             .resolve_name_at(unit, loan.span.start, node_text(&unit.source, loan))
             .and_then(|symbol| symbol.declaration_span)
-        else {
-            return false;
-        };
-        let Some(binding) = unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == declaration)
+            .and_then(|declaration| unit.binding_by_span(declaration))
         else {
             return false;
         };
@@ -344,8 +338,11 @@ fn validate_scoped_await_loans(
     let receiver = callee
         .type_designator_head()
         .and_then(|head| head.children.first())
+        .map(super::super::ungrouped_expression)
         .expect("checked scoped await has a receiver");
-    if !stable_lender(package, unit, receiver, node.span) {
+    // The scoped method proof admits only owned call results and names.
+    // Only the latter borrow pre-existing storage that must stay stable.
+    if receiver.kind == SyntaxKind::Name && !stable_lender(package, unit, receiver, node.span) {
         return Err(failure(
             &unit.source,
             "T0106",

@@ -54,7 +54,7 @@ These two changes predate the starting point. They illustrate why a migration pa
 +    inspect; value
 ```
 
-**Keep.** The `ref int` declarations above still matter. So does `selected = ref values[1]` when deliberately binding a local alias. Removing `ref` at a call does not extend the owner's lifetime or turn a temporary into a valid lender for a source `ref` parameter.
+**Keep.** The `ref int` declarations above still matter. So does `selected = ref values[1]` when deliberately binding a local alias. Removing `ref` at a call does not extend the owner's lifetime. For reads of temporary values, see [bounded reads](#2026-12-15--remove-bindings-used-only-for-bounded-reads).
 
 **Verify.** The new forms should check without `T0146`. Compare the [rejected argument](../tests/conformance/reject/explicit-ref-call-argument/case.trn), [grouped named argument](../tests/conformance/reject/explicit-ref-call-argument-grouped/case.trn) and [rejected return](../tests/conformance/reject/explicit-ref-return/case.trn) with the [accepted reference flow](../tests/conformance/run/references-derived-provenance/case.trn#L10). For a mutating call, also assert which caller-owned value changed.
 
@@ -178,3 +178,43 @@ For a shared collection whose elements cannot be copied, evaluate an effectful s
 **Change** consumers of the [compiler's `signature-help` query](tooling-schema.md#signature-help) to use `checked` when they need a selected contract. For example, show the label for `fetch; mistyped = unresolved,` even when `checked` is false, but leave the argument unhighlighted if `active_parameter` is `null`. Do not default to parameter zero. Keep using diagnostics for program validity; even a selected signature does not prove the whole program checks.
 
 **Verify** a valid call, an incomplete call after opening the valid package, and two imports with the same alias. Ambiguity must give no signature. A cold or changed dependency configuration need not recover the earlier declaration. See [compiler query controls](../crates/terrane-compiler/src/tooling.rs#L5457) and [editor integration](../manual/reference/records/tooling/editor-support.yaml).
+
+### 2026-12-15 — Remove bindings used only for bounded reads
+
+**`bounded-reads` · Optional cleanup.** Existing code still works. Look for one-use locals introduced to satisfy `T0064`, or explicit element aliases used only to call a shared method. An ordinary read-only parameter can observe a computed value until the call completes, including through an immediate `await`.
+
+```diff
+ function read int; value ref int
+     return value
+-total = 1 + 2
+-print; (read; total)
++print; (read; 1 + 2)
+-selected = ref items[index]
+-selected.inspect;
++items[index].inspect;
+```
+
+**Keep** the binding if the value needs a stable identity, the call can return or store its loan, the parameter permits mutation, or a task is saved or used as a `select` case. A synchronous shared method or function value can also observe a resource-list loop item without taking ownership. Copyable lists still iterate over snapshots. Don't inline an expression past another effect: arguments run once in written order, even when named.
+
+**Verify** the [reference calls](../tests/conformance/run/source-reference-argument/case.trn) print the second argument's marker before the first and then `72`. The [collection example](../tests/fixtures/conformance-suites/object-protocols/tests/integration/resource-owning-collections/case.trn) observes resources without taking them. See [reference rules](../manual/reference/records/language/types/references.yaml) and [collection lookups](../manual/reference/records/standard-library/collections.yaml).
+
+### 2026-12-15 — Borrow within one Rust call
+
+**`local-rust-call-loans` · Optional cleanup.** Existing code still works. Look for copies made solely to capture an input in a synchronous callback, and one-use locals introduced solely to await a receiver-borrowing method. For the `open_callback` and `new-builder` imports in the examples below:
+
+```diff
+ function use-local; offset ref int
+-    snapshot int = offset
+     add-offset = function int; value int
+-        return value + snapshot
++        return value + offset
+     print; (open_callback; 2, add-offset)
+
+-builder = new-builder; 20
+-value int64 = await builder.drive; move io, move service
++value int64 = await (new-builder; 20).drive; move io, move service
+```
+
+**Keep** a deliberate snapshot, an owning or transferable callback, and any owner needed after the await. Only a proven synchronous shared callback with an owned result can borrow this way. A fresh receiver must be an owned, non-suspending call result. This does not let a guard cross suspension or make the future storable.
+
+**Verify** the [callback example](../tests/conformance/run/projected-callback-open-bound/src/main.trn) invokes the same closure again after both calls. The [retained version](../tests/conformance/reject/projected-callback-borrowed-capture/src/main.trn) still fails with `T0083`. The [immediate await](../tests/conformance/run/projected-conditional-borrowed-method/src/main.trn) completes with `37`; saving the task still fails with `T0106`. See [Rust dependency contracts](../manual/reference/records/packages/rust-dependencies.yaml).
