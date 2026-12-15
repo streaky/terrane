@@ -9,9 +9,12 @@ class W
         this.other = move other
 function consume; value View
     print; (value.into_size;)
+function consume-list; values list of View
+    print; values.length
 function main;
     h = Holder::new;
     v = h.view;
+    views = list; (h.view;)
     i int = 0
     while i < 2
         try
@@ -19,4 +22,6 @@ function main;
         finally
             consume; v
             v = h.view;
+            consume-list; (views)
+            views = list; (h.view;), (h.view;)
         i = i + 1

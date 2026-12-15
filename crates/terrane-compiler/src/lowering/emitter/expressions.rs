@@ -702,20 +702,6 @@ impl<'facts> Emitter<'facts> {
         {
             return value;
         }
-        if node.kind == SyntaxKind::Name
-            && let Some(binding) = self.local_typed_binding(node)
-            && self.binding_may_be_unassigned(binding)
-            && self.value_type(node).as_ref() == Some(&value_type)
-            && !matches!(
-                value_type,
-                ValueType::Scalar(ScalarType::Int)
-                    | ValueType::Reference(_)
-                    | ValueType::SharedReference(_)
-            )
-            && !matches!(&value_type, ValueType::Object(identity) if self.object_requires_separation(identity))
-        {
-            return self.owned_slot_read(node, binding, &value_type);
-        }
         if node.kind == SyntaxKind::GroupExpression
             && let [grouped] = node.children.as_slice()
         {
@@ -932,6 +918,24 @@ impl<'facts> Emitter<'facts> {
                 "{{ let value: {expected} = ({}).into(); value }}",
                 self.owned_native_argument(node)
             );
+        }
+        // A written native name can denote the same storage as an inferred
+        // scoped value, including inside a collection. After any concrete
+        // conversion above, decide ownership from the actual payload.
+        if node.kind == SyntaxKind::Name
+            && let Some(binding) = self.local_typed_binding(node)
+            && self.binding_may_be_unassigned(binding)
+            && !matches!(
+                value_type,
+                ValueType::Scalar(ScalarType::Int)
+                    | ValueType::Reference(_)
+                    | ValueType::SharedReference(_)
+            )
+            && let Some(actual) = self.value_type(node)
+            && crate::semantics::reference_target_types_equal(self.package, &actual, &value_type)
+            && !matches!(&value_type, ValueType::Object(identity) if self.object_requires_separation(identity))
+        {
+            return self.owned_slot_read(node, binding, &actual);
         }
         if let ValueType::Optional(inner) = value_type {
             // A typed Rust block supplies the complete destination ABI, including
