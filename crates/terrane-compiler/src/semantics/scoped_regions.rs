@@ -151,10 +151,7 @@ pub(super) fn record_native_lender_owners(package: &mut SemanticPackage) {
     }
 }
 
-pub(super) fn validate_scoped_regions(
-    package: &mut SemanticPackage,
-) -> Result<(), SemanticFailure> {
-    let mut inline_regions = Vec::with_capacity(package.units.len());
+pub(super) fn validate_scoped_regions(package: &SemanticPackage) -> Result<(), SemanticFailure> {
     for unit in &package.units {
         for object in unit
             .descriptors
@@ -173,24 +170,23 @@ pub(super) fn validate_scoped_regions(
             }
         }
         validate_node(package, unit, &unit.tree.root)?;
-        inline_regions.push(try_captures::inline_completion_regions(package, unit)?);
         native_loans::validate_function_native_lenders(package, unit)?;
-    }
-    for (unit, regions) in package.units.iter_mut().zip(inline_regions) {
-        unit.inline_completion_regions = regions;
     }
     Ok(())
 }
 
-pub(super) fn record_completion_capture_slots(package: &mut SemanticPackage) {
+pub(super) fn record_completion_capture_slots(
+    package: &mut SemanticPackage,
+) -> Result<(), SemanticFailure> {
     let slots = package
         .units
         .iter()
         .map(|unit| try_captures::completion_capture_slots(package, unit))
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, _>>()?;
     for (unit, slots) in package.units.iter_mut().zip(slots) {
         unit.completion_capture_slots = slots;
     }
+    Ok(())
 }
 
 pub(super) fn field_has_native_loan(package: &SemanticPackage, value_type: &ValueType) -> bool {

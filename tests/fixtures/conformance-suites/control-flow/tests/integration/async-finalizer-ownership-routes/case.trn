@@ -60,6 +60,30 @@ async function finalize int; item string, take bool
     print; 'retained ', item
     return 0
 
+async function replace string; item string, fail bool
+    await pause;
+    if fail
+        throw coercion-error
+    return item
+
+async function restore string; item string, fail bool
+    try
+        item = await (replace; move item, fail)
+    catch coercion-error
+        item = 'recovered'
+    finally
+        print; 'cleanup'
+    return item
+
+async function after-pause; item string
+    try
+        await pause;
+        previous = move item
+        item = 'restored'
+        print; previous
+    finally
+        print; item
+
 async function test-scenario;
     mode int32 = 0
     for mode = 0; mode < 6; mode = mode + 1
@@ -70,3 +94,12 @@ async function test-scenario;
             print; 'caught ', mode
     print; await (finalize; 'parameter', true)
     print; await (finalize; 'parameter', false)
+    print; await (restore; 'success', false)
+    print; await (restore; 'failure', true)
+    await (after-pause; 'original')
+    value = 'local'
+    try
+        value string = await (replace; move value, false)
+    catch coercion-error
+        value = 'unexpected'
+    print; value

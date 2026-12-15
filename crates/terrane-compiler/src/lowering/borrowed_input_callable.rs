@@ -9,7 +9,7 @@ use crate::semantics::{
     has_invariant_loans,
 };
 
-pub(super) fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool {
+fn has_borrowed_inputs(parameters: &[CallableParameterType]) -> bool {
     parameters.iter().any(|parameter| {
         matches!(
             parameter.value_type_ref(),

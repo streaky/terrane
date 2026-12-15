@@ -26,7 +26,7 @@ impl<TerraneType54> Holder<TerraneType54> {
     }
 }
 fn trial(fail: bool) {
-    let source: String;
+    let mut source: Option<String> = None;
     let loan: &String;
     let bag: std::sync::Arc<
         TerraneSharedCell<terrane_collection_support::List<&String>>,
@@ -36,8 +36,8 @@ fn trial(fail: bool) {
     >;
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let mut moved: Option<String> = None;
-    source = String::from("restored");
-    loan = &source;
+    let _ = source.insert(String::from("restored"));
+    loan = source.as_ref().expect("flow-proven available binding");
     bag = std::sync::Arc::new(
         TerraneSharedCell::new(
             terrane_collection_support::List::<&String>::new(vec![loan]),
@@ -99,7 +99,8 @@ fn trial(fail: bool) {
                             if __terrane_error_0.kind
                                 == TerraneErrorKind::ArithmeticOverflow
                             {
-                                let _ = moved.insert(source);
+                                let _ = moved
+                                    .insert(source.take().expect("flow-proven availability"));
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
                                     .expect("flow-proven available binding"))

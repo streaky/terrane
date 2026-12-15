@@ -1,0 +1,4 @@
+phase = "check"
+status = "reject"
+code = "T0058"
+contains = "a completion path reads a moved value before it is rebound"

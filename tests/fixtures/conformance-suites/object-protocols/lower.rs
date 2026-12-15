@@ -1197,8 +1197,12 @@ impl TerraneNsAuthoredGenericPartialConstructionBoxIdentity2F617574686F7265642D6
 }
 fn test_scenario_terrane_authored_generic_partial_construction() {
     let __trn_626f78: TerraneNsAuthoredGenericPartialConstructionBoxIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00626F78;
-    let first: TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E;
-    let second: TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E;
+    let mut first: Option<
+        TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E,
+    > = None;
+    let mut second: Option<
+        TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E,
+    > = None;
     let mut value: Option<
         TerraneNsAuthoredGenericPartialConstructionPairIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E0070616972<
             TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E,
@@ -1209,12 +1213,18 @@ fn test_scenario_terrane_authored_generic_partial_construction() {
         terrane_int_support::Int::from(22_i128),
     );
     println!("{}", terrane_scalar_support::scalar_text(&__trn_626f78.value));
-    first = TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E::terrane_construct(
-        String::from("initialized closed"),
-    );
-    second = TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E::terrane_construct(
-        String::from("unassigned closed"),
-    );
+    let _ = first
+        .insert(
+            TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E::terrane_construct(
+                String::from("initialized closed"),
+            ),
+        );
+    let _ = second
+        .insert(
+            TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E::terrane_construct(
+                String::from("unassigned closed"),
+            ),
+        );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             let _ = value
@@ -1222,7 +1232,9 @@ fn test_scenario_terrane_authored_generic_partial_construction() {
                     __terrane_traced_completion!(
                         TerraneNsAuthoredGenericPartialConstructionPairIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E0070616972::<
                         TerraneNsAuthoredGenericPartialConstructionConnectionIdentity2F617574686F7265642D67656E657269632D7061727469616C2D636F6E737472756374696F6E00636F6E6E656374696F6E
-                        >::terrane_construct(first, second, true), 1 /* terrane-site: tests/integration/authored-generic-partial-construction/case.trn:33:17-33:61 */
+                        >::terrane_construct(first.take()
+                        .expect("flow-proven availability"), second.take()
+                        .expect("flow-proven availability"), true), 1 /* terrane-site: tests/integration/authored-generic-partial-construction/case.trn:33:17-33:61 */
                     ),
                 );
             let _ = &value;
@@ -2905,22 +2917,28 @@ async fn forward_later(
     );
 }
 async fn test_scenario_terrane_captured_specialized_throws() {
-    let mut source: Flipped<
-        crate::__terrane_builtin_errors::DivisionByZero,
-        Problem<terrane_int_support::Int>,
-    >;
-    source = <Flipped<
-        crate::__terrane_builtin_errors::DivisionByZero,
-        Problem<terrane_int_support::Int>,
-    >>::from(
-        TerraneNsCapturedSpecializedThrowsParserIdentity2F63617074757265642D7370656369616C697A65642D7468726F777300706172736572::terrane_construct(),
-    );
+    let mut source: Option<
+        Flipped<
+            crate::__terrane_builtin_errors::DivisionByZero,
+            Problem<terrane_int_support::Int>,
+        >,
+    > = None;
+    let _ = source
+        .insert(
+            <Flipped<
+                crate::__terrane_builtin_errors::DivisionByZero,
+                Problem<terrane_int_support::Int>,
+            >>::from(
+                TerraneNsCapturedSpecializedThrowsParserIdentity2F63617074757265642D7370656369616C697A65642D7468726F777300706172736572::terrane_construct(),
+            ),
+        );
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(forward_terrane_captured_specialized_throws(source
-                .clone()), 11 /* terrane-site: tests/integration/captured-specialized-throws/case.trn:40:17-40:32 */))
+                .as_ref().expect("flow-proven available binding").clone()),
+                11 /* terrane-site: tests/integration/captured-specialized-throws/case.trn:40:17-40:32 */))
             );
             TerraneCompletion::Normal
         })();
@@ -2953,18 +2971,22 @@ async fn test_scenario_terrane_captured_specialized_throws() {
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    source = <Flipped<
-        crate::__terrane_builtin_errors::DivisionByZero,
-        Problem<terrane_int_support::Int>,
-    >>::from(
-        TerraneNsCapturedSpecializedThrowsParserIdentity2F63617074757265642D7370656369616C697A65642D7468726F777300706172736572::terrane_construct(),
-    );
+    let _ = source
+        .insert(
+            <Flipped<
+                crate::__terrane_builtin_errors::DivisionByZero,
+                Problem<terrane_int_support::Int>,
+            >>::from(
+                TerraneNsCapturedSpecializedThrowsParserIdentity2F63617074757265642D7370656369616C697A65642D7468726F777300706172736572::terrane_construct(),
+            ),
+        );
     let __terrane_completion_2: TerraneCompletion<()> = async {
         let __terrane_try_2: TerraneCompletion<()> = async {
             println!(
                 "{}",
-                terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await(forward_later(source))
-                . await, 13 /* terrane-site: tests/integration/captured-specialized-throws/case.trn:45:22-45:45 */))
+                terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await(forward_later(source
+                .as_ref().expect("flow-proven available binding").clone())). await,
+                13 /* terrane-site: tests/integration/captured-specialized-throws/case.trn:45:22-45:45 */))
             );
             TerraneCompletion::Normal
         }
@@ -3443,16 +3465,18 @@ fn eat_terrane_completion_callable_rewrite(
     return f();
 }
 fn test_scenario_terrane_completion_callable_rewrite() {
-    let mut o: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>;
-    o = std::sync::Arc::new(one);
+    let mut o: Option<
+        std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>,
+    > = None;
+    let _ = o.insert(std::sync::Arc::new(one));
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&eat_terrane_completion_callable_rewrite(o
-                .clone()))
+                .as_ref().expect("flow-proven available binding").clone()))
             );
-            o = std::sync::Arc::new(one);
+            let _ = o.insert(std::sync::Arc::new(one));
             TerraneCompletion::Normal
         })();
         match __terrane_try_0 {
@@ -3485,7 +3509,10 @@ fn test_scenario_terrane_completion_callable_rewrite() {
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    println!("{}", terrane_scalar_support::scalar_text(&o()));
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&o.as_ref()
+        .expect("flow-proven available binding").clone() ())
+    );
 }
 // Source: tests/integration/completion-finally-generic-post-read/case.trn
 // Namespace: completion-finally-generic-post-read
@@ -3496,6 +3523,7 @@ fn eat_terrane_completion_finally_generic_post_read<TerraneType54>(
     return terrane_int_support::Int::from(1_i128);
 }
 fn g<TerraneType54>(v: TerraneType54, w: TerraneType54) -> TerraneType54 {
+    let mut w: Option<TerraneType54> = Some(w);
     let mut o: Option<TerraneType54> = None;
     let _ = o.insert(v);
     let mut __terrane_completion_0: TerraneCompletion<TerraneType54> = (|| {
@@ -3522,7 +3550,7 @@ fn g<TerraneType54>(v: TerraneType54, w: TerraneType54) -> TerraneType54 {
         TerraneCompletion::Normal
     })();
     let __terrane_finally_0: TerraneCompletion<TerraneType54> = (|| {
-        let _ = o.insert(w);
+        let _ = o.insert(w.take().expect("flow-proven availability"));
         TerraneCompletion::Normal
     })();
     match __terrane_finally_0 {

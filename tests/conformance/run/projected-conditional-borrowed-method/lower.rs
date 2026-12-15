@@ -189,15 +189,15 @@ fn main() {
         let loan: &Socket;
         let other_service: FlagService;
         let other_value: i64;
-        let broken_io: Socket;
-        let error_service: NumberService;
+        let mut broken_io: Option<Socket> = None;
+        let mut error_service: Option<NumberService> = None;
         let mut failure: Option<TerraneError> = None;
-        let unused_io: Socket;
-        let unused_service: NumberService;
+        let mut unused_io: Option<Socket> = None;
+        let mut unused_service: Option<NumberService> = None;
         let mut failure_2: Option<TerraneError> = None;
         let pair: TerraneChannelPair<terrane_int_support::Int>;
-        let select_io: Socket;
-        let select_service: NumberService;
+        let mut select_io: Option<Socket> = None;
+        let mut select_service: Option<NumberService> = None;
         let mut __terrane_select_cursor_2691 = 0usize;
         builder_2 = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(20_i128);
@@ -428,26 +428,36 @@ fn main() {
             ::TERRANE_NO_SITE))) } } }; async move {
             __terrane_raised_err(__terrane_future. await, 20 /* terrane-site: src/main.trn:57:19-57:111 */) } }). await, 20 /* terrane-site: src/main.trn:57:19-57:111 */) })
         );
-        broken_io = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(-1_i128);
-            __terrane_raised(
-                socket(__terrane_conversion_input_0),
-                21 /* terrane-site: src/main.trn:59:17-59:27 */,
-            )
-        };
-        error_service = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(4_i128);
-            __terrane_raised(
-                number_service(__terrane_conversion_input_0),
-                22 /* terrane-site: src/main.trn:60:21-60:38 */,
-            )
-        };
+        let _ = broken_io
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    -1_i128,
+                );
+                __terrane_raised(
+                    socket(__terrane_conversion_input_0),
+                    21 /* terrane-site: src/main.trn:59:17-59:27 */,
+                )
+            });
+        let _ = error_service
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    4_i128,
+                );
+                __terrane_raised(
+                    number_service(__terrane_conversion_input_0),
+                    22 /* terrane-site: src/main.trn:60:21-60:38 */,
+                )
+            });
         let __terrane_completion_1: TerraneCompletion<()> = async {
             let __terrane_try_1: TerraneCompletion<()> = async {
                 {
                     let __terrane_native_input_0 = &builder_2;
-                    let __terrane_shared_argument_0 = broken_io;
-                    let __terrane_shared_argument_1 = error_service;
+                    let __terrane_shared_argument_0 = broken_io
+                        .take()
+                        .expect("flow-proven availability");
+                    let __terrane_shared_argument_1 = error_service
+                        .take()
+                        .expect("flow-proven availability");
                     __terrane_traced_completion!(
                         __terrane_await({ let __terrane_future = { let __terrane_call =
                         crate ::__terrane_dependency_unwind(|| <
@@ -515,28 +525,38 @@ fn main() {
                 __terrane_generated_defect("loop control escaped a non-loop try")
             }
         }
-        unused_io = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(3_i128);
-            __terrane_raised(
-                socket(__terrane_conversion_input_0),
-                24 /* terrane-site: src/main.trn:66:17-66:26 */,
-            )
-        };
-        unused_service = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
-            __terrane_raised(
-                number_service(__terrane_conversion_input_0),
-                25 /* terrane-site: src/main.trn:67:22-67:39 */,
-            )
-        };
+        let _ = unused_io
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    3_i128,
+                );
+                __terrane_raised(
+                    socket(__terrane_conversion_input_0),
+                    24 /* terrane-site: src/main.trn:66:17-66:26 */,
+                )
+            });
+        let _ = unused_service
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    9_i128,
+                );
+                __terrane_raised(
+                    number_service(__terrane_conversion_input_0),
+                    25 /* terrane-site: src/main.trn:67:22-67:39 */,
+                )
+            });
         let __terrane_completion_2: TerraneCompletion<()> = async {
             let __terrane_try_2: TerraneCompletion<()> = async {
                 {
                     let __terrane_native_input_0 = __terrane_raised_completion!(
                         panicking_builder(), 26 /* terrane-site: src/main.trn:69:16-69:34 */
                     );
-                    let __terrane_shared_argument_0 = unused_io;
-                    let __terrane_shared_argument_1 = unused_service;
+                    let __terrane_shared_argument_0 = unused_io
+                        .take()
+                        .expect("flow-proven availability");
+                    let __terrane_shared_argument_1 = unused_service
+                        .take()
+                        .expect("flow-proven availability");
                     __terrane_traced_completion!(
                         __terrane_await({ let __terrane_future = { let __terrane_call =
                         crate ::__terrane_dependency_unwind(|| <
@@ -612,32 +632,39 @@ fn main() {
                 .expect("semantic channel capacity"),
             TerraneChannelOverflow::Block,
         );
-        select_io = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(1_i128);
-            __terrane_raised(
-                socket(__terrane_conversion_input_0),
-                28 /* terrane-site: src/main.trn:74:17-74:26 */,
-            )
-        };
-        select_service = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(2_i128);
-            __terrane_raised(
-                number_service(__terrane_conversion_input_0),
-                29 /* terrane-site: src/main.trn:75:22-75:39 */,
-            )
-        };
+        let _ = select_io
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    1_i128,
+                );
+                __terrane_raised(
+                    socket(__terrane_conversion_input_0),
+                    28 /* terrane-site: src/main.trn:74:17-74:26 */,
+                )
+            });
+        let _ = select_service
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    2_i128,
+                );
+                __terrane_raised(
+                    number_service(__terrane_conversion_input_0),
+                    29 /* terrane-site: src/main.trn:75:22-75:39 */,
+                )
+            });
         let __terrane_completion_3: TerraneCompletion<()> = async {
             let __terrane_try_3: TerraneCompletion<()> = async {
                 {
                     let mut __terrane_select_guard_2691 = __terrane_finally_guard();
+                    let __terrane_select_draining_2691 = std::sync::atomic::AtomicBool::new(
+                        false,
+                    );
                     let mut __terrane_select_cleanup_error_2691: Option<TerraneError> = None;
-                    let __terrane_select_control_2691_0 = __terrane_select_control();
                     let mut __terrane_select_future_2691_0 = std::pin::pin!(
-                        __terrane_select_operation(__terrane_select_control_2691_0
-                        .clone(), blocked(pair.receiver))
+                        __terrane_select_operation(&__terrane_select_draining_2691,
+                        blocked(pair.receiver))
                     );
                     let mut __terrane_select_result_2691_0 = None;
-                    let __terrane_select_control_2691_1 = __terrane_select_control();
                     let __terrane_select_unpinned_2691_1 = match || -> Result<
                         _,
                         TerraneError,
@@ -652,8 +679,12 @@ fn main() {
                                     30 /* terrane-site: src/main.trn:80:25-80:61 */,
                                 )?
                             };
-                            let __terrane_native_future_argument_0 = select_io;
-                            let __terrane_native_future_argument_1 = select_service;
+                            let __terrane_native_future_argument_0 = select_io
+                                .take()
+                                .expect("flow-proven availability");
+                            let __terrane_native_future_argument_1 = select_service
+                                .take()
+                                .expect("flow-proven availability");
                             async move {
                                 let __terrane_future = {
                                     let __terrane_call = crate::__terrane_dependency_unwind(|| <terrane_borrowed_method_witness::Builder<
@@ -711,9 +742,9 @@ fn main() {
                                     __terrane_select_cleanup_error_2691 = Some(
                                         __terrane_select_error,
                                     );
-                                    __terrane_select_control_2691_0.request_cancel();
+                                    __terrane_select_draining_2691
+                                        .store(true, std::sync::atomic::Ordering::Relaxed);
                                     let _ = __terrane_select_future_2691_0.as_mut().await;
-                                    __terrane_wait_projected_cleanups().await;
                                     __terrane_select_guard_2691.finish();
                                     if let Some(__terrane_select_cleanup_error) = __terrane_select_cleanup_error_2691
                                         .take()
@@ -728,8 +759,8 @@ fn main() {
                         }
                     };
                     let mut __terrane_select_future_2691_1 = std::pin::pin!(
-                        __terrane_select_operation(__terrane_select_control_2691_1
-                        .clone(), __terrane_select_unpinned_2691_1)
+                        __terrane_select_operation(&__terrane_select_draining_2691,
+                        __terrane_select_unpinned_2691_1)
                     );
                     let mut __terrane_select_result_2691_1 = None;
                     let __terrane_select_winner_2691 = std::future::poll_fn(|
@@ -788,9 +819,13 @@ fn main() {
                             std::task::Poll::Pending
                         })
                         .await;
-                    if __terrane_select_winner_2691 == usize::MAX {
-                        __terrane_select_control_2691_1.request_cancel();
-                        __terrane_select_control_2691_0.request_cancel();
+                    if __terrane_select_winner_2691 != usize::MAX {
+                        __terrane_select_cursor_2691 = (__terrane_select_winner_2691
+                            + 1usize) % 2usize;
+                    }
+                    __terrane_select_draining_2691
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                    if __terrane_select_winner_2691 != 1 {
                         if let Some(Err(__terrane_select_error)) = __terrane_select_future_2691_1
                             .as_mut()
                             .await
@@ -802,48 +837,18 @@ fn main() {
                                 ),
                             );
                         }
+                    }
+                    if __terrane_select_winner_2691 != 0 {
                         let _ = __terrane_select_future_2691_0.as_mut().await;
-                        __terrane_wait_projected_cleanups().await;
-                        __terrane_select_guard_2691.finish();
-                        if let Some(__terrane_select_cleanup_error) = __terrane_select_cleanup_error_2691
-                            .take()
-                        {
-                            return TerraneCompletion::Error(
-                                __terrane_select_cleanup_error,
-                            );
-                        }
-                        __terrane_finish_cancelled_select(__terrane_select_guard_2691)
-                            .await;
                     }
-                    __terrane_select_cursor_2691 = (__terrane_select_winner_2691
-                        + 1usize) % 2usize;
-                    match __terrane_select_winner_2691 {
-                        0 => {
-                            __terrane_select_control_2691_1.request_cancel();
-                            if let Some(Err(__terrane_select_error)) = __terrane_select_future_2691_1
-                                .as_mut()
-                                .await
-                            {
-                                __terrane_select_cleanup_error_2691 = Some(
-                                    __terrane_trace_error(
-                                        __terrane_select_error,
-                                        31 /* terrane-site: src/main.trn:80:24-80:105 */,
-                                    ),
-                                );
-                            }
-                        }
-                        1 => {
-                            __terrane_select_control_2691_0.request_cancel();
-                            let _ = __terrane_select_future_2691_0.as_mut().await;
-                        }
-                        _ => unreachable!("selected winner is within the case count"),
-                    }
-                    __terrane_wait_projected_cleanups().await;
                     __terrane_select_guard_2691.finish();
                     if let Some(__terrane_select_cleanup_error) = __terrane_select_cleanup_error_2691
                         .take()
                     {
                         return TerraneCompletion::Error(__terrane_select_cleanup_error);
+                    }
+                    if __terrane_select_winner_2691 == usize::MAX {
+                        std::future::pending::<()>().await;
                     }
                     match __terrane_select_winner_2691 {
                         0 => {

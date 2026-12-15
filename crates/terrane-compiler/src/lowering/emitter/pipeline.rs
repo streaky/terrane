@@ -9,129 +9,115 @@ pub(super) fn module_destination(unit: &SemanticUnit) -> ModuleDestination {
     }
 }
 
-pub(super) fn value_type_contains_callable(
-    value_type: &ValueType,
-    predicate: &impl Fn(bool, &[CallableParameterType], &CallableEffects) -> bool,
-) -> bool {
-    match value_type {
-        ValueType::Function(parameters, result, effects)
-        | ValueType::AsyncFunction(parameters, result, _, effects) => {
-            predicate(
-                matches!(value_type, ValueType::AsyncFunction(..)),
-                parameters,
-                effects,
-            ) || parameters.iter().any(|parameter| {
-                value_type_contains_callable(parameter.value_type_ref(), predicate)
-            }) || value_type_contains_callable(result.value_type_ref(), predicate)
+fn register_source_types(package: &SemanticPackage, registry: &LoweringRegistry) {
+    // Native declarations request support only when their wrapper is emitted.
+    for unit in &package.units {
+        if unit.namespace == "/deps" || unit.namespace.starts_with("/deps/") {
+            continue;
         }
-        ValueType::Optional(inner) => value_type_contains_callable(inner, predicate),
-        ValueType::Union(arms) => arms
-            .iter()
-            .any(|arm| value_type_contains_callable(arm, predicate)),
-        ValueType::Iterator(value)
-        | ValueType::IterationStep(value)
-        | ValueType::AsyncIterationStep(value)
-        | ValueType::ChannelPair(value)
-        | ValueType::ChannelSender(value)
-        | ValueType::ChannelReceiver(value)
-        | ValueType::ChannelSendOutcome(value)
-        | ValueType::ChannelReceiveOutcome(value)
-        | ValueType::DocumentDecodeOutcome(value)
-        | ValueType::List(value)
-        | ValueType::Set(value)
-        | ValueType::Tuple(value, _)
-        | ValueType::UnorderedSet(value)
-        | ValueType::Task(value, _)
-        | ValueType::ScopedTask(value, _)
-        | ValueType::TaskOutcome(value)
-        | ValueType::TaskGroup(value)
-        | ValueType::Reference(value)
-        | ValueType::MutableReference(value)
-        | ValueType::SharedReference(value) => {
-            value_type_contains_callable(value.value_type_ref(), predicate)
+        for binding in &unit.typed_bindings {
+            registry.require_type_support(&binding.value_type);
+            if !registry.uses_shared_storage.get()
+                && package.binding_uses_shared_storage(unit, binding)
+            {
+                registry.uses_shared_storage.set(true);
+            }
         }
-        ValueType::Map(key, value)
-        | ValueType::Entry(key, value)
-        | ValueType::UnorderedMap(key, value) => {
-            value_type_contains_callable(key.value_type_ref(), predicate)
-                || value_type_contains_callable(value.value_type_ref(), predicate)
-        }
-        _ => false,
-    }
-}
-fn value_type_contains_shared_storage(value_type: &ValueType) -> bool {
-    match value_type {
-        ValueType::SharedReference(_) => true,
-        ValueType::Union(arms) => arms.iter().any(value_type_contains_shared_storage),
-        ValueType::Optional(inner) => value_type_contains_shared_storage(inner),
-        ValueType::List(inner)
-        | ValueType::Set(inner)
-        | ValueType::UnorderedSet(inner)
-        | ValueType::Tuple(inner, _)
-        | ValueType::Reference(inner)
-        | ValueType::Iterator(inner)
-        | ValueType::IterationStep(inner)
-        | ValueType::AsyncIterationStep(inner)
-        | ValueType::ChannelPair(inner)
-        | ValueType::ChannelSender(inner)
-        | ValueType::ChannelReceiver(inner)
-        | ValueType::ChannelSendOutcome(inner)
-        | ValueType::ChannelReceiveOutcome(inner)
-        | ValueType::DocumentDecodeOutcome(inner)
-        | ValueType::Task(inner, _)
-        | ValueType::ScopedTask(inner, _)
-        | ValueType::TaskOutcome(inner)
-        | ValueType::TaskGroup(inner) => value_type_contains_shared_storage(inner.value_type_ref()),
-        ValueType::Map(key, value)
-        | ValueType::Entry(key, value)
-        | ValueType::UnorderedMap(key, value) => {
-            value_type_contains_shared_storage(key.value_type_ref())
-                || value_type_contains_shared_storage(value.value_type_ref())
-        }
-        ValueType::Function(parameters, result, _) => {
-            parameters
-                .iter()
-                .any(|parameter| value_type_contains_shared_storage(parameter.value_type_ref()))
-                || value_type_contains_shared_storage(result.value_type_ref())
-        }
-        ValueType::AsyncFunction(parameters, result, _, _) => {
-            parameters
-                .iter()
-                .any(|parameter| value_type_contains_shared_storage(parameter.value_type_ref()))
-                || value_type_contains_shared_storage(result.value_type_ref())
-        }
-        _ => false,
-    }
-}
-
-fn package_uses_shared_storage(package: &SemanticPackage) -> bool {
-    package.units.iter().any(|unit| {
-        unit.typed_bindings.iter().any(|binding| {
-            value_type_contains_shared_storage(&binding.value_type)
-                || package.binding_uses_shared_storage(unit, binding)
-        }) || unit.descriptors.iter().any(|descriptor| {
-            descriptor.kind == crate::semantics::ObjectKind::Class
-                && crate::semantics::effective_object_fields(package, descriptor)
+        for descriptor in &unit.descriptors {
+            for field in &descriptor.fields {
+                registry.require_type_support(&field.value_type);
+            }
+            if !registry.uses_shared_storage.get()
+                && descriptor.kind == ObjectKind::Class
+                && effective_object_fields(package, descriptor)
                     .iter()
                     .any(|field| field.is_static)
-        }) || unit.functions.iter().any(|function| {
-            (function.owner.is_some()
+            {
+                registry.uses_shared_storage.set(true);
+            }
+        }
+        for function in unit
+            .functions
+            .iter()
+            .filter(|f| f.span.file == unit.source.id())
+        {
+            if function.owner.is_some()
                 && !function.is_static
                 && function.is_async
                 && matches!(
                     function.written_invocation_mode,
                     InvocationMode::Shared | InvocationMode::Mutable
-                ))
-                || function.parameters.iter().any(|parameter| {
-                    parameter
-                        .value_type
-                        .as_ref()
-                        .is_some_and(value_type_contains_shared_storage)
-                })
-                || function
-                    .return_type
-                    .as_ref()
-                    .is_some_and(value_type_contains_shared_storage)
+                )
+            {
+                registry.uses_shared_storage.set(true);
+            }
+            for ty in function.return_type.iter().chain(
+                function
+                    .parameters
+                    .iter()
+                    .filter_map(|p| p.value_type.as_ref()),
+            ) {
+                registry.require_type_support(ty);
+            }
+        }
+    }
+}
+
+// Select needs the cancellation boundary before any body is emitted. Look
+// only at interfaces materialized in this program, not the crate inventory.
+fn needs_projected_async_entry(package: &SemanticPackage) -> bool {
+    package.units.iter().any(|unit| {
+        unit.bundled
+            && unit.namespace.starts_with("/deps/")
+            && unit.descriptors.iter().any(|object| {
+                if object.kind != ObjectKind::Interface || object.span.file != unit.source.id() {
+                    return false;
+                }
+                let identity = &object.identity;
+                let Some(item) = package.projection.item(&identity.namespace, &identity.name)
+                else {
+                    return false;
+                };
+                let crate::rust_interop::projection::ProjectedKind::Interface(interface) =
+                    &item.kind
+                else {
+                    return false;
+                };
+                interface.send
+                    && interface.associated_type.is_some() == identity.application.is_some()
+                    && interface.methods.iter().any(|method| {
+                        method.function.is_async
+                            && method.function.receiver.is_some()
+                            && (!method.provided
+                                || overrides_projected_method(
+                                    package,
+                                    method.owner_rust_path.as_deref().unwrap_or(&item.rust_path),
+                                    &method.function.name,
+                                ))
+                    })
+            })
+    })
+}
+
+// A Rust default can produce a future without ever entering Terrane. Only
+// overrides of such methods need the inbound cancellation boundary.
+fn overrides_projected_method(package: &SemanticPackage, path: &str, name: &str) -> bool {
+    package.units.iter().any(|unit| {
+        unit.descriptors.iter().any(|object| {
+            object.kind == ObjectKind::Class
+                && object.span.file == unit.source.id()
+                && (!object.interfaces.is_empty() || object.base.is_some())
+                && crate::semantics::effective_object_interfaces(package, object)
+                    .iter()
+                    .any(|identity| {
+                        package
+                            .projection
+                            .item(&identity.namespace, &identity.name)
+                            .is_some_and(|item| item.rust_path == path)
+                    })
+                && effective_object_methods(unit, object)
+                    .iter()
+                    .any(|method| !method.is_static && method.name == name)
         })
     })
 }
@@ -245,7 +231,7 @@ fn lower_with_tests(
     let mut globals = String::new();
     let uses_process_signals = requirements.process_signals;
     let simple_standard_streams = requirements.simple_standard_streams;
-    let registry = LoweringRegistry {
+    let mut registry = LoweringRegistry {
         simple_standard_streams,
         typed_documents: requirements.typed_documents,
         ..LoweringRegistry::default()
@@ -307,7 +293,7 @@ fn lower_with_tests(
             }
         }
     }
-    let uses_shared_storage = package_uses_shared_storage(package);
+    register_source_types(package, &registry);
     let uses_errors = tests.is_some() || requirements.structured_errors || requirements.task_scope;
     let uses_typed_documents = requirements.typed_documents;
     let uses_log_error = requirements.log_error;
@@ -337,82 +323,13 @@ fn lower_with_tests(
         .filter(|unit| {
             !(omit_unit(unit) || simple_standard_streams && unit.namespace == "/core/streams")
         })
-        .any(|unit| {
-            unit.functions
-                .iter()
-                .filter(|function| function.span.file == unit.source.id())
-                .any(|function| function.is_async)
-        });
+        .any(|unit| unit.local_functions().any(|function| function.is_async));
     let has_async_entry = tests.into_iter().flatten().any(|test| test.is_async)
         || package
             .units
             .iter()
             .flat_map(|unit| &unit.functions)
             .any(|function| function.name == "main" && function.is_async);
-    let package_has_callable =
-        |predicate: &dyn Fn(bool, &[CallableParameterType], &CallableEffects) -> bool| {
-            package
-                .units
-                .iter()
-                .filter(|unit| unit.namespace != "/deps" && !unit.namespace.starts_with("/deps/"))
-                .any(|unit| {
-                    unit.typed_bindings.iter().any(|binding| {
-                        value_type_contains_callable(&binding.value_type, &predicate)
-                    }) || unit.descriptors.iter().any(|descriptor| {
-                        descriptor.fields.iter().any(|field| {
-                            value_type_contains_callable(&field.value_type, &predicate)
-                        })
-                    }) || unit
-                        .functions
-                        .iter()
-                        .filter(|function| function.span.file == unit.source.id())
-                        .any(|function| {
-                            function.parameters.iter().any(|parameter| {
-                                parameter.value_type.as_ref().is_some_and(|value_type| {
-                                    value_type_contains_callable(value_type, &predicate)
-                                })
-                            }) || function.return_type.as_ref().is_some_and(|value_type| {
-                                value_type_contains_callable(value_type, &predicate)
-                            })
-                        })
-                })
-        };
-    let has_mutable_callables = package_has_callable(&|is_async, parameters, effects| {
-        !effects.borrowed_environment
-            && effects.modes.written == InvocationMode::Mutable
-            && (is_async || !super::super::borrowed_input_callable::has_borrowed_inputs(parameters))
-    });
-    let has_consuming_callables = package_has_callable(&|is_async, parameters, effects| {
-        !effects.borrowed_environment
-            && effects.modes.written == InvocationMode::Consuming
-            && (is_async || !super::super::borrowed_input_callable::has_borrowed_inputs(parameters))
-    });
-    let has_borrowed_mutable_callables = package_has_callable(&|is_async, parameters, effects| {
-        effects.borrowed_environment
-            && effects.modes.written == InvocationMode::Mutable
-            && (is_async || !super::super::borrowed_input_callable::has_borrowed_inputs(parameters))
-    });
-    let has_borrowed_consuming_callables =
-        package_has_callable(&|is_async, parameters, effects| {
-            effects.borrowed_environment
-                && effects.modes.written == InvocationMode::Consuming
-                && (is_async
-                    || !super::super::borrowed_input_callable::has_borrowed_inputs(parameters))
-        });
-    // Returning false visits the entire canonical callable type graph, including
-    // annotations that need a runtime type without constructing a local value.
-    let _ = package_has_callable(&|is_async, parameters, effects| {
-        if !is_async
-            && let Some(shape) = super::super::borrowed_input_callable::Shape::new(
-                parameters,
-                effects.modes.written,
-                effects.borrowed_environment,
-            )
-        {
-            registry.borrowed_input_callables.borrow_mut().insert(shape);
-        }
-        false
-    });
     let has_channels = package.units.iter().any(|unit| {
         unit.typed_bindings.iter().any(|binding| {
             matches!(
@@ -423,16 +340,7 @@ fn lower_with_tests(
             )
         })
     });
-    let projected_async_entry = package.projection.dependencies.iter().any(|dependency| {
-        dependency.items.iter().any(|item| {
-            matches!(
-                &item.kind,
-                crate::rust_interop::projection::ProjectedKind::Interface(interface)
-                    if interface.send
-                        && interface.methods.iter().any(|method| method.function.is_async)
-            )
-        })
-    });
+    let projected_async_entry = has_async && needs_projected_async_entry(package);
     let has_select = package.units.iter().any(|unit| !unit.selections.is_empty());
     let has_async_finally = requirements.async_finally;
     let has_task_groups = package.units.iter().any(|unit| {
@@ -452,6 +360,8 @@ fn lower_with_tests(
         || has_async_finally
         || has_task_groups
         || advanced_streams;
+    registry.native_cancellation = native_cancellation;
+    registry.projected_async_entry = projected_async_entry;
     let has_custom_throwable = has_dependency
         || package.units.iter().any(|unit| {
             unit.descriptors.iter().any(|object| {
@@ -464,40 +374,27 @@ fn lower_with_tests(
         registry.register_descriptor("/core/errors::dependency-error", "dependency-error");
         registry.register_descriptor("/core/errors::dependency-panic", "dependency-panic");
     }
-    if uses_shared_storage {
-        runtime.push(GeneratedModule {
-            name: "shared-storage",
-            source_files: vec!["shared_storage.rs"],
-            items: vec![Item::generated(include_str!(
-                "../../runtime/shared_storage.rs"
-            ))],
-        });
-    }
-    if has_mutable_callables {
-        runtime.push(GeneratedModule {
-            name: "mutable-callable",
-            source_files: vec!["mutable_callable.rs"],
-            items: vec![Item::generated(&super::super::mutable_callable::runtime(
-                "TerraneMutableCallable",
-                "Arguments, Output",
-                "Arguments",
-            ))],
-        });
-    }
     if has_async {
-        let mut source_files = Vec::new();
-        let mut support = if native_cancellation {
+        let mut source_files = vec!["async.rs"];
+        let mut support = include_str!("../../runtime/async.rs").to_owned();
+        if native_cancellation {
+            support.push_str(include_str!("../../runtime/async_native.rs"));
             source_files.push("async_native.rs");
-            include_str!("../../runtime/async_native.rs").to_owned()
-        } else {
-            source_files.push("async.rs");
-            include_str!("../../runtime/async.rs").to_owned()
-        };
+        }
+        if projected_async_entry {
+            support.push_str(include_str!("../../runtime/async_projected.rs"));
+            source_files.push("async_projected.rs");
+        }
         support.push_str(include_str!("../../runtime/async_destructor.rs"));
         source_files.push("async_destructor.rs");
-        if has_select && !native_cancellation {
-            support.push_str(include_str!("../../runtime/async_select.rs"));
-            source_files.push("async_select.rs");
+        if has_select {
+            if native_cancellation {
+                support.push_str(include_str!("../../runtime/async_native_select.rs"));
+                source_files.push("async_native_select.rs");
+            } else {
+                support.push_str(include_str!("../../runtime/async_select.rs"));
+                source_files.push("async_select.rs");
+            }
         }
         if has_async_entry {
             support.push_str(match package.execution_strategy {
@@ -510,6 +407,16 @@ fn lower_with_tests(
                     include_str!("../../runtime/executor_parallel.rs")
                 }
             });
+            // Pin before wrapping the entry: large application frames must
+            // not become part of the task-local or cleanup driver frame.
+            let root = if projected_async_entry {
+                "__terrane_projected_root(future)"
+            } else if native_cancellation {
+                "__terrane_async_entry(future)"
+            } else {
+                "future"
+            };
+            writeln!(support, "fn __terrane_run<F: Future>(future: F) -> F::Output {{ let future = Box::pin(future); __terrane_block_on({root}) }}").unwrap();
         }
         if catch_async_dependency {
             support.push_str(include_str!("../../runtime/async_dependency.rs"));
@@ -988,6 +895,18 @@ fn lower_with_tests(
             modules[index].items.push(Item::generated(&rust));
         }
     }
+    if registry.uses_shared_storage.get() {
+        runtime.insert(
+            0,
+            GeneratedModule {
+                name: "shared-storage",
+                source_files: vec!["shared_storage.rs"],
+                items: vec![Item::generated(include_str!(
+                    "../../runtime/shared_storage.rs"
+                ))],
+            },
+        );
+    }
     let interfaces = registry.native_callback_interfaces.borrow();
     if !interfaces.is_empty() {
         let mut support = String::new();
@@ -1030,7 +949,7 @@ fn lower_with_tests(
             ))],
         });
     }
-    if !has_mutable_callables && registry.uses_mutable_callable.get() {
+    if registry.uses_mutable_callable.get() {
         runtime.push(GeneratedModule {
             name: "mutable-callable",
             source_files: vec!["mutable_callable.rs"],
@@ -1041,7 +960,7 @@ fn lower_with_tests(
             ))],
         });
     }
-    if has_consuming_callables || registry.uses_consuming_callable.get() {
+    if registry.uses_consuming_callable.get() {
         runtime.push(GeneratedModule {
             name: "consuming-callable",
             source_files: vec!["consuming_callable.rs"],
@@ -1050,7 +969,7 @@ fn lower_with_tests(
             ))],
         });
     }
-    if has_borrowed_mutable_callables || registry.uses_borrowed_mutable_callable.get() {
+    if registry.uses_borrowed_mutable_callable.get() {
         runtime.push(GeneratedModule {
             name: "borrowed-mutable-callable",
             source_files: vec!["borrowed_mutable_callable.rs"],
@@ -1059,7 +978,7 @@ fn lower_with_tests(
             ))],
         });
     }
-    if has_borrowed_consuming_callables || registry.uses_borrowed_consuming_callable.get() {
+    if registry.uses_borrowed_consuming_callable.get() {
         runtime.push(GeneratedModule {
             name: "borrowed-consuming-callable",
             source_files: vec!["borrowed_consuming_callable.rs"],

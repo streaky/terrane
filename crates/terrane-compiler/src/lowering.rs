@@ -28,8 +28,8 @@ mod prelude {
         checked_program::{stmt::binding_initializer, walk::find_node_by_span},
         rust_ir::{GeneratedModule, Item, Module, ModuleDestination, Program},
         semantics::{
-            ArithmeticFamily, BuiltinDescriptor, CallableEffects, CallableParameterType,
-            ClosureWrites, CoercionPolicy, ContextualConstant, DescriptorContract, ElementType,
+            ArithmeticFamily, BuiltinDescriptor, CallableParameterType, ClosureWrites,
+            CoercionPolicy, ContextualConstant, DescriptorContract, ElementType,
             FloatMemberArgument, FloatMemberOperation, FunctionContract, GenericParameterContract,
             InvocationMode, MemberFamily, ObjectIdentity, ObjectKind, SemanticPackage,
             SemanticUnit, SourceEnumContract, SymbolKind, TaskTransferability, TypedBinding,

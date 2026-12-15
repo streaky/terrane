@@ -24,6 +24,7 @@ struct Exits {
     normal: usize,
     returned: usize,
     thrown: usize,
+    cancelled: usize,
     broken: usize,
     continued: usize,
 }
@@ -462,7 +463,7 @@ impl ReachingViewReads {
             package,
             unit,
             function,
-            Some(package.aggregate_helper_loans()),
+            FlowMode::Aggregate(package.aggregate_helper_loans()),
         );
         let mut facts = Self::default();
         walk_lenders(&steps, entry, Lenders::new(), |_, step, state| {
@@ -547,16 +548,26 @@ impl DestinationViewReads<'_> {
     }
 }
 
+enum FlowMode<'a> {
+    /// Native loans must also cover the generated capture boundary.
+    Native,
+    Aggregate(&'a HelperLoanSummaries),
+    /// Actual reads and stores only. Extending an argument loan through a
+    /// call must not turn a consuming call into a second read of its owner.
+    Completion,
+}
+
 struct Builder<'a> {
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
     steps: Vec<Step>,
-    ordinary: bool,
-    summaries: Option<&'a HelperLoanSummaries>,
+    mode: FlowMode<'a>,
     symbolic_result: Option<Span>,
     // Filled by the enclosing destination, consumed while descending into
     // each operand. Only conversions inside protected regions need edges.
     operand_checks: BTreeSet<Span>,
+    // A select constructs every operand before it can complete any await.
+    selected_await: Option<Span>,
     // Nested finalizers can arrive here from many enclosing routes. Reuse
     // the same graph only when *all* continuations (including overrides)
     // agree. Distinct pending exits still keep their own lender histories.
@@ -567,6 +578,10 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
+    fn follows_execution(&self) -> bool {
+        !matches!(self.mode, FlowMode::Native)
+    }
+
     fn identity(&self, node: &SyntaxNode) -> Option<Span> {
         binding_identity_at(self.unit, node).or_else(|| {
             self.package
@@ -582,7 +597,7 @@ impl Builder<'_> {
     fn reads(&self, node: &SyntaxNode, reads: &mut BTreeSet<Span>) {
         if node.kind == SyntaxKind::Name {
             reads.extend(self.identity(node));
-        } else if self.ordinary
+        } else if self.follows_execution()
             && matches!(
                 node.kind,
                 SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
@@ -667,7 +682,7 @@ impl Builder<'_> {
     }
 
     fn carries_loan(&self, value: &SyntaxNode) -> bool {
-        if self.ordinary {
+        if self.follows_execution() {
             return aggregate_loans::carries_loan(
                 self.package,
                 self.unit,
@@ -731,7 +746,7 @@ impl Builder<'_> {
     }
 
     fn record_loan_sources(&self, value: &SyntaxNode, event: &mut Step) {
-        if self.ordinary {
+        if self.follows_execution() {
             self.source_collector()
                 .collect(value, &mut event.sources, &mut event.value_origins);
         } else {
@@ -741,19 +756,20 @@ impl Builder<'_> {
     }
 
     fn source_collector(&self) -> SourceCollector<'_> {
+        let FlowMode::Aggregate(summaries) = self.mode else {
+            unreachable!("only aggregate loan flow collects helper sources");
+        };
         SourceCollector {
             package: self.package,
             unit: self.unit,
-            summaries: self
-                .summaries
-                .expect("ordinary loan flow has helper summaries"),
+            summaries,
             symbolic: self.symbolic_result.is_some(),
         }
     }
 
     fn call_transfers(&self, node: &SyntaxNode, event: &mut Step) {
         let symbolic = self.symbolic_result.is_some();
-        let Some(summaries) = self.summaries else {
+        let FlowMode::Aggregate(summaries) = self.mode else {
             return;
         };
         let Some(call) = helper_loans::resolve(self.package, self.unit, node, summaries, symbolic)
@@ -861,7 +877,7 @@ impl Builder<'_> {
 
     fn writer_assignment(&self, target: &SyntaxNode, value: &SyntaxNode, event: &mut Step) -> bool {
         let symbolic = self.symbolic_result.is_some();
-        if !self.ordinary {
+        if !matches!(self.mode, FlowMode::Aggregate(_)) {
             return false;
         }
         let Ok(Some(ValueType::MutableReference(item))) =
@@ -903,9 +919,9 @@ impl Builder<'_> {
             if let Some(name) = target.children.first() {
                 event.definition = self.identity(name);
             }
-            if self.ordinary {
+            if matches!(self.mode, FlowMode::Aggregate(_)) {
                 self.record_loan_sources(collection, &mut event);
-            } else {
+            } else if matches!(self.mode, FlowMode::Native) {
                 self.loan_sources(collection, &mut event.sources);
             }
             return self.step(event);
@@ -1013,32 +1029,48 @@ impl Builder<'_> {
         condition_entry
     }
 
-    fn try_statement(&mut self, node: &SyntaxNode, exits: Exits) -> usize {
-        let finally = node
+    fn finally_routes(&mut self, node: &SyntaxNode, exits: Exits) -> Exits {
+        let Some(finally) = node
             .children
             .iter()
-            .find(|child| child.kind == SyntaxKind::FinallyClause);
-        let routed = if let Some(finally) = finally {
-            let mut route = |normal| {
-                let exits = Exits { normal, ..exits };
-                let key = (finally.span, exits);
-                if let Some(&entry) = self.finalizers.get(&key) {
-                    return entry;
-                }
-                let entry = self.build(finally, exits);
-                self.finalizers.insert(key, entry);
-                entry
-            };
-            Exits {
-                normal: route(exits.normal),
-                returned: route(exits.returned),
-                thrown: route(exits.thrown),
-                broken: route(exits.broken),
-                continued: route(exits.continued),
-            }
-        } else {
-            exits
+            .find(|child| child.kind == SyntaxKind::FinallyClause)
+        else {
+            return exits;
         };
+        let cancellable = self.follows_execution()
+            && crate::syntax::contains_await(node, self.unit.source.text());
+        let mut route = |normal| {
+            // Cleanup itself is shielded. Its normal exit resumes the
+            // pending route; a new return or error still overrides it.
+            let exits = Exits {
+                normal,
+                cancelled: 0,
+                ..exits
+            };
+            let key = (finally.span, exits);
+            if let Some(&entry) = self.finalizers.get(&key) {
+                return entry;
+            }
+            let entry = self.build(finally, exits);
+            self.finalizers.insert(key, entry);
+            entry
+        };
+        Exits {
+            normal: route(exits.normal),
+            returned: route(exits.returned),
+            thrown: route(exits.thrown),
+            cancelled: if cancellable {
+                route(exits.cancelled)
+            } else {
+                exits.cancelled
+            },
+            broken: route(exits.broken),
+            continued: route(exits.continued),
+        }
+    }
+
+    fn try_statement(&mut self, node: &SyntaxNode, exits: Exits) -> usize {
+        let routed = self.finally_routes(node, exits);
         let mut catches = Vec::new();
         let mut exhaustive = false;
         for clause in node
@@ -1052,7 +1084,7 @@ impl Builder<'_> {
                 .iter()
                 .take_while(|child| child.kind == SyntaxKind::Name)
                 .peekable();
-            if self.ordinary
+            if self.follows_execution()
                 && (descriptors.peek().is_none()
                     || descriptors.any(|descriptor| {
                         self.package
@@ -1068,12 +1100,14 @@ impl Builder<'_> {
                 break;
             }
         }
-        if !exhaustive {
-            catches.push(routed.thrown);
-        }
-        let thrown = if catches.len() == 1 {
+        let thrown = if catches.is_empty() {
+            routed.thrown
+        } else if exhaustive && catches.len() == 1 {
             catches[0]
         } else {
+            if !exhaustive {
+                catches.push(routed.thrown);
+            }
             self.step(Step {
                 next: catches,
                 ..Step::default()
@@ -1086,9 +1120,9 @@ impl Builder<'_> {
             .map_or(routed.normal, |body| {
                 self.build(body, Exits { thrown, ..routed })
             });
-        if self.ordinary {
-            // Aggregate storage reaches a handler only by executing an
-            // operation that throws. A closure's capture is not a fork.
+        if self.follows_execution() {
+            // A handler is reached only by executing an operation that
+            // throws. A closure's capture is not a fork.
             return body;
         }
         // Native loan validation still models the captures of the generated
@@ -1109,6 +1143,28 @@ impl Builder<'_> {
             capture_region: Some(capture_region),
             ..Step::default()
         })
+    }
+
+    fn select_statement(&mut self, node: &SyntaxNode, exits: Exits) -> usize {
+        use super::super::selection::await_expression;
+
+        let mut winners = Vec::with_capacity(node.children.len());
+        for case in &node.children {
+            let (_, awaited, _, body) = await_expression(case).expect("checked select case");
+            let normal = self.build(body, exits);
+            self.selected_await = Some(awaited);
+            winners.push(self.build(&case.children[0], Exits { normal, ..exits }));
+            self.selected_await = None;
+        }
+        let mut normal = self.step(Step {
+            next: winners,
+            ..Step::default()
+        });
+        for case in node.children.iter().rev() {
+            let (operand, ..) = await_expression(case).expect("checked select case");
+            normal = self.build(operand, Exits { normal, ..exits });
+        }
+        normal
     }
 
     fn switch_statement(&mut self, node: &SyntaxNode, exits: Exits) -> usize {
@@ -1182,7 +1238,7 @@ impl Builder<'_> {
             }
             SyntaxKind::TryStatement => {
                 let outer = self.outer_try;
-                if self.ordinary && outer.is_none() {
+                if matches!(self.mode, FlowMode::Aggregate(_)) && outer.is_none() {
                     self.outer_try = Some((
                         node.span.start,
                         crate::syntax::contains_await(node, self.unit.source.text()),
@@ -1193,13 +1249,11 @@ impl Builder<'_> {
                 return entry;
             }
             SyntaxKind::SwitchStatement => return self.switch_statement(node, exits),
-            SyntaxKind::MatchStatement | SyntaxKind::SelectStatement => {
+            SyntaxKind::SelectStatement => return self.select_statement(node, exits),
+            SyntaxKind::MatchStatement => {
                 let mut entries = Vec::new();
                 for case in &node.children {
-                    if matches!(
-                        case.kind,
-                        SyntaxKind::MatchCase | SyntaxKind::SelectCase | SyntaxKind::ElseClause
-                    ) {
+                    if matches!(case.kind, SyntaxKind::MatchCase | SyntaxKind::ElseClause) {
                         entries.push(self.build(case, exits));
                     }
                 }
@@ -1207,21 +1261,13 @@ impl Builder<'_> {
                     next: entries,
                     ..Step::default()
                 });
-                let selector = match node.kind {
-                    SyntaxKind::MatchStatement => node.children.first(),
-                    _ => None,
-                };
-                return if let Some(selector) = selector {
-                    self.build(
-                        selector,
-                        Exits {
-                            normal: gate,
-                            ..exits
-                        },
-                    )
-                } else {
-                    gate
-                };
+                return self.build(
+                    &node.children[0],
+                    Exits {
+                        normal: gate,
+                        ..exits
+                    },
+                );
             }
             SyntaxKind::CatchClause
             | SyntaxKind::FinallyClause
@@ -1243,7 +1289,7 @@ impl Builder<'_> {
             next: vec![destination],
             ..Step::default()
         };
-        if self.ordinary
+        if matches!(self.mode, FlowMode::Aggregate(_))
             && self.symbolic_result.is_none()
             && self.outer_try.is_none()
             && node.kind == SyntaxKind::MemberExpression
@@ -1261,17 +1307,25 @@ impl Builder<'_> {
         ) {
             self.reads(node, &mut event.reads);
         }
-        if self.ordinary
+        if self.follows_execution()
             && node.kind == SyntaxKind::UnaryExpression
             && node.unary_operator_text(self.unit.source.text()) == Some("await")
-            && let Some(operand) = node.children.last()
-            && self.carries_loan(operand)
         {
-            // Give the completion its own value. Filtering the task binding
-            // itself would also change other reaching paths and aliases.
-            event.definition = Some(node.span);
-            event.task = TaskLoans::Await;
-            self.record_loan_sources(operand, &mut event);
+            // Suspension can abandon a replacement after its operands have
+            // moved, but before it commits. Cancellation bypasses catches.
+            if exits.cancelled != 0 {
+                event.next.push(exits.cancelled);
+            }
+            if matches!(self.mode, FlowMode::Aggregate(_))
+                && let Some(operand) = node.children.last()
+                && self.carries_loan(operand)
+            {
+                // Give the completion its own value. Filtering the task binding
+                // itself would also change other reaching paths and aliases.
+                event.definition = Some(node.span);
+                event.task = TaskLoans::Await;
+                self.record_loan_sources(operand, &mut event);
+            }
         }
         if node.kind == SyntaxKind::ReturnStatement
             && let Some(result) = self.symbolic_result
@@ -1281,7 +1335,8 @@ impl Builder<'_> {
             self.record_loan_sources(value, &mut event);
         }
         // Borrowed inputs stay live through the call, not just their name reads.
-        if node.kind == SyntaxKind::CallExpression
+        if !matches!(self.mode, FlowMode::Completion)
+            && node.kind == SyntaxKind::CallExpression
             && let [callee, arguments] = node.children.as_slice()
         {
             if callee.kind == SyntaxKind::MemberExpression
@@ -1305,7 +1360,7 @@ impl Builder<'_> {
                     operation, arguments,
                 )
             {
-                if self.ordinary
+                if matches!(self.mode, FlowMode::Aggregate(_))
                     && let Some(destination) = aggregate_loans::stored_item(&ty, operation)
                     && aggregate_loans::may_contain_loan(
                         self.package,
@@ -1321,7 +1376,7 @@ impl Builder<'_> {
                         &mut event.sources,
                         &mut event.value_origins,
                     );
-                } else if !self.ordinary
+                } else if matches!(self.mode, FlowMode::Native)
                     && operation != "add"
                     && matches!(
                         ty,
@@ -1333,9 +1388,7 @@ impl Builder<'_> {
                     self.record_loan_sources(argument, &mut event);
                 }
             }
-            if self.ordinary {
-                self.call_transfers(node, &mut event);
-            }
+            self.call_transfers(node, &mut event);
         }
         // An assignment through a writer updates the original storage
         // instead of defining a new value for the writer itself.
@@ -1346,7 +1399,7 @@ impl Builder<'_> {
                 .is_some_and(|(target, value)| self.writer_assignment(target, value, &mut event));
         if !writes_through
             && matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-            && let Some(target) = if self.ordinary {
+            && let Some(target) = if self.follows_execution() {
                 node.assignment_target()
             } else {
                 node.children
@@ -1354,7 +1407,7 @@ impl Builder<'_> {
                     .filter(|target| target.kind == SyntaxKind::Name)
             }
         {
-            let place = if self.ordinary {
+            let place = if self.follows_execution() {
                 super::root_name(target)
             } else {
                 Some(target)
@@ -1364,14 +1417,16 @@ impl Builder<'_> {
                     .next()
                     .map(|binding| binding.span)
             });
-            if self.ordinary && target.kind != SyntaxKind::Name {
+            if self.follows_execution() && target.kind != SyntaxKind::Name {
                 event.definition = None;
-                event.partial_writes =
-                    super::aggregate_loans::write_targets(self.package, self.unit, target);
-                event
-                    .reads
-                    .extend(event.partial_writes.iter().map(|target| target.owner));
-            } else if self.ordinary
+                if matches!(self.mode, FlowMode::Aggregate(_)) {
+                    event.partial_writes =
+                        super::aggregate_loans::write_targets(self.package, self.unit, target);
+                    event
+                        .reads
+                        .extend(event.partial_writes.iter().map(|target| target.owner));
+                }
+            } else if matches!(self.mode, FlowMode::Aggregate(_))
                 && let Some((start, true)) = self.outer_try
                 && let Some(binding) = event.definition
                 && binding.start < start
@@ -1384,8 +1439,10 @@ impl Builder<'_> {
                 // caller cannot rely on it having released the old lifetime.
                 event.sources.insert(binding);
             }
-            if let Some(value) = node.children.last() {
-                if self.ordinary {
+            if !matches!(self.mode, FlowMode::Completion)
+                && let Some(value) = node.children.last()
+            {
+                if matches!(self.mode, FlowMode::Aggregate(_)) {
                     self.source_collector().collect_assignment(
                         node,
                         target,
@@ -1423,7 +1480,7 @@ impl Builder<'_> {
         // Build backwards. Final checks happen after all operands but
         // before committing a store; argument conversions happen between
         // operands, including inside nested contextual constructors.
-        if self.ordinary
+        if self.follows_execution()
             && !self.steps[exits.thrown].next.is_empty()
             && super::super::contracts::precommit_failures(
                 self.package,
@@ -1436,6 +1493,9 @@ impl Builder<'_> {
         {
             next = self.fallible_step(next, exits.thrown);
         }
+        if self.selected_await == Some(node.span) {
+            return next;
+        }
         for (index, child) in node.children.iter().enumerate().rev() {
             if super::super::scope_flow::is_flow_value_child(node, index, child) {
                 next = self.build(
@@ -1447,7 +1507,7 @@ impl Builder<'_> {
                 );
             }
         }
-        if self.ordinary
+        if self.follows_execution()
             && node.kind == SyntaxKind::Assignment
             && let Some(target) = node.assignment_target()
         {
@@ -1477,7 +1537,7 @@ impl Builder<'_> {
     }
 
     fn may_throw_here(&self, node: &SyntaxNode) -> bool {
-        if !self.ordinary {
+        if !self.follows_execution() {
             return node.kind == SyntaxKind::CallExpression
                 && node.children.first().is_some_and(|callee| {
                     function_contract_for_call(self.package, self.unit, callee).is_some_and(
@@ -1661,7 +1721,7 @@ fn record_symbolic_writes(
 
 /// Reachable use points in the ordinary (no capture fork) graph.
 pub(super) struct CompletionReads {
-    steps: Vec<Step>,
+    live_after: LiveSets,
     uses: Vec<(Span, usize)>,
 }
 
@@ -1671,12 +1731,7 @@ impl CompletionReads {
         unit: &SemanticUnit,
         function: &SyntaxNode,
     ) -> Self {
-        let (steps, entry) = Flow::steps_with_mode(
-            package,
-            unit,
-            function,
-            Some(package.aggregate_helper_loans()),
-        );
+        let (steps, entry) = Flow::steps_with_mode(package, unit, function, FlowMode::Completion);
         let mut uses = Vec::new();
         let mut pending = vec![entry];
         let mut visited = vec![false; steps.len()];
@@ -1693,38 +1748,21 @@ impl CompletionReads {
             pending.extend(step.next.iter().copied());
         }
         uses.sort_unstable_by_key(|&(span, _)| span);
-        Self { steps, uses }
+        Self {
+            live_after: LiveSets::new(&steps),
+            uses,
+        }
     }
 
     /// Follow each completion route from the actual transfer. A successful
     /// definition kills the old value; an operand or conversion failure has
     /// its own edge before that definition and still needs checking.
-    pub(super) fn reads_after_transfer(&self, value: Span, binding: Span) -> Option<bool> {
+    pub(super) fn reads_after_transfer(&self, value: Span, binding: Span) -> bool {
         let first = self.uses.partition_point(|&(span, _)| span < value);
-        let mut starts = self.uses[first..]
+        self.uses[first..]
             .iter()
             .take_while(|&&(span, _)| span == value)
-            .map(|&(_, index)| index)
-            .filter(|&index| self.steps[index].reads.contains(&binding));
-        let first = starts.next()?;
-        let mut pending = Vec::new();
-        for index in std::iter::once(first).chain(starts) {
-            pending.extend(self.steps[index].next.iter().copied());
-        }
-        let mut visited = vec![false; self.steps.len()];
-        while let Some(index) = pending.pop() {
-            if std::mem::replace(&mut visited[index], true) {
-                continue;
-            }
-            let step = &self.steps[index];
-            if step.live_reads().any(|place| place.owner == binding) {
-                return Some(true);
-            }
-            if step.definition != Some(binding) {
-                pending.extend(step.next.iter().copied());
-            }
-        }
-        Some(false)
+            .any(|&(_, index)| self.live_after.contains_owner(index, binding))
     }
 }
 
@@ -1734,7 +1772,7 @@ impl Flow {
         unit: &SemanticUnit,
         function: &SyntaxNode,
     ) -> Self {
-        Self::with_mode(package, unit, function, None)
+        Self::with_mode(package, unit, function, FlowMode::Native)
     }
 
     /// Extra dependent uses introduced by calls, whose writes cannot be
@@ -1750,7 +1788,7 @@ impl Flow {
             package,
             unit,
             function,
-            Some(package.aggregate_helper_loans()),
+            FlowMode::Aggregate(package.aggregate_helper_loans()),
         );
         if !steps.iter().any(|step| {
             step.helper_result
@@ -2079,7 +2117,7 @@ impl Flow {
             package,
             unit,
             function,
-            Some(package.aggregate_helper_loans()),
+            FlowMode::Aggregate(package.aggregate_helper_loans()),
         );
         let incoming_storage = flow.incoming_storage(unit, function);
         let mut conflict = None;
@@ -2184,10 +2222,10 @@ impl Flow {
                 package,
                 unit,
                 steps: vec![Step::default(), Step::default()],
-                ordinary: true,
-                summaries: Some(summaries),
+                mode: FlowMode::Aggregate(summaries),
                 symbolic_result: Some(function.span),
                 operand_checks: BTreeSet::new(),
+                selected_await: None,
                 finalizers: BTreeMap::new(),
                 outer_try: None,
             },
@@ -2196,6 +2234,7 @@ impl Flow {
                 normal: 0,
                 returned: 0,
                 thrown: 1,
+                cancelled: 0,
                 broken: 0,
                 continued: 0,
             },
@@ -2360,17 +2399,16 @@ impl Flow {
         package: &SemanticPackage,
         unit: &SemanticUnit,
         function: &SyntaxNode,
-        summaries: Option<&HelperLoanSummaries>,
+        mode: FlowMode<'_>,
     ) -> (Vec<Step>, usize) {
-        let ordinary = summaries.is_some();
         let builder = Builder {
             package,
             unit,
             steps: vec![Step::default()],
-            ordinary,
-            summaries,
+            mode,
             symbolic_result: None,
             operand_checks: BTreeSet::new(),
+            selected_await: None,
             finalizers: BTreeMap::new(),
             outer_try: None,
         };
@@ -2378,6 +2416,7 @@ impl Flow {
             normal: 0,
             returned: 0,
             thrown: 0,
+            cancelled: 0,
             broken: 0,
             continued: 0,
         };
@@ -2388,16 +2427,17 @@ impl Flow {
         package: &SemanticPackage,
         unit: &SemanticUnit,
         function: &SyntaxNode,
-        summaries: Option<&HelperLoanSummaries>,
+        mode: FlowMode<'_>,
     ) -> Self {
-        let (steps, entry) = Self::steps_with_mode(package, unit, function, summaries);
+        let native = matches!(mode, FlowMode::Native);
+        let (steps, entry) = Self::steps_with_mode(package, unit, function, mode);
         let mut flow = Self {
             live_after: LiveSets::new(&steps),
             steps,
             entry,
             aliases: Vec::new(),
         };
-        if summaries.is_none() {
+        if native {
             flow.aliases = flow.storage_aliases(package, unit);
         }
         flow
@@ -2457,157 +2497,6 @@ impl Flow {
                 return aliases;
             }
         }
-    }
-
-    pub(super) fn reads_after_without_rewrite(
-        &self,
-        statement: &SyntaxNode,
-        binding: Span,
-    ) -> bool {
-        let finally = statement
-            .children
-            .iter()
-            .find(|clause| clause.kind == SyntaxKind::FinallyClause)
-            .map(|clause| clause.span);
-        let statement = statement.span;
-        let mut pending = self
-            .steps
-            .iter()
-            .filter(|step| {
-                step.capture_region
-                    .is_some_and(|region| region.start == statement.start)
-            })
-            .flat_map(|step| step.next.iter().map(|next| (*next, false, false)))
-            .collect::<Vec<_>>();
-        let mut visited = vec![[[false; 2]; 2]; self.steps.len()];
-        while let Some((index, mut outside, restored)) = pending.pop() {
-            let step = &self.steps[index];
-            outside |= step.span.is_some_and(|span| {
-                span.file == statement.file
-                    && (span.start < statement.start || span.end > statement.end)
-            });
-            let finally_rewrite = step.definition == Some(binding)
-                && finally.is_some_and(|clause| {
-                    step.span.is_some_and(|span| {
-                        clause.file == span.file
-                            && clause.start <= span.start
-                            && span.end <= clause.end
-                    })
-                });
-            let restored = restored || finally_rewrite;
-            if std::mem::replace(
-                &mut visited[index][usize::from(outside)][usize::from(restored)],
-                true,
-            ) {
-                continue;
-            }
-            if outside && !restored && step.reads.contains(&binding) {
-                return true;
-            }
-            pending.extend(step.next.iter().map(|next| (*next, outside, restored)));
-        }
-        false
-    }
-
-    pub(super) fn completion_reads_without_rewrite(
-        &self,
-        statement: &SyntaxNode,
-        value: Span,
-        binding: Span,
-    ) -> bool {
-        fn handlers(node: &SyntaxNode, spans: &mut Vec<Span>) {
-            if matches!(
-                node.kind,
-                SyntaxKind::FinallyClause | SyntaxKind::CatchClause
-            ) {
-                spans.push(node.span);
-            }
-            if !matches!(
-                node.kind,
-                SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
-            ) {
-                for child in &node.children {
-                    handlers(child, spans);
-                }
-            }
-        }
-        let contains = |outer: Span, inner: Span| {
-            outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
-        };
-        let mut handler_spans = Vec::new();
-        handlers(statement, &mut handler_spans);
-        let separate_handlers = statement
-            .children
-            .iter()
-            .filter(|clause| {
-                matches!(
-                    clause.kind,
-                    SyntaxKind::CatchClause | SyntaxKind::FinallyClause
-                ) && !contains(clause.span, value)
-            })
-            .map(|clause| clause.span)
-            .collect::<Vec<_>>();
-        // Start at the actual transfer, not the closure's synthetic capture
-        // edge: an exception before that transfer has not consumed the value.
-        // Nested finally continuations then prove restoration on the path to
-        // an enclosing catch, including the throwing continuation.
-        let mut pending = self
-            .steps
-            .iter()
-            .filter(|step| step.capture_region.is_none() && step.span == Some(value))
-            .flat_map(|step| step.next.iter().copied())
-            .collect::<Vec<_>>();
-        // Catch storage shares the closure even when its source operations do
-        // not throw. Retain that capture obligation at the innermost boundary,
-        // so enclosing handlers still pass through intervening finalizers.
-        let innermost = self
-            .steps
-            .iter()
-            .filter_map(|step| step.capture_region)
-            .filter(|region| contains(*region, value))
-            .min_by_key(|region| region.end - region.start);
-        if let Some(region) = innermost {
-            pending.extend(
-                self.steps
-                    .iter()
-                    .filter(|step| step.capture_region == Some(region))
-                    .filter_map(|step| step.next.get(1).copied()),
-            );
-        }
-        let mut visited = vec![false; self.steps.len()];
-        while let Some(index) = pending.pop() {
-            if std::mem::replace(&mut visited[index], true) {
-                continue;
-            }
-            let step = &self.steps[index];
-            let outside = step
-                .span
-                .is_some_and(|span| !contains(statement.span, span));
-            let handler = step.span.is_some_and(|span| {
-                separate_handlers
-                    .iter()
-                    .any(|clause| contains(*clause, span))
-            });
-            if step.capture_region.is_none()
-                && (outside || handler)
-                && step.reads.contains(&binding)
-            {
-                return true;
-            }
-            // A body-only rewrite still cannot restore a separate completion
-            // capture. Handler rewrites and ordinary subsequent assignments
-            // can, but only on paths that actually execute the definition.
-            if step.definition == Some(binding)
-                && (outside
-                    || step.span.is_some_and(|span| {
-                        handler_spans.iter().any(|clause| contains(*clause, span))
-                    }))
-            {
-                continue;
-            }
-            pending.extend(step.next.iter().copied());
-        }
-        false
     }
 
     pub(super) fn live_origins(&self, origin: Span) -> BTreeSet<Span> {

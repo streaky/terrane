@@ -123,43 +123,6 @@ fn callable_adapter_parameters(
     (closure_parameters, names.join(", "), tuple_names)
 }
 
-fn callable_constructor(
-    registry: &LoweringRegistry,
-    mode: InvocationMode,
-    borrowed_environment: bool,
-    parameters: Option<&[CallableParameterType]>,
-) -> std::borrow::Cow<'static, str> {
-    if let Some(constructor) = parameters.and_then(|parameters| {
-        registry.borrowed_input_constructor(parameters, mode, borrowed_environment)
-    }) {
-        return std::borrow::Cow::Owned(constructor);
-    }
-    if borrowed_environment {
-        return std::borrow::Cow::Borrowed(match mode {
-            InvocationMode::Shared => "std::boxed::Box::new",
-            InvocationMode::Mutable => {
-                registry.uses_borrowed_mutable_callable.set(true);
-                "TerraneBorrowedMutableCallable::new"
-            }
-            InvocationMode::Consuming => {
-                registry.uses_borrowed_consuming_callable.set(true);
-                "TerraneBorrowedConsumingCallable::new"
-            }
-        });
-    }
-    std::borrow::Cow::Borrowed(match mode {
-        InvocationMode::Shared => "std::sync::Arc::new",
-        InvocationMode::Mutable => {
-            registry.uses_mutable_callable.set(true);
-            "TerraneMutableCallable::new"
-        }
-        InvocationMode::Consuming => {
-            registry.uses_consuming_callable.set(true);
-            "TerraneConsumingCallable::new"
-        }
-    })
-}
-
 impl<'facts> Emitter<'facts> {
     pub(super) fn descriptor_expression(&self, value_type: &ValueType) -> String {
         let descriptor = crate::semantics::materialized_descriptor(self.unit, value_type)
@@ -1503,8 +1466,7 @@ impl<'facts> Emitter<'facts> {
                 let expected_mode = expected_effects.modes.written;
                 let (declarations, arguments, tuple_arguments) =
                     callable_adapter_parameters(self.package, &parameters, expected_mode);
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     None,
@@ -1639,8 +1601,7 @@ impl<'facts> Emitter<'facts> {
                 });
                 let (declarations, arguments, _) =
                     callable_adapter_parameters(self.package, &parameters, expected_mode);
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     None,
@@ -1751,8 +1712,7 @@ impl<'facts> Emitter<'facts> {
                 let argument_values = (0..parameters.len())
                     .map(|index| format!("argument_{index}"))
                     .collect::<Vec<_>>();
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     Some(&parameters),
@@ -1845,8 +1805,7 @@ impl<'facts> Emitter<'facts> {
                 let expected_mode = expected_effects.modes.written;
                 let (declarations, arguments, tuple_arguments) =
                     callable_adapter_parameters(self.package, &parameters, expected_mode);
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     Some(&parameters),
@@ -1948,8 +1907,7 @@ impl<'facts> Emitter<'facts> {
                 } else {
                     let (declarations, arguments, tuple_arguments) =
                         callable_adapter_parameters(self.package, &parameters, expected_mode);
-                    let constructor = callable_constructor(
-                        self.registry,
+                    let constructor = self.registry.callable_constructor(
                         expected_mode,
                         expected_effects.borrowed_environment,
                         None,
@@ -2000,8 +1958,7 @@ impl<'facts> Emitter<'facts> {
                 } else {
                     let (declarations, arguments, tuple_arguments) =
                         callable_adapter_parameters(self.package, &parameters, expected_mode);
-                    let constructor = callable_constructor(
-                        self.registry,
+                    let constructor = self.registry.callable_constructor(
                         expected_mode,
                         expected_effects.borrowed_environment,
                         Some(&parameters),

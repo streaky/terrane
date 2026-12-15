@@ -668,9 +668,9 @@ fn main() {
                     >,
                 > + Send + Sync,
         >;
-        let alias_observed: String;
+        let mut alias_observed: Option<String> = None;
         let alias_kept: String;
-        let closure_observed: String;
+        let mut closure_observed: Option<String> = None;
         let closure_kept: String;
         let mut alias_result: Option<terrane_collection_support::List<&String>> = None;
         let mut closure_result: Option<terrane_collection_support::List<&String>> = None;
@@ -975,20 +975,24 @@ fn main() {
                 __terrane_callable
             }
         };
-        alias_observed = String::from("widened alias input");
+        let _ = alias_observed.insert(String::from("widened alias input"));
         alias_kept = String::from("widened alias lender");
-        closure_observed = String::from("widened closure input");
+        let _ = closure_observed.insert(String::from("widened closure input"));
         closure_kept = String::from("widened closure lender");
         let __terrane_completion_0: TerraneCompletion<()> = async {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 let _ = alias_result
                     .insert(
                         __terrane_traced_completion!(
-                            __terrane_await(broad(&alias_observed, &alias_kept,
+                            __terrane_await(broad(alias_observed.as_ref()
+                            .expect("flow-proven available binding"), &alias_kept,
                             std::marker::PhantomData)). await, 28 /* terrane-site: case.trn:170:30-170:65 */
                         ),
                     );
-                println!("{}", terrane_scalar_support::scalar_text(&alias_observed));
+                println!(
+                    "{}", terrane_scalar_support::scalar_text(&alias_observed.take()
+                    .expect("flow-proven availability"))
+                );
                 println!(
                     "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
                     __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
@@ -1000,12 +1004,15 @@ fn main() {
                 let _ = closure_result
                     .insert(
                         __terrane_traced_completion!(
-                            __terrane_await(broad_closure(wrap(&closure_observed),
-                            &closure_kept, std::marker::PhantomData)). await,
-                            31 /* terrane-site: case.trn:174:32-174:87 */
+                            __terrane_await(broad_closure(wrap(closure_observed.as_ref()
+                            .expect("flow-proven available binding")), &closure_kept,
+                            std::marker::PhantomData)). await, 31 /* terrane-site: case.trn:174:32-174:87 */
                         ),
                     );
-                println!("{}", terrane_scalar_support::scalar_text(&closure_observed));
+                println!(
+                    "{}", terrane_scalar_support::scalar_text(&closure_observed.take()
+                    .expect("flow-proven availability"))
+                );
                 println!(
                     "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
                     __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),

@@ -477,86 +477,24 @@ mod __terrane_trace {
         )
     }
 }
-trait TerraneMutableCallableBody<Arguments, Output>: Send {
-    fn call(&mut self, arguments: Arguments) -> Output;
-    fn clone_box(
-        &self,
-    ) -> std::boxed::Box<dyn TerraneMutableCallableBody<Arguments, Output>>;
-}
-impl<Arguments, Output, Function> TerraneMutableCallableBody<Arguments, Output>
-for Function
-where
-    Function: FnMut(Arguments) -> Output + Clone + Send + 'static,
-{
-    fn call(&mut self, arguments: Arguments) -> Output {
-        self(arguments)
-    }
-    fn clone_box(
-        &self,
-    ) -> std::boxed::Box<dyn TerraneMutableCallableBody<Arguments, Output>> {
-        std::boxed::Box::new(self.clone())
-    }
-}
-pub struct TerraneMutableCallable<Arguments, Output> {
-    body: std::sync::Mutex<
-        std::boxed::Box<dyn TerraneMutableCallableBody<Arguments, Output>>,
-    >,
-}
-impl<Arguments, Output> TerraneMutableCallable<Arguments, Output> {
-    pub fn new<Function>(function: Function) -> Self
-    where
-        Function: FnMut(Arguments) -> Output + Clone + Send + 'static,
-    {
-        Self {
-            body: std::sync::Mutex::new(std::boxed::Box::new(function)),
-        }
-    }
-    pub fn call(&self, arguments: Arguments) -> Output {
-        self.body.lock().expect("mutable callable lock poisoned").call(arguments)
-    }
-}
-impl<Arguments, Output> Clone for TerraneMutableCallable<Arguments, Output> {
-    fn clone(&self) -> Self {
-        let body = self.body.lock().expect("mutable callable lock poisoned").clone_box();
-        Self {
-            body: std::sync::Mutex::new(body),
-        }
-    }
-}
 async fn __terrane_await<F: Future>(future: F) -> F::Output {
-    struct YieldOnce(bool);
-    impl Future for YieldOnce {
-        type Output = ();
-        fn poll(
-            mut self: std::pin::Pin<&mut Self>,
-            context: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<Self::Output> {
-            if self.0 {
-                std::task::Poll::Ready(())
-            } else {
-                self.0 = true;
-                context.waker().wake_by_ref();
-                std::task::Poll::Pending
-            }
-        }
+    async fn yield_once() {
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+                if yielded {
+                    std::task::Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
     }
-    YieldOnce(false).await;
+    yield_once().await;
     let output = future.await;
-    YieldOnce(false).await;
+    yield_once().await;
     output
-}
-#[allow(
-    dead_code,
-    clippy::unused_async,
-    reason = "executor shutdown uses one hook for both simple and cancellation-aware runtimes"
-)]
-async fn __terrane_wait_projected_cleanups() {}
-#[allow(
-    dead_code,
-    reason = "async entry support is emitted for libraries without an entrypoint"
-)]
-async fn __terrane_async_entry<F: Future>(future: F) -> F::Output {
-    future.await
 }
 #[allow(
     dead_code,
@@ -690,7 +628,7 @@ where
             .expect("Terrane awaited destructor must not panic");
     });
 }
-fn __terrane_run<F: Future>(future: F) -> F::Output {
+fn __terrane_block_on<F: Future>(future: F) -> F::Output {
     let live = std::sync::Arc::new(TerraneRuntimeLiveness {
         active: std::sync::atomic::AtomicUsize::new(0),
         drain: std::sync::Mutex::new(()),
@@ -711,13 +649,57 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
         .build()
         .expect("Terrane async runtime must initialize");
     let _liveness = __terrane_runtime_liveness_enter(&runtime, live);
+    runtime.block_on(future)
+}
+fn __terrane_run<F: Future>(future: F) -> F::Output {
     let future = Box::pin(future);
-    runtime
-        .block_on(async move {
-            let output = __terrane_async_entry(future).await;
-            __terrane_wait_projected_cleanups().await;
-            output
-        })
+    __terrane_block_on(future)
+}
+trait TerraneMutableCallableBody<Arguments, Output>: Send {
+    fn call(&mut self, arguments: Arguments) -> Output;
+    fn clone_box(
+        &self,
+    ) -> std::boxed::Box<dyn TerraneMutableCallableBody<Arguments, Output>>;
+}
+impl<Arguments, Output, Function> TerraneMutableCallableBody<Arguments, Output>
+for Function
+where
+    Function: FnMut(Arguments) -> Output + Clone + Send + 'static,
+{
+    fn call(&mut self, arguments: Arguments) -> Output {
+        self(arguments)
+    }
+    fn clone_box(
+        &self,
+    ) -> std::boxed::Box<dyn TerraneMutableCallableBody<Arguments, Output>> {
+        std::boxed::Box::new(self.clone())
+    }
+}
+pub struct TerraneMutableCallable<Arguments, Output> {
+    body: std::sync::Mutex<
+        std::boxed::Box<dyn TerraneMutableCallableBody<Arguments, Output>>,
+    >,
+}
+impl<Arguments, Output> TerraneMutableCallable<Arguments, Output> {
+    pub fn new<Function>(function: Function) -> Self
+    where
+        Function: FnMut(Arguments) -> Output + Clone + Send + 'static,
+    {
+        Self {
+            body: std::sync::Mutex::new(std::boxed::Box::new(function)),
+        }
+    }
+    pub fn call(&self, arguments: Arguments) -> Output {
+        self.body.lock().expect("mutable callable lock poisoned").call(arguments)
+    }
+}
+impl<Arguments, Output> Clone for TerraneMutableCallable<Arguments, Output> {
+    fn clone(&self) -> Self {
+        let body = self.body.lock().expect("mutable callable lock poisoned").clone_box();
+        Self {
+            body: std::sync::Mutex::new(body),
+        }
+    }
 }
 trait TerraneConsumingCallableBody<Arguments, Output>: Send {
     fn call(self: std::boxed::Box<Self>, arguments: Arguments) -> Output;

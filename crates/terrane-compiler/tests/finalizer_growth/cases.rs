@@ -26,6 +26,9 @@ pub fn distinct_finalizers(depth: usize, variant: Variant) -> String {
         Variant::Update => source.push_str("    seen = false\n"),
         _ => {}
     }
+    // A branch-local write or retarget alone no longer needs completion
+    // liveness. Exercise all four route shapes with a real outer transfer.
+    source.push_str("    payload = 'outer'\n");
     for level in 0..depth {
         let indent = "    ".repeat(level + 1);
         writeln!(source, "{indent}try\n{indent}    if stop").unwrap();
@@ -50,6 +53,11 @@ pub fn distinct_finalizers(depth: usize, variant: Variant) -> String {
         writeln!(source, "{indent}finally").unwrap();
     }
     let indent = "    ".repeat(depth + 1);
+    writeln!(
+        source,
+        "{indent}consumed = move payload\n{indent}print; consumed"
+    )
+    .unwrap();
     match variant {
         Variant::ImplicitTransfer => writeln!(
             source,

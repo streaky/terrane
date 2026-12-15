@@ -198,7 +198,6 @@ fn new_unit(
         flow_read_bindings: BTreeMap::new(),
         async_callable_joined_reads: BTreeMap::new(),
         completion_capture_slots: BTreeSet::new(),
-        inline_completion_regions: BTreeSet::new(),
         invocation_scoped_function_results: BTreeMap::new(),
         enclosing_function_spans,
         unsafe_rust_spans,
@@ -1304,7 +1303,7 @@ fn analyze_parsed_with_projection(
         record_binding_events(&mut semantic);
         super::scoped_regions::record_async_callable_storage(&mut semantic);
     }
-    super::scoped_regions::record_completion_capture_slots(&mut semantic);
+    super::scoped_regions::record_completion_capture_slots(&mut semantic)?;
     super::scoped_regions::record_field_observations(&mut semantic);
     super::scoped_regions::record_shared_async_views(&mut semantic)?;
     for unit in &semantic.units {
@@ -1321,7 +1320,7 @@ fn analyze_parsed_with_projection(
     // restores the compile-time reads made by their argument payloads.
     super::annotations::populate_declaration_metadata(&mut semantic)?;
     super::modifiers::resolve_declaration_modifiers(&mut semantic)?;
-    super::scoped_regions::validate_scoped_regions(&mut semantic)?;
+    super::scoped_regions::validate_scoped_regions(&semantic)?;
     super::statement_owners::record(&mut semantic);
     stage.finish();
     super::mutation::finalize(&mut semantic);

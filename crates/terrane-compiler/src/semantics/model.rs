@@ -2195,8 +2195,6 @@ pub struct SemanticUnit {
     pub(crate) async_callable_joined_reads: BTreeMap<Span, BTreeSet<usize>>,
     /// Owned values whose completion closures must transfer the payload without moving its storage.
     pub(crate) completion_capture_slots: BTreeSet<Span>,
-    /// Synchronous try regions whose ownership transfers must stay in lexical scope.
-    pub(crate) inline_completion_regions: BTreeSet<Span>,
     /// Owner bindings used by declaration-directed implicit source-reference arguments.
     pub reference_owner_spans: BTreeSet<(usize, usize)>,
     pub reference_provenance: BTreeMap<(usize, usize), ReferenceProvenance>,

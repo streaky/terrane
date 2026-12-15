@@ -31,7 +31,7 @@ impl<TerraneType54> Holder<TerraneType54> {
     }
 }
 fn trial(count: i8) {
-    let source: String;
+    let mut source: Option<String> = None;
     let loan: &String;
     let bag: std::sync::Arc<
         TerraneSharedCell<terrane_collection_support::List<&String>>,
@@ -42,8 +42,8 @@ fn trial(count: i8) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let mut result: terrane_int_support::Int;
     let mut moved: Option<String> = None;
-    source = String::from("before store");
-    loan = &source;
+    let _ = source.insert(String::from("before store"));
+    loan = source.as_ref().expect("flow-proven available binding");
     bag = std::sync::Arc::new(
         TerraneSharedCell::new(
             terrane_collection_support::List::<&String>::new(vec![loan]),
@@ -84,7 +84,8 @@ fn trial(count: i8) {
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&result)
                                 );
-                                let _ = moved.insert(source);
+                                let _ = moved
+                                    .insert(source.take().expect("flow-proven availability"));
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
                                     .expect("flow-proven available binding"))

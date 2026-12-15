@@ -848,28 +848,19 @@ impl<'unit> Emitter<'unit> {
         ))
     }
 
-    pub(super) fn fresh_lists_referenced_by(&self, node: &SyntaxNode) -> Vec<crate::Span> {
-        fn uses_binding(emitter: &Emitter<'_>, node: &SyntaxNode, binding: &TypedBinding) -> bool {
-            (node.kind == SyntaxKind::Name
-                && emitter
-                    .local_typed_binding(node)
-                    .is_some_and(|resolved| resolved.span == binding.span))
-                || node
-                    .children
-                    .iter()
-                    .any(|child| uses_binding(emitter, child, binding))
-        }
+    pub(super) fn references_binding(&self, node: &SyntaxNode, binding: crate::Span) -> bool {
+        (node.kind == SyntaxKind::Name && self.local_binding_identity(node) == Some(binding))
+            || node
+                .children
+                .iter()
+                .any(|child| self.references_binding(child, binding))
+    }
 
+    pub(super) fn fresh_lists_referenced_by(&self, node: &SyntaxNode) -> Vec<crate::Span> {
         self.fresh_empty_lists
             .iter()
             .copied()
-            .filter(|span| {
-                self.unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == *span)
-                    .is_some_and(|binding| uses_binding(self, node, binding))
-            })
+            .filter(|&span| self.references_binding(node, span))
             .collect()
     }
 

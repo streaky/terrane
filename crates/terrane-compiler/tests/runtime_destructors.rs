@@ -126,7 +126,7 @@ mod simple {
     #[test]
     fn shutdown() {
         bounded("simple::shutdown", || {
-            super::shutdown(__terrane_run, __terrane_await_destructor);
+            super::shutdown(__terrane_block_on, __terrane_await_destructor);
         });
     }
 
@@ -164,7 +164,7 @@ mod simple {
             }
             let completed = Arc::new(AtomicUsize::new(0));
             let observed = completed.clone();
-            __terrane_run(async move {
+            __terrane_block_on(async move {
                 let live = TERRANE_RUNTIME_LIVE
                     .with(|current| current.borrow().as_ref().expect("live root").1.clone());
                 let (started, ready) = tokio::sync::oneshot::channel();
@@ -222,21 +222,25 @@ mod native {
     pub struct TerraneError;
     include!("../src/runtime/time_inactive.rs");
     include!("../src/runtime/async_native.rs");
+    include!("../src/runtime/async_projected.rs");
     include!("../src/runtime/async_destructor.rs");
     include!("../src/runtime/executor_parallel.rs");
 
     #[test]
     fn shutdown() {
         bounded("native::shutdown", || {
-            super::shutdown(__terrane_run, __terrane_await_destructor);
+            super::shutdown(
+                |future| __terrane_block_on(__terrane_async_entry(future)),
+                __terrane_await_destructor,
+            );
         });
     }
 
     #[test]
     fn projected_cleanup_joins_drop() {
         bounded("native::projected_cleanup_joins_drop", || {
-            __terrane_run(async {
-                let completed = Arc::new(AtomicUsize::new(0));
+            let completed = Arc::new(AtomicUsize::new(0));
+            __terrane_block_on(__terrane_projected_root(async {
                 let observed = completed.clone();
                 let (started, ready) = tokio::sync::oneshot::channel();
                 let mut entry = Box::pin(__terrane_projected_async_entry(async move {
@@ -258,13 +262,12 @@ mod native {
                     .await
                     .expect("entry owns resource before cancellation");
                 drop(entry);
-                __terrane_wait_projected_cleanups().await;
-                assert_eq!(
-                    completed.load(Ordering::Acquire),
-                    1,
-                    "cleanup wait includes the aborted future's destructor"
-                );
-            });
+            }));
+            assert_eq!(
+                completed.load(Ordering::Acquire),
+                1,
+                "root shutdown includes the aborted future's destructor"
+            );
         });
     }
 }

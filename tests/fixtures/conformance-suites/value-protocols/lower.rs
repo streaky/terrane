@@ -2616,7 +2616,7 @@ fn test_scenario_terrane_bytes_views_encoding() -> Result<(), TerraneError> {
     let utf32be_text: String;
     let owned: Vec<u8>;
     let wide: Vec<u8>;
-    let invalid: Vec<u8>;
+    let mut invalid: Option<Vec<u8>> = None;
     let mut error: Option<TerraneError> = None;
     let mut namespace_byte_count: terrane_int_support::Int;
     text = String::from("e\u{301}");
@@ -2778,12 +2778,13 @@ fn test_scenario_terrane_bytes_views_encoding() -> Result<(), TerraneError> {
         __terrane_raised_err(terrane_string_support::decode_owned(__terrane_decode_receiver_5,
         __terrane_string_argument_0), 64 /* terrane-site: tests/integration/bytes-views-encoding/case.trn:37:11-37:39 */) ? })
     );
-    invalid = Vec::<u8>::from([97, 255]);
+    let _ = invalid.insert(Vec::<u8>::from([97, 255]));
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}", terrane_scalar_support::scalar_text(&{ let
-                __terrane_decode_receiver_6 = invalid; let __terrane_string_argument_0 =
+                __terrane_decode_receiver_6 = invalid.take()
+                .expect("flow-proven availability"); let __terrane_string_argument_0 =
                 terrane_string_support::Encoding::Utf8;
                 __terrane_raised_completion!(terrane_string_support::decode_owned(__terrane_decode_receiver_6,
                 __terrane_string_argument_0), 65 /* terrane-site: tests/integration/bytes-views-encoding/case.trn:40:13-40:40 */) })
@@ -7903,6 +7904,7 @@ fn return_finally<TerraneType54>(
     value: Option<TerraneType54>,
     fallback: TerraneType54,
 ) -> TerraneType54 {
+    let mut value: Option<Option<TerraneType54>> = Some(value);
     let mut item: Option<terrane_int_support::Int> = None;
     let mut __terrane_completion_0: TerraneCompletion<TerraneType54> = (|| {
         let __terrane_try_0: TerraneCompletion<TerraneType54> = (|| {
@@ -7926,9 +7928,9 @@ fn return_finally<TerraneType54>(
                         },
                     );
                 let _ = &item;
-                if (&value).is_some() {
+                if value.as_ref().expect("flow-proven available binding").is_some() {
                     return TerraneCompletion::Return(
-                        match value {
+                        match value.take().expect("flow-proven availability") {
                             Some(value) => value,
                             _ => unreachable!("flow-proven storage refinement"),
                         },

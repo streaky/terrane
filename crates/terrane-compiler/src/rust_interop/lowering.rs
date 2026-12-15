@@ -63,60 +63,11 @@ fn visit_value_type_objects<'a>(
     value_type: &'a ValueType,
     visit: &mut impl FnMut(&'a ObjectIdentity),
 ) {
-    match value_type {
-        ValueType::Object(identity) => {
+    crate::semantics::walk_value_type(value_type, &mut |ty| {
+        if let ValueType::Object(identity) = ty {
             visit(identity);
-            for argument in identity
-                .type_arguments
-                .iter()
-                .chain(identity.application.as_deref())
-                .chain(identity.additional_native_arguments())
-            {
-                visit_value_type_objects(argument, visit);
-            }
         }
-        ValueType::Optional(inner) => visit_value_type_objects(inner, visit),
-        ValueType::Union(arms) => {
-            for arm in arms {
-                visit_value_type_objects(arm, visit);
-            }
-        }
-        ValueType::Iterator(item)
-        | ValueType::IterationStep(item)
-        | ValueType::AsyncIterationStep(item)
-        | ValueType::ChannelPair(item)
-        | ValueType::ChannelSender(item)
-        | ValueType::ChannelReceiver(item)
-        | ValueType::ChannelSendOutcome(item)
-        | ValueType::ChannelReceiveOutcome(item)
-        | ValueType::DocumentDecodeOutcome(item)
-        | ValueType::List(item)
-        | ValueType::Set(item)
-        | ValueType::Tuple(item, _)
-        | ValueType::UnorderedSet(item)
-        | ValueType::Task(item, _)
-        | ValueType::ScopedTask(item, _)
-        | ValueType::TaskOutcome(item)
-        | ValueType::Reference(item)
-        | ValueType::MutableReference(item)
-        | ValueType::SharedReference(item) => {
-            visit_value_type_objects(item.value_type_ref(), visit);
-        }
-        ValueType::Map(key, value)
-        | ValueType::Entry(key, value)
-        | ValueType::UnorderedMap(key, value) => {
-            visit_value_type_objects(key.value_type_ref(), visit);
-            visit_value_type_objects(value.value_type_ref(), visit);
-        }
-        ValueType::Function(parameters, result, _)
-        | ValueType::AsyncFunction(parameters, result, _, _) => {
-            for parameter in parameters {
-                visit_value_type_objects(parameter.value_type_ref(), visit);
-            }
-            visit_value_type_objects(result.value_type_ref(), visit);
-        }
-        _ => {}
-    }
+    });
 }
 
 fn collect_value_type_objects<'a>(
@@ -1439,11 +1390,11 @@ pub(super) fn emit_dependency_unit(
                 )
                 && let Some(value_type) = &parameter.value_type
             {
-                registry.require_callable_type(value_type);
+                registry.require_type_support(value_type);
             }
         }
         if let Some(value_type) = &contract.return_type {
-            registry.require_callable_type(value_type);
+            registry.require_type_support(value_type);
         }
         let invocation_scoped = matches!(
             projected.result,

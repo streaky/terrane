@@ -413,7 +413,7 @@ fn collect_objects<'a>(value_type: &'a ValueType, objects: &mut Vec<&'a ObjectId
     });
 }
 
-pub(super) fn walk_value_type<'a>(
+pub(crate) fn walk_value_type<'a>(
     value_type: &'a ValueType,
     visit: &mut impl FnMut(&'a ValueType),
 ) {

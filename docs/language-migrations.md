@@ -218,3 +218,11 @@ For a shared collection whose elements cannot be copied, evaluate an effectful s
 **Keep** a deliberate snapshot, an owning or transferable callback, and any owner needed after the await. Only a proven synchronous shared callback with an owned result can borrow this way. A fresh receiver must be an owned, non-suspending call result. This does not let a guard cross suspension or make the future storable.
 
 **Verify** the [callback example](../tests/conformance/run/projected-callback-open-bound/src/main.trn) invokes the same closure again after both calls. The [retained version](../tests/conformance/reject/projected-callback-borrowed-capture/src/main.trn) still fails with `T0083`. The [immediate await](../tests/conformance/run/projected-conditional-borrowed-method/src/main.trn) completes with `37`; saving the task still fails with `T0106`. See [Rust dependency contracts](../manual/reference/records/packages/rust-dependencies.yaml).
+
+### 2026-12-15 — Restore moved values across suspension
+
+**ID: `restore-across-suspension` · required check, optional simplification.** The [synchronous restoration rule](#2026-12-14--restore-a-moved-value-inside-a-synchronous-try) also applies to asynchronous `try` blocks. Remove a spare binding or copy used only to carry a replacement out of `try` when every path to a later read has already stored a new value.
+
+**Check** assignments such as `item = await (replace; move item)`. If `finally` needs `item`, passing it by ordinary value can preserve the original where value semantics allow. Otherwise move the ownership handoff after the suspension or let cleanup use independent state. A `catch` cannot repair the cancellation path. Likewise, `select` constructs even the losing operands before entering a winning case.
+
+**Verify** [successful replacement and catch recovery](../tests/fixtures/conformance-suites/control-flow/tests/integration/async-finalizer-ownership-routes/case.trn). A read after an [interrupted replacement](../tests/conformance/reject/completion-cancelled-replacement/case.trn) or a [losing operand's transfer](../tests/conformance/reject/completion-select-loser-move/case.trn) reports `T0058`.

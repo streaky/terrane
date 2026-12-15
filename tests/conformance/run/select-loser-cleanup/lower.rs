@@ -116,22 +116,21 @@ fn main() {
         );
         {
             let mut __terrane_select_guard_432 = __terrane_finally_guard();
-            let __terrane_select_control_432_0 = __terrane_select_control();
+            let __terrane_select_draining_432 = std::sync::atomic::AtomicBool::new(
+                false,
+            );
             let mut __terrane_select_future_432_0 = std::pin::pin!(
-                __terrane_select_operation(__terrane_select_control_432_0.clone(),
+                __terrane_select_operation(&__terrane_select_draining_432,
                 blocked(String::from("cleanup-a"), cleanup_pair_a.receiver))
             );
             let mut __terrane_select_result_432_0 = None;
-            let __terrane_select_control_432_1 = __terrane_select_control();
             let mut __terrane_select_future_432_1 = std::pin::pin!(
-                __terrane_select_operation(__terrane_select_control_432_1.clone(),
+                __terrane_select_operation(&__terrane_select_draining_432,
                 blocked(String::from("cleanup-b"), cleanup_pair_b.receiver))
             );
             let mut __terrane_select_result_432_1 = None;
-            let __terrane_select_control_432_2 = __terrane_select_control();
             let mut __terrane_select_future_432_2 = std::pin::pin!(
-                __terrane_select_operation(__terrane_select_control_432_2.clone(),
-                ready())
+                __terrane_select_operation(&__terrane_select_draining_432, ready())
             );
             let mut __terrane_select_result_432_2 = None;
             let __terrane_select_winner_432 = std::future::poll_fn(|
@@ -209,42 +208,25 @@ fn main() {
                     std::task::Poll::Pending
                 })
                 .await;
-            if __terrane_select_winner_432 == usize::MAX {
-                __terrane_select_control_432_2.request_cancel();
-                __terrane_select_control_432_1.request_cancel();
-                __terrane_select_control_432_0.request_cancel();
+            if __terrane_select_winner_432 != usize::MAX {
+                __terrane_select_cursor_432 = (__terrane_select_winner_432 + 1usize)
+                    % 3usize;
+            }
+            __terrane_select_draining_432
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            if __terrane_select_winner_432 != 2 {
                 let _ = __terrane_select_future_432_2.as_mut().await;
+            }
+            if __terrane_select_winner_432 != 1 {
                 let _ = __terrane_select_future_432_1.as_mut().await;
+            }
+            if __terrane_select_winner_432 != 0 {
                 let _ = __terrane_select_future_432_0.as_mut().await;
-                __terrane_wait_projected_cleanups().await;
-                __terrane_select_guard_432.finish();
-                __terrane_finish_cancelled_select(__terrane_select_guard_432).await;
             }
-            __terrane_select_cursor_432 = (__terrane_select_winner_432 + 1usize)
-                % 3usize;
-            match __terrane_select_winner_432 {
-                0 => {
-                    __terrane_select_control_432_2.request_cancel();
-                    __terrane_select_control_432_1.request_cancel();
-                    let _ = __terrane_select_future_432_2.as_mut().await;
-                    let _ = __terrane_select_future_432_1.as_mut().await;
-                }
-                1 => {
-                    __terrane_select_control_432_2.request_cancel();
-                    __terrane_select_control_432_0.request_cancel();
-                    let _ = __terrane_select_future_432_2.as_mut().await;
-                    let _ = __terrane_select_future_432_0.as_mut().await;
-                }
-                2 => {
-                    __terrane_select_control_432_1.request_cancel();
-                    __terrane_select_control_432_0.request_cancel();
-                    let _ = __terrane_select_future_432_1.as_mut().await;
-                    let _ = __terrane_select_future_432_0.as_mut().await;
-                }
-                _ => unreachable!("selected winner is within the case count"),
-            }
-            __terrane_wait_projected_cleanups().await;
             __terrane_select_guard_432.finish();
+            if __terrane_select_winner_432 == usize::MAX {
+                std::future::pending::<()>().await;
+            }
             match __terrane_select_winner_432 {
                 0 => {
                     let _ = value
@@ -290,16 +272,16 @@ fn main() {
         waiter_rx = waiter_pair.receiver;
         {
             let mut __terrane_select_guard_790 = __terrane_finally_guard();
-            let __terrane_select_control_790_0 = __terrane_select_control();
+            let __terrane_select_draining_790 = std::sync::atomic::AtomicBool::new(
+                false,
+            );
             let mut __terrane_select_future_790_0 = std::pin::pin!(
-                __terrane_select_operation(__terrane_select_control_790_0.clone(),
+                __terrane_select_operation(&__terrane_select_draining_790,
                 Box::pin(waiter_rx.receive()))
             );
             let mut __terrane_select_result_790_0 = None;
-            let __terrane_select_control_790_1 = __terrane_select_control();
             let mut __terrane_select_future_790_1 = std::pin::pin!(
-                __terrane_select_operation(__terrane_select_control_790_1.clone(),
-                ready())
+                __terrane_select_operation(&__terrane_select_draining_790, ready())
             );
             let mut __terrane_select_result_790_1 = None;
             let __terrane_select_winner_790 = std::future::poll_fn(|
@@ -358,30 +340,22 @@ fn main() {
                     std::task::Poll::Pending
                 })
                 .await;
-            if __terrane_select_winner_790 == usize::MAX {
-                __terrane_select_control_790_1.request_cancel();
-                __terrane_select_control_790_0.request_cancel();
+            if __terrane_select_winner_790 != usize::MAX {
+                __terrane_select_cursor_790 = (__terrane_select_winner_790 + 1usize)
+                    % 2usize;
+            }
+            __terrane_select_draining_790
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            if __terrane_select_winner_790 != 1 {
                 let _ = __terrane_select_future_790_1.as_mut().await;
+            }
+            if __terrane_select_winner_790 != 0 {
                 let _ = __terrane_select_future_790_0.as_mut().await;
-                __terrane_wait_projected_cleanups().await;
-                __terrane_select_guard_790.finish();
-                __terrane_finish_cancelled_select(__terrane_select_guard_790).await;
             }
-            __terrane_select_cursor_790 = (__terrane_select_winner_790 + 1usize)
-                % 2usize;
-            match __terrane_select_winner_790 {
-                0 => {
-                    __terrane_select_control_790_1.request_cancel();
-                    let _ = __terrane_select_future_790_1.as_mut().await;
-                }
-                1 => {
-                    __terrane_select_control_790_0.request_cancel();
-                    let _ = __terrane_select_future_790_0.as_mut().await;
-                }
-                _ => unreachable!("selected winner is within the case count"),
-            }
-            __terrane_wait_projected_cleanups().await;
             __terrane_select_guard_790.finish();
+            if __terrane_select_winner_790 == usize::MAX {
+                std::future::pending::<()>().await;
+            }
             match __terrane_select_winner_790 {
                 0 => {
                     received = __terrane_select_result_790_0
@@ -459,21 +433,19 @@ async fn second_arm_wins() {
     );
     {
         let mut __terrane_select_guard_1368 = __terrane_finally_guard();
-        let __terrane_select_control_1368_0 = __terrane_select_control();
+        let __terrane_select_draining_1368 = std::sync::atomic::AtomicBool::new(false);
         let mut __terrane_select_future_1368_0 = std::pin::pin!(
-            __terrane_select_operation(__terrane_select_control_1368_0.clone(),
+            __terrane_select_operation(&__terrane_select_draining_1368,
             blocked(String::from("cleanup-a"), cleanup_pair_a.receiver))
         );
         let mut __terrane_select_result_1368_0 = None;
-        let __terrane_select_control_1368_1 = __terrane_select_control();
         let mut __terrane_select_future_1368_1 = std::pin::pin!(
-            __terrane_select_operation(__terrane_select_control_1368_1.clone(),
+            __terrane_select_operation(&__terrane_select_draining_1368,
             blocked(String::from("cleanup-b"), cleanup_pair_b.receiver))
         );
         let mut __terrane_select_result_1368_1 = None;
-        let __terrane_select_control_1368_2 = __terrane_select_control();
         let mut __terrane_select_future_1368_2 = std::pin::pin!(
-            __terrane_select_operation(__terrane_select_control_1368_2.clone(),
+            __terrane_select_operation(&__terrane_select_draining_1368,
             blocked(String::from("cleanup-c"), cleanup_pair_c.receiver))
         );
         let mut __terrane_select_result_1368_2 = None;
@@ -550,41 +522,24 @@ async fn second_arm_wins() {
                 std::task::Poll::Pending
             })
             .await;
-        if __terrane_select_winner_1368 == usize::MAX {
-            __terrane_select_control_1368_2.request_cancel();
-            __terrane_select_control_1368_1.request_cancel();
-            __terrane_select_control_1368_0.request_cancel();
+        if __terrane_select_winner_1368 != usize::MAX {
+            __terrane_select_cursor_1368 = (__terrane_select_winner_1368 + 1usize)
+                % 3usize;
+        }
+        __terrane_select_draining_1368.store(true, std::sync::atomic::Ordering::Relaxed);
+        if __terrane_select_winner_1368 != 2 {
             let _ = __terrane_select_future_1368_2.as_mut().await;
+        }
+        if __terrane_select_winner_1368 != 1 {
             let _ = __terrane_select_future_1368_1.as_mut().await;
+        }
+        if __terrane_select_winner_1368 != 0 {
             let _ = __terrane_select_future_1368_0.as_mut().await;
-            __terrane_wait_projected_cleanups().await;
-            __terrane_select_guard_1368.finish();
-            __terrane_finish_cancelled_select(__terrane_select_guard_1368).await;
         }
-        __terrane_select_cursor_1368 = (__terrane_select_winner_1368 + 1usize) % 3usize;
-        match __terrane_select_winner_1368 {
-            0 => {
-                __terrane_select_control_1368_2.request_cancel();
-                __terrane_select_control_1368_1.request_cancel();
-                let _ = __terrane_select_future_1368_2.as_mut().await;
-                let _ = __terrane_select_future_1368_1.as_mut().await;
-            }
-            1 => {
-                __terrane_select_control_1368_2.request_cancel();
-                __terrane_select_control_1368_0.request_cancel();
-                let _ = __terrane_select_future_1368_2.as_mut().await;
-                let _ = __terrane_select_future_1368_0.as_mut().await;
-            }
-            2 => {
-                __terrane_select_control_1368_1.request_cancel();
-                __terrane_select_control_1368_0.request_cancel();
-                let _ = __terrane_select_future_1368_1.as_mut().await;
-                let _ = __terrane_select_future_1368_0.as_mut().await;
-            }
-            _ => unreachable!("selected winner is within the case count"),
-        }
-        __terrane_wait_projected_cleanups().await;
         __terrane_select_guard_1368.finish();
+        if __terrane_select_winner_1368 == usize::MAX {
+            std::future::pending::<()>().await;
+        }
         match __terrane_select_winner_1368 {
             0 => {
                 let _ = value
@@ -636,15 +591,14 @@ async fn second_arm_wins() {
     waiter_rx = waiter_pair.receiver;
     {
         let mut __terrane_select_guard_1765 = __terrane_finally_guard();
-        let __terrane_select_control_1765_0 = __terrane_select_control();
+        let __terrane_select_draining_1765 = std::sync::atomic::AtomicBool::new(false);
         let mut __terrane_select_future_1765_0 = std::pin::pin!(
-            __terrane_select_operation(__terrane_select_control_1765_0.clone(),
+            __terrane_select_operation(&__terrane_select_draining_1765,
             Box::pin(waiter_rx.receive()))
         );
         let mut __terrane_select_result_1765_0 = None;
-        let __terrane_select_control_1765_1 = __terrane_select_control();
         let mut __terrane_select_future_1765_1 = std::pin::pin!(
-            __terrane_select_operation(__terrane_select_control_1765_1.clone(), ready())
+            __terrane_select_operation(&__terrane_select_draining_1765, ready())
         );
         let mut __terrane_select_result_1765_1 = None;
         let __terrane_select_winner_1765 = std::future::poll_fn(|
@@ -701,29 +655,21 @@ async fn second_arm_wins() {
                 std::task::Poll::Pending
             })
             .await;
-        if __terrane_select_winner_1765 == usize::MAX {
-            __terrane_select_control_1765_1.request_cancel();
-            __terrane_select_control_1765_0.request_cancel();
+        if __terrane_select_winner_1765 != usize::MAX {
+            __terrane_select_cursor_1765 = (__terrane_select_winner_1765 + 1usize)
+                % 2usize;
+        }
+        __terrane_select_draining_1765.store(true, std::sync::atomic::Ordering::Relaxed);
+        if __terrane_select_winner_1765 != 1 {
             let _ = __terrane_select_future_1765_1.as_mut().await;
+        }
+        if __terrane_select_winner_1765 != 0 {
             let _ = __terrane_select_future_1765_0.as_mut().await;
-            __terrane_wait_projected_cleanups().await;
-            __terrane_select_guard_1765.finish();
-            __terrane_finish_cancelled_select(__terrane_select_guard_1765).await;
         }
-        __terrane_select_cursor_1765 = (__terrane_select_winner_1765 + 1usize) % 2usize;
-        match __terrane_select_winner_1765 {
-            0 => {
-                __terrane_select_control_1765_1.request_cancel();
-                let _ = __terrane_select_future_1765_1.as_mut().await;
-            }
-            1 => {
-                __terrane_select_control_1765_0.request_cancel();
-                let _ = __terrane_select_future_1765_0.as_mut().await;
-            }
-            _ => unreachable!("selected winner is within the case count"),
-        }
-        __terrane_wait_projected_cleanups().await;
         __terrane_select_guard_1765.finish();
+        if __terrane_select_winner_1765 == usize::MAX {
+            std::future::pending::<()>().await;
+        }
         match __terrane_select_winner_1765 {
             0 => {
                 received = __terrane_select_result_1765_0

@@ -510,6 +510,25 @@ mod __terrane_trace {
         )
     }
 }
+async fn __terrane_await<F: Future>(future: F) -> F::Output {
+    async fn yield_once() {
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+                if yielded {
+                    std::task::Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
+    }
+    yield_once().await;
+    let output = future.await;
+    yield_once().await;
+    output
+}
 use std::future::Future;
 #[derive(Clone)]
 struct TerraneCancellation {
@@ -623,6 +642,20 @@ impl TerraneFinalizerState {
         debug_assert_eq!(current, depth, "finally regions must leave innermost first");
         self.changed.notify_waiters();
     }
+    fn poll_cancelled<F: Future>(
+        &self,
+        future: std::pin::Pin<&mut F>,
+        cx: &mut std::task::Context<'_>,
+        depth: usize,
+    ) -> std::task::Poll<Option<F::Output>> {
+        match future.poll(cx) {
+            std::task::Poll::Ready(output) => std::task::Poll::Ready(Some(output)),
+            std::task::Poll::Pending if self.depth() == depth => {
+                std::task::Poll::Ready(None)
+            }
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
     #[allow(
         dead_code,
         reason = "projected cleanup tracking is shared by packages without projected entries"
@@ -652,97 +685,6 @@ struct TerraneCancellationContext {
 tokio::task_local! {
     static TERRANE_CANCELLATION_CONTEXT : TerraneCancellationContext;
 }
-static TERRANE_PROJECTED_CLEANUPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(
-    0,
-);
-static TERRANE_PROJECTED_CLEANUPS_CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
-#[allow(
-    dead_code,
-    reason = "projected asynchronous entry support is shared by asynchronous packages"
-)]
-struct TerraneProjectedEntryGuard<T: Send + 'static> {
-    cancellation: TerraneCancellation,
-    finalizers: std::sync::Arc<TerraneFinalizerState>,
-    task: Option<tokio::task::JoinHandle<T>>,
-    armed: bool,
-}
-impl<T: Send + 'static> Drop for TerraneProjectedEntryGuard<T> {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        TERRANE_PROJECTED_CLEANUPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.cancellation.cancel();
-        let finalizers = self.finalizers.clone();
-        let task = self
-            .task
-            .take()
-            .expect("armed projected entry guard must own its task");
-        tokio::spawn(async move {
-            finalizers.reaches(0).await;
-            task.abort();
-            let _ = task.await;
-            if TERRANE_PROJECTED_CLEANUPS
-                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1
-            {
-                TERRANE_PROJECTED_CLEANUPS_CHANGED.notify_waiters();
-            }
-        });
-    }
-}
-#[allow(
-    dead_code,
-    reason = "projected asynchronous entry support is shared by asynchronous packages"
-)]
-async fn __terrane_projected_async_entry<F, T>(future: F) -> T
-where
-    F: Future<Output = T> + Send + 'static,
-    T: Send + 'static,
-{
-    let cancellation = TerraneCancellation::new();
-    let finalizers = std::sync::Arc::new(TerraneFinalizerState::new());
-    let context = TerraneCancellationContext {
-        cancellation: cancellation.clone(),
-        deadline: None,
-        finalizers: finalizers.clone(),
-    };
-    let mut future = Box::pin(TERRANE_CANCELLATION_CONTEXT.scope(context, future));
-    let first_poll = std::future::poll_fn(|cx| std::task::Poll::Ready(
-            future.as_mut().poll(cx),
-        ))
-        .await;
-    if let std::task::Poll::Ready(output) = first_poll {
-        return output;
-    }
-    let task = tokio::spawn(future);
-    let mut guard = TerraneProjectedEntryGuard {
-        cancellation,
-        finalizers,
-        task: Some(task),
-        armed: true,
-    };
-    let output = guard
-        .task
-        .as_mut()
-        .expect("projected entry guard owns its task")
-        .await
-        .expect("projected asynchronous dependency entry task failed");
-    guard.armed = false;
-    output
-}
-#[allow(
-    dead_code,
-    reason = "projected asynchronous entry support is shared by asynchronous packages"
-)]
-async fn __terrane_wait_projected_cleanups() {
-    loop {
-        let changed = TERRANE_PROJECTED_CLEANUPS_CHANGED.notified();
-        if TERRANE_PROJECTED_CLEANUPS.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-            return;
-        }
-        changed.await;
-    }
-}
 #[allow(
     dead_code,
     reason = "native scope support is shared by packages without asynchronous finally"
@@ -769,105 +711,6 @@ impl Drop for TerraneFinallyGuard {
 }
 #[allow(
     dead_code,
-    reason = "selection support is shared by native async packages without select statements"
-)]
-#[derive(Clone)]
-struct TerraneSelectControl {
-    requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    waker: std::sync::Arc<std::sync::Mutex<Option<std::task::Waker>>>,
-}
-#[allow(
-    dead_code,
-    reason = "selection support is shared by native async packages without select statements"
-)]
-impl TerraneSelectControl {
-    fn request_cancel(&self) {
-        self.requested.store(true, std::sync::atomic::Ordering::Release);
-        if let Some(waker) = self
-            .waker
-            .lock()
-            .expect("select cancellation waker lock poisoned")
-            .take()
-        {
-            waker.wake();
-        }
-    }
-    fn is_cancelled(&self) -> bool {
-        self.requested.load(std::sync::atomic::Ordering::Acquire)
-    }
-}
-#[allow(
-    dead_code,
-    reason = "selection support is shared by native async packages without select statements"
-)]
-fn __terrane_select_control() -> TerraneSelectControl {
-    TerraneSelectControl {
-        requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        waker: std::sync::Arc::new(std::sync::Mutex::new(None)),
-    }
-}
-#[allow(
-    dead_code,
-    reason = "selection support is shared by native async packages without select statements"
-)]
-async fn __terrane_select_operation<F: Future>(
-    control: TerraneSelectControl,
-    future: F,
-) -> Option<F::Output> {
-    let deadline = TERRANE_CANCELLATION_CONTEXT
-        .try_with(|context| context.deadline.clone())
-        .ok()
-        .flatten();
-    let cancellation = TerraneCancellation::new();
-    let finalizers = std::sync::Arc::new(TerraneFinalizerState::new());
-    let context = TerraneCancellationContext {
-        cancellation: cancellation.clone(),
-        deadline,
-        finalizers: finalizers.clone(),
-    };
-    TERRANE_CANCELLATION_CONTEXT
-        .scope(
-            context,
-            async move {
-                let mut future = std::pin::pin!(future);
-                let cleanup = finalizers.clone();
-                let output = std::future::poll_fn(move |cx| {
-                        if control.is_cancelled() {
-                            cancellation.cancel();
-                            let mut stored_waker = control
-                                .waker
-                                .lock()
-                                .expect("select cancellation waker lock poisoned");
-                            if stored_waker
-                                .as_ref()
-                                .is_none_or(|waker| !waker.will_wake(cx.waker()))
-                            {
-                                *stored_waker = Some(cx.waker().clone());
-                            }
-                            drop(stored_waker);
-                            return match Future::poll(future.as_mut(), cx) {
-                                std::task::Poll::Ready(output) => {
-                                    std::task::Poll::Ready(Some(output))
-                                }
-                                std::task::Poll::Pending if finalizers.depth() == 0 => {
-                                    std::task::Poll::Ready(None)
-                                }
-                                std::task::Poll::Pending => std::task::Poll::Pending,
-                            };
-                        }
-                        Future::poll(future.as_mut(), cx).map(Some)
-                    })
-                    .await;
-                if output.is_none() {
-                    cleanup.drain_task_groups().await;
-                }
-                output
-            },
-        )
-        .await
-}
-#[allow(
-    dead_code,
     reason = "native scope support is shared by packages without asynchronous finally"
 )]
 fn __terrane_finally_guard() -> TerraneFinallyGuard {
@@ -890,20 +733,6 @@ async fn __terrane_cancellation_requested(
     } else {
         cancellation.cancelled().await;
     }
-}
-#[allow(
-    dead_code,
-    reason = "selection support is shared by native async packages without select statements"
-)]
-fn __terrane_cancellation_is_requested() -> bool {
-    TERRANE_CANCELLATION_CONTEXT
-        .try_with(|context| {
-            if context.deadline.as_ref().is_some_and(terrane_time_deadline_expired) {
-                context.cancellation.cancel();
-            }
-            context.cancellation.is_cancelled()
-        })
-        .unwrap_or(false)
 }
 #[allow(
     dead_code,
@@ -934,11 +763,8 @@ fn __terrane_cancel_operation<'a, F: Future + 'a>(
             tokio::select! {
                 biased; output = future.as_mut() => Some(output), () =
                 __terrane_cancellation_requested(cancellation, deadline) => { let output
-                = std::future::poll_fn(| cx | { match Future::poll(future.as_mut(), cx) {
-                std::task::Poll::Ready(output) => std::task::Poll::Ready(Some(output)),
-                std::task::Poll::Pending if finalizers.depth() == guard.depth => {
-                std::task::Poll::Ready(None) } std::task::Poll::Pending =>
-                std::task::Poll::Pending, } }). await; if output.is_none() { finalizers
+                = std::future::poll_fn(| cx | { finalizers.poll_cancelled(future
+                .as_mut(), cx, guard.depth) }). await; if output.is_none() { finalizers
                 .drain_task_groups(). await; } output },
             }
         } else {
@@ -953,36 +779,6 @@ fn __terrane_cancel_operation<'a, F: Future + 'a>(
 async fn __terrane_finish_cancelled_finally(mut guard: TerraneFinallyGuard) -> ! {
     guard.finish();
     std::future::pending().await
-}
-#[allow(
-    dead_code,
-    reason = "selection support is shared by native async packages without select statements"
-)]
-async fn __terrane_finish_cancelled_select(mut guard: TerraneFinallyGuard) -> ! {
-    guard.finish();
-    std::future::pending().await
-}
-async fn __terrane_await<F: Future>(future: F) -> F::Output {
-    struct YieldOnce(bool);
-    impl Future for YieldOnce {
-        type Output = ();
-        fn poll(
-            mut self: std::pin::Pin<&mut Self>,
-            context: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<Self::Output> {
-            if self.0 {
-                std::task::Poll::Ready(())
-            } else {
-                self.0 = true;
-                context.waker().wake_by_ref();
-                std::task::Poll::Pending
-            }
-        }
-    }
-    YieldOnce(false).await;
-    let output = future.await;
-    YieldOnce(false).await;
-    output
 }
 fn __terrane_cancellable<F: Future>(
     future: F,
@@ -1003,13 +799,9 @@ fn __terrane_cancellable<F: Future>(
                 async move {
                     let output = tokio::select! {
                         biased; output = future.as_mut() => Some(output), () =
-                        __terrane_cancellation_requested(cancellation, deadline.clone())
-                        => { finalizers.drain_task_groups(). await;
-                        std::future::poll_fn(| cx | { match Future::poll(future.as_mut(),
-                        cx) { std::task::Poll::Ready(output) =>
-                        std::task::Poll::Ready(Some(output)), std::task::Poll::Pending if
-                        finalizers.depth() == 0 => { std::task::Poll::Ready(None) }
-                        std::task::Poll::Pending => std::task::Poll::Pending, } }). await
+                        __terrane_cancellation_requested(cancellation, deadline) => {
+                        finalizers.drain_task_groups(). await; std::future::poll_fn(| cx
+                        | { finalizers.poll_cancelled(future.as_mut(), cx, 0) }). await
                         },
                     };
                     finalizers.drain_task_groups().await;
@@ -1173,7 +965,54 @@ where
             .expect("Terrane awaited destructor must not panic");
     });
 }
-fn __terrane_run<F: Future>(future: F) -> F::Output {
+fn __terrane_cancellation_is_requested() -> bool {
+    TERRANE_CANCELLATION_CONTEXT
+        .try_with(|context| {
+            if context.deadline.as_ref().is_some_and(terrane_time_deadline_expired) {
+                context.cancellation.cancel();
+            }
+            context.cancellation.is_cancelled()
+        })
+        .unwrap_or(false)
+}
+async fn __terrane_select_operation<F: Future>(
+    draining: &std::sync::atomic::AtomicBool,
+    future: F,
+) -> Option<F::Output> {
+    let deadline = TERRANE_CANCELLATION_CONTEXT
+        .try_with(|context| context.deadline.clone())
+        .ok()
+        .flatten();
+    let cancellation = TerraneCancellation::new();
+    let finalizers = std::sync::Arc::new(TerraneFinalizerState::new());
+    let context = TerraneCancellationContext {
+        cancellation: cancellation.clone(),
+        deadline,
+        finalizers: finalizers.clone(),
+    };
+    TERRANE_CANCELLATION_CONTEXT
+        .scope(
+            context,
+            async move {
+                let mut future = std::pin::pin!(future);
+                let output = std::future::poll_fn(|cx| {
+                        if draining.load(std::sync::atomic::Ordering::Relaxed) {
+                            cancellation.cancel();
+                            finalizers.poll_cancelled(future.as_mut(), cx, 0)
+                        } else {
+                            future.as_mut().poll(cx).map(Some)
+                        }
+                    })
+                    .await;
+                if output.is_none() {
+                    finalizers.drain_task_groups().await;
+                }
+                output
+            },
+        )
+        .await
+}
+fn __terrane_block_on<F: Future>(future: F) -> F::Output {
     let live = std::sync::Arc::new(TerraneRuntimeLiveness {
         active: std::sync::atomic::AtomicUsize::new(0),
         drain: std::sync::Mutex::new(()),
@@ -1194,13 +1033,11 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
         .build()
         .expect("Terrane async runtime must initialize");
     let _liveness = __terrane_runtime_liveness_enter(&runtime, live);
+    runtime.block_on(future)
+}
+fn __terrane_run<F: Future>(future: F) -> F::Output {
     let future = Box::pin(future);
-    runtime
-        .block_on(async move {
-            let output = __terrane_async_entry(future).await;
-            __terrane_wait_projected_cleanups().await;
-            output
-        })
+    __terrane_block_on(__terrane_async_entry(future))
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TerraneChannelOverflow {

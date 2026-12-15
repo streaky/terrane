@@ -346,19 +346,21 @@ fn main() {
             >>::Service,
         >;
         let stored: u32;
-        let panic_endpoint: Listener;
-        let panic_maker: SendMaker;
+        let mut panic_endpoint: Option<Listener> = None;
+        let mut panic_maker: Option<SendMaker> = None;
         let mut failure: Option<TerraneError> = None;
         let mut message: Option<String> = None;
         let error_endpoint: Listener;
         let error_maker: SendMaker;
-        let error_ticket: factory_witness::Ticket<
-            factory_witness::Listener,
-            factory_witness::SendMaker,
-            <factory_witness::SendMaker as factory_witness::Make<
-                &'static factory_witness::Listener,
-            >>::Service,
-        >;
+        let mut error_ticket: Option<
+            factory_witness::Ticket<
+                factory_witness::Listener,
+                factory_witness::SendMaker,
+                <factory_witness::SendMaker as factory_witness::Make<
+                    &'static factory_witness::Listener,
+                >>::Service,
+            >,
+        > = None;
         let mut failure_2: Option<TerraneError> = None;
         let seed: u32;
         let pending: factory_witness::Pending<u32>;
@@ -586,26 +588,36 @@ fn main() {
             19 /* terrane-site: src/main.trn:76:21-76:33 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&stored));
-        panic_endpoint = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(51_i128);
-            __terrane_raised(
-                listener(__terrane_conversion_input_0),
-                20 /* terrane-site: src/main.trn:79:22-79:34 */,
-            )
-        };
-        panic_maker = {
-            let __terrane_conversion_input_0 = terrane_int_support::Int::from(9_i128);
-            __terrane_raised(
-                send_maker(__terrane_conversion_input_0),
-                21 /* terrane-site: src/main.trn:80:19-80:32 */,
-            )
-        };
+        let _ = panic_endpoint
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    51_i128,
+                );
+                __terrane_raised(
+                    listener(__terrane_conversion_input_0),
+                    20 /* terrane-site: src/main.trn:79:22-79:34 */,
+                )
+            });
+        let _ = panic_maker
+            .insert({
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    9_i128,
+                );
+                __terrane_raised(
+                    send_maker(__terrane_conversion_input_0),
+                    21 /* terrane-site: src/main.trn:80:19-80:32 */,
+                )
+            });
         let __terrane_completion_0: TerraneCompletion<()> = async {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 {
                     let __terrane_await_owner = {
-                        let __terrane_conversion_input_1 = panic_endpoint;
-                        let __terrane_conversion_input_2 = panic_maker;
+                        let __terrane_conversion_input_1 = panic_endpoint
+                            .take()
+                            .expect("flow-proven availability");
+                        let __terrane_conversion_input_2 = panic_maker
+                            .take()
+                            .expect("flow-proven availability");
                         __terrane_raised_completion!(
                             | | -> Result < _, crate ::TerraneForeignError > { { let
                             value = match
@@ -709,47 +721,49 @@ fn main() {
                 25 /* terrane-site: src/main.trn:89:19-89:32 */,
             )
         };
-        error_ticket = {
-            let __terrane_conversion_input_1 = error_endpoint;
-            let __terrane_conversion_input_2 = error_maker;
-            __terrane_raised(
-                || -> Result<_, crate::TerraneForeignError> {
-                    {
-                        let value = match std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| -> Result<
-                                _,
-                                crate::TerraneForeignError,
-                            > {
-                                Ok(
-                                    factory_witness::prepare_again(
-                                        "alternate",
-                                        __terrane_conversion_input_1,
-                                        __terrane_conversion_input_2,
-                                    ),
-                                )
-                            }),
-                        ) {
-                            Ok(result) => result?,
-                            Err(payload) => {
-                                return Err(
-                                    crate::__terrane_dependency_panic(
-                                        payload,
-                                        "terrane-conditional-factory-witness",
-                                        "factory_witness::prepare_again",
-                                    ),
-                                );
-                            }
-                        };
-                        Ok::<_, crate::TerraneForeignError>(value)
-                    }
-                }(),
-                26 /* terrane-site: src/main.trn:90:20-90:85 */,
-            )
-        };
+        let _ = error_ticket
+            .insert({
+                let __terrane_conversion_input_1 = error_endpoint;
+                let __terrane_conversion_input_2 = error_maker;
+                __terrane_raised(
+                    || -> Result<_, crate::TerraneForeignError> {
+                        {
+                            let value = match std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| -> Result<
+                                    _,
+                                    crate::TerraneForeignError,
+                                > {
+                                    Ok(
+                                        factory_witness::prepare_again(
+                                            "alternate",
+                                            __terrane_conversion_input_1,
+                                            __terrane_conversion_input_2,
+                                        ),
+                                    )
+                                }),
+                            ) {
+                                Ok(result) => result?,
+                                Err(payload) => {
+                                    return Err(
+                                        crate::__terrane_dependency_panic(
+                                            payload,
+                                            "terrane-conditional-factory-witness",
+                                            "factory_witness::prepare_again",
+                                        ),
+                                    );
+                                }
+                            };
+                            Ok::<_, crate::TerraneForeignError>(value)
+                        }
+                    }(),
+                    26 /* terrane-site: src/main.trn:90:20-90:85 */,
+                )
+            });
         println!(
             "{}", terrane_scalar_support::scalar_text(&{
-            terrane_int_support::Int::from_u128(match &error_ticket { __terrane_receiver
-            => __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            terrane_int_support::Int::from_u128(match &error_ticket.as_ref()
+            .expect("flow-proven available binding") { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
             __terrane_receiver.number())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
             "factory_witness::Ticket::number")), 27 /* terrane-site: src/main.trn:91:13-91:33 */) } as u128) })
@@ -757,7 +771,9 @@ fn main() {
         let __terrane_completion_1: TerraneCompletion<()> = async {
             let __terrane_try_1: TerraneCompletion<()> = async {
                 {
-                    let __terrane_await_owner = error_ticket;
+                    let __terrane_await_owner = error_ticket
+                        .take()
+                        .expect("flow-proven availability");
                     __terrane_raised_completion!(
                         match __terrane_await(crate
                         ::__terrane_dependency_await_unwind(Ok(__terrane_await_owner),
@@ -792,14 +808,12 @@ fn main() {
                     {
                         __terrane_handled_1 = true;
                         let _ = failure_2.insert(__terrane_error_1.clone());
-                        let _ = message
-                            .insert(
-                                failure_2
-                                    .as_ref()
-                                    .expect("flow-proven available binding")
-                                    .message()
-                                    .to_owned(),
-                            );
+                        let __terrane_replacement = failure_2
+                            .as_ref()
+                            .expect("flow-proven available binding")
+                            .message()
+                            .to_owned();
+                        let _ = message.insert(__terrane_replacement);
                         println!(
                             "{}", terrane_scalar_support::scalar_text(&{ let
                             __terrane_string_argument_0 = "factory completion witness";

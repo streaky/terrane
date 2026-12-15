@@ -1,0 +1,11 @@
+namespace completion-cancelled-replacement
+
+async function identity string; item string
+    return item
+
+async function main;
+    item = 'original'
+    try
+        item = await (identity; move item)
+    finally
+        print; item

@@ -33,7 +33,10 @@ use num_bigint::BigInt;
 use crate::{
     SourceFile,
     lowering::LoweringFailure,
-    semantics::{ObjectIdentity, SemanticPackage, SemanticUnit, TypedBinding, ValueType},
+    semantics::{
+        CallableParameterType, InvocationMode, ObjectIdentity, SemanticPackage, SemanticUnit,
+        TypedBinding, ValueType,
+    },
 };
 
 // Bound speculative eager allocation; larger lists continue through ordinary geometric growth.
@@ -63,6 +66,9 @@ pub(super) struct LoweringRegistry {
     pub(super) sites: RefCell<Vec<LoweringSite>>,
     pub(super) descriptors: RefCell<Vec<(String, String)>>,
     pub(super) descriptor_ids: RefCell<BTreeMap<String, u32>>,
+    uses_shared_storage: Cell<bool>,
+    native_cancellation: bool,
+    projected_async_entry: bool,
     pub(super) uses_float_coercion_error: Cell<bool>,
     pub(super) uses_macro_operand_errors: Cell<bool>,
     pub(super) uses_mutable_callable: Cell<bool>,
@@ -76,51 +82,70 @@ pub(super) struct LoweringRegistry {
 }
 
 impl LoweringRegistry {
-    pub(super) fn borrowed_input_constructor(
-        &self,
-        parameters: &[crate::semantics::CallableParameterType],
-        mode: crate::semantics::InvocationMode,
-        borrowed_environment: bool,
-    ) -> Option<String> {
-        let shape =
-            super::borrowed_input_callable::Shape::new(parameters, mode, borrowed_environment)?;
-        let constructor = format!("{}::new", shape.name());
-        self.borrowed_input_callables.borrow_mut().insert(shape);
-        Some(constructor)
+    fn ordinary_callable_constructor(&self, mode: InvocationMode, borrowed: bool) -> &'static str {
+        match (mode, borrowed) {
+            (InvocationMode::Shared, false) => "std::sync::Arc::new",
+            (InvocationMode::Shared, true) => "std::boxed::Box::new",
+            (InvocationMode::Mutable, false) => {
+                self.uses_mutable_callable.set(true);
+                "TerraneMutableCallable::new"
+            }
+            (InvocationMode::Mutable, true) => {
+                self.uses_borrowed_mutable_callable.set(true);
+                "TerraneBorrowedMutableCallable::new"
+            }
+            (InvocationMode::Consuming, false) => {
+                self.uses_consuming_callable.set(true);
+                "TerraneConsumingCallable::new"
+            }
+            (InvocationMode::Consuming, true) => {
+                self.uses_borrowed_consuming_callable.set(true);
+                "TerraneBorrowedConsumingCallable::new"
+            }
+        }
     }
 
-    /// Native helper signatures can mention a callable even when no source
-    /// expression constructs one. Register their runtime ABI from the same
-    /// canonical type graph as source annotations.
-    pub(crate) fn require_callable_type(&self, value_type: &crate::semantics::ValueType) {
-        use crate::semantics::InvocationMode;
-        let _ =
-            pipeline::value_type_contains_callable(value_type, &|is_async, parameters, effects| {
-                if !is_async
-                    && let Some(shape) = super::borrowed_input_callable::Shape::new(
+    fn callable_constructor(
+        &self,
+        mode: InvocationMode,
+        borrowed: bool,
+        sync_parameters: Option<&[CallableParameterType]>,
+    ) -> std::borrow::Cow<'static, str> {
+        if let Some(shape) = sync_parameters.and_then(|parameters| {
+            super::borrowed_input_callable::Shape::new(parameters, mode, borrowed)
+        }) {
+            let constructor = format!("{}::new", shape.name());
+            self.borrowed_input_callables.borrow_mut().insert(shape);
+            return std::borrow::Cow::Owned(constructor);
+        }
+        std::borrow::Cow::Borrowed(self.ordinary_callable_constructor(mode, borrowed))
+    }
+
+    // An annotation or emitted native signature can require a carrier even
+    // when no local expression constructs it.
+    pub(crate) fn require_type_support(&self, ty: &ValueType) {
+        crate::semantics::walk_value_type(ty, &mut |ty| {
+            let effects = match ty {
+                ValueType::SharedReference(_) => {
+                    self.uses_shared_storage.set(true);
+                    return;
+                }
+                ValueType::Function(parameters, _, effects) => {
+                    if let Some(shape) = super::borrowed_input_callable::Shape::new(
                         parameters,
                         effects.modes.written,
                         effects.borrowed_environment,
-                    )
-                {
-                    self.borrowed_input_callables.borrow_mut().insert(shape);
-                } else {
-                    match (effects.borrowed_environment, effects.modes.written) {
-                        (false, InvocationMode::Mutable) => self.uses_mutable_callable.set(true),
-                        (false, InvocationMode::Consuming) => {
-                            self.uses_consuming_callable.set(true);
-                        }
-                        (true, InvocationMode::Mutable) => {
-                            self.uses_borrowed_mutable_callable.set(true);
-                        }
-                        (true, InvocationMode::Consuming) => {
-                            self.uses_borrowed_consuming_callable.set(true);
-                        }
-                        (_, InvocationMode::Shared) => {}
+                    ) {
+                        self.borrowed_input_callables.borrow_mut().insert(shape);
+                        return;
                     }
+                    effects
                 }
-                false
-            });
+                ValueType::AsyncFunction(_, _, _, effects) => effects,
+                _ => return,
+            };
+            self.ordinary_callable_constructor(effects.modes.written, effects.borrowed_environment);
+        });
     }
 
     pub(super) fn intern(values: &RefCell<Vec<String>>, value: &str) -> u32 {

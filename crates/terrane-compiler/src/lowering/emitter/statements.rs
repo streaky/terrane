@@ -755,8 +755,8 @@ impl Emitter<'_> {
             .is_some_and(|binding| self.reference_backed(binding));
         let conditional = assigned_binding
             .as_ref()
-            .is_some_and(|binding| self.binding_may_be_unassigned(binding));
-        if reference_backed && conditional {
+            .filter(|binding| self.binding_may_be_unassigned(binding));
+        if reference_backed && conditional.is_some() {
             // Availability wraps the handle, not the payload. Evaluate the
             // RHS before inspecting the slot, and keep existing aliases live.
             let slot = self.local_storage_name(left);
@@ -785,7 +785,14 @@ impl Emitter<'_> {
             self.expression(left)
         };
         self.assignment_target = previous_assignment_target;
-        if conditional {
+        if let Some(binding) = conditional {
+            // `insert` reserves the slot before evaluating its argument. A
+            // replacement may itself take or mutate that same payload.
+            let value = if self.references_binding(right, binding.span) {
+                self.stage_replacement(&value)
+            } else {
+                &value
+            };
             self.line(&format!("let _ = {target}.insert({value});"));
         } else if assigned_binding.as_ref().is_some_and(|binding| {
             crate::semantics::binding_stores_are_independent(self.package, self.unit, binding)
@@ -800,6 +807,11 @@ impl Emitter<'_> {
         {
             self.line(&format!("let _ = &{target};"));
         }
+    }
+
+    fn stage_replacement(&mut self, value: &str) -> &'static str {
+        self.line(&format!("let __terrane_replacement = {value};"));
+        "__terrane_replacement"
     }
 
     // A read in the source can belong to only one continuation of a cloned
@@ -855,6 +867,18 @@ impl Emitter<'_> {
         }
     }
 
+    fn finish_select_cleanup(&mut self, index: usize, fallible: bool) {
+        if self.registry.projected_async_entry {
+            self.line("__terrane_wait_projected_cleanups().await;");
+        }
+        if self.registry.native_cancellation {
+            self.line(&format!("__terrane_select_guard_{index}.finish();"));
+        }
+        if fallible {
+            self.propagate_select_cleanup_error(index);
+        }
+    }
+
     fn propagate_select_cleanup_error(&mut self, select_index: usize) {
         self.line(&format!(
             "if let Some(__terrane_select_cleanup_error) = __terrane_select_cleanup_error_{select_index}.take() {{"
@@ -885,33 +909,36 @@ impl Emitter<'_> {
             .map(|case| self.select_construction_throws(case.future))
             .collect::<Vec<_>>();
         let has_construction_failure = construction_throws.iter().any(|throws| *throws);
-        let mut future_expressions = Vec::with_capacity(cases.len());
-        for (case_index, case) in cases.clone().enumerate() {
-            let prior_try_completion = self.try_completion;
-            let prior_propagate_errors = self.propagate_errors;
-            if construction_throws[case_index] {
-                self.try_completion = false;
-                self.propagate_errors = true;
-            }
-            future_expressions.push(self.expression(case.future));
-            self.try_completion = prior_try_completion;
-            self.propagate_errors = prior_propagate_errors;
-        }
+        let cancellable = self.registry.native_cancellation;
         self.line("{");
         self.indent += 1;
+        if cancellable {
+            self.line(&format!(
+                "let mut __terrane_select_guard_{index} = __terrane_finally_guard();"
+            ));
+        }
+        // Case futures are polled only by this activation. One transition
+        // requests every loser's cancellation before the first reverse drain.
         self.line(&format!(
-            "let mut __terrane_select_guard_{index} = __terrane_finally_guard();"
+            "let __terrane_select_draining_{index} = std::sync::atomic::AtomicBool::new(false);"
         ));
+        let start_drain = format!(
+            "__terrane_select_draining_{index}.store(true, std::sync::atomic::Ordering::Relaxed);"
+        );
         if has_throwing_case || has_construction_failure {
             self.line(&format!(
                 "let mut __terrane_select_cleanup_error_{index}: Option<TerraneError> = None;"
             ));
         }
-        for (case_index, future) in future_expressions.iter().enumerate() {
-            self.line(&format!(
-                "let __terrane_select_control_{index}_{case_index} = __terrane_select_control();"
-            ));
-            if construction_throws[case_index] {
+        for (case_index, case) in cases.clone().enumerate() {
+            let future = if construction_throws[case_index] {
+                let prior_try_completion = self.try_completion;
+                let prior_propagate_errors = self.propagate_errors;
+                self.try_completion = false;
+                self.propagate_errors = true;
+                let future = self.expression(case.future);
+                self.try_completion = prior_try_completion;
+                self.propagate_errors = prior_propagate_errors;
                 self.line(&format!(
                     "let __terrane_select_unpinned_{index}_{case_index} = match (|| -> Result<_, TerraneError> {{ Ok({future}) }})() {{"
                 ));
@@ -924,17 +951,11 @@ impl Emitter<'_> {
                 self.line(&format!(
                     "__terrane_select_cleanup_error_{index} = Some(__terrane_select_error);"
                 ));
-                for prior in (0..case_index).rev() {
-                    self.line(&format!(
-                        "__terrane_select_control_{index}_{prior}.request_cancel();"
-                    ));
-                }
+                self.line(&start_drain);
                 for (prior, case) in cases.clone().take(case_index).enumerate().rev() {
                     self.drain_select_operation(index, prior, case.future);
                 }
-                self.line("__terrane_wait_projected_cleanups().await;");
-                self.line(&format!("__terrane_select_guard_{index}.finish();"));
-                self.propagate_select_cleanup_error(index);
+                self.finish_select_cleanup(index, true);
                 self.line("unreachable!(\"select construction failure propagates\");");
                 self.indent -= 1;
                 self.line("}");
@@ -942,14 +963,13 @@ impl Emitter<'_> {
                 self.line("},");
                 self.indent -= 1;
                 self.line("};");
-                self.line(&format!(
-                    "let mut __terrane_select_future_{index}_{case_index} = std::pin::pin!(__terrane_select_operation(__terrane_select_control_{index}_{case_index}.clone(), __terrane_select_unpinned_{index}_{case_index}));"
-                ));
+                format!("__terrane_select_unpinned_{index}_{case_index}")
             } else {
-                self.line(&format!(
-                    "let mut __terrane_select_future_{index}_{case_index} = std::pin::pin!(__terrane_select_operation(__terrane_select_control_{index}_{case_index}.clone(), {future}));"
-                ));
-            }
+                self.expression(case.future)
+            };
+            self.line(&format!(
+                "let mut __terrane_select_future_{index}_{case_index} = std::pin::pin!(__terrane_select_operation(&__terrane_select_draining_{index}, {future}));"
+            ));
             self.line(&format!(
                 "let mut __terrane_select_result_{index}_{case_index} = None;"
             ));
@@ -958,7 +978,9 @@ impl Emitter<'_> {
             "let __terrane_select_winner_{index} = std::future::poll_fn(|__terrane_select_context| {{"
         ));
         self.indent += 1;
-        self.line("if __terrane_cancellation_is_requested() { return std::task::Poll::Ready(usize::MAX); }");
+        if cancellable {
+            self.line("if __terrane_cancellation_is_requested() { return std::task::Poll::Ready(usize::MAX); }");
+        }
         self.line(&format!(
             "for __terrane_select_offset in 0..{}usize {{",
             cases.len()
@@ -1004,57 +1026,33 @@ impl Emitter<'_> {
         self.line("std::task::Poll::Pending");
         self.indent -= 1;
         self.line("}).await;");
-        self.line(&format!(
-            "if __terrane_select_winner_{index} == usize::MAX {{"
-        ));
-        self.indent += 1;
-        for case_index in (0..cases.len()).rev() {
+        if cancellable {
             self.line(&format!(
-                "__terrane_select_control_{index}_{case_index}.request_cancel();"
+                "if __terrane_select_winner_{index} != usize::MAX {{"
             ));
+            self.indent += 1;
         }
-        for (case_index, case) in cases.clone().enumerate().rev() {
-            self.drain_select_operation(index, case_index, case.future);
-        }
-        self.line("__terrane_wait_projected_cleanups().await;");
-        self.line(&format!("__terrane_select_guard_{index}.finish();"));
-        if has_throwing_case {
-            self.propagate_select_cleanup_error(index);
-        }
-        self.line(&format!(
-            "__terrane_finish_cancelled_select(__terrane_select_guard_{index}).await;"
-        ));
-        self.indent -= 1;
-        self.line("}");
         self.line(&format!(
             "__terrane_select_cursor_{index} = (__terrane_select_winner_{index} + 1usize) % {}usize;",
             cases.len()
         ));
-        self.line(&format!("match __terrane_select_winner_{index} {{"));
-        self.indent += 1;
-        for winner in 0..cases.len() {
-            self.line(&format!("{winner} => {{"));
-            self.indent += 1;
-            for loser in (0..cases.len()).rev().filter(|loser| *loser != winner) {
-                self.line(&format!(
-                    "__terrane_select_control_{index}_{loser}.request_cancel();"
-                ));
-            }
-            for (loser, case) in cases.clone().enumerate().rev() {
-                if loser != winner {
-                    self.drain_select_operation(index, loser, case.future);
-                }
-            }
+        if cancellable {
             self.indent -= 1;
             self.line("}");
         }
-        self.line("_ => unreachable!(\"selected winner is within the case count\"),");
-        self.indent -= 1;
-        self.line("}");
-        self.line("__terrane_wait_projected_cleanups().await;");
-        self.line(&format!("__terrane_select_guard_{index}.finish();"));
-        if has_throwing_case {
-            self.propagate_select_cleanup_error(index);
+        self.line(&start_drain);
+        for (loser, case) in cases.clone().enumerate().rev() {
+            self.line(&format!("if __terrane_select_winner_{index} != {loser} {{"));
+            self.indent += 1;
+            self.drain_select_operation(index, loser, case.future);
+            self.indent -= 1;
+            self.line("}");
+        }
+        self.finish_select_cleanup(index, has_throwing_case);
+        if cancellable {
+            self.line(&format!(
+                "if __terrane_select_winner_{index} == usize::MAX {{ std::future::pending::<()>().await; }}"
+            ));
         }
         self.line(&format!("match __terrane_select_winner_{index} {{"));
         self.indent += 1;
@@ -1430,7 +1428,6 @@ impl Emitter<'_> {
 
     fn needs_inline_try(&self, node: &SyntaxNode) -> bool {
         (self.try_completion && self.completion_label.is_some())
-            || self.unit.inline_completion_regions.contains(&node.span)
             || self.try_needs_inline_borrows(node)
     }
 
@@ -2156,7 +2153,7 @@ impl Emitter<'_> {
                 format!("drop({previous_name});")
             });
         }
-        let mut value = initializer.map(|initializer| {
+        let value = initializer.map(|initializer| {
             let value = if let Some(binding) = storage_binding
                 && (!binding.destination_arms.is_empty()
                     || matches!(self.flow_binding_type(binding), ValueType::Union(_)))
@@ -2191,26 +2188,29 @@ impl Emitter<'_> {
                 value
             }
         });
-        let consumes_destination = initializer.is_some_and(|initializer| {
-            storage_binding
-                .is_some_and(|binding| self.initializer_consumes_binding(initializer, binding.span))
-        });
-        if (release_previous.is_some() || consumes_destination)
-            && let Some(initialized) = &value
-        {
-            let temporary = "__terrane_replacement".to_owned();
-            self.line(&format!("let {temporary} = {initialized};"));
-            value = Some(temporary);
-        }
+        let uncertain = !discard
+            && deferred
+            && storage_binding.is_some_and(|binding| self.binding_may_be_unassigned(binding));
+        let stage = release_previous.is_some()
+            || initializer
+                .zip(storage_binding)
+                .is_some_and(|(initializer, binding)| {
+                    if uncertain {
+                        self.references_binding(initializer, binding.span)
+                    } else {
+                        self.initializer_consumes_binding(initializer, binding.span)
+                    }
+                });
+        let value = match value.as_deref() {
+            Some(value) if stage => Some(self.stage_replacement(value)),
+            value => value,
+        };
         if let Some(release) = release_previous {
             self.line(&release);
         }
         if deferred && initializer.is_none() {
             return;
         }
-        let uncertain = !discard
-            && deferred
-            && storage_binding.is_some_and(|binding| self.binding_may_be_unassigned(binding));
         self.line_start();
         if discard {
             self.output.push_str("{ let _");

@@ -37,7 +37,7 @@ fn maybe_throw(fail: bool) -> Result<(), TerraneError> {
     Ok(())
 }
 fn trial(flag: terrane_int_support::Int) {
-    let source: String;
+    let mut source: Option<String> = None;
     let loan: &String;
     let bag: std::sync::Arc<
         TerraneSharedCell<terrane_collection_support::List<&String>>,
@@ -47,8 +47,8 @@ fn trial(flag: terrane_int_support::Int) {
     >;
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let mut moved: Option<String> = None;
-    source = String::from("caught");
-    loan = &source;
+    let _ = source.insert(String::from("caught"));
+    loan = source.as_ref().expect("flow-proven available binding");
     bag = std::sync::Arc::new(
         TerraneSharedCell::new(
             terrane_collection_support::List::<&String>::new(vec![loan]),
@@ -90,7 +90,8 @@ fn trial(flag: terrane_int_support::Int) {
                             if __terrane_error_0.kind
                                 == TerraneErrorKind::ArithmeticOverflow
                             {
-                                let _ = moved.insert(source);
+                                let _ = moved
+                                    .insert(source.take().expect("flow-proven availability"));
                                 println!(
                                     "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
                                     .expect("flow-proven available binding"))

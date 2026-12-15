@@ -5,7 +5,6 @@ use super::{super::prelude::*, ungrouped_expression};
 pub(in crate::semantics) struct ImplicitTransfers<'a> {
     pub(in crate::semantics) package: &'a SemanticPackage,
     pub(in crate::semantics) unit: &'a SemanticUnit,
-    bindings: BTreeMap<Span, &'a TypedBinding>,
     availability_slots: BTreeSet<Span>,
 }
 
@@ -20,15 +19,9 @@ impl<'a> ImplicitTransfers<'a> {
                     .flatten()
             })
             .collect();
-        let bindings = unit
-            .typed_bindings
-            .iter()
-            .map(|binding| (binding.span, binding))
-            .collect();
         Self {
             package,
             unit,
-            bindings,
             availability_slots,
         }
     }
@@ -40,34 +33,7 @@ impl<'a> ImplicitTransfers<'a> {
             .unit
             .flow_binding_ids
             .get(&(span.file, span.start, span.end))?;
-        self.bindings.get(identity).copied()
-    }
-
-    fn owned_read(
-        &self,
-        value: &SyntaxNode,
-        destination: &ValueType,
-        record: &mut impl FnMut(Span, Span),
-    ) {
-        let value = ungrouped_expression(value);
-        let Some(binding) = self.binding_at(value) else {
-            return;
-        };
-        let Some(actual) = self.unit.inferred_value_type(value) else {
-            return;
-        };
-        if destination_read_transfers(
-            self.package,
-            self.unit,
-            value,
-            binding,
-            &actual,
-            destination,
-            self.availability_slots.contains(&binding.span)
-                || self.unit.completion_capture_slots.contains(&binding.span),
-        ) {
-            record(value.span, binding.span);
-        }
+        self.unit.binding_by_span(*identity)
     }
 
     pub(in crate::semantics) fn at_node(
@@ -75,213 +41,237 @@ impl<'a> ImplicitTransfers<'a> {
         node: &SyntaxNode,
         record: &mut impl FnMut(Span, Span),
     ) {
-        let unit = self.unit;
-        match node.kind {
-            SyntaxKind::Binding | SyntaxKind::Assignment => {
-                if let Some(target) = node.assignment_target()
-                    && target.kind == SyntaxKind::IndexExpression
-                    && let [receiver, key] = target.children.as_slice()
-                    && ungrouped_expression(key).kind == SyntaxKind::Name
-                    && let Ok(Some(ValueType::Map(item, _) | ValueType::UnorderedMap(item, _))) =
-                        infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
-                {
-                    self.owned_read(key, item.value_type_ref(), record);
-                }
-                if let Some(target) = node.assignment_target()
-                    && let Some(value) = node
-                        .children
-                        .last()
-                        .filter(|value| value.span != target.span)
-                    && ungrouped_expression(value).kind == SyntaxKind::Name
-                    && let Some(destination) = self
-                        .bindings
-                        .get(&node.span)
-                        .map(|binding| binding.value_type.clone())
-                        .or_else(|| {
-                            unit.inferred_value_type(target).map(|ty| {
-                                // This assignment writes the pointee, not a new
-                                // reference binding.
-                                match ty {
-                                    ValueType::MutableReference(item) => item.value_type(),
-                                    ty => ty,
-                                }
-                            })
-                        })
-                {
-                    self.owned_read(value, &destination, record);
-                }
-            }
-            SyntaxKind::ReturnStatement => {
-                if let Some(value) = node.children.first()
-                    && ungrouped_expression(value).kind == SyntaxKind::Name
-                    && let Some(destination) = unit
-                        .functions_containing(node.span)
-                        .min_by_key(|contract| contract.span.end - contract.span.start)
-                        .and_then(|contract| contract.return_type.as_ref())
-                {
-                    self.owned_read(value, destination, record);
-                }
-            }
-            SyntaxKind::CallExpression => self.call_operands(node, record),
-            _ => {}
-        }
-    }
-
-    fn call_operands(&self, call: &SyntaxNode, record: &mut impl FnMut(Span, Span)) {
-        let [callee, arguments] = call.children.as_slice() else {
-            return;
-        };
-        let unit = self.unit;
-        let package = self.package;
-        let unsafe_call = crate::syntax::call_is_unsafe(call);
-        if let Some((receiver, ty, member)) =
-            super::super::diagnostics::typed_member_call(unit, callee)
-            && super::super::diagnostics::member_invocation_mode_at(
-                package, unit, receiver, &ty, &member,
-            ) == InvocationMode::Consuming
-            && let Some(binding) = self.binding_at(ungrouped_expression(receiver))
-            && !package.native_value_is_copyable(&ty)
-            && !matches!(&ty, ValueType::Object(identity)
-                if package.projection.item(&identity.namespace, &identity.name).is_some()
-                    && value_type_is_cloneable(package, unit, &ty))
-        {
-            record(receiver.span, binding.span);
-        }
-        let callee_place = ungrouped_expression(callee);
-        if let Some(binding) = self.binding_at(callee_place)
-            && let Some(
-                ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects),
-            ) = unit.inferred_value_type(callee_place)
-            && effects.modes.written == InvocationMode::Consuming
-        {
-            record(callee_place.span, binding.span);
-        }
-        if !arguments.children.iter().any(|argument| {
-            argument
-                .children
-                .last()
-                .is_some_and(|value| ungrouped_expression(value).kind == SyntaxKind::Name)
-        }) {
-            return;
-        }
-        let symbol =
-            package.resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee));
-        let identity = symbol.as_ref().map(|symbol| symbol.compiler_identity());
-        if identity.is_some_and(|identity| {
-            identity == "/core/output::print" || identity.starts_with("intrinsic:")
-        }) {
-            return;
-        }
-        if self.collection_operands(call, callee, arguments, identity, record) {
-            return;
-        }
-        let Some(contract) =
-            super::super::calls::selected_callable_contract(package, unit, call, unsafe_call)
-        else {
-            if let Some(
-                ValueType::Function(parameters, ..) | ValueType::AsyncFunction(parameters, ..),
-            ) = unit.inferred_value_type(callee)
-            {
-                for (parameter, value) in super::indirect_arguments(arguments, &parameters) {
-                    self.owned_read(value, parameter.value_type_ref(), record);
-                }
-            }
-            return;
-        };
-        let projected = super::native_invocation(package, unit, call);
-        for (index, parameter, value) in unit.call_arguments(call, &contract).flatten() {
-            if borrowed_text_parameter(package, unit, &contract, index)
-                || super::native_loan(unit, call.span, projected, index).is_some()
-            {
-                continue;
-            }
-            if let Some(destination) = parameter.element_value_type_ref() {
-                self.owned_read(value, destination, record);
-            }
-        }
-    }
-
-    fn collection_operands(
-        &self,
-        call: &SyntaxNode,
-        callee: &SyntaxNode,
-        arguments: &SyntaxNode,
-        identity: Option<&str>,
-        record: &mut impl FnMut(Span, Span),
-    ) -> bool {
-        let unit = self.unit;
-        if callee.kind == SyntaxKind::Name
-            && let Some(collection) =
-                identity.and_then(|identity| identity.strip_prefix("/core/collections::"))
-            && let Some(ty) = unit.inferred_value_type(call)
-        {
-            for (index, argument) in arguments.children.iter().enumerate() {
-                let Some(input) = argument.children.last() else {
-                    continue;
-                };
-                let destination = match (&ty, collection) {
-                    (ValueType::List(item), "list")
-                    | (ValueType::Tuple(item, _), "tuple")
-                    | (ValueType::Set(item), "set")
-                    | (ValueType::UnorderedSet(item), "unordered-set") => item.value_type_ref(),
-                    (ValueType::Entry(key, value), "entry") => {
-                        if index == 0 { key } else { value }.value_type_ref()
-                    }
-                    (ValueType::Map(key, value), "map")
-                    | (ValueType::UnorderedMap(key, value), "unordered-map") => {
-                        // A named argument is a value even when that value is
-                        // itself an entry. Positional arguments supply entries.
-                        if argument.children.len() == 1 {
-                            if ungrouped_expression(input).kind == SyntaxKind::Name {
-                                self.owned_read(
-                                    input,
-                                    &ValueType::Entry(key.clone(), value.clone()),
-                                    record,
-                                );
-                            }
-                            continue;
-                        }
-                        value.value_type_ref()
-                    }
-                    _ => return false,
-                };
-                self.owned_read(input, destination, record);
-            }
-            return true;
-        }
-        if let Ok(Some((_, ty, operation))) =
-            super::super::collections::collection_member_call(unit, callee, &unit.typed_bindings)
-        {
-            if let (ValueType::Map(key, _) | ValueType::UnorderedMap(key, _), "set") =
-                (&ty, operation.as_str())
-                && let Some(input) = arguments
-                    .children
-                    .first()
-                    .and_then(|arg| arg.children.last())
-            {
-                self.owned_read(input, key.value_type_ref(), record);
-            }
-            let item = match (&ty, operation.as_str()) {
-                (ValueType::List(item), "append" | "set")
-                | (ValueType::Map(_, item) | ValueType::UnorderedMap(_, item), "set")
-                | (ValueType::Set(item) | ValueType::UnorderedSet(item), "add") => Some(item),
-                _ => None,
+        owned_operands(self.package, self.unit, node, &mut |value, destination| {
+            let value = ungrouped_expression(value);
+            let Some(binding) = self.binding_at(value) else {
+                return;
             };
-            if let Some(item) = item
-                && let Some(value) = super::super::collections::collection_mutator_value_argument(
-                    &operation, arguments,
-                )
-                .and_then(|argument| argument.children.last())
-            {
-                self.owned_read(value, item.value_type_ref(), record);
+            let Some(destination) = destination else {
+                record(value.span, binding.span);
+                return;
+            };
+            let Some(actual) = self.unit.inferred_value_type(value) else {
+                return;
+            };
+            if destination_read_transfers(
+                self.package,
+                self.unit,
+                value,
+                binding,
+                &actual,
+                destination,
+                self.availability_slots.contains(&binding.span)
+                    || self.unit.completion_capture_slots.contains(&binding.span),
+            ) {
+                record(value.span, binding.span);
             }
-            return true;
-        }
-        false
+        });
     }
 }
 
-fn copies(package: &SemanticPackage, ty: &ValueType) -> bool {
+/// Visit a consuming receiver/callee (`None`) or a value supplied to an
+/// owned destination (`Some`). A value argument can still be preserved;
+/// capture planning must decide that before slot-dependent last-use analysis.
+pub(in crate::semantics) fn owned_operands(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    record: &mut impl FnMut(&SyntaxNode, Option<&ValueType>),
+) {
+    match node.kind {
+        SyntaxKind::Binding | SyntaxKind::Assignment => {
+            if let Some(target) = node.assignment_target()
+                && target.kind == SyntaxKind::IndexExpression
+                && let [receiver, key] = target.children.as_slice()
+                && ungrouped_expression(key).kind == SyntaxKind::Name
+                && let Ok(Some(ValueType::Map(item, _) | ValueType::UnorderedMap(item, _))) =
+                    infer_receiver_value_type(unit, receiver, &unit.typed_bindings)
+            {
+                record(key, Some(item.value_type_ref()));
+            }
+            if let Some(target) = node.assignment_target()
+                && let Some(value) = node
+                    .children
+                    .last()
+                    .filter(|value| value.span != target.span)
+                && ungrouped_expression(value).kind == SyntaxKind::Name
+            {
+                if let Some(binding) = unit.binding_by_span(node.span) {
+                    record(value, Some(&binding.value_type));
+                } else if let Some(ty) = unit.inferred_value_type(target) {
+                    // An assignment through a writer replaces its pointee.
+                    let destination = match &ty {
+                        ValueType::MutableReference(item) => item.value_type_ref(),
+                        ty => ty,
+                    };
+                    record(value, Some(destination));
+                }
+            }
+        }
+        SyntaxKind::ReturnStatement => {
+            if let Some(value) = node.children.first()
+                && ungrouped_expression(value).kind == SyntaxKind::Name
+                && let Some(destination) = unit
+                    .functions_containing(node.span)
+                    .min_by_key(|contract| contract.span.end - contract.span.start)
+                    .and_then(|contract| contract.return_type.as_ref())
+            {
+                record(value, Some(destination));
+            }
+        }
+        SyntaxKind::CallExpression => call_operands(package, unit, node, record),
+        _ => {}
+    }
+}
+
+fn call_operands(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    call: &SyntaxNode,
+    record: &mut impl FnMut(&SyntaxNode, Option<&ValueType>),
+) {
+    let [callee, arguments] = call.children.as_slice() else {
+        return;
+    };
+    let unsafe_call = crate::syntax::call_is_unsafe(call);
+    if let Some((receiver, ty, member)) = super::super::diagnostics::typed_member_call(unit, callee)
+        && super::super::diagnostics::member_invocation_mode_at(
+            package, unit, receiver, &ty, &member,
+        ) == InvocationMode::Consuming
+        && ungrouped_expression(receiver).kind == SyntaxKind::Name
+        && !package.native_value_is_copyable(&ty)
+        && !matches!(&ty, ValueType::Object(identity)
+                if package.projection.item(&identity.namespace, &identity.name).is_some()
+                    && value_type_is_cloneable(package, unit, &ty))
+    {
+        record(receiver, None);
+    }
+    let callee_place = ungrouped_expression(callee);
+    if callee_place.kind == SyntaxKind::Name
+        && let Some(ValueType::Function(_, _, effects) | ValueType::AsyncFunction(_, _, _, effects)) =
+            unit.inferred_value_type(callee_place)
+        && effects.modes.written == InvocationMode::Consuming
+    {
+        record(callee_place, None);
+    }
+    if !arguments.children.iter().any(|argument| {
+        argument
+            .children
+            .last()
+            .is_some_and(|value| ungrouped_expression(value).kind == SyntaxKind::Name)
+    }) {
+        return;
+    }
+    let symbol = package.resolve_name_at(unit, callee.span.start, node_text(&unit.source, callee));
+    let identity = symbol.as_ref().map(|symbol| symbol.compiler_identity());
+    if identity.is_some_and(|identity| {
+        identity == "/core/output::print" || identity.starts_with("intrinsic:")
+    }) {
+        return;
+    }
+    if collection_operands(unit, call, callee, arguments, identity, record) {
+        return;
+    }
+    let Some(contract) =
+        super::super::calls::selected_callable_contract(package, unit, call, unsafe_call)
+    else {
+        if let Some(
+            ValueType::Function(parameters, ..) | ValueType::AsyncFunction(parameters, ..),
+        ) = unit.inferred_value_type(callee)
+        {
+            for (parameter, value) in super::indirect_arguments(arguments, &parameters) {
+                record(value, Some(parameter.value_type_ref()));
+            }
+        }
+        return;
+    };
+    let projected = super::native_invocation(package, unit, call);
+    for (index, parameter, value) in unit.call_arguments(call, &contract).flatten() {
+        if borrowed_text_parameter(package, unit, &contract, index)
+            || super::native_loan(unit, call.span, projected, index).is_some()
+        {
+            continue;
+        }
+        if let Some(destination) = parameter.element_value_type_ref() {
+            record(value, Some(destination));
+        }
+    }
+}
+
+fn collection_operands(
+    unit: &SemanticUnit,
+    call: &SyntaxNode,
+    callee: &SyntaxNode,
+    arguments: &SyntaxNode,
+    identity: Option<&str>,
+    record: &mut impl FnMut(&SyntaxNode, Option<&ValueType>),
+) -> bool {
+    if callee.kind == SyntaxKind::Name
+        && let Some(collection) =
+            identity.and_then(|identity| identity.strip_prefix("/core/collections::"))
+        && let Some(ty) = unit.inferred_value_type(call)
+    {
+        for (index, argument) in arguments.children.iter().enumerate() {
+            let Some(input) = argument.children.last() else {
+                continue;
+            };
+            let destination = match (&ty, collection) {
+                (ValueType::List(item), "list")
+                | (ValueType::Tuple(item, _), "tuple")
+                | (ValueType::Set(item), "set")
+                | (ValueType::UnorderedSet(item), "unordered-set") => item.value_type_ref(),
+                (ValueType::Entry(key, value), "entry") => {
+                    if index == 0 { key } else { value }.value_type_ref()
+                }
+                (ValueType::Map(key, value), "map")
+                | (ValueType::UnorderedMap(key, value), "unordered-map") => {
+                    // A named argument is a value even when that value is
+                    // itself an entry. Positional arguments supply entries.
+                    if argument.children.len() == 1 {
+                        if ungrouped_expression(input).kind == SyntaxKind::Name {
+                            record(input, Some(&ValueType::Entry(key.clone(), value.clone())));
+                        }
+                        continue;
+                    }
+                    value.value_type_ref()
+                }
+                _ => return false,
+            };
+            record(input, Some(destination));
+        }
+        return true;
+    }
+    if let Ok(Some((_, ty, operation))) =
+        super::super::collections::collection_member_call(unit, callee, &unit.typed_bindings)
+    {
+        if let (ValueType::Map(key, _) | ValueType::UnorderedMap(key, _), "set") =
+            (&ty, operation.as_str())
+            && let Some(input) = arguments
+                .children
+                .first()
+                .and_then(|arg| arg.children.last())
+        {
+            record(input, Some(key.value_type_ref()));
+        }
+        let item = match (&ty, operation.as_str()) {
+            (ValueType::List(item), "append" | "set")
+            | (ValueType::Map(_, item) | ValueType::UnorderedMap(_, item), "set")
+            | (ValueType::Set(item) | ValueType::UnorderedSet(item), "add") => Some(item),
+            _ => None,
+        };
+        if let Some(item) = item
+            && let Some(value) =
+                super::super::collections::collection_mutator_value_argument(&operation, arguments)
+                    .and_then(|argument| argument.children.last())
+        {
+            record(value, Some(item.value_type_ref()));
+        }
+        return true;
+    }
+    false
+}
+
+pub(in crate::semantics) fn copies(package: &SemanticPackage, ty: &ValueType) -> bool {
     match ty {
         ValueType::Optional(inner) => copies(package, inner),
         ValueType::Reference(_) => true,
