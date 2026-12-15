@@ -18,7 +18,6 @@ use crate::semantics::{
     expressions::infer_value_type,
     model::{SemanticFailure, SemanticPackage, SemanticUnit, ValueType},
     namespaces::function_contract_for_call,
-    ownership::argument_for_parameter,
 };
 
 #[derive(Default)]
@@ -142,12 +141,7 @@ impl CaptureGraph<'_> {
         let contract = function_contract_for_call(package, unit, callee)
             .or_else(|| callback_contract(package, unit, callee));
         let Some(contract) = contract else {
-            let mut value = callee;
-            while value.kind == SyntaxKind::GroupExpression
-                && let [inner] = value.children.as_slice()
-            {
-                value = inner;
-            }
+            let value = crate::semantics::ungrouped_expression(callee);
             let identity =
                 unit.flow_binding_ids
                     .get(&(value.span.file, value.span.start, value.span.end));
@@ -160,29 +154,21 @@ impl CaptureGraph<'_> {
                 | ValueType::AsyncFunction(parameters, _, _, _),
             ) = callable.map(|binding| &binding.value_type)
             {
-                for (index, argument) in arguments.children.iter().enumerate() {
-                    if parameters
-                        .get(index)
-                        .or_else(|| parameters.last().filter(|p| p.is_variadic()))
-                        .is_some_and(|parameter| contains_callable(parameter.value_type_ref()))
-                    {
-                        self.static_roots
-                            .insert(argument.children.last().unwrap_or(argument).span);
+                for (parameter, value) in
+                    crate::semantics::calls::indirect_arguments(arguments, parameters)
+                {
+                    if contains_callable(parameter.value_type_ref()) {
+                        self.static_roots.insert(value.span);
                     }
                 }
                 return Ok(true);
             }
             return Ok(false);
         };
-        let projected = super::projected_function_for_call(
-            package,
-            unit,
-            callee,
-            crate::syntax::call_is_unsafe(node),
-        );
-        for (index, parameter) in contract.parameters.iter().enumerate() {
+        let projected = crate::semantics::ownership::native_invocation(package, unit, node);
+        for (index, parameter, value) in unit.call_arguments(node, contract).flatten() {
             if parameter.value_type.as_ref().is_some_and(contains_callable)
-                && projected.as_ref().is_none_or(|function| {
+                && projected.is_none_or(|function| {
                     function.parameters.get(index).is_some_and(|parameter| {
                         let mut ty = &parameter.ty;
                         while let crate::rust_interop::projection::ProjectedType::Optional(inner) =
@@ -199,22 +185,16 @@ impl CaptureGraph<'_> {
                         )
                     })
                 })
-                && let Some(value) = argument_for_parameter(unit, arguments, contract, index)
             {
                 self.static_roots.insert(value.span);
             }
-        }
-        if let Some(ValueType::TypeParameter(name)) = &contract.return_type {
-            for (index, parameter) in contract.parameters.iter().enumerate() {
-                if parameter.value_type.as_ref() == Some(&ValueType::TypeParameter(name.clone()))
-                    && let Some(value) = argument_for_parameter(unit, arguments, contract, index)
-                {
-                    self.edge(node.span, value.span);
-                }
+            // Only a generic pass-through carries a caller-local environment out.
+            if matches!(&contract.return_type, Some(ValueType::TypeParameter(_)))
+                && parameter.value_type == contract.return_type
+            {
+                self.edge(node.span, value.span);
             }
         }
-        // A declared concrete callable result already has the callee's static ABI.
-        // Only a generic pass-through carries a caller-local environment out.
         Ok(true)
     }
 

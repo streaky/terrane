@@ -3,8 +3,8 @@
 use super::super::prelude::*;
 use super::{
     FunctionKey, OwnerAccessWindow, borrow_origin, first_owner_access_between,
-    infer_reference_return_lenders, last_callable_carrier_use, owner_paths_overlap,
-    reference_descends_from, ungrouped_expression,
+    infer_reference_return_lenders, last_callable_carrier_use, reference_descends_from,
+    ungrouped_expression,
 };
 use std::cell::OnceCell;
 
@@ -116,7 +116,7 @@ pub(super) fn conflicts_with_window(
         |(capture, provenance)| {
             !reference_descends_from(capture, window.observer, window.provenances)
                 && provenance.owner == window.owner
-                && owner_paths_overlap(&provenance.path, window.borrowed_path)
+                && reference_paths_overlap(&provenance.path, window.borrowed_path)
         },
     )
 }
@@ -158,7 +158,7 @@ pub(super) fn validate(
                     return_lenders.get_or_init(|| infer_reference_return_lenders(package)),
                 )?;
                 (source_loan.owner == provenance.owner
-                    && owner_paths_overlap(&source_loan.path, &provenance.path))
+                    && reference_paths_overlap(&source_loan.path, &provenance.path))
                 .then_some(source.span)
             });
         let conflict = source_conflict.or_else(|| {

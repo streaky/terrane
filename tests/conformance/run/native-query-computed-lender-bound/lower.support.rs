@@ -939,7 +939,6 @@ where
 pub use terrane_query_witness::Connection;
 pub use terrane_query_witness::ConnectionOptions;
 pub use terrane_query_witness::Query as QueryHashH516148ace190bc08a50c23f0b12386536f5e50f7511d2cfb937e228b330810b8;
-pub use terrane_query_witness::Store;
 pub use terrane_query_witness::StoreResult;
 pub fn terrane_static_trn_436f6e6e656374696f6e4f7074696f6e73_new() -> Result<
     ConnectionOptions,
@@ -989,27 +988,6 @@ pub fn operation_len(
                     payload,
                     "terrane-query-witness",
                     "terrane_query_witness::operation_len",
-                ),
-            )
-        }
-    }
-}
-pub fn query<'view>(
-    operation: &'view str,
-) -> Result<
-    terrane_query_witness::Query<'view, terrane_query_witness::Store, ()>,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_query_witness::query(operation)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-query-witness",
-                    "terrane_query_witness::query",
                 ),
             )
         }

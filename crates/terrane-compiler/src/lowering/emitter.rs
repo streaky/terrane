@@ -53,6 +53,9 @@ type CallbackParameterKey = ((u32, usize, usize), usize);
 
 #[derive(Default)]
 pub(super) struct LoweringRegistry {
+    /// Declaration identities named by emitted calls and first-class callable values.
+    native_wrappers: RefCell<BTreeSet<crate::Span>>,
+    pub(super) native_callback_interfaces: RefCell<BTreeSet<ObjectIdentity>>,
     pub(super) simple_standard_streams: bool,
     pub(super) typed_documents: crate::checked_program::walk::TypedDocumentOperations,
     pub(super) files: RefCell<Vec<String>>,

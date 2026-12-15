@@ -1223,26 +1223,12 @@ fn call_argument_errors(
         }))
     .then(|| super::calls::selected_callable_contract(package, unit, node, is_unsafe))
     .flatten();
-    let parameters = &specialized.as_ref().unwrap_or(contract).parameters;
-    let mut positional = 0;
-    for argument in &arguments.children {
-        let name = argument
-            .children
-            .first()
-            .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1)
-            .map(|name| node_text(&unit.source, name));
-        let parameter = if let Some(name) = name {
-            parameters.iter().find(|parameter| parameter.name == name)
-        } else {
-            let parameter = parameters
-                .get(positional)
-                .or_else(|| parameters.last().filter(|parameter| parameter.variadic));
-            positional += 1;
-            parameter
-        };
-        let value = argument.children.last().unwrap_or(argument);
-        if let Some(expected) = parameter.and_then(ParameterContract::element_value_type) {
-            destination_conversions(unit, &expected, value, report);
+    for (_, parameter, value) in unit
+        .call_arguments(node, specialized.as_deref().unwrap_or(contract))
+        .flatten()
+    {
+        if let Some(expected) = parameter.element_value_type_ref() {
+            destination_conversions(unit, expected, value, report);
         }
     }
     errors

@@ -708,8 +708,8 @@ mod __terrane_trace {
         { Site { function: 30, file: 1, line: 183, column: 13, end_line: 183, end_column: 48 } },
         /* terrane-site-row: site 82: /app::main (src/main.trn:184:13-184:79) */
         { Site { function: 30, file: 1, line: 184, column: 13, end_line: 184, end_column: 79 } },
-        /* terrane-site-row: site 83: /app::main (src/main.trn:185:13-185:85) */
-        { Site { function: 30, file: 1, line: 185, column: 13, end_line: 185, end_column: 85 } },
+        /* terrane-site-row: site 83: /app::main (src/main.trn:185:13-185:116) */
+        { Site { function: 30, file: 1, line: 185, column: 13, end_line: 185, end_column: 116 } },
     ];
     #[cold]
     #[inline(never)]
@@ -751,10 +751,7 @@ impl witness::Application for Application {
         <Application>::title(&*self)
     }
 }
-pub use witness::BorrowedButton;
-pub use witness::BorrowedGroup;
 pub use witness::BorrowedLabel;
-pub use witness::BorrowedValue;
 pub use witness::Button;
 pub use witness::Label;
 pub use witness::MutableState;
@@ -774,144 +771,6 @@ pub fn terrane_static_trn_4d757461626c655374617465_new(
                     payload,
                     "terrane-invocation-scoped-witness",
                     "witness::MutableState",
-                ),
-            )
-        }
-    }
-}
-pub fn borrowed_button<'view>(
-    value: &'view String,
-) -> Result<witness::BorrowedButton<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::borrowed_button(value)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::borrowed_button",
-                ),
-            )
-        }
-    }
-}
-pub fn borrowed_button_group<'view>(
-    button_value: witness::BorrowedButton<'view>,
-) -> Result<witness::BorrowedGroup<'view>, crate::TerraneForeignError> {
-    let button_value = button_value;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::borrowed_button_group(button_value)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::borrowed_button_group",
-                ),
-            )
-        }
-    }
-}
-pub fn borrowed_group<'view>(
-    label_value: witness::BorrowedLabel<'view>,
-    button_value: witness::BorrowedButton<'view>,
-) -> Result<witness::BorrowedGroup<'view>, crate::TerraneForeignError> {
-    let label_value = label_value;
-    let button_value = button_value;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::borrowed_group(
-            label_value,
-            button_value,
-        )),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::borrowed_group",
-                ),
-            )
-        }
-    }
-}
-pub fn borrowed_label<'view>(
-    value: &'view String,
-) -> Result<witness::BorrowedLabel<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::borrowed_label(value)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::borrowed_label",
-                ),
-            )
-        }
-    }
-}
-pub fn borrowed_label_group<'view>(
-    label_value: witness::BorrowedLabel<'view>,
-) -> Result<witness::BorrowedGroup<'view>, crate::TerraneForeignError> {
-    let label_value = label_value;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::borrowed_label_group(label_value)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::borrowed_label_group",
-                ),
-            )
-        }
-    }
-}
-pub fn borrowed_row<'view>(
-    children: terrane_collection_support::List<witness::BorrowedLabel<'view>>,
-) -> Result<witness::BorrowedGroup<'view>, crate::TerraneForeignError> {
-    let children = children.into_unique_vec();
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::borrowed_row(children)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::borrowed_row",
-                ),
-            )
-        }
-    }
-}
-pub fn borrowed_value<'view>(
-    value: &'view String,
-) -> Result<
-    witness::BorrowedValue<'view, std::string::String>,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::borrowed_value(value)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::borrowed_value",
                 ),
             )
         }
@@ -982,24 +841,6 @@ pub fn launch<
                     payload,
                     "terrane-invocation-scoped-witness",
                     "witness::launch",
-                ),
-            )
-        }
-    }
-}
-pub fn mutable_state_label<'view>(
-    state: &'view MutableState,
-) -> Result<witness::BorrowedLabel<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::mutable_state_label(state)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-invocation-scoped-witness",
-                    "witness::mutable_state_label",
                 ),
             )
         }

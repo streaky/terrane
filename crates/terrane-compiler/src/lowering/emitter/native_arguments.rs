@@ -143,7 +143,7 @@ impl Emitter<'_> {
         {
             (
                 String::new(),
-                function_name(self.package, contract),
+                self.free_function_item(contract),
                 self.contract_requires_throwing_abi(contract, false),
             )
         } else {
@@ -168,7 +168,7 @@ impl Emitter<'_> {
         for (index, input) in parameters.iter().enumerate() {
             let name = format!("borrowed_argument_{index}");
             let (argument, snapshot) =
-                projected_callback_argument_input(&name, input, self.package);
+                projected_callback_argument_input(&name, input, self.package, self.registry);
             // A converted borrow no longer reaches the source call with its
             // native type, so give Rust the type before converting it.
             declarations.push(if snapshot {
@@ -181,7 +181,7 @@ impl Emitter<'_> {
         let declarations = declarations.join(", ");
         let arguments = arguments.join(", ");
         let call = format!("{function}({arguments})");
-        let body = projected_callback_body(&call, result, self.package, throws);
+        let body = projected_callback_body(&call, result, self.package, self.registry, throws);
         Some(format!("{{ {setup} move |{declarations}| {{ {body} }} }}"))
     }
 

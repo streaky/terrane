@@ -41,12 +41,7 @@ impl Emitter<'_> {
             return None;
         }
         let contract = self.contract_for_call(value, false)?;
-        let defining_unit = self
-            .package
-            .units
-            .iter()
-            .find(|unit| unit.source.id() == contract.span.file)?;
-        if defining_unit.namespace.starts_with("/deps/")
+        if self.is_dependency_contract(contract)
             || contract.owner.is_some()
             || contract.is_anonymous
             || !contract.captures.is_empty()
@@ -93,7 +88,7 @@ impl Emitter<'_> {
         Some(if direct {
             item
         } else {
-            projected_argument_expression(&item, native, self.package)
+            projected_argument_expression(&item, native, self.package, self.registry)
         })
     }
 
@@ -105,6 +100,10 @@ impl Emitter<'_> {
         operation: Option<&NativeInvocation>,
         identity: &ObjectIdentity,
     ) -> String {
+        self.registry
+            .native_wrappers
+            .borrow_mut()
+            .insert(contract.span);
         let name =
             crate::lowering::dependencies::projected_static_shim_name(self.package, contract);
         let parameters = match operation {
@@ -182,7 +181,7 @@ impl Emitter<'_> {
                 .or_else(|| contract.owner_identity.clone())?;
             self.projected_static_target(contract, Some(projected), &owner)
         } else {
-            function_name(self.package, contract)
+            self.free_function_item(contract)
         };
         let arguments = projected
             .parameters

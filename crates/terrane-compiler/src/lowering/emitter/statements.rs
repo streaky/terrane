@@ -689,8 +689,12 @@ impl Emitter<'_> {
         let value = if let Some(projected) = native_field_type.as_ref()
             && !projected.has_identity_representation()
         {
-            let converted =
-                projected_argument_expression("__terrane_field_value", projected, self.package);
+            let converted = projected_argument_expression(
+                "__terrane_field_value",
+                projected,
+                self.package,
+                self.registry,
+            );
             let annotation = source_field_type
                 .as_ref()
                 .map_or(String::new(), |ty| format!(": {ty}"));

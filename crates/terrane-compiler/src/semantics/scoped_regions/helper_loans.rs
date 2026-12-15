@@ -13,7 +13,6 @@ use crate::{
     Span,
     invocation::InvocationMode,
     semantics::{
-        calls::resolve_call_parameter,
         diagnostics::unary_operator_text,
         expressions::{call_base_designator, infer_value_type},
         generics::select_unit_callable_contract,
@@ -1207,7 +1206,7 @@ fn resolve_arguments<'a>(
     (contract, summary, receiver): (&FunctionContract, &HelperLoans, Option<&'a SyntaxNode>),
     symbolic: bool,
 ) -> Option<Vec<HelperArgument<'a>>> {
-    let [callee, arguments] = call.children.as_slice() else {
+    let [callee, _] = call.children.as_slice() else {
         return None;
     };
     let specialized = (!contract.generic_parameters.is_empty())
@@ -1229,8 +1228,6 @@ fn resolve_arguments<'a>(
             }
         })
         .flatten();
-    let mut positional = 0;
-    let mut named_seen = false;
     let mut actuals = Vec::new();
     if let Some(receiver) = receiver {
         actuals.push(HelperArgument {
@@ -1250,20 +1247,8 @@ fn resolve_arguments<'a>(
             });
         }
     }
-    for argument in &arguments.children {
-        let name = argument
-            .children
-            .first()
-            .filter(|name| name.kind == SyntaxKind::Name && argument.children.len() > 1);
-        let (index, parameter) = resolve_call_parameter(
-            unit,
-            argument,
-            name,
-            contract,
-            &mut positional,
-            &mut named_seen,
-        )
-        .ok()?;
+    for binding in unit.call_arguments(call, contract) {
+        let (index, parameter, value) = binding.ok()?;
         let ty = specialized
             .as_ref()
             .and_then(|(selected, _)| selected.parameters[index].value_type.as_ref())
@@ -1280,9 +1265,7 @@ fn resolve_arguments<'a>(
                     && member.is_none()
                     && aggregate_loans::may_contain_loan(package, ty, true))
         }) {
-            let value = argument.children.last().unwrap_or(argument);
-            let reference_parameter =
-                matches!(ty, ValueType::Reference(_) | ValueType::MutableReference(_));
+            let reference_parameter = ty.is_ordinary_reference();
             let snapshot_contents = contract.is_async
                 && !reference_parameter
                 && matches!(

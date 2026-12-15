@@ -4824,9 +4824,9 @@ fn refine_projected_call_result(
             node,
             crate::syntax::call_is_unsafe(node),
         )
-        && let Some(value_type) = contract.return_type
+        && let Some(value_type) = contract.return_type.as_ref()
     {
-        let mut value_type = match value_type {
+        let mut value_type = match value_type.clone() {
             ValueType::Object(identity) => ValueType::Object(
                 close_written_native_nominal(package, &identity).unwrap_or(identity),
             ),

@@ -756,47 +756,6 @@ where
 pub use terrane_chain_witness::Database;
 pub type LineBuilder<'a> = terrane_chain_witness::LineBuilder<'a>;
 pub type ScalarLookup<'q> = terrane_chain_witness::ScalarLookup<'q>;
-pub fn line<'view>(
-    prefix: &'view str,
-) -> Result<terrane_chain_witness::LineBuilder<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_chain_witness::line(prefix)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-chain-witness",
-                    "terrane_chain_witness::line",
-                ),
-            )
-        }
-    }
-}
-pub fn lookup_scalar<'view>(
-    database: &'view Database,
-    key: String,
-) -> Result<terrane_chain_witness::ScalarLookup<'view>, crate::TerraneForeignError> {
-    let key = key;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_chain_witness::lookup_scalar(
-            database,
-            key,
-        )),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-chain-witness",
-                    "terrane_chain_witness::lookup_scalar",
-                ),
-            )
-        }
-    }
-}
 pub async fn memory_database() -> Result<Database, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
             crate::__terrane_dependency_unwind(|| terrane_chain_witness::memory_database()),

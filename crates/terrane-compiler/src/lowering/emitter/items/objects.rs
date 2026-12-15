@@ -2001,6 +2001,7 @@ impl<'a> Emitter<'a> {
                                             .parameter_source_name(&parameter.name, parameter.span),
                                         &projected.ty,
                                         self.package,
+                                        self.registry,
                                     );
                                     if projected.borrowed {
                                         format!(

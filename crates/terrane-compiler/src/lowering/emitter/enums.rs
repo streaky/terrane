@@ -323,7 +323,8 @@ impl<'a> Emitter<'a> {
                 EnumOperandConversion::Direct => input,
                 EnumOperandConversion::OptionalOwned => format!("({input}).map(Into::into)"),
                 EnumOperandConversion::Adapt(ty) => {
-                    let conversion = projected_argument_expression(&input, ty, self.package);
+                    let conversion =
+                        projected_argument_expression(&input, ty, self.package, self.registry);
                     self.fallible(
                         format!(
                             "(|| -> Result<_, crate::TerraneForeignError> {{ Ok({conversion}) }})()"

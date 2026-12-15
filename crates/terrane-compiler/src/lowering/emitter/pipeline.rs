@@ -264,15 +264,15 @@ fn lower_with_tests(
             let Some(parameters) = parameters else {
                 continue;
             };
-            for (argument, parameter) in call.named_arguments().zip(parameters) {
+            for (slot, argument) in call.named_arguments(unit) {
+                let Some(parameter) = parameters.get(slot) else {
+                    continue;
+                };
                 let crate::rust_interop::projection::ProjectedType::Callback {
                     parameters: inputs,
                     ..
                 } = &parameter.ty
                 else {
-                    continue;
-                };
-                let Some(argument) = argument else {
                     continue;
                 };
                 let Some(contract) = emitter.contract_for_call(argument, false) else {
@@ -899,13 +899,14 @@ fn lower_with_tests(
         runtime.push(builtin_error_types_module());
     }
     emit_global_storage(package, &registry, &mut globals);
-    let static_method_references = index_projected_static_method_references(package);
-    let dependency_import_owners =
-        index_dependency_import_owners(package, &static_method_references);
+    // Lower callers first, then fill the dependency modules in their original
+    // positions. Only an emitted shim name creates a wrapper requirement.
+    let mut dependencies = Vec::new();
     let mut modules = program
         .units()
         .filter(|unit| !omit_unit(unit.semantic))
-        .map(|checked| {
+        .enumerate()
+        .map(|(index, checked)| {
             let unit = checked.semantic;
             if unit.bundled && unit.namespace.starts_with("/deps/") {
                 let mut emitter = Emitter::new(&registry, package, unit, debug_information);
@@ -916,19 +917,12 @@ fn lower_with_tests(
                 }) {
                     emitter.object_contract(object);
                 }
-                let mut rust = emitter.output;
-                rust.push_str(&emit_dependency_unit(
-                    package,
-                    &registry,
-                    unit,
-                    &static_method_references,
-                    &dependency_import_owners,
-                ));
+                dependencies.push((index, unit, emitter.output));
                 return Ok(Module {
                     source_path: unit.source_path.clone(),
                     namespace: unit.namespace.clone(),
                     destination: module_destination(unit),
-                    items: vec![Item::generated(&rust)],
+                    items: Vec::new(),
                 });
             }
             let mut emitter = Emitter::new(&registry, package, unit, debug_information);
@@ -983,6 +977,29 @@ fn lower_with_tests(
             })
         })
         .collect::<Result<Vec<_>, LoweringFailure>>()?;
+    if !dependencies.is_empty() {
+        let wrappers = NativeWrapper::requested(
+            dependencies.iter().map(|(_, unit, _)| *unit),
+            &registry.native_wrappers.borrow(),
+        );
+        let imports = index_dependency_import_owners(package, &wrappers);
+        for (index, unit, mut rust) in dependencies {
+            emit_dependency_unit(package, &registry, unit, &wrappers, &imports, &mut rust);
+            modules[index].items.push(Item::generated(&rust));
+        }
+    }
+    let interfaces = registry.native_callback_interfaces.borrow();
+    if !interfaces.is_empty() {
+        let mut support = String::new();
+        for identity in interfaces.iter() {
+            emit_callback_interface(package, identity, &mut support);
+        }
+        runtime.push(GeneratedModule {
+            name: "native-callback-interfaces",
+            source_files: Vec::new(),
+            items: vec![Item::generated(&support)],
+        });
+    }
     if !registry.borrowed_input_callables.borrow().is_empty() {
         let mut support = String::new();
         for shape in registry.borrowed_input_callables.borrow().iter() {

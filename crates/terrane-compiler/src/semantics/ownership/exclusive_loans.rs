@@ -1,7 +1,7 @@
 use super::{
     BTreeMap, BTreeSet, InvocationMode, ReferenceAuthority, ReferenceProjection,
-    ReferenceProvenance, SemanticPackage, SemanticUnit, Span, SyntaxKind, SyntaxNode, ValueType,
-    argument_for_parameter, function_contract_for_call, node_text, typed_member_call,
+    ReferenceProvenance, SemanticPackage, SemanticUnit, Span, SyntaxKind, SyntaxNode, node_text,
+    reference_paths_overlap, typed_member_call,
 };
 
 use super::implicit_transfers::ImplicitTransfers;
@@ -58,25 +58,7 @@ pub(super) fn owner_place_path(
     }
 }
 
-pub(super) fn owner_paths_overlap(
-    left: &[ReferenceProjection],
-    right: &[ReferenceProjection],
-) -> bool {
-    for (left, right) in left.iter().zip(right) {
-        match (left, right) {
-            (ReferenceProjection::Field(left), ReferenceProjection::Field(right))
-                if left != right =>
-            {
-                return false;
-            }
-            (left, right) if left != right => return true,
-            _ => {}
-        }
-    }
-    true
-}
-
-fn root_place_binding(
+pub(super) fn root_place_binding(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     mut node: &SyntaxNode,
@@ -167,7 +149,7 @@ pub(super) fn first_owner_access_between(
     let overlaps_owner = |expression: &SyntaxNode| {
         !through_reference(expression)
             && owner_place_path(package, unit, expression, window.owner, window.provenances)
-                .is_some_and(|path| owner_paths_overlap(window.borrowed_path, &path))
+                .is_some_and(|path| reference_paths_overlap(window.borrowed_path, &path))
     };
     if let Some(conflict) = window.transfer_conflict(unit, node, overlaps_owner) {
         return Some(conflict);
@@ -189,26 +171,11 @@ pub(super) fn first_owner_access_between(
                 return Some(receiver.span);
             }
         }
-        if let Some(contract) = function_contract_for_call(package, unit, callee) {
-            let specialization = unit.projected_call_specializations.get(&(
-                node.span.file,
-                node.span.start,
-                node.span.end,
-            ));
-            for (index, parameter) in contract.parameters.iter().enumerate() {
-                let Some(argument) = argument_for_parameter(unit, arguments, contract, index)
-                else {
-                    continue;
-                };
-                let mutable = parameter.requires_mutable_reference()
-                    || specialization
-                        .and_then(|plan| plan.projected_parameters.get(index))
-                        .is_some_and(|parameter| parameter.mutable_borrow);
-                let borrowed =
-                    mutable || matches!(parameter.value_type, Some(ValueType::Reference(_)));
-                if borrowed && through_reference(argument) {
+        if let Some(loans) = super::argument_loans(package, unit, node, callee, arguments) {
+            for (argument, loan) in loans {
+                if loan.is_some() && through_reference(argument) {
                     end = end.max(node.span.end);
-                } else if mutable && overlaps_owner(argument) {
+                } else if loan == Some(ReferenceAuthority::Exclusive) && overlaps_owner(argument) {
                     return Some(argument.span);
                 }
             }
@@ -230,7 +197,7 @@ pub(super) fn first_owner_access_between(
         if through_reference(node) {
             return None;
         }
-        return (!window.writes_only && owner_paths_overlap(window.borrowed_path, &path))
+        return (!window.writes_only && reference_paths_overlap(window.borrowed_path, &path))
             .then_some(node.span);
     }
     let nested = OwnerAccessWindow { end, ..window };

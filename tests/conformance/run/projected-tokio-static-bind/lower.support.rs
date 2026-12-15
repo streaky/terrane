@@ -769,30 +769,6 @@ fn __terrane_uninitialized_binding(
 }
 // Source: <terrane>/projected/deps/terrane-static-consumer.trn
 // Namespace: deps/terrane-static-consumer
-pub use terrane_static_witness::GenericFactory;
-pub use tokio::net::TcpListener;
-pub use tokio::net::TcpStream;
-pub fn consume_factory(
-    factory: GenericFactory,
-) -> Result<GenericFactory, crate::TerraneForeignError> {
-    let factory = factory;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_static_consumer::consume_factory(
-            factory,
-        )),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-static-consumer",
-                    "terrane_static_consumer::consume_factory",
-                ),
-            )
-        }
-    }
-}
 // Source: <terrane>/projected/deps/terrane-static-witness.trn
 // Namespace: deps/terrane-static-witness
 pub fn available_loopback_address() -> Result<String, crate::TerraneForeignError> {
@@ -815,3 +791,5 @@ pub fn available_loopback_address() -> Result<String, crate::TerraneForeignError
 // Namespace: deps/tokio/io
 // Source: <terrane>/projected/deps/tokio/net.trn
 // Namespace: deps/tokio/net
+pub use tokio::net::TcpListener;
+pub use tokio::net::TcpStream;

@@ -262,6 +262,7 @@ impl Emitter<'_> {
                     &terrane_call,
                     &method.result,
                     self.package,
+                    self.registry,
                     false,
                 ));
                 self.indent -= 1;

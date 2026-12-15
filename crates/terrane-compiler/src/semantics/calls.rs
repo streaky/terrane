@@ -88,6 +88,51 @@ impl SemanticUnit {
             .and_then(|calls| calls.reordered.get(&span))
             .map_or(&[], Box::as_ref)
     }
+
+    /// Visit supplied values in evaluation order, not declaration order. Earlier
+    /// passes can inspect valid operands before call validation reports bad layouts.
+    /// Once selected, the checked permutation is authoritative.
+    pub(crate) fn call_arguments<'n, 'p>(
+        &self,
+        call: &'n SyntaxNode,
+        contract: &'p FunctionContract,
+    ) -> impl Iterator<Item = Result<(usize, &'p ParameterContract, &'n SyntaxNode), SemanticFailure>>
+    {
+        let checked = self
+            .checked_calls
+            .get()
+            .filter(|calls| calls.selected.contains_key(&call.span));
+        let slots = self.checked_argument_slots(call.span);
+        let scalar = checked.and_then(|calls| match calls.native.get(&call.span) {
+            Some(CheckedNativeCall::Scalar { operands, .. }) => Some(operands),
+            _ => None,
+        });
+        let mut named = false;
+        call.children[1]
+            .children
+            .iter()
+            .enumerate()
+            .map(move |(position, argument)| {
+                let (index, parameter) = if checked.is_some() {
+                    let index = if let Some(operands) = scalar {
+                        operands[position].0
+                    } else {
+                        slots
+                            .get(position)
+                            .copied()
+                            .unwrap_or_else(|| position.min(contract.parameters.len() - 1))
+                    };
+                    (index, &contract.parameters[index])
+                } else {
+                    resolve_call_parameter(self, argument, contract, position, &mut named)?
+                };
+                Ok((
+                    index,
+                    parameter,
+                    argument.children.last().unwrap_or(argument),
+                ))
+            })
+    }
 }
 
 struct CallChecks<'a> {
@@ -744,13 +789,12 @@ fn validate_node_call_contracts<'a>(
                 .expect("validated callable argument has a parameter");
             let expected_type = expected.value_type_ref();
             let value = argument.children.last().unwrap_or(argument);
-            if matches!(
-                expected_type,
-                ValueType::Reference(_) | ValueType::MutableReference(_)
-            ) && !matches!(
-                infer_value_type(unit, value, scoped_bindings)?,
-                Some(ValueType::SharedReference(_))
-            ) && let Some((owner, path)) = call_reference_origin(package, unit, value)
+            if expected_type.is_ordinary_reference()
+                && !matches!(
+                    infer_value_type(unit, value, scoped_bindings)?,
+                    Some(ValueType::SharedReference(_))
+                )
+                && let Some((owner, path)) = call_reference_origin(package, unit, value)
             {
                 borrows.push((
                     owner,
@@ -1774,7 +1818,7 @@ fn resolved_call_type(
             .ok()
             .flatten();
     }
-    let [callee, arguments] = node.children.as_slice() else {
+    let [callee, _] = node.children.as_slice() else {
         return None;
     };
     if node.kind != SyntaxKind::CallExpression || callee.kind != SyntaxKind::Name {
@@ -1811,13 +1855,8 @@ fn resolved_call_type(
         });
     }
     let mut generic_bindings = BTreeMap::new();
-    for (index, parameter) in contract.parameters.iter().enumerate() {
-        let Some(value) =
-            super::ownership::argument_for_parameter(unit, arguments, contract, index)
-        else {
-            continue;
-        };
-        let Some(expected) = parameter.element_value_type() else {
+    for (_, parameter, value) in unit.call_arguments(node, contract).flatten() {
+        let Some(expected) = parameter.element_value_type_ref() else {
             continue;
         };
         let Some(actual) = infer_value_type(unit, value, &unit.typed_bindings)
@@ -1826,7 +1865,7 @@ fn resolved_call_type(
         else {
             continue;
         };
-        if bind_projected_generics(&expected, &actual, &mut generic_bindings).is_err() {
+        if bind_projected_generics(expected, &actual, &mut generic_bindings).is_err() {
             return None;
         }
     }
@@ -1844,15 +1883,16 @@ fn resolved_call_type(
     })
 }
 
-pub(super) fn resolve_call_parameter<'a>(
+fn resolve_call_parameter<'a>(
     unit: &SemanticUnit,
     argument: &SyntaxNode,
-    name: Option<&SyntaxNode>,
     contract: &'a FunctionContract,
-    positional: &mut usize,
+    position: usize,
     named_seen: &mut bool,
 ) -> Result<(usize, &'a ParameterContract), SemanticFailure> {
-    if let Some(name) = name {
+    if let [name, _, ..] = argument.children.as_slice()
+        && name.kind == SyntaxKind::Name
+    {
         *named_seen = true;
         let name_text = node_text(&unit.source, name);
         let (index, parameter) = contract
@@ -1892,7 +1932,7 @@ pub(super) fn resolve_call_parameter<'a>(
             argument.span,
         ));
     }
-    let parameter = contract.parameters.get(*positional).or_else(|| {
+    let parameter = contract.parameters.get(position).or_else(|| {
         contract
             .parameters
             .last()
@@ -1906,9 +1946,7 @@ pub(super) fn resolve_call_parameter<'a>(
             argument.span,
         )
     })?;
-    let index = (*positional).min(contract.parameters.len() - 1);
-    *positional += 1;
-    Ok((index, parameter))
+    Ok((position.min(contract.parameters.len() - 1), parameter))
 }
 
 fn bind_destination_selected_callback(
@@ -1974,7 +2012,24 @@ fn shared_weak_observer_owner(
         })
 }
 
-fn indirect_signature(
+/// Erased callable signatures have no named slots. Invalid arity is diagnosed
+/// by call validation, not by the earlier ownership and capture passes.
+pub(super) fn indirect_arguments<'a, 'p>(
+    arguments: &'a SyntaxNode,
+    parameters: &'p [CallableParameterType],
+) -> impl Iterator<Item = (&'p CallableParameterType, &'a SyntaxNode)> {
+    let tail = parameters
+        .last()
+        .filter(|parameter| parameter.is_variadic());
+    parameters.iter().chain(tail.into_iter().cycle()).zip(
+        arguments
+            .children
+            .iter()
+            .map(|argument| argument.children.last().unwrap_or(argument)),
+    )
+}
+
+pub(super) fn indirect_signature(
     unit: &SemanticUnit,
     callee: &SyntaxNode,
     bindings: &[TypedBinding],
@@ -2046,10 +2101,7 @@ fn validate_reference_argument(
     destination: &str,
     source_observation: Option<impl FnOnce() -> bool>,
 ) -> Result<Option<Span>, SemanticFailure> {
-    if !matches!(
-        expected,
-        ValueType::Reference(_) | ValueType::MutableReference(_)
-    ) {
+    if !expected.is_ordinary_reference() {
         return Ok(None);
     }
     let actual = infer_value_type(unit, value, bindings)?;
@@ -2216,7 +2268,7 @@ fn receiver_call_borrow(
     );
     if mode == InvocationMode::Consuming
         || !contract.parameters.iter().any(|parameter| {
-            parameter.element_value_type().is_some_and(|ty| {
+            parameter.element_value_type_ref().is_some_and(|ty| {
                 matches!(ty, ValueType::MutableReference(_))
                     || (mode == InvocationMode::Mutable && matches!(ty, ValueType::Reference(_)))
             })
@@ -2470,21 +2522,9 @@ fn validate_call_arguments(
     }
     let mut bound = BTreeSet::new();
     let mut generic_bindings = BTreeMap::new();
-    let mut positional = 0;
-    let mut named_seen = false;
-    for (position, argument) in arguments.children.iter().enumerate() {
-        let name = argument
-            .children
-            .first()
-            .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1);
-        let (parameter_index, parameter) = resolve_call_parameter(
-            unit,
-            argument,
-            name,
-            contract,
-            &mut positional,
-            &mut named_seen,
-        )?;
+    for (position, binding) in unit.call_arguments(call, contract).enumerate() {
+        let (parameter_index, parameter, value) = binding?;
+        let argument = &arguments.children[position];
         if !parameter.variadic && !bound.insert(parameter.name.as_str()) {
             return Err(failure(
                 &unit.source,
@@ -2500,7 +2540,7 @@ fn validate_call_arguments(
         } = &mut abi
         {
             // Omit identity maps and the implicit positional variadic tail.
-            if !slots.is_empty() || (name.is_some() && parameter_index != position) {
+            if !slots.is_empty() || (!parameter.variadic && parameter_index != position) {
                 if slots.is_empty() {
                     slots.reserve_exact(arguments.children.len());
                     slots.extend(0..position);
@@ -2511,7 +2551,6 @@ fn validate_call_arguments(
         } else {
             None
         };
-        let value = argument.children.last().unwrap_or(argument);
         if let Some(expected) = specialized_type.or_else(|| parameter.element_value_type_ref()) {
             let is_native = !matches!(abi, CallAbi::Declared { native: None, .. });
             let native_parameter = match &mut abi {
@@ -2540,10 +2579,8 @@ fn validate_call_arguments(
                     None
                 }
             };
-            if (matches!(
-                expected,
-                ValueType::Reference(_) | ValueType::MutableReference(_)
-            ) || native_parameter.is_some_and(ProjectedParameter::borrows_sequence))
+            if (expected.is_ordinary_reference()
+                || native_parameter.is_some_and(ProjectedParameter::borrows_sequence))
                 && !matches!(
                     infer_value_type(unit, value, bindings)?,
                     Some(ValueType::SharedReference(_))
@@ -2701,12 +2738,15 @@ fn callable_designator(mut callee: &SyntaxNode) -> &SyntaxNode {
     callee
 }
 
-pub(crate) fn selected_callable_contract(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
+pub(crate) fn selected_callable_contract<'a>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
     call: &SyntaxNode,
     is_unsafe: bool,
-) -> Option<FunctionContract> {
+) -> Option<Cow<'a, FunctionContract>> {
+    if let Some(contract) = unit.checked_contract_at(package, call.span) {
+        return Some(Cow::Borrowed(contract));
+    }
     let callee = callable_designator(call.children.first()?);
     let declaration = function_contract_for_call_with_safety(package, unit, callee, is_unsafe);
     close_callable_contract(
@@ -2718,7 +2758,7 @@ pub(crate) fn selected_callable_contract(
         is_unsafe,
         &unit.typed_bindings,
     )
-    .map(|(contract, _)| contract.into_owned())
+    .map(|(contract, _)| contract)
 }
 
 fn close_callable_contract<'a>(

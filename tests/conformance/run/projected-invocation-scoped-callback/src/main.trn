@@ -182,4 +182,4 @@ function main;
     application = instance DemoApplication;
     print; (launch; application, borrowed-title)
     print; (run_application; boot, update, application-view, application-title)
-    print; (run_application; boot, update-exact, application-view, application-title)
+    print; (run_application; title = application-title, view = application-view, update = update-exact, boot = boot)

@@ -102,27 +102,9 @@ fn set_native_constructor_effects(
     fields: &[crate::rust_interop::projection::ProjectedField],
     contract: &mut super::model::FunctionContract,
 ) {
-    use crate::syntax::SyntaxKind;
     let mut errors = BTreeSet::new();
-    let mut positional = 0;
-    let mut named_seen = false;
-    for argument in &call.children[1].children {
-        let name = argument
-            .children
-            .first()
-            .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1);
-        let Ok((index, _)) = super::calls::resolve_call_parameter(
-            unit,
-            argument,
-            name,
-            contract,
-            &mut positional,
-            &mut named_seen,
-        ) else {
-            continue;
-        };
+    for (index, _, value) in unit.call_arguments(call, contract).flatten() {
         let field = &fields[index];
-        let value = argument.children.last().unwrap_or(argument);
         let actual = super::expressions::infer_value_type(unit, value, &unit.typed_bindings)
             .ok()
             .flatten();

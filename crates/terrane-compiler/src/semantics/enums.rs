@@ -1578,27 +1578,16 @@ fn constructor_expected_type(
     }
     if root.kind == SyntaxKind::CallExpression
         && let Some(arguments) = root.children.get(1)
-        && let Some((index, argument)) =
-            arguments.children.iter().enumerate().find(|(_, argument)| {
-                argument.span.start <= span.start && argument.span.end >= span.end
-            })
+        && arguments.span.start <= span.start
+        && span.end <= arguments.span.end
         && let Some(contract) = super::calls::selected_callable_contract(package, unit, root, false)
             .or_else(|| super::calls::selected_callable_contract(package, unit, root, true))
     {
-        let named = argument
-            .children
-            .first()
-            .filter(|_| argument.children.len() > 1)
-            .map(|name| node_text(&unit.source, name));
-        return named
-            .and_then(|name| {
-                contract
-                    .parameters
-                    .iter()
-                    .find(|parameter| parameter.name == name)
-            })
-            .or_else(|| contract.parameters.get(index))
-            .and_then(ParameterContract::element_value_type);
+        return unit
+            .call_arguments(root, &contract)
+            .flatten()
+            .find(|(_, _, value)| value.span.start <= span.start && span.end <= value.span.end)
+            .and_then(|(_, parameter, _)| parameter.element_value_type());
     }
     root.children
         .iter()

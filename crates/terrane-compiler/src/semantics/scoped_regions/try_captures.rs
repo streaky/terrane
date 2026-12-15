@@ -86,29 +86,15 @@ fn visit_consumption(
         consume(receiver, explicit)?;
     }
     if node.kind == SyntaxKind::CallExpression
-        && let [callee, arguments] = node.children.as_slice()
+        && let [callee, _] = node.children.as_slice()
         && let Some(contract) = function_contract_for_call(package, unit, callee)
     {
-        let projected = super::super::bindings::projected_function_for_call(
-            package,
-            unit,
-            callee,
-            crate::syntax::call_is_unsafe(node),
-        );
-        for (index, parameter) in contract.parameters.iter().enumerate() {
-            let borrowed = projected
-                .and_then(|function| function.parameters.get(index))
-                .is_some_and(|parameter| parameter.borrowed)
-                || parameter.element_value_type().is_some_and(|ty| {
-                    matches!(
-                        ty,
-                        ValueType::Reference(_)
-                            | ValueType::MutableReference(_)
-                            | ValueType::SharedReference(_)
-                    )
-                });
-            if !borrowed
-                && let Some(value) = argument_for_parameter(unit, arguments, contract, index)
+        let projected = native_invocation(package, unit, node);
+        for (index, parameter, value) in unit.call_arguments(node, contract).flatten() {
+            if !parameter
+                .element_value_type_ref()
+                .is_some_and(ValueType::is_reference)
+                && native_loan(unit, node.span, projected, index).is_none()
             {
                 consume(value, false)?;
             }

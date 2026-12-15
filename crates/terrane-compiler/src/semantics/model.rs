@@ -911,8 +911,20 @@ pub(crate) enum CanonicalDefault {
 }
 
 impl ValueType {
+    pub(super) fn reference_authority(&self) -> Option<ReferenceAuthority> {
+        match self {
+            Self::Reference(_) => Some(ReferenceAuthority::ReadOnly),
+            Self::MutableReference(_) => Some(ReferenceAuthority::Exclusive),
+            _ => None,
+        }
+    }
+
     pub(crate) fn is_ordinary_reference(&self) -> bool {
-        matches!(self, Self::Reference(_) | Self::MutableReference(_))
+        self.reference_authority().is_some()
+    }
+
+    pub(super) fn is_reference(&self) -> bool {
+        self.is_ordinary_reference() || matches!(self, Self::SharedReference(_))
     }
 }
 

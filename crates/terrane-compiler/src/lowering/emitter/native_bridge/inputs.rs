@@ -79,7 +79,7 @@ impl Emitter<'_> {
                 .borrowed_operand(format_args!("({value})"), parameter.mutable_borrow);
         }
         let value = self.expression(node);
-        projected_argument_expression(&value, &parameter.ty, self.package)
+        projected_argument_expression(&value, &parameter.ty, self.package, self.registry)
     }
 
     #[expect(
@@ -478,7 +478,7 @@ impl Emitter<'_> {
                             "{expression}.into_unique_vec().into_iter().map(Into::into).collect::<Vec<_>>()"
                         )
                     } else {
-                        projected_argument_expression(&expression, ty, self.package)
+                        projected_argument_expression(&expression, ty, self.package, self.registry)
                     };
                     if before_call
                         && vector.is_none()

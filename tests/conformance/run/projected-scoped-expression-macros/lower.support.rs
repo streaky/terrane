@@ -562,7 +562,6 @@ mod __terrane_trace {
 // Source: <terrane>/projected/deps/witness.trn
 // Namespace: deps/witness
 pub use witness::State;
-pub use witness::Text;
 pub fn terrane_static_trn_5374617465_branch(
     label_: String,
     children: terrane_collection_support::List<State>,

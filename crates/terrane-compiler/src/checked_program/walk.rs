@@ -527,15 +527,21 @@ impl<'a> CheckedCallSite<'a> {
         self.0.span
     }
 
-    /// Keep argument slots aligned with projected parameters, including non-name operands.
-    pub(crate) fn named_arguments(&self) -> impl Iterator<Item = Option<&'a SyntaxNode>> {
-        self.0
+    /// Associate named callback values with their selected input, not their written position.
+    pub(crate) fn named_arguments(
+        &self,
+        unit: &'a SemanticUnit,
+    ) -> impl Iterator<Item = (usize, &'a SyntaxNode)> {
+        let slots = unit.checked_argument_slots(self.0.span);
+        self.0.children[1]
             .children
             .iter()
-            .filter(|child| child.kind == SyntaxKind::ArgumentList)
-            .flat_map(|arguments| &arguments.children)
-            .map(|argument| argument.children.last().unwrap_or(argument))
-            .map(|argument| (argument.kind == SyntaxKind::Name).then_some(argument))
+            .enumerate()
+            .filter_map(move |(position, argument)| {
+                let value = crate::semantics::ungrouped_expression(argument.children.last()?);
+                (value.kind == SyntaxKind::Name)
+                    .then(|| (slots.get(position).copied().unwrap_or(position), value))
+            })
     }
 }
 

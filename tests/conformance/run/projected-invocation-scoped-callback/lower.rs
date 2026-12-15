@@ -1711,6 +1711,6 @@ fn main() {
         ::__terrane_dependency_panic(payload, "terrane-invocation-scoped-witness",
         "witness::run_application")) }; Ok:: < _, crate ::TerraneForeignError >
         (terrane_int_support::Int::from(i128::from(value))) } } (),
-        83 /* terrane-site: src/main.trn:185:13-185:85 */))
+        83 /* terrane-site: src/main.trn:185:13-185:116 */))
     );
 }

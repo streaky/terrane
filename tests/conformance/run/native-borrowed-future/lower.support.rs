@@ -1789,29 +1789,6 @@ pub fn terrane_static_trn_4f7074696f6e73_new() -> Result<
         }
     }
 }
-pub fn literal_query<'view>(
-    value: &'view str,
-) -> Result<
-    terrane_borrowed_future_witness::TextQuery<'view>,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_borrowed_future_witness::literal_query(
-            value,
-        )),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-borrowed-future-witness",
-                    "terrane_borrowed_future_witness::literal_query",
-                ),
-            )
-        }
-    }
-}
 pub async fn read_alias_later(
     value: &str,
 ) -> Result<String, crate::TerraneForeignError> {

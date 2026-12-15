@@ -554,90 +554,6 @@ fn directly_uses_owner(unit: &SemanticUnit, node: &SyntaxNode, owners: &[Span]) 
     }
 }
 
-fn fixed_call_uses_lender_incompatibly(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-    guard: Option<Span>,
-    owners: &[Span],
-    places: &[NativeLenderPlace],
-) -> bool {
-    let is_lender = |expression: &SyntaxNode| {
-        direct_name_identity(unit, expression)
-            .is_some_and(|identity| Some(identity) == guard || owners.contains(&identity))
-            || place_conflicts_with_lender(package, unit, expression, places)
-    };
-    let is_owner = |expression: &SyntaxNode| {
-        direct_name_identity(unit, expression).is_some_and(|identity| owners.contains(&identity))
-            || place_conflicts_with_lender(package, unit, expression, places)
-    };
-    if node
-        .children
-        .first()
-        .and_then(|callee| super::diagnostics::typed_member_call(unit, callee))
-        .is_some_and(|(receiver, ty, member)| {
-            let mode = super::diagnostics::member_invocation_mode_at(
-                package, unit, receiver, &ty, &member,
-            );
-            (mode == InvocationMode::Mutable && is_owner(receiver))
-                || (mode == InvocationMode::Consuming && is_lender(receiver))
-        })
-    {
-        return true;
-    }
-    let Some(contract) = super::calls::selected_callable_contract(
-        package,
-        unit,
-        node,
-        crate::syntax::call_is_unsafe(node),
-    ) else {
-        return false;
-    };
-    let mut next_positional = 0;
-    node.children.get(1).is_some_and(|arguments| {
-        arguments.children.iter().any(|argument| {
-            let (name, expression) = if argument.kind == SyntaxKind::Argument
-                && argument.children.len() > 1
-                && argument.children[0].kind == SyntaxKind::Name
-            {
-                (
-                    Some(node_text(&unit.source, &argument.children[0]).to_owned()),
-                    argument.children.last().unwrap(),
-                )
-            } else {
-                let expression = if argument.kind == SyntaxKind::Argument {
-                    argument.children.last().unwrap_or(argument)
-                } else {
-                    argument
-                };
-                let index = next_positional;
-                next_positional += 1;
-                (
-                    contract.parameters.get(index).map(|p| p.name.clone()),
-                    expression,
-                )
-            };
-            let parameter = name
-                .as_deref()
-                .and_then(|name| contract.parameters.iter().find(|p| p.name == name));
-            parameter.is_some_and(|parameter| {
-                let borrowed = parameter.value_type.as_ref().is_some_and(|value_type| {
-                    matches!(
-                        value_type,
-                        ValueType::Reference(_) | ValueType::SharedReference(_)
-                    )
-                });
-                let mutable = parameter
-                    .value_type
-                    .as_ref()
-                    .is_some_and(|value_type| matches!(value_type, ValueType::MutableReference(_)));
-                (mutable && is_owner(expression))
-                    || (!borrowed && !mutable && is_lender(expression))
-            })
-        })
-    })
-}
-
 fn call_uses_lender_incompatibly(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -663,7 +579,36 @@ fn call_uses_lender_incompatibly(
     };
     let key = (node.span.file, node.span.start, node.span.end);
     let Some(specialization) = unit.projected_call_specializations.get(&key) else {
-        return fixed_call_uses_lender_incompatibly(package, unit, node, guard, owners, places);
+        let Some(callee) = node.children.first() else {
+            return false;
+        };
+        if let Some((receiver, ty, member)) = super::diagnostics::typed_member_call(unit, callee) {
+            let mode = super::diagnostics::member_invocation_mode_at(
+                package, unit, receiver, &ty, &member,
+            );
+            if (mode == InvocationMode::Mutable && is_owner(receiver))
+                || (mode == InvocationMode::Consuming && is_lender(receiver))
+            {
+                return true;
+            }
+        }
+        return super::calls::selected_callable_contract(
+            package,
+            unit,
+            node,
+            crate::syntax::call_is_unsafe(node),
+        )
+        .is_some_and(|contract| {
+            unit.call_arguments(node, &contract)
+                .flatten()
+                .any(
+                    |(_, parameter, value)| match parameter.element_value_type_ref() {
+                        Some(ValueType::Reference(_) | ValueType::SharedReference(_)) => false,
+                        Some(ValueType::MutableReference(_)) => is_owner(value),
+                        _ => is_lender(value),
+                    },
+                )
+        });
     };
     let callee = node.children.first();
     let receiver = callee.and_then(|callee| callee.children.first());
@@ -673,46 +618,19 @@ fn call_uses_lender_incompatibly(
                 || (mode.consumes() && is_lender(receiver))
         })
     });
-    let mut next_positional = 0;
-    let argument_conflict = node.children.get(1).is_some_and(|arguments| {
-        arguments.children.iter().any(|argument| {
-            let (name, expression) = if argument.kind == SyntaxKind::Argument
-                && argument.children.len() > 1
-                && argument.children[0].kind == SyntaxKind::Name
-            {
-                (
-                    Some(node_text(&unit.source, &argument.children[0]).to_owned()),
-                    argument.children.last().unwrap(),
+    receiver_conflict
+        || node.children.get(1).is_some_and(|arguments| {
+            let parameters = &specialization.projected_parameters;
+            parameters.iter().enumerate().any(|(index, parameter)| {
+                super::bindings::projected_argument_for_parameter(
+                    unit, parameters, arguments, index,
                 )
-            } else {
-                let expression = if argument.kind == SyntaxKind::Argument {
-                    argument.children.last().unwrap_or(argument)
-                } else {
-                    argument
-                };
-                let index = next_positional;
-                next_positional += 1;
-                (
-                    specialization
-                        .projected_parameters
-                        .get(index)
-                        .map(|p| p.name.clone()),
-                    expression,
-                )
-            };
-            let parameter = name.as_deref().and_then(|name| {
-                specialization
-                    .projected_parameters
-                    .iter()
-                    .find(|p| p.name == name)
-            });
-            parameter.is_some_and(|parameter| {
-                (parameter.mutable_borrow && is_owner(expression))
-                    || (!parameter.borrows_argument() && is_lender(expression))
+                .is_some_and(|value| {
+                    (parameter.mutable_borrow && is_owner(value))
+                        || (!parameter.borrows_argument() && is_lender(value))
+                })
             })
         })
-    });
-    receiver_conflict || argument_conflict
 }
 
 fn validate_lender_stability(

@@ -151,10 +151,7 @@ impl Emitter<'_> {
                     && contract.generic_parameters.is_empty()
                     && contract.captures.is_empty()
                     && contract.written_invocation_mode == InvocationMode::Shared
-                    && self.package.units.iter().any(|unit| {
-                        unit.source.id() == contract.span.file
-                            && !unit.namespace.starts_with("/deps/")
-                    })
+                    && !self.is_dependency_contract(contract)
             })
             .map(|contract| function_name(self.package, contract));
         if let Some(direct) = direct {

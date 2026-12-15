@@ -432,11 +432,11 @@ fn context_for_call(
     })
 }
 
-fn selected_contract_for_context(
-    snapshot: &Snapshot,
+fn selected_contract_for_context<'a>(
+    snapshot: &'a Snapshot,
     document: &ParsedDocument,
     context: &CallArgumentContext,
-) -> Option<FunctionContract> {
+) -> Option<std::borrow::Cow<'a, FunctionContract>> {
     let semantic = snapshot.semantic.as_ref()?;
     let unit = semantic
         .units
@@ -602,28 +602,20 @@ pub(super) fn collect_inlay_hints(
                 node.is_unsafe_call,
             )
         {
-            let mut positional = 0;
-            for argument in &list.children {
-                let named = argument_name(document, argument);
-                let parameter = parameter_index(
-                    contract
-                        .parameters
-                        .iter()
-                        .map(|p| (p.name.as_str(), p.variadic)),
-                    named.map_or(ActiveSlot::Positional(positional), ActiveSlot::Named),
-                );
-                if named.is_none() {
-                    positional += 1;
-                }
-                if let Some(parameter) = parameter.and_then(|index| contract.parameters.get(index))
+            for (argument, binding) in list
+                .children
+                .iter()
+                .zip(unit.call_arguments(node, &contract))
+            {
+                let offset = argument.span.start;
+                if start <= offset
+                    && offset <= end
+                    && let Ok((_, parameter, _)) = binding
                 {
-                    let offset = argument.span.start;
-                    if start <= offset && offset <= end {
-                        hints.push(ParameterInlayHint {
-                            offset,
-                            label: format!("{name}.{}:", parameter.name),
-                        });
-                    }
+                    hints.push(ParameterInlayHint {
+                        offset,
+                        label: format!("{name}.{}:", parameter.name),
+                    });
                 }
             }
         }

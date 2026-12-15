@@ -1602,6 +1602,52 @@ fn binds_positional_named_and_default_arguments() {
 }
 
 #[test]
+fn reordered_arguments_borrow_and_transfer_the_selected_resource() {
+    for (call, later_use, error) in [
+        ("send; output = second, view = first", "first", None),
+        (
+            "send; view = first, output = second",
+            "second",
+            Some("T0058"),
+        ),
+        (
+            "send; output = second, view = first",
+            "second",
+            Some("T0058"),
+        ),
+        (
+            "send; output = second, view = second",
+            "first",
+            Some("T0058"),
+        ),
+    ] {
+        let source = format!(
+            "namespace app
+from /core/streams import byte-writer, stdout
+function send; view ref byte-writer, output byte-writer
+    return
+function inspect; value ref byte-writer
+    return
+function main;
+    first = stdout;
+    second = stdout;
+    {call}
+    inspect; {later_use}
+"
+        );
+        let result = analyze(&package(true, &[("main.trn", &source)]));
+        assert_eq!(
+            result
+                .as_ref()
+                .err()
+                .map(|failure| failure.diagnostics[0].code.as_ref()),
+            error,
+            "{call}; {later_use}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn rejects_invalid_function_argument_binding() {
     let cases = [
         "render; enabled=true, 'items', count=3",

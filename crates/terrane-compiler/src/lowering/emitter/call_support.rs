@@ -202,7 +202,7 @@ impl<'facts> Emitter<'facts> {
                             && parameter.binding_value_type() == Some(ValueType::Scalar(ScalarType::Uint8)))
             })
         {
-            function_name(self.package, contract)
+            self.free_function_item(contract)
         } else {
             let value = self.expression_as(accepts, crate::semantics::byte_range_predicate_type());
             format!("{{ let predicate = {value}; move |byte| predicate(byte) }}")
@@ -800,15 +800,27 @@ impl<'facts> Emitter<'facts> {
         )
     }
 
+    pub(super) fn is_dependency_contract(&self, contract: &FunctionContract) -> bool {
+        self.package.units.iter().any(|unit| {
+            unit.source.id() == contract.span.file && unit.namespace.starts_with("/deps/")
+        })
+    }
+
+    pub(super) fn free_function_item(&self, contract: &FunctionContract) -> String {
+        if self.is_dependency_contract(contract) {
+            self.registry
+                .native_wrappers
+                .borrow_mut()
+                .insert(contract.span);
+        }
+        function_name(self.package, contract)
+    }
+
     pub(super) fn contract_requires_throwing_abi(
         &self,
         contract: &FunctionContract,
         value_requires_throwing_abi: bool,
     ) -> bool {
-        contract.throws
-            || (value_requires_throwing_abi
-                && self.package.units.iter().any(|unit| {
-                    unit.source.id() == contract.span.file && unit.namespace.starts_with("/deps/")
-                }))
+        contract.throws || (value_requires_throwing_abi && self.is_dependency_contract(contract))
     }
 }

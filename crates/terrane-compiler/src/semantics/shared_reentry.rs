@@ -3,8 +3,7 @@
 use super::prelude::{
     BTreeMap, FunctionContract, InvocationMode, SemanticFailure, SemanticPackage, SemanticUnit,
     Span, SyntaxKind, SyntaxNode, ValueType, binding_initializer, failure, find_node_by_span,
-    function_contract_for_call, infer_value_type, is_function_node, node_text,
-    resolve_call_parameter, unary_operator_text,
+    function_contract_for_call, infer_value_type, is_function_node, node_text, unary_operator_text,
 };
 
 type Owners = BTreeMap<Span, Span>;
@@ -125,9 +124,8 @@ impl Pass<'_> {
             return Ok(());
         };
         if let Some(receiver) = self.guarded(callee, owners) {
-            for (i, p) in contract.parameters.iter().enumerate() {
+            for (_, p, v) in self.unit.call_arguments(node, contract).flatten() {
                 if matches!(p.value_type, Some(ValueType::SharedReference(_)))
-                    && let Some(v) = argument(self.unit, node, contract, i)
                     && self.owner(v, owners) == Some(receiver)
                 {
                     return Err(failure(
@@ -220,26 +218,4 @@ impl Pass<'_> {
             self.forget_writes(c, owners);
         }
     }
-}
-fn argument<'a>(
-    unit: &SemanticUnit,
-    call: &'a SyntaxNode,
-    c: &FunctionContract,
-    index: usize,
-) -> Option<&'a SyntaxNode> {
-    let mut p = 0;
-    let mut named = false;
-    for v in &call.children.get(1)?.children {
-        let name = v
-            .children
-            .first()
-            .filter(|x| x.kind == SyntaxKind::Name && v.children.len() > 1);
-        if let Ok((resolved_index, _)) =
-            resolve_call_parameter(unit, v, name, c, &mut p, &mut named)
-            && resolved_index == index
-        {
-            return v.children.last().or(Some(v));
-        }
-    }
-    None
 }

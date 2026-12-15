@@ -562,22 +562,3 @@ pub fn terrane_static_trn_486f6c646572_new() -> Result<
         }
     }
 }
-pub fn copy_identity<'view>(
-    value: terrane_query_witness::CopyView<'view>,
-) -> Result<terrane_query_witness::CopyView<'view>, crate::TerraneForeignError> {
-    let value = value;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_query_witness::copy_identity(value)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-query-witness",
-                    "terrane_query_witness::copy_identity",
-                ),
-            )
-        }
-    }
-}

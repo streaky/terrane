@@ -1040,67 +1040,6 @@ pub fn cycle() -> Result<Left, crate::TerraneForeignError> {
         }
     }
 }
-pub fn make<T: core::default::Default + core::marker::Copy>() -> Result<
-    witness::Cell<T>,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::make::<T>()),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-native-callable-witness",
-                    "witness::make",
-                ),
-            )
-        }
-    }
-}
-pub async fn make_async<T: core::default::Default + core::marker::Copy>() -> Result<
-    witness::Cell<T>,
-    crate::TerraneForeignError,
-> {
-    match crate::__terrane_dependency_await_unwind(
-            crate::__terrane_dependency_unwind(|| witness::make_async::<T>()),
-            std::convert::identity,
-        )
-        .await
-    {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-native-callable-witness",
-                    "witness::make_async",
-                ),
-            )
-        }
-    }
-}
-#[allow(unsafe_code)]
-pub unsafe fn make_unsafe<T: core::default::Default + core::marker::Copy>() -> Result<
-    witness::Cell<T>,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| unsafe { witness::make_unsafe::<T>() }),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-native-callable-witness",
-                    "witness::make_unsafe",
-                ),
-            )
-        }
-    }
-}
 // Source: <terrane>/projected/deps/witness/left.trn
 // Namespace: deps/witness/left
 // Source: <terrane>/projected/deps/witness/right.trn

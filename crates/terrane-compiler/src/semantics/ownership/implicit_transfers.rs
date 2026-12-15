@@ -175,8 +175,6 @@ impl<'a> ImplicitTransfers<'a> {
         if self.collection_operands(call, callee, arguments, identity, record) {
             return;
         }
-        let projected =
-            super::super::bindings::projected_function_for_call(package, unit, callee, unsafe_call);
         let Some(contract) =
             super::super::calls::selected_callable_contract(package, unit, call, unsafe_call)
         else {
@@ -184,45 +182,21 @@ impl<'a> ImplicitTransfers<'a> {
                 ValueType::Function(parameters, ..) | ValueType::AsyncFunction(parameters, ..),
             ) = unit.inferred_value_type(callee)
             {
-                let variadic = parameters
-                    .last()
-                    .filter(|parameter| parameter.is_variadic());
-                for (index, argument) in arguments.children.iter().enumerate() {
-                    if let Some(value) = argument.children.last()
-                        && let Some(parameter) = parameters.get(index).or(variadic)
-                    {
-                        self.owned_read(value, parameter.value_type_ref(), record);
-                    }
+                for (parameter, value) in super::indirect_arguments(arguments, &parameters) {
+                    self.owned_read(value, parameter.value_type_ref(), record);
                 }
             }
             return;
         };
-        let mut positional = 0;
-        let mut named_seen = false;
-        for argument in &arguments.children {
-            let name = argument
-                .children
-                .first()
-                .filter(|name| argument.children.len() > 1 && name.kind == SyntaxKind::Name);
-            let Ok((index, parameter)) = super::super::calls::resolve_call_parameter(
-                unit,
-                argument,
-                name,
-                &contract,
-                &mut positional,
-                &mut named_seen,
-            ) else {
-                continue;
-            };
+        let projected = super::native_invocation(package, unit, call);
+        for (index, parameter, value) in unit.call_arguments(call, &contract).flatten() {
             if borrowed_text_parameter(package, unit, &contract, index)
                 || super::native_loan(unit, call.span, projected, index).is_some()
             {
                 continue;
             }
-            if let Some(value) = argument.children.last()
-                && let Some(destination) = parameter.element_value_type()
-            {
-                self.owned_read(value, &destination, record);
+            if let Some(destination) = parameter.element_value_type_ref() {
+                self.owned_read(value, destination, record);
             }
         }
     }
@@ -327,16 +301,8 @@ pub(crate) fn destination_read_transfers(
     destination: &ValueType,
     availability_slot: bool,
 ) -> bool {
-    let owned = |ty: &ValueType| {
-        !matches!(
-            ty,
-            ValueType::Reference(_)
-                | ValueType::MutableReference(_)
-                | ValueType::SharedReference(_)
-        )
-    };
-    if !owned(destination)
-        || !owned(actual)
+    if destination.is_reference()
+        || actual.is_reference()
         || binding.scope.is_none()
         || binding.name == "this"
         || package.binding_uses_shared_storage(unit, binding)

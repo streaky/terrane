@@ -756,18 +756,16 @@ fn async_boundary_transferability(
         {
             boundary = TaskTransferability::RustProven;
         } else if has_concrete_future(unit, head, contract) {
-            if let Some(arguments) = node.children.get(1) {
-                for (index, parameter) in contract.parameters.iter().enumerate() {
-                    if matches!(parameter.value_type, Some(ValueType::Reference(_)))
-                        && let Some(value) = crate::semantics::argument_for_parameter(
-                            unit, arguments, contract, index,
-                        )
+            if unit
+                .call_arguments(node, contract)
+                .flatten()
+                .any(|(_, parameter, value)| {
+                    matches!(parameter.value_type, Some(ValueType::Reference(_)))
                         && crate::semantics::ownership::is_computed_value(value)
                         && !lender_transfers(package, unit, value)
-                    {
-                        return TaskTransferability::Local;
-                    }
-                }
+                })
+            {
+                return TaskTransferability::Local;
             }
             let source = overrides.source(unit, head, contract);
             direct

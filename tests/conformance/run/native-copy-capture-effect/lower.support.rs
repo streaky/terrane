@@ -541,7 +541,6 @@ mod __terrane_trace {
 // Namespace: deps/terrane-query-witness
 pub use std::net::IpAddr;
 pub use terrane_query_witness::Token;
-pub type View<'a> = terrane_query_witness::View<'a>;
 pub fn terrane_static_trn_546f6b656e_new() -> Result<Token, crate::TerraneForeignError> {
     match std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| terrane_query_witness::Token::new()),
@@ -553,24 +552,6 @@ pub fn terrane_static_trn_546f6b656e_new() -> Result<Token, crate::TerraneForeig
                     payload,
                     "terrane-query-witness",
                     "terrane_query_witness::Token",
-                ),
-            )
-        }
-    }
-}
-pub fn query<'view>(
-    sql: &'view str,
-) -> Result<terrane_query_witness::View<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_query_witness::query(sql)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-query-witness",
-                    "terrane_query_witness::query",
                 ),
             )
         }

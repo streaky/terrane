@@ -1452,7 +1452,7 @@ impl CollectionReads {
         unit: &SemanticUnit,
         call: &SyntaxNode,
     ) -> Result<(), SemanticFailure> {
-        let [callee, arguments] = call.children.as_slice() else {
+        let [callee, _] = call.children.as_slice() else {
             return Ok(());
         };
         let Some(contract) = unit.checked_contract_at(package, call.span) else {
@@ -1472,32 +1472,19 @@ impl CollectionReads {
         {
             self.observed.insert(receiver.span);
         }
-        let slots = unit.checked_argument_slots(call.span);
-        let variadic = contract
-            .parameters
-            .last()
-            .filter(|parameter| parameter.variadic);
-        for (position, argument) in arguments.children.iter().enumerate() {
-            let Some(value) = argument.children.last().map(ungrouped_expression) else {
-                continue;
-            };
-            let slot = slots.get(position).copied().unwrap_or(position);
-            let index = if variadic.is_some() {
-                slot.min(contract.parameters.len() - 1)
-            } else {
-                slot
-            };
+        for binding in unit.call_arguments(call, contract) {
+            let (index, parameter, value) = binding?;
+            let value = ungrouped_expression(value);
             if unit.borrows_temporary(value.span) {
                 if !package.observes_reference_argument(unit, callee, contract, index) {
                     return Err(super::ownership::stable_owner_required(unit, value.span));
                 }
                 continue;
             }
-            if let Some(parameter) = contract.parameters.get(index)
-                && matches!(
-                    parameter.value_type,
-                    Some(ValueType::Reference(_) | ValueType::MutableReference(_))
-                )
+            if parameter
+                .value_type
+                .as_ref()
+                .is_some_and(ValueType::is_ordinary_reference)
                 && self.candidate(unit, value)
             {
                 if value.kind != SyntaxKind::Name {

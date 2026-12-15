@@ -701,17 +701,6 @@ pub(super) fn function_namespace_suffix(
 }
 
 pub(super) fn function_name(package: &SemanticPackage, contract: &FunctionContract) -> String {
-    let duplicates = package
-        .units
-        .iter()
-        .flat_map(|unit| &unit.functions)
-        .filter(|candidate| {
-            candidate.name == contract.name
-                && candidate.span != contract.span
-                && candidate.owner.is_none()
-                && contract.owner.is_none()
-        })
-        .collect::<Vec<_>>();
     if contract.owner.is_some() {
         if contract.is_unsafe {
             let mut name = String::from("_terrane_unsafe_");
@@ -722,7 +711,17 @@ pub(super) fn function_name(package: &SemanticPackage, contract: &FunctionContra
         }
         return rust_name(&contract.name);
     }
-    if !duplicates.is_empty() && contract.owner.is_none() {
+    let duplicates = package
+        .units
+        .iter()
+        .flat_map(|unit| &unit.functions)
+        .filter(|candidate| {
+            candidate.name == contract.name
+                && candidate.span != contract.span
+                && candidate.owner.is_none()
+        })
+        .collect::<Vec<_>>();
+    if !duplicates.is_empty() {
         let namespace = function_namespace_suffix(package, contract);
         let mut name = format!("{}_terrane_{namespace}", rust_name(&contract.name));
         if duplicates.iter().any(|candidate| {

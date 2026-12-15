@@ -55,20 +55,14 @@ impl<'unit> Emitter<'unit> {
         if let Some(singleton) = compiler_singleton_rust_name(resolved) {
             return singleton;
         }
-        let Some(symbol) = self
-            .package
-            .resolve_name_at(self.unit, node.span.start, source_name)
-        else {
+        let Some(symbol) = resolved else {
             return rust_name(source_name);
         };
         if symbol.kind == SymbolKind::Function
             && let Some(contract) = self.contract_for_call(node, false)
             && contract.owner.is_none()
-            && self.package.units.iter().any(|unit| {
-                unit.source.id() == contract.span.file && !unit.namespace.starts_with("/deps/")
-            })
         {
-            return function_name(self.package, contract);
+            return self.free_function_item(contract);
         }
         if symbol.kind != SymbolKind::Binding {
             return rust_name(source_name);

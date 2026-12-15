@@ -498,7 +498,7 @@ impl<'facts> Emitter<'facts> {
                 rust_name(&contract.name)
             )
         } else {
-            function_name(self.package, contract)
+            self.free_function_item(contract)
         };
         Some(format!("{}::<{}>", name, arguments.join(", ")))
     }
@@ -1547,7 +1547,7 @@ impl<'facts> Emitter<'facts> {
                     let function = if node.kind == SyntaxKind::StaticMemberExpression {
                         self.static_member(node)
                     } else {
-                        function_name(self.package, contract)
+                        self.free_function_item(contract)
                     };
                     if let Some(abi) =
                         AsyncLoanAbi::new(self.package, &parameters, &result, &expected_effects)
@@ -1871,7 +1871,7 @@ impl<'facts> Emitter<'facts> {
                     let function = if node.kind == SyntaxKind::StaticMemberExpression {
                         self.static_member(node)
                     } else {
-                        function_name(self.package, contract)
+                        self.free_function_item(contract)
                     };
                     if expected_mode == InvocationMode::Shared
                         && !borrows_text

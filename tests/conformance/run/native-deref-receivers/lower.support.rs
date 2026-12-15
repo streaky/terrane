@@ -1314,25 +1314,6 @@ pub fn same_arc(
         }
     }
 }
-pub fn view_from<'view>(
-    ignored: &'view RecordHandle,
-    owner: &'view RecordHandle,
-) -> Result<receiver_api::RecordView<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| receiver_api::view_from(ignored, owner)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "receiver-api",
-                    "receiver_api::view_from",
-                ),
-            )
-        }
-    }
-}
 pub fn wrapped(
     value: terrane_int_support::Int,
 ) -> Result<RecordHandle, crate::TerraneForeignError> {

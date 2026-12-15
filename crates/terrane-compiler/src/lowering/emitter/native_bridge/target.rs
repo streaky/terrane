@@ -221,6 +221,12 @@ impl Emitter<'_> {
             {
                 rust_value_path(path)
             } else {
+                if dependency_contract {
+                    self.registry
+                        .native_wrappers
+                        .borrow_mut()
+                        .insert(contract.span);
+                }
                 function_name(self.package, contract)
             }
         } else if let Some(projected) = projected_function

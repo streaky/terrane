@@ -726,22 +726,3 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
 // Source: <terrane>/projected/deps/witness.trn
 // Namespace: deps/witness
 pub use witness::Cell;
-pub fn make<T: core::default::Default>() -> Result<
-    witness::Cell<T>,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::make::<T>()),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-native-direct-specialization-witness",
-                    "witness::make",
-                ),
-            )
-        }
-    }
-}

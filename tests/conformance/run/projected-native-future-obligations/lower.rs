@@ -219,63 +219,7 @@ fn main() {
                                     {
                                         callback(
                                             &callback_argument_0.to_owned(),
-                                            {
-                                                struct Adapter(
-                                                    std::sync::Arc<
-                                                        std::sync::Mutex<
-                                                            std::boxed::Box<dyn renamed_witness::Service>,
-                                                        >,
-                                                    >,
-                                                );
-                                                impl ServiceProtocol for Adapter {
-                                                    fn clone_box(&self) -> Box<dyn ServiceProtocol> {
-                                                        Box::new(Self(self.0.clone()))
-                                                    }
-                                                    fn separate_box(&self) -> Box<dyn ServiceProtocol> {
-                                                        self.clone_box()
-                                                    }
-                                                    fn service_number(
-                                                        &self,
-                                                    ) -> std::pin::Pin<
-                                                        Box<
-                                                            dyn Future<Output = terrane_int_support::Int> + Send + '_,
-                                                        >,
-                                                    > {
-                                                        let future = {
-                                                            let receiver = self
-                                                                .0
-                                                                .lock()
-                                                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                                            std::future::IntoFuture::into_future(
-                                                                renamed_witness::Service::service_number(&**receiver),
-                                                            )
-                                                        };
-                                                        Box::pin(async move {
-                                                            let value = future.await;
-                                                            terrane_int_support::Int::from(i128::from(value))
-                                                        })
-                                                    }
-                                                    fn service_label(&self) -> String {
-                                                        let receiver = self
-                                                            .0
-                                                            .lock()
-                                                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                                        let value = renamed_witness::Service::service_label(
-                                                            &**receiver,
-                                                        );
-                                                        value
-                                                    }
-                                                }
-                                                Service(
-                                                    Box::new(
-                                                        Adapter(
-                                                            std::sync::Arc::new(
-                                                                std::sync::Mutex::new(callback_argument_1),
-                                                            ),
-                                                        ),
-                                                    ),
-                                                )
-                                            },
+                                            Service::__terrane_from_native(callback_argument_1),
                                         )
                                     }
                                 });
@@ -322,63 +266,7 @@ fn main() {
                                         {
                                             callback(
                                                 &callback_argument_0.to_owned(),
-                                                {
-                                                    struct Adapter(
-                                                        std::sync::Arc<
-                                                            std::sync::Mutex<
-                                                                std::boxed::Box<dyn renamed_witness::Service>,
-                                                            >,
-                                                        >,
-                                                    );
-                                                    impl ServiceProtocol for Adapter {
-                                                        fn clone_box(&self) -> Box<dyn ServiceProtocol> {
-                                                            Box::new(Self(self.0.clone()))
-                                                        }
-                                                        fn separate_box(&self) -> Box<dyn ServiceProtocol> {
-                                                            self.clone_box()
-                                                        }
-                                                        fn service_number(
-                                                            &self,
-                                                        ) -> std::pin::Pin<
-                                                            Box<
-                                                                dyn Future<Output = terrane_int_support::Int> + Send + '_,
-                                                            >,
-                                                        > {
-                                                            let future = {
-                                                                let receiver = self
-                                                                    .0
-                                                                    .lock()
-                                                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                                                std::future::IntoFuture::into_future(
-                                                                    renamed_witness::Service::service_number(&**receiver),
-                                                                )
-                                                            };
-                                                            Box::pin(async move {
-                                                                let value = future.await;
-                                                                terrane_int_support::Int::from(i128::from(value))
-                                                            })
-                                                        }
-                                                        fn service_label(&self) -> String {
-                                                            let receiver = self
-                                                                .0
-                                                                .lock()
-                                                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                                            let value = renamed_witness::Service::service_label(
-                                                                &**receiver,
-                                                            );
-                                                            value
-                                                        }
-                                                    }
-                                                    Service(
-                                                        Box::new(
-                                                            Adapter(
-                                                                std::sync::Arc::new(
-                                                                    std::sync::Mutex::new(callback_argument_1),
-                                                                ),
-                                                            ),
-                                                        ),
-                                                    )
-                                                },
+                                                Service::__terrane_from_native(callback_argument_1),
                                             )
                                         }
                                     });
