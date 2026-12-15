@@ -8,4 +8,5 @@ async function main;
         item = 'original'
         item = await (replace; move item)
     finally
-        print; item
+        saved string = item
+        print; saved
