@@ -1,2 +1,0 @@
-[patch.crates-io]
-terrane-query-witness = { path = "fixture-registry/terrane-query-witness-0.1.0" }

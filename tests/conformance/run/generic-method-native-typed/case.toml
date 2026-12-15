@@ -1,4 +1,4 @@
 phase = "run"
 status = "accept"
-entrypoint = "package.toml"
-canonical-rust = true
+suite = "native-lifetimes"
+test = "/generic-method-native-typed::test-scenario"
