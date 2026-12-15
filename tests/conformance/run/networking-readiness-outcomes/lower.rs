@@ -33,11 +33,10 @@ fn main() {
             ),
             Some(CancellationToken::terrane_construct()),
         );
-        expired = __terrane_await({
-                let __terrane_shared_argument_0 = Some(deadline_options);
-                listener.accept(__terrane_shared_argument_0)
-            })
-            .await;
+        expired = {
+            let __terrane_shared_argument_0 = Some(deadline_options);
+            __terrane_await(listener.accept(__terrane_shared_argument_0)).await
+        };
         println!("{}", terrane_scalar_support::scalar_text(&expired.failed));
         println!("{}", terrane_scalar_support::scalar_text(&expired.deadline_exceeded));
         cancellation = CancellationToken::terrane_construct();
@@ -55,11 +54,10 @@ fn main() {
             ),
             Some(cancellation),
         );
-        cancelled = __terrane_await({
-                let __terrane_shared_argument_0 = Some(cancelled_options);
-                listener.accept(__terrane_shared_argument_0)
-            })
-            .await;
+        cancelled = {
+            let __terrane_shared_argument_0 = Some(cancelled_options);
+            __terrane_await(listener.accept(__terrane_shared_argument_0)).await
+        };
         println!("{}", terrane_scalar_support::scalar_text(&cancelled.failed));
         println!("{}", terrane_scalar_support::scalar_text(&cancelled.message));
         listener.close();

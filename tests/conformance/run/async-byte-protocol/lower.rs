@@ -5,16 +5,14 @@ include!("lower.support.rs");
 async fn consume(reader: AsyncByteReader) {
     let first: ReadResult;
     let tail: ReadResult;
-    first = __terrane_await({
-            let __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128);
-            reader.read_exact_async(__terrane_shared_argument_0, None)
-        })
-        .await;
-    tail = __terrane_await({
-            let __terrane_shared_argument_0 = terrane_int_support::Int::from(4_i128);
-            reader.read_exact_async(__terrane_shared_argument_0, None)
-        })
-        .await;
+    first = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128);
+        __terrane_await(reader.read_exact_async(__terrane_shared_argument_0, None)).await
+    };
+    tail = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(4_i128);
+        __terrane_await(reader.read_exact_async(__terrane_shared_argument_0, None)).await
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&(first.completed.clone() ==
         terrane_int_support::Int::from(2_i128) &&! first.failed))
@@ -40,11 +38,11 @@ async fn serve(listener: TcpListener) {
     accepted = __terrane_await(listener.accept(None)).await;
     stream = accepted.value;
     {
-        let _: WriteResult = __terrane_await({
-                let __terrane_shared_argument_0 = Vec::<u8>::from([97, 98, 99]);
-                stream.write_all_async(__terrane_shared_argument_0, None)
-            })
-            .await;
+        let _: WriteResult = {
+            let __terrane_shared_argument_0 = Vec::<u8>::from([97, 98, 99]);
+            __terrane_await(stream.write_all_async(__terrane_shared_argument_0, None))
+                .await
+        };
     }
     {
         let __terrane_shared_argument_0 = String::from("write");

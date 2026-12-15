@@ -46,32 +46,34 @@ fn main() {
             ),
             Some(cancellation),
         );
-        sent = __terrane_await({
-                let __terrane_shared_argument_0 = Vec::<
-                    u8,
-                >::from([116, 101, 114, 114, 97, 110, 101]);
-                let __terrane_shared_argument_1 = destination.value.clone();
-                let __terrane_shared_argument_2 = Some(options.clone());
-                socket
-                    .send_to(
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
-                        __terrane_shared_argument_2,
-                    )
-            })
-            .await;
-        received = __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(
-                    32_i128,
-                );
-                let __terrane_shared_argument_1 = Some(options);
-                socket
-                    .receive_from(
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
-                    )
-            })
-            .await;
+        sent = {
+            let __terrane_shared_argument_0 = Vec::<
+                u8,
+            >::from([116, 101, 114, 114, 97, 110, 101]);
+            let __terrane_shared_argument_1 = destination.value.clone();
+            let __terrane_shared_argument_2 = Some(options.clone());
+            __terrane_await(
+                    socket
+                        .send_to(
+                            __terrane_shared_argument_0,
+                            __terrane_shared_argument_1,
+                            __terrane_shared_argument_2,
+                        ),
+                )
+                .await
+        };
+        received = {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(32_i128);
+            let __terrane_shared_argument_1 = Some(options);
+            __terrane_await(
+                    socket
+                        .receive_from(
+                            __terrane_shared_argument_0,
+                            __terrane_shared_argument_1,
+                        ),
+                )
+                .await
+        };
         println!("{}", terrane_scalar_support::scalar_text(&! configured.failed));
         println!("{}", terrane_scalar_support::scalar_text(&sent.completed));
         bytes_output = stdout();

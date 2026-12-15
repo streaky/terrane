@@ -178,19 +178,21 @@ fn main() {
                 }
             })
         };
-        result = __terrane_await({
-                let __terrane_shared_call_handle = owner.clone();
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(5_i128);
-                let __terrane_shared_argument_1 = started.sender;
-                let __terrane_shared_argument_2 = gate.receiver;
-                Accumulator::__terrane_shared_async_add(
-                    __terrane_shared_call_handle,
-                    __terrane_shared_argument_0,
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
+        result = {
+            let __terrane_shared_call_handle = owner.clone();
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(5_i128);
+            let __terrane_shared_argument_1 = started.sender;
+            let __terrane_shared_argument_2 = gate.receiver;
+            __terrane_await(
+                    Accumulator::__terrane_shared_async_add(
+                        __terrane_shared_call_handle,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                    ),
                 )
-            })
-            .await;
+                .await
+        };
         observation = __terrane_await(scope.join(observer)).await;
         observed_value = observation.value.clone();
         if (&observed_value).is_some() {

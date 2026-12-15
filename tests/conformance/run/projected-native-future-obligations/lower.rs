@@ -200,13 +200,104 @@ fn main() {
                 10 /* terrane-site: src/main.trn:47:5-47:26 */,
             )
         };
-        {
-            let __terrane_conversion_input_0 = std::sync::Arc::new(report_service);
-            __terrane_raised(
-                use_borrowed_service(__terrane_conversion_input_0),
-                11 /* terrane-site: src/main.trn:48:5-48:41 */,
-            )
-        };
+        __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let _ = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > {
+                            Ok({
+                                let _ = renamed_witness::use_borrowed_service({
+                                    let callback = report_service;
+                                    move |
+                                        callback_argument_0: &str,
+                                        callback_argument_1: std::boxed::Box<
+                                            dyn renamed_witness::Service,
+                                        >|
+                                    {
+                                        callback(
+                                            &callback_argument_0.to_owned(),
+                                            {
+                                                struct Adapter(
+                                                    std::sync::Arc<
+                                                        std::sync::Mutex<
+                                                            std::boxed::Box<dyn renamed_witness::Service>,
+                                                        >,
+                                                    >,
+                                                );
+                                                impl ServiceProtocol for Adapter {
+                                                    fn clone_box(&self) -> Box<dyn ServiceProtocol> {
+                                                        Box::new(Self(self.0.clone()))
+                                                    }
+                                                    fn separate_box(&self) -> Box<dyn ServiceProtocol> {
+                                                        self.clone_box()
+                                                    }
+                                                    fn service_number(
+                                                        &self,
+                                                    ) -> std::pin::Pin<
+                                                        Box<
+                                                            dyn Future<Output = terrane_int_support::Int> + Send + '_,
+                                                        >,
+                                                    > {
+                                                        let future = {
+                                                            let receiver = self
+                                                                .0
+                                                                .lock()
+                                                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                                            std::future::IntoFuture::into_future(
+                                                                renamed_witness::Service::service_number(&**receiver),
+                                                            )
+                                                        };
+                                                        Box::pin(async move {
+                                                            let value = future.await;
+                                                            terrane_int_support::Int::from(i128::from(value))
+                                                        })
+                                                    }
+                                                    fn service_label(&self) -> String {
+                                                        let receiver = self
+                                                            .0
+                                                            .lock()
+                                                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                                        let value = renamed_witness::Service::service_label(
+                                                            &**receiver,
+                                                        );
+                                                        value
+                                                    }
+                                                }
+                                                Service(
+                                                    Box::new(
+                                                        Adapter(
+                                                            std::sync::Arc::new(
+                                                                std::sync::Mutex::new(callback_argument_1),
+                                                            ),
+                                                        ),
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
+                                });
+                            })
+                        }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-native-future-proof-witness",
+                                    "renamed_witness::use_borrowed_service",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(())
+                }
+            }(),
+            11 /* terrane-site: src/main.trn:48:5-48:41 */,
+        );
         runner = __terrane_raised(
             service_runner(),
             12 /* terrane-site: src/main.trn:49:14-49:29 */,

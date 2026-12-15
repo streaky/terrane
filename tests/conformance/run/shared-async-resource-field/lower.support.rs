@@ -2793,28 +2793,34 @@ impl ByteReader {
         let mut data: Vec<u8>;
         let mut part: ReadResult;
         if count < terrane_int_support::Int::from(0_i128) {
-            return __terrane_await({
-                    let __terrane_shared_argument_0 = count.clone();
-                    let __terrane_shared_argument_1 = options;
-                    self.read_async(
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            return {
+                let __terrane_shared_argument_0 = count.clone();
+                let __terrane_shared_argument_1 = options;
+                __terrane_await(
+                        self
+                            .read_async(
+                                __terrane_shared_argument_0,
+                                __terrane_shared_argument_1,
+                            ),
                     )
-                })
-                .await;
+                    .await
+            };
         }
         progress = ExactReadProgress::terrane_construct(count.clone());
         data = Vec::<u8>::from([]);
         while progress.pending() {
-            part = __terrane_await({
-                    let __terrane_shared_argument_0 = progress.remaining();
-                    let __terrane_shared_argument_1 = options.clone();
-                    self.read_async(
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            part = {
+                let __terrane_shared_argument_0 = progress.remaining();
+                let __terrane_shared_argument_1 = options.clone();
+                __terrane_await(
+                        self
+                            .read_async(
+                                __terrane_shared_argument_0,
+                                __terrane_shared_argument_1,
+                            ),
                     )
-                })
-                .await;
+                    .await
+            };
             data = {
                 let mut bytes = data;
                 let part_0: Vec<u8> = part.data;
@@ -2861,32 +2867,36 @@ impl ByteReader {
         let mut data: Vec<u8>;
         let mut part: ReadResult;
         if count < terrane_int_support::Int::from(0_i128) {
-            return __terrane_await({
-                    let __terrane_shared_call_handle = __terrane_shared_handle.clone();
-                    let __terrane_shared_argument_0 = count.clone();
-                    let __terrane_shared_argument_1 = options;
-                    ByteReader::__terrane_shared_async_read_async(
-                        __terrane_shared_call_handle,
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            return {
+                let __terrane_shared_call_handle = __terrane_shared_handle.clone();
+                let __terrane_shared_argument_0 = count.clone();
+                let __terrane_shared_argument_1 = options;
+                __terrane_await(
+                        ByteReader::__terrane_shared_async_read_async(
+                            __terrane_shared_call_handle,
+                            __terrane_shared_argument_0,
+                            __terrane_shared_argument_1,
+                        ),
                     )
-                })
-                .await;
+                    .await
+            };
         }
         progress = ExactReadProgress::terrane_construct(count.clone());
         data = Vec::<u8>::from([]);
         while progress.pending() {
-            part = __terrane_await({
-                    let __terrane_shared_call_handle = __terrane_shared_handle.clone();
-                    let __terrane_shared_argument_0 = progress.remaining();
-                    let __terrane_shared_argument_1 = options.clone();
-                    ByteReader::__terrane_shared_async_read_async(
-                        __terrane_shared_call_handle,
-                        __terrane_shared_argument_0,
-                        __terrane_shared_argument_1,
+            part = {
+                let __terrane_shared_call_handle = __terrane_shared_handle.clone();
+                let __terrane_shared_argument_0 = progress.remaining();
+                let __terrane_shared_argument_1 = options.clone();
+                __terrane_await(
+                        ByteReader::__terrane_shared_async_read_async(
+                            __terrane_shared_call_handle,
+                            __terrane_shared_argument_0,
+                            __terrane_shared_argument_1,
+                        ),
                     )
-                })
-                .await;
+                    .await
+            };
             data = {
                 let mut bytes = data;
                 let part_0: Vec<u8> = part.data;

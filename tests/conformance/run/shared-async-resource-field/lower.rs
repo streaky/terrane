@@ -54,14 +54,16 @@ fn main() {
         owner = value.clone();
         alias = owner.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = owner.clone();
-            Holder::__terrane_shared_async_clear(__terrane_shared_call_handle) }). await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = owner.clone();
+            __terrane_await(Holder::__terrane_shared_async_clear(__terrane_shared_call_handle))
+            . await })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = alias.clone();
-            Holder::__terrane_shared_async_clear(__terrane_shared_call_handle) }). await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = alias.clone();
+            __terrane_await(Holder::__terrane_shared_async_clear(__terrane_shared_call_handle))
+            . await })
         );
     });
 }

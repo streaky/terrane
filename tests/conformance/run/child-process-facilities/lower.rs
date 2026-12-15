@@ -180,25 +180,27 @@ async fn exercise_capture(executable: String) -> Result<(), TerraneError> {
     >::new(
         vec![String::from("capture"), String::from("space ; $HOME *"), String::from("")],
     );
-    captured = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = executable.clone();
-                let __terrane_shared_argument_1 = Some(args);
-                let __terrane_shared_argument_2 = Some(options);
-                let __terrane_shared_argument_3 = terrane_int_support::Int::from(3_i128);
-                run_process_async(
-                    __terrane_shared_argument_0,
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
-                    Vec::<u8>::from([]),
-                    terrane_int_support::Int::from(30000_i128),
-                    terrane_int_support::Int::from(1048576_i128),
-                    __terrane_shared_argument_3,
+    captured = {
+        let __terrane_shared_argument_0 = executable.clone();
+        let __terrane_shared_argument_1 = Some(args);
+        let __terrane_shared_argument_2 = Some(options);
+        let __terrane_shared_argument_3 = terrane_int_support::Int::from(3_i128);
+        __terrane_traced_err(
+            __terrane_await(
+                    run_process_async(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
+                        Vec::<u8>::from([]),
+                        terrane_int_support::Int::from(30000_i128),
+                        terrane_int_support::Int::from(1048576_i128),
+                        __terrane_shared_argument_3,
+                    ),
                 )
-            })
-            .await,
-        4 /* terrane-site: case.trn:53:22-53:84 */,
-    )?;
+                .await,
+            4 /* terrane-site: case.trn:53:22-53:84 */,
+        )?
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&(exit_is(captured.status.as_ref()
         .expect("required field initialized").exit_code.clone(),
@@ -277,56 +279,58 @@ async fn exercise_capture(executable: String) -> Result<(), TerraneError> {
         ::from([105, 110, 112, 117, 116]) &&copied.stderr == Vec:: < u8 > ::from([119,
         97, 114, 110, 105, 110, 103])))
     );
-    expired = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = executable.clone();
-                let __terrane_shared_argument_1 = Some(
-                    terrane_collection_support::List::<
-                        String,
-                    >::new(vec![String::from("stall")]),
-                );
-                let __terrane_shared_argument_2 = terrane_int_support::Int::from(5_i128);
-                run_process_async(
-                    __terrane_shared_argument_0,
-                    __terrane_shared_argument_1,
-                    None,
-                    Vec::<u8>::from([]),
-                    __terrane_shared_argument_2,
-                    terrane_int_support::Int::from(1048576_i128),
-                    terrane_int_support::Int::from(1048576_i128),
+    expired = {
+        let __terrane_shared_argument_0 = executable.clone();
+        let __terrane_shared_argument_1 = Some(
+            terrane_collection_support::List::<String>::new(vec![String::from("stall")]),
+        );
+        let __terrane_shared_argument_2 = terrane_int_support::Int::from(5_i128);
+        __terrane_traced_err(
+            __terrane_await(
+                    run_process_async(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        None,
+                        Vec::<u8>::from([]),
+                        __terrane_shared_argument_2,
+                        terrane_int_support::Int::from(1048576_i128),
+                        terrane_int_support::Int::from(1048576_i128),
+                    ),
                 )
-            })
-            .await,
-        7 /* terrane-site: case.trn:64:21-64:83 */,
-    )?;
+                .await,
+            7 /* terrane-site: case.trn:64:21-64:83 */,
+        )?
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&(expired.status.as_ref()
         .expect("required field initialized").timed_out &&expired.status.as_ref()
         .expect("required field initialized").exited))
     );
     payload = vec![b'x'; 1024 * 1024];
-    ignored = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = executable;
-                let __terrane_shared_argument_1 = Some(
-                    terrane_collection_support::List::<
-                        String,
-                    >::new(vec![String::from("ignore-input")]),
-                );
-                let __terrane_shared_argument_2 = payload;
-                run_process_async(
-                    __terrane_shared_argument_0,
-                    __terrane_shared_argument_1,
-                    None,
-                    __terrane_shared_argument_2,
-                    terrane_int_support::Int::from(30000_i128),
-                    terrane_int_support::Int::from(1048576_i128),
-                    terrane_int_support::Int::from(1048576_i128),
+    ignored = {
+        let __terrane_shared_argument_0 = executable;
+        let __terrane_shared_argument_1 = Some(
+            terrane_collection_support::List::<
+                String,
+            >::new(vec![String::from("ignore-input")]),
+        );
+        let __terrane_shared_argument_2 = payload;
+        __terrane_traced_err(
+            __terrane_await(
+                    run_process_async(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        None,
+                        __terrane_shared_argument_2,
+                        terrane_int_support::Int::from(30000_i128),
+                        terrane_int_support::Int::from(1048576_i128),
+                        terrane_int_support::Int::from(1048576_i128),
+                    ),
                 )
-            })
-            .await,
-        8 /* terrane-site: case.trn:68:21-68:91 */,
-    )?;
+                .await,
+            8 /* terrane-site: case.trn:68:21-68:91 */,
+        )?
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&(exit_is(ignored.status.as_ref()
         .expect("required field initialized").exit_code.clone(),
@@ -341,16 +345,13 @@ async fn received_expected(
     expected: Vec<u8>,
 ) -> Result<bool, TerraneError> {
     let first: ProcessOutput;
-    first = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(
-                    100_i128,
-                );
-                reader.read(__terrane_shared_argument_0)
-            })
-            .await,
-        9 /* terrane-site: case.trn:72:19-72:35 */,
-    )?;
+    first = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(100_i128);
+        __terrane_traced_err(
+            __terrane_await(reader.read(__terrane_shared_argument_0)).await,
+            9 /* terrane-site: case.trn:72:19-72:35 */,
+        )?
+    };
     return Ok(first.data == expected);
 }
 async fn exercise_streaming(executable: String) -> Result<(), TerraneError> {
@@ -393,14 +394,13 @@ async fn exercise_streaming(executable: String) -> Result<(), TerraneError> {
         child.poll(),
         11 /* terrane-site: case.trn:77:15-77:26 */,
     )?;
-    elapsed = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
-                child.wait(__terrane_shared_argument_0)
-            })
-            .await,
-        12 /* terrane-site: case.trn:78:21-78:34 */,
-    )?;
+    elapsed = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
+        __terrane_traced_err(
+            __terrane_await(child.wait(__terrane_shared_argument_0)).await,
+            12 /* terrane-site: case.trn:78:21-78:34 */,
+        )?
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&(! initial.exited &&elapsed.timed_out
         &&! elapsed.exited))
@@ -408,14 +408,13 @@ async fn exercise_streaming(executable: String) -> Result<(), TerraneError> {
     input_view = child.input();
     output_view = child.output();
     error_view = child.errors();
-    written = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = Vec::<u8>::from([97, 98, 99]);
-                input_view.write(__terrane_shared_argument_0)
-            })
-            .await,
-        13 /* terrane-site: case.trn:83:21-83:45 */,
-    )?;
+    written = {
+        let __terrane_shared_argument_0 = Vec::<u8>::from([97, 98, 99]);
+        __terrane_traced_err(
+            __terrane_await(input_view.write(__terrane_shared_argument_0)).await,
+            13 /* terrane-site: case.trn:83:21-83:45 */,
+        )?
+    };
     __terrane_traced_err(
         __terrane_await(input_view.close()).await,
         14 /* terrane-site: case.trn:84:11-84:28 */,
@@ -486,26 +485,20 @@ async fn exercise_streaming(executable: String) -> Result<(), TerraneError> {
                 };
         }
     }
-    stdout_end = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(
-                    100_i128,
-                );
-                child.read_stdout(__terrane_shared_argument_0)
-            })
-            .await,
-        18 /* terrane-site: case.trn:97:24-97:46 */,
-    )?;
-    stderr_end = __terrane_traced_err(
-        __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(
-                    100_i128,
-                );
-                child.read_stderr(__terrane_shared_argument_0)
-            })
-            .await,
-        19 /* terrane-site: case.trn:98:24-98:46 */,
-    )?;
+    stdout_end = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(100_i128);
+        __terrane_traced_err(
+            __terrane_await(child.read_stdout(__terrane_shared_argument_0)).await,
+            18 /* terrane-site: case.trn:97:24-97:46 */,
+        )?
+    };
+    stderr_end = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(100_i128);
+        __terrane_traced_err(
+            __terrane_await(child.read_stderr(__terrane_shared_argument_0)).await,
+            19 /* terrane-site: case.trn:98:24-98:46 */,
+        )?
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&(written ==
         terrane_int_support::Int::from(3_i128) &&matched &&stdout_end.end &&stderr_end

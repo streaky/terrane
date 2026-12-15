@@ -357,16 +357,18 @@ fn main() {
         app = std::sync::Arc::new(
             TerraneSharedCell::new(Application::terrane_construct()),
         );
-        __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_call_handle = app.clone();
-                    Application::__terrane_shared_async_inspect(
-                        __terrane_shared_call_handle,
+        {
+            let __terrane_shared_call_handle = app.clone();
+            __terrane_traced(
+                __terrane_await(
+                        Application::__terrane_shared_async_inspect(
+                            __terrane_shared_call_handle,
+                        ),
                     )
-                })
-                .await,
-            5 /* terrane-site: src/main.trn:51:11-51:23 */,
-        );
+                    .await,
+                5 /* terrane-site: src/main.trn:51:11-51:23 */,
+            )
+        };
         {
             let __terrane_owner_2 = app.clone();
             let __terrane_call_result = __terrane_owner_2
@@ -376,16 +378,18 @@ fn main() {
             __terrane_call_result
         };
         shared = app.clone();
-        __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_call_handle = shared.clone();
-                    Application::__terrane_shared_async_inspect(
-                        __terrane_shared_call_handle,
+        {
+            let __terrane_shared_call_handle = shared.clone();
+            __terrane_traced(
+                __terrane_await(
+                        Application::__terrane_shared_async_inspect(
+                            __terrane_shared_call_handle,
+                        ),
                     )
-                })
-                .await,
-            6 /* terrane-site: src/main.trn:54:11-54:26 */,
-        );
+                    .await,
+                6 /* terrane-site: src/main.trn:54:11-54:26 */,
+            )
+        };
         {
             let __terrane_owner_5 = shared.clone();
             let __terrane_call_result = __terrane_owner_5

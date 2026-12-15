@@ -14,30 +14,30 @@ async fn serve(listener: TcpListener) {
     stream = accepted.value;
     buffer_result = make_read_buffer(terrane_int_support::Int::from(16_i128));
     request_buffer = buffer_result.value;
-    request = __terrane_await({
-            let __terrane_shared_argument_0 = request_buffer;
-            let __terrane_shared_argument_1 = terrane_int_support::Int::from(7_i128);
-            stream
-                .read_into_async(
-                    __terrane_shared_argument_0,
-                    __terrane_shared_argument_1,
-                    None,
-                )
-        })
-        .await;
+    request = {
+        let __terrane_shared_argument_0 = request_buffer;
+        let __terrane_shared_argument_1 = terrane_int_support::Int::from(7_i128);
+        __terrane_await(
+                stream
+                    .read_into_async(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        None,
+                    ),
+            )
+            .await
+    };
     request_bytes = request
         .buffer
         .as_ref()
         .expect("required field initialized")
         .filled_bytes();
     if request_bytes.value == Vec::<u8>::from([116, 101, 114, 114, 97, 110, 101]) {
-        written = __terrane_await({
-                let __terrane_shared_argument_0 = Vec::<
-                    u8,
-                >::from([114, 101, 112, 108, 121]);
-                stream.write_all_async(__terrane_shared_argument_0, None)
-            })
-            .await;
+        written = {
+            let __terrane_shared_argument_0 = Vec::<u8>::from([114, 101, 112, 108, 121]);
+            __terrane_await(stream.write_all_async(__terrane_shared_argument_0, None))
+                .await
+        };
         if !written.failed {
             {
                 let __terrane_shared_argument_0 = String::from("both");
@@ -53,17 +53,19 @@ async fn read_input(input: ByteReader) -> BufferedReadResult {
     let buffer: OwnedReadBuffer;
     allocated = make_read_buffer(terrane_int_support::Int::from(8_i128));
     buffer = allocated.value;
-    return __terrane_await({
-            let __terrane_shared_argument_0 = buffer;
-            let __terrane_shared_argument_1 = terrane_int_support::Int::from(1_i128);
-            input
-                .read_into_async(
-                    __terrane_shared_argument_0,
-                    __terrane_shared_argument_1,
-                    None,
-                )
-        })
-        .await;
+    return {
+        let __terrane_shared_argument_0 = buffer;
+        let __terrane_shared_argument_1 = terrane_int_support::Int::from(1_i128);
+        __terrane_await(
+                input
+                    .read_into_async(
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        None,
+                    ),
+            )
+            .await
+    };
 }
 fn main() {
     __terrane_run(async move {
@@ -153,18 +155,18 @@ fn main() {
             )
             .await;
         client = connected.value;
-        sent = __terrane_await({
-                let __terrane_shared_argument_0 = Vec::<
-                    u8,
-                >::from([116, 101, 114, 114, 97, 110, 101]);
-                client.write_all_async(__terrane_shared_argument_0, None)
-            })
-            .await;
-        response = __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(5_i128);
-                client.read_exact_async(__terrane_shared_argument_0, None)
-            })
-            .await;
+        sent = {
+            let __terrane_shared_argument_0 = Vec::<
+                u8,
+            >::from([116, 101, 114, 114, 97, 110, 101]);
+            __terrane_await(client.write_all_async(__terrane_shared_argument_0, None))
+                .await
+        };
+        response = {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(5_i128);
+            __terrane_await(client.read_exact_async(__terrane_shared_argument_0, None))
+                .await
+        };
         outcome = __terrane_await(scope.join(child)).await;
         println!("{}", terrane_scalar_support::scalar_text(&sent.completed));
         println!(
@@ -179,21 +181,21 @@ fn main() {
         if !input_outcome.completed {
             println!("{}", String::from("stdin task did not complete"));
         }
-        empty = __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
-                client.read_exact_async(__terrane_shared_argument_0, None)
-            })
-            .await;
+        empty = {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(0_i128);
+            __terrane_await(client.read_exact_async(__terrane_shared_argument_0, None))
+                .await
+        };
         println!(
             "{}", terrane_scalar_support::scalar_text(&(! empty.failed &&! empty.end
             &&empty.completed.clone() == terrane_int_support::Int::from(0_i128) &&empty
             .data == Vec:: < u8 > ::from([])))
         );
-        short = __terrane_await({
-                let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
-                client.read_exact_async(__terrane_shared_argument_0, None)
-            })
-            .await;
+        short = {
+            let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
+            __terrane_await(client.read_exact_async(__terrane_shared_argument_0, None))
+                .await
+        };
         println!(
             "{}", terrane_scalar_support::scalar_text(&(short.failed &&short.end &&short
             .completed.clone() == terrane_int_support::Int::from(0_i128) &&short.data ==

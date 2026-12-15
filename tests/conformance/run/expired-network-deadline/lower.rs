@@ -30,11 +30,10 @@ fn main() {
             ),
             None,
         );
-        expired = __terrane_await({
-                let __terrane_shared_argument_0 = Some(expired_options);
-                listener.accept(__terrane_shared_argument_0)
-            })
-            .await;
+        expired = {
+            let __terrane_shared_argument_0 = Some(expired_options);
+            __terrane_await(listener.accept(__terrane_shared_argument_0)).await
+        };
         println!("{}", terrane_scalar_support::scalar_text(&expired.failed));
         println!("{}", terrane_scalar_support::scalar_text(&expired.deadline_exceeded));
         listener.close();
