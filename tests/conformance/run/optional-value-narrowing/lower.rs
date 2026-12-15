@@ -122,7 +122,6 @@ fn mutate_counter(value: Option<Counter>) {
     } {
         {
             let __terrane_owner_1 = value.clone();
-            let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
             let __terrane_call_result = match &mut *__terrane_owner_1
                 .lock()
                 .expect("reference lock poisoned")
@@ -130,7 +129,7 @@ fn mutate_counter(value: Option<Counter>) {
                 Some(value) => value,
                 _ => unreachable!("flow-proven storage refinement"),
             }
-                .bump(__terrane_shared_argument_0);
+                .bump(terrane_int_support::Int::from(1_i128));
             __terrane_call_result
         };
         println!(
@@ -157,7 +156,6 @@ fn mutate_counter(value: Option<Counter>) {
                 };
                 __terrane_snapshot
             };
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
             let __terrane_call_result = match &mut *__terrane_owner_3
                 .lock()
                 .expect("reference lock poisoned")
@@ -165,7 +163,7 @@ fn mutate_counter(value: Option<Counter>) {
                 Some(value) => value,
                 _ => unreachable!("flow-proven storage refinement"),
             }
-                .bump(__terrane_shared_argument_1);
+                .bump(__terrane_shared_argument_0);
             __terrane_call_result
         };
         println!(
@@ -638,7 +636,6 @@ fn main() {
                     9,
                 ))
                 .clone();
-            let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
             let __terrane_call_result = match &mut *__terrane_owner_16
                 .lock()
                 .expect("reference lock poisoned")
@@ -646,7 +643,7 @@ fn main() {
                 Some(value) => value,
                 _ => unreachable!("flow-proven storage refinement"),
             }
-                .bump(__terrane_shared_argument_0);
+                .bump(terrane_int_support::Int::from(1_i128));
             __terrane_call_result
         };
         {

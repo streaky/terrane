@@ -32,14 +32,11 @@ fn main() {
                 let __terrane_shared_argument_0 = allocated.value;
                 let __terrane_shared_argument_1 = terrane_int_support::Int::from(2_i128);
                 let __terrane_shared_argument_2 = Some(options);
-                let __terrane_shared_argument_3 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_4 = __terrane_shared_argument_1;
-                let __terrane_shared_argument_5 = __terrane_shared_argument_2;
                 reader
                     .read_into_async(
-                        __terrane_shared_argument_3,
-                        __terrane_shared_argument_4,
-                        __terrane_shared_argument_5,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
                     )
             })
             .await;
@@ -54,14 +51,11 @@ fn main() {
                     .take()
                     .expect("required field initialized");
                 let __terrane_shared_argument_1 = terrane_int_support::Int::from(2_i128);
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
-                let __terrane_shared_argument_4 = None;
                 reader
                     .read_into_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
-                        __terrane_shared_argument_4,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        None,
                     )
             })
             .await;
@@ -83,14 +77,11 @@ fn main() {
                     .take()
                     .expect("required field initialized");
                 let __terrane_shared_argument_1 = terrane_int_support::Int::from(2_i128);
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
-                let __terrane_shared_argument_4 = None;
                 reader
                     .read_into_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
-                        __terrane_shared_argument_4,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        None,
                     )
             })
             .await;
@@ -112,14 +103,11 @@ fn main() {
                     .take()
                     .expect("required field initialized");
                 let __terrane_shared_argument_1 = terrane_int_support::Int::from(0_i128);
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
-                let __terrane_shared_argument_4 = None;
                 reader
                     .read_into_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
-                        __terrane_shared_argument_4,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        None,
                     )
             })
             .await;

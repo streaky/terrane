@@ -67,11 +67,10 @@ impl Tracked {
                 .expect("required field initialized")
                 .clone();
             let __terrane_shared_argument_0 = self.value.clone();
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
             let __terrane_call_result = __terrane_owner_1
                 .lock()
                 .expect("shared reference lock poisoned")
-                .record(__terrane_shared_argument_1);
+                .record(__terrane_shared_argument_0);
             __terrane_call_result
         };
     }

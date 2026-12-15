@@ -2828,11 +2828,9 @@ impl TcpStream {
             return __terrane_await({
                     let __terrane_shared_argument_0 = count.clone();
                     let __terrane_shared_argument_1 = options;
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     self.read_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -2843,11 +2841,9 @@ impl TcpStream {
             part = __terrane_await({
                     let __terrane_shared_argument_0 = progress.remaining();
                     let __terrane_shared_argument_1 = options.clone();
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     self.read_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -2901,12 +2897,10 @@ impl TcpStream {
                     let __terrane_shared_call_handle = __terrane_shared_handle.clone();
                     let __terrane_shared_argument_0 = count.clone();
                     let __terrane_shared_argument_1 = options;
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     TcpStream::__terrane_shared_async_read_async(
                         __terrane_shared_call_handle,
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -2918,12 +2912,10 @@ impl TcpStream {
                     let __terrane_shared_call_handle = __terrane_shared_handle.clone();
                     let __terrane_shared_argument_0 = progress.remaining();
                     let __terrane_shared_argument_1 = options.clone();
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     TcpStream::__terrane_shared_async_read_async(
                         __terrane_shared_call_handle,
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -4796,11 +4788,9 @@ impl ByteReader {
             return __terrane_await({
                     let __terrane_shared_argument_0 = count.clone();
                     let __terrane_shared_argument_1 = options;
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     self.read_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -4811,11 +4801,9 @@ impl ByteReader {
             part = __terrane_await({
                     let __terrane_shared_argument_0 = progress.remaining();
                     let __terrane_shared_argument_1 = options.clone();
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     self.read_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -4869,12 +4857,10 @@ impl ByteReader {
                     let __terrane_shared_call_handle = __terrane_shared_handle.clone();
                     let __terrane_shared_argument_0 = count.clone();
                     let __terrane_shared_argument_1 = options;
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     ByteReader::__terrane_shared_async_read_async(
                         __terrane_shared_call_handle,
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -4886,12 +4872,10 @@ impl ByteReader {
                     let __terrane_shared_call_handle = __terrane_shared_handle.clone();
                     let __terrane_shared_argument_0 = progress.remaining();
                     let __terrane_shared_argument_1 = options.clone();
-                    let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                    let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                     ByteReader::__terrane_shared_async_read_async(
                         __terrane_shared_call_handle,
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
                 })
                 .await;
@@ -5872,11 +5856,10 @@ impl TextWriter {
     ) -> WriteResult {
         return {
             let __terrane_shared_argument_0 = text;
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
             let __terrane_call_result = __terrane_shared_handle
                 .lock()
                 .expect("shared async receiver lock poisoned")
-                .write(__terrane_shared_argument_1);
+                .write(__terrane_shared_argument_0);
             __terrane_call_result
         };
     }

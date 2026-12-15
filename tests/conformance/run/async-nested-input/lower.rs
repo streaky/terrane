@@ -245,8 +245,7 @@ async fn through_interface() {
     observer_box = <Observer>::from(Concrete::terrane_construct());
     task = {
         let __terrane_shared_argument_0 = deep;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-        observer_box.inspect(__terrane_shared_argument_1)
+        observer_box.inspect(__terrane_shared_argument_0)
     };
     __terrane_await(task).await;
     println!("{}", terrane_scalar_support::scalar_text(&owner));

@@ -219,10 +219,9 @@ fn main() {
         empty = __terrane_await({
                 let __terrane_shared_call_handle = value.clone();
                 let __terrane_shared_argument_0 = original;
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                 Parent::__terrane_shared_async_pick(
                     __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+                    __terrane_shared_argument_0,
                 )
             })
             .await;
@@ -235,10 +234,9 @@ fn main() {
         picked = __terrane_await({
                 let __terrane_shared_call_handle = owner.clone();
                 let __terrane_shared_argument_0 = original;
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                 Parent::__terrane_shared_async_pick(
                     __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+                    __terrane_shared_argument_0,
                 )
             })
             .await;
@@ -250,10 +248,9 @@ fn main() {
         items = __terrane_await({
                 let __terrane_shared_call_handle = owner.clone();
                 let __terrane_shared_argument_0 = original;
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                 Parent::__terrane_shared_async_borrow(
                     __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+                    __terrane_shared_argument_0,
                 )
             })
             .await;

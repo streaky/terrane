@@ -91,8 +91,7 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
     ready = __terrane_traced_err(
         __terrane_await({
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                child.read_stdout(__terrane_shared_argument_1)
+                child.read_stdout(__terrane_shared_argument_0)
             })
             .await,
         3 /* terrane-site: case.trn:36:19-36:39 */,
@@ -104,8 +103,7 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
     __terrane_traced_err(
         __terrane_await({
                 let __terrane_shared_argument_0 = ProcessSignal::terrane_static_terminate();
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                child.send_signal(__terrane_shared_argument_1)
+                child.send_signal(__terrane_shared_argument_0)
             })
             .await,
         4 /* terrane-site: case.trn:38:11-38:58 */,
@@ -115,8 +113,7 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                     3000_i128,
                 );
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                child.wait(__terrane_shared_argument_1)
+                child.wait(__terrane_shared_argument_0)
             })
             .await,
         5 /* terrane-site: case.trn:39:22-39:38 */,
@@ -132,8 +129,7 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
                     let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                         1_i128,
                     );
-                    let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                    child.read_stdout(__terrane_shared_argument_1)
+                    child.read_stdout(__terrane_shared_argument_0)
                 })
                 .await,
             6 /* terrane-site: case.trn:42:27-42:47 */,
@@ -147,9 +143,8 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 __terrane_traced_completion!(
                     __terrane_await({ let __terrane_shared_argument_0 =
-                    ProcessSignal::terrane_static_terminate(); let
-                    __terrane_shared_argument_1 = __terrane_shared_argument_0; child
-                    .send_signal(__terrane_shared_argument_1) }). await,
+                    ProcessSignal::terrane_static_terminate(); child
+                    .send_signal(__terrane_shared_argument_0) }). await,
                     7 /* terrane-site: case.trn:46:19-46:66 */
                 );
                 TerraneCompletion::Normal
@@ -214,8 +209,7 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
     forced_ready = __terrane_traced_err(
         __terrane_await({
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                forced_child.read_stdout(__terrane_shared_argument_1)
+                forced_child.read_stdout(__terrane_shared_argument_0)
             })
             .await,
         9 /* terrane-site: case.trn:51:26-51:53 */,
@@ -229,8 +223,7 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                     3000_i128,
                 );
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                forced_child.wait(__terrane_shared_argument_1)
+                forced_child.wait(__terrane_shared_argument_0)
             })
             .await,
         11 /* terrane-site: case.trn:53:20-53:43 */,
@@ -246,8 +239,7 @@ async fn exercise_signals(executable: String) -> Result<(), TerraneError> {
                     let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                         1_i128,
                     );
-                    let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                    forced_child.read_stdout(__terrane_shared_argument_1)
+                    forced_child.read_stdout(__terrane_shared_argument_0)
                 })
                 .await,
             12 /* terrane-site: case.trn:56:24-56:51 */,
@@ -354,8 +346,7 @@ async fn exercise_groups(executable: String) -> Result<(), TerraneError> {
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                     3000_i128,
                 );
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                spawned.wait(__terrane_shared_argument_1)
+                spawned.wait(__terrane_shared_argument_0)
             })
             .await,
         16 /* terrane-site: case.trn:70:28-70:46 */,
@@ -366,8 +357,7 @@ async fn exercise_groups(executable: String) -> Result<(), TerraneError> {
                     let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                         100_i128,
                     );
-                    let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                    spawned.read_stdout(__terrane_shared_argument_1)
+                    spawned.read_stdout(__terrane_shared_argument_0)
                 })
                 .await,
             17 /* terrane-site: case.trn:72:32-72:56 */,

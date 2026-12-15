@@ -7,24 +7,14 @@ async fn echo(listener: TcpListener) {
     let stream: TcpStream;
     let received: ReadResult;
     let written: WriteResult;
-    accepted = __terrane_await({
-            let __terrane_shared_argument_0 = None;
-            listener.accept(__terrane_shared_argument_0)
-        })
-        .await;
+    accepted = __terrane_await(listener.accept(None)).await;
     if accepted.failed {
         exit(make_exit_status(terrane_int_support::Int::from(1_i128)));
     }
     stream = accepted.value;
     received = __terrane_await({
             let __terrane_shared_argument_0 = terrane_int_support::Int::from(5_i128);
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_2 = None;
-            stream
-                .read_exact_async(
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
-                )
+            stream.read_exact_async(__terrane_shared_argument_0, None)
         })
         .await;
     if received.failed {
@@ -32,13 +22,7 @@ async fn echo(listener: TcpListener) {
     }
     written = __terrane_await({
             let __terrane_shared_argument_0 = received.data.clone();
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_2 = None;
-            stream
-                .write_all_async(
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
-                )
+            stream.write_all_async(__terrane_shared_argument_0, None)
         })
         .await;
     if written.failed {
@@ -94,26 +78,14 @@ async fn exchange(content: Vec<u8>, options: Option<TcpListenerOptions>) -> Vec<
     stream = connected.value;
     written = __terrane_await({
             let __terrane_shared_argument_0 = content.clone();
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_2 = None;
-            stream
-                .write_all_async(
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
-                )
+            stream.write_all_async(__terrane_shared_argument_0, None)
         })
         .await;
     received = __terrane_await({
             let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                 content.len() as i128,
             );
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_2 = None;
-            stream
-                .read_exact_async(
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
-                )
+            stream.read_exact_async(__terrane_shared_argument_0, None)
         })
         .await;
     stream.close();

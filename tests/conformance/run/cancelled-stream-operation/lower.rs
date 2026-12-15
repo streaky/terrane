@@ -9,9 +9,7 @@ async fn read_one() -> ReadResult {
     input = stdin();
     pending = {
         let __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128);
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-        let __terrane_shared_argument_2 = None;
-        input.read_async(__terrane_shared_argument_1, __terrane_shared_argument_2)
+        input.read_async(__terrane_shared_argument_0, None)
     };
     result = __terrane_await(pending).await;
     input.close();

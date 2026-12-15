@@ -45,11 +45,10 @@ fn invoke(
     return {
         let __terrane_owner_1 = first.clone();
         let __terrane_shared_argument_0 = second.clone();
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_call_result = __terrane_owner_1
             .lock()
             .expect("shared reference lock poisoned")
-            .peek(__terrane_shared_argument_1);
+            .peek(__terrane_shared_argument_0);
         __terrane_call_result
     };
 }

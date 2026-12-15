@@ -74,10 +74,9 @@ fn main() {
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                     20000_i128,
                 );
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                 Accumulator::__terrane_shared_async_add_many(
                     __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+                    __terrane_shared_argument_0,
                 )
             };
             TerraneScopedTask::spawn(async move {
@@ -102,10 +101,9 @@ fn main() {
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(
                     20000_i128,
                 );
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                 Accumulator::__terrane_shared_async_add_many(
                     __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+                    __terrane_shared_argument_0,
                 )
             };
             TerraneScopedTask::spawn(async move {

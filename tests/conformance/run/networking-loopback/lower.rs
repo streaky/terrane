@@ -52,14 +52,11 @@ fn main() {
                 >::from([116, 101, 114, 114, 97, 110, 101]);
                 let __terrane_shared_argument_1 = destination.value.clone();
                 let __terrane_shared_argument_2 = Some(options.clone());
-                let __terrane_shared_argument_3 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_4 = __terrane_shared_argument_1;
-                let __terrane_shared_argument_5 = __terrane_shared_argument_2;
                 socket
                     .send_to(
-                        __terrane_shared_argument_3,
-                        __terrane_shared_argument_4,
-                        __terrane_shared_argument_5,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
+                        __terrane_shared_argument_2,
                     )
             })
             .await;
@@ -68,12 +65,10 @@ fn main() {
                     32_i128,
                 );
                 let __terrane_shared_argument_1 = Some(options);
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                 socket
                     .receive_from(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
             })
             .await;

@@ -23,10 +23,8 @@ fn main() {
         cancelled_read = __terrane_await({
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
                 let __terrane_shared_argument_1 = Some(cancelled_options);
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                 reader
-                    .read_async(__terrane_shared_argument_2, __terrane_shared_argument_3)
+                    .read_async(__terrane_shared_argument_0, __terrane_shared_argument_1)
             })
             .await;
         println!("{}", terrane_scalar_support::scalar_text(&cancelled_read.failed));
@@ -42,10 +40,8 @@ fn main() {
         expired_read = __terrane_await({
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
                 let __terrane_shared_argument_1 = Some(expired_options);
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                 reader
-                    .read_async(__terrane_shared_argument_2, __terrane_shared_argument_3)
+                    .read_async(__terrane_shared_argument_0, __terrane_shared_argument_1)
             })
             .await;
         println!(
@@ -68,10 +64,8 @@ fn main() {
         live_read = __terrane_await({
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(1_i128);
                 let __terrane_shared_argument_1 = Some(live_options.clone());
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                 reader
-                    .read_async(__terrane_shared_argument_2, __terrane_shared_argument_3)
+                    .read_async(__terrane_shared_argument_0, __terrane_shared_argument_1)
             })
             .await;
         println!(
@@ -84,12 +78,10 @@ fn main() {
                     u8,
                 >::from([97, 99, 99, 101, 112, 116, 101, 100, 10]);
                 let __terrane_shared_argument_1 = Some(live_options);
-                let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_3 = __terrane_shared_argument_1;
                 writer
                     .write_all_async(
-                        __terrane_shared_argument_2,
-                        __terrane_shared_argument_3,
+                        __terrane_shared_argument_0,
+                        __terrane_shared_argument_1,
                     )
             })
             .await;
